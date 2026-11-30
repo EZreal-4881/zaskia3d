@@ -1,0 +1,8 @@
+{
+  "appId": "com.previslampu.pro",
+  "appName": "Previs Lampu 3D Pro",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": true
+  }
+}

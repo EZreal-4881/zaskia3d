@@ -1,0 +1,81 @@
+name: Build APK & Firmware ESP32
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    name: Build Android APK (Art-Net + Offline)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Install Dependencies
+        run: npm install
+
+      - name: Bundle Offline Assets (Three.js + Tailwind CSS)
+        run: node scripts/make-offline.js
+
+      - name: Generate Android Capacitor Project
+        run: npx cap add android
+
+      - name: Install ArtNetPlugin.java & Wi-Fi Permissions
+        run: node scripts/patch-android.js
+
+      - name: Sync Web Assets to Android
+        run: npx cap sync android
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PrevisLampu3DPro-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+
+  build-esp32-firmware:
+    name: Compile Firmware ESP32 (.bin)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install arduino-cli & ESP32 Core
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | sh
+          export PATH="$PWD/bin:$PATH"
+          arduino-cli config init
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+
+      - name: Compile ESP32 Art-Net Node Sketch
+        run: |
+          export PATH="$PWD/bin:$PATH"
+          mkdir -p esp32_build
+          arduino-cli compile --fqbn esp32:esp32:esp32 --output-dir esp32_build esp32_artnet_node
+
+      - name: Upload ESP32 Firmware (.bin)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ESP32-ArtNet-Firmware-BIN
+          path: esp32_build/*.bin
+          retention-days: 30

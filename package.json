@@ -1,0 +1,18 @@
+{
+  "name": "previs-lampu-3d-pro",
+  "version": "3.1.0",
+  "description": "Previs Lampu 3D Pro - Stage Lighting Controller & Art-Net DMX512 APK",
+  "private": true,
+  "scripts": {
+    "offline": "node scripts/make-offline.js",
+    "sync": "npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/core": "^6.1.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2",
+    "tailwindcss": "^3.4.14"
+  }
+}
