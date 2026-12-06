@@ -1,7 +1,7 @@
 {
-  "name": "previs-lampu-3d-pro",
-  "version": "3.1.0",
-  "description": "Previs Lampu 3D Pro - Stage Lighting Controller & Art-Net DMX512 APK",
+  "name": "zaskia3d",
+  "version": "4.0.0",
+  "description": "Zaskia3D by Ipnu - Stage Lighting Controller & Art-Net DMX512 APK",
   "private": true,
   "scripts": {
     "offline": "node scripts/make-offline.js",

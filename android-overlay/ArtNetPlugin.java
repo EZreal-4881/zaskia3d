@@ -1,107 +1,137 @@
 package com.previslampu.pro;
 
+import android.Manifest;
+import android.content.ContentResolver;
+import android.content.ContentUris;
+import android.content.ContentValues;
 import android.content.Context;
-import android.net.ConnectivityManager;
-import android.net.Network;
-import android.net.NetworkCapabilities;
+import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
 import android.util.Base64;
 import android.view.WindowManager;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
-import java.net.DatagramPacket;
-import java.net.DatagramSocket;
-import java.net.InetAddress;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-@CapacitorPlugin(name = "ArtNet")
+@CapacitorPlugin(
+    name = "ArtNet",
+    permissions = {
+        @Permission(alias = "microphone", strings = { Manifest.permission.RECORD_AUDIO }),
+        @Permission(alias = "notifications", strings = { "android.permission.POST_NOTIFICATIONS" })
+    }
+)
 public class ArtNetPlugin extends Plugin {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
-    private DatagramSocket socket;
-    private Network boundWifiNetwork;
-    private String cachedIp;
-    private InetAddress cachedAddr;
 
     @Override
     public void load() {
-        executor.execute(this::ensureSocketReady);
-    }
-
-    private Network findWifiNetwork() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-            return null;
-        }
-        try {
-            Context ctx = getContext();
-            if (ctx == null) return null;
-            ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
-            if (cm == null) return null;
-            for (Network net : cm.getAllNetworks()) {
-                NetworkCapabilities caps = cm.getNetworkCapabilities(net);
-                if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-                    return net;
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        return null;
-    }
-
-    private void ensureSocketReady() {
-        Network wifiNet = findWifiNetwork();
-        boolean needRebuild = (socket == null || socket.isClosed());
-        if (!needRebuild && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            if (wifiNet != null && !wifiNet.equals(boundWifiNetwork)) {
-                needRebuild = true;
-            }
-        }
-
-        if (needRebuild) {
-            closeSocketQuietly();
-            try {
-                socket = new DatagramSocket();
-                socket.setBroadcast(true);
-                boundWifiNetwork = null;
-                if (wifiNet != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    try {
-                        wifiNet.bindSocket(socket);
-                        boundWifiNetwork = wifiNet;
-                    } catch (Exception ignored) {
-                        boundWifiNetwork = null;
-                    }
-                }
-            } catch (Exception ignored) {
-                socket = null;
-            }
-        }
-    }
-
-    private void closeSocketQuietly() {
-        if (socket != null) {
-            try {
-                socket.close();
-            } catch (Exception ignored) {
-            }
-            socket = null;
-        }
-        boundWifiNetwork = null;
+        executor.execute(() -> ArtNetForegroundService.ensureSocketReady(getContext()));
     }
 
     @PluginMethod
     public void getStatus(PluginCall call) {
         executor.execute(() -> {
-            ensureSocketReady();
+            ArtNetForegroundService.ensureSocketReady(getContext());
             JSObject ret = new JSObject();
             ret.put("native", true);
-            ret.put("wifiBound", boundWifiNetwork != null);
+            ret.put("wifiBound", ArtNetForegroundService.isWifiBound());
+            ret.put("backgroundRunning", ArtNetForegroundService.isRunning());
+            ret.put("storagePath", "Documents/Zaskia3D");
             call.resolve(ret);
         });
+    }
+
+    @PluginMethod
+    public void startBackground(PluginCall call) {
+        final String ip = call.getString("ip", "192.168.4.1");
+        final int port = call.getInt("port", 6454);
+        final int hz = call.getInt("hz", 35);
+        Context ctx = getContext();
+        if (ctx == null) {
+            call.reject("Context tidak tersedia");
+            return;
+        }
+
+        // Jalankan service langsung tanpa memblokir call; izin notifikasi ditangani method terpisah
+
+        try {
+            Intent svc = new Intent(ctx, ArtNetForegroundService.class);
+            svc.setAction(ArtNetForegroundService.ACTION_START);
+            svc.putExtra(ArtNetForegroundService.EXTRA_IP, ip);
+            svc.putExtra(ArtNetForegroundService.EXTRA_PORT, port);
+            svc.putExtra(ArtNetForegroundService.EXTRA_HZ, hz);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                ctx.startForegroundService(svc);
+            } else {
+                ctx.startService(svc);
+            }
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("backgroundRunning", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject(e.getMessage() != null ? e.getMessage() : "Gagal start background service");
+        }
+    }
+
+    @PluginMethod
+    public void requestNotifPermission(PluginCall call) {
+        if (Build.VERSION.SDK_INT < 33 || getPermissionState("notifications") == PermissionState.GRANTED) {
+            JSObject ret = new JSObject();
+            ret.put("granted", true);
+            call.resolve(ret);
+            return;
+        }
+        requestPermissionForAlias("notifications", call, "notifPermCallback");
+    }
+
+    @PermissionCallback
+    private void notifPermCallback(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("granted", getPermissionState("notifications") == PermissionState.GRANTED);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void stopBackground(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx != null) {
+            try {
+                Intent svc = new Intent(ctx, ArtNetForegroundService.class);
+                svc.setAction(ArtNetForegroundService.ACTION_STOP);
+                ctx.startService(svc);
+            } catch (Exception ignored) {
+                try {
+                    ctx.stopService(new Intent(ctx, ArtNetForegroundService.class));
+                } catch (Exception ignored2) {
+                }
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("ok", true);
+        ret.put("backgroundRunning", false);
+        call.resolve(ret);
     }
 
     @PluginMethod
@@ -116,26 +146,15 @@ public class ArtNetPlugin extends Plugin {
 
         executor.execute(() -> {
             try {
-                ensureSocketReady();
-                if (socket == null) {
-                    call.reject("Socket UDP belum siap");
-                    return;
-                }
-                if (cachedAddr == null || !ip.equals(cachedIp)) {
-                    cachedAddr = InetAddress.getByName(ip);
-                    cachedIp = ip;
-                }
                 byte[] data = Base64.decode(b64, Base64.DEFAULT);
-                DatagramPacket packet = new DatagramPacket(data, data.length, cachedAddr, port);
-                socket.send(packet);
-
+                boolean wifiBound = ArtNetForegroundService.sendUdpPacket(getContext(), data, ip, port, true);
                 JSObject ret = new JSObject();
                 ret.put("ok", true);
-                ret.put("wifiBound", boundWifiNetwork != null);
+                ret.put("wifiBound", wifiBound);
+                ret.put("backgroundRunning", ArtNetForegroundService.isRunning());
                 call.resolve(ret);
             } catch (Exception e) {
-                closeSocketQuietly();
-                cachedAddr = null;
+                ArtNetForegroundService.closeSocketQuietly();
                 call.reject(e.getMessage() != null ? e.getMessage() : "UDP send error");
             }
         });
@@ -162,9 +181,257 @@ public class ArtNetPlugin extends Plugin {
         });
     }
 
+    @PluginMethod
+    public void requestMicPermission(PluginCall call) {
+        if (getPermissionState("microphone") == PermissionState.GRANTED) {
+            JSObject ret = new JSObject();
+            ret.put("granted", true);
+            call.resolve(ret);
+            return;
+        }
+        requestPermissionForAlias("microphone", call, "micPermCallback");
+    }
+
+    @PermissionCallback
+    private void micPermCallback(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("granted", getPermissionState("microphone") == PermissionState.GRANTED);
+        call.resolve(ret);
+    }
+
+    // =========================================================================
+    // DEDICATED FOLDER STORAGE: Internal Storage / Documents / Zaskia3D / ...
+    // =========================================================================
+    private String sanitizeSubfolder(String raw) {
+        if ("Preset".equalsIgnoreCase(raw)) return "Preset";
+        if ("Denah".equalsIgnoreCase(raw)) return "Denah";
+        return "Proyek";
+    }
+
+    private String sanitizeFilename(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return "zaskia3d_file.json";
+        String clean = raw.trim().replaceAll("[^a-zA-Z0-9._\\- ]", "_");
+        while (clean.startsWith(".")) clean = clean.substring(1);
+        return clean.isEmpty() ? "zaskia3d_file.json" : clean;
+    }
+
+    @PluginMethod
+    public void saveFile(PluginCall call) {
+        final String subfolder = sanitizeSubfolder(call.getString("subfolder", "Proyek"));
+        final String filename = sanitizeFilename(call.getString("filename", "zaskia3d.json"));
+        final String content = call.getString("content", "");
+        final boolean isBase64 = Boolean.TRUE.equals(call.getBoolean("isBase64", false));
+        final String mimeType = call.getString("mimeType", "application/octet-stream");
+
+        executor.execute(() -> {
+            Context ctx = getContext();
+            if (ctx == null) {
+                call.reject("Context tidak tersedia");
+                return;
+            }
+            try {
+                byte[] bytes = isBase64
+                        ? Base64.decode(content, Base64.DEFAULT)
+                        : content.getBytes(StandardCharsets.UTF_8);
+
+                String displayPath = "Documents/Zaskia3D/" + subfolder + "/" + filename;
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    String relPath = Environment.DIRECTORY_DOCUMENTS + "/Zaskia3D/" + subfolder + "/";
+                    ContentResolver resolver = ctx.getContentResolver();
+                    Uri collection = MediaStore.Files.getContentUri("external");
+
+                    // Hapus file dengan nama sama jika sudah ada agar tidak menumpuk duplikat
+                    try {
+                        resolver.delete(
+                                collection,
+                                MediaStore.MediaColumns.RELATIVE_PATH + "=? AND " + MediaStore.MediaColumns.DISPLAY_NAME + "=?",
+                                new String[]{ relPath, filename }
+                        );
+                    } catch (Exception ignored) {
+                    }
+
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, filename);
+                    values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
+                    values.put(MediaStore.MediaColumns.RELATIVE_PATH, relPath);
+
+                    Uri itemUri = resolver.insert(collection, values);
+                    if (itemUri == null) throw new Exception("Gagal membuat file di MediaStore");
+                    try (OutputStream os = resolver.openOutputStream(itemUri, "w")) {
+                        if (os == null) throw new Exception("OutputStream null");
+                        os.write(bytes);
+                        os.flush();
+                    }
+                } else {
+                    File baseDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS);
+                    File targetDir = new File(baseDir, "Zaskia3D/" + subfolder);
+                    if (!targetDir.exists() && !targetDir.mkdirs()) {
+                        // Fallback ke direktori eksternal aplikasi jika izin publik ditolak
+                        File extDir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
+                        targetDir = new File(extDir, "Zaskia3D/" + subfolder);
+                        targetDir.mkdirs();
+                        displayPath = targetDir.getAbsolutePath() + "/" + filename;
+                    }
+                    File outFile = new File(targetDir, filename);
+                    try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                        fos.write(bytes);
+                        fos.flush();
+                    }
+                }
+
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("path", displayPath);
+                ret.put("filename", filename);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Gagal menyimpan file");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void listFiles(PluginCall call) {
+        final String subfolder = sanitizeSubfolder(call.getString("subfolder", "Proyek"));
+        executor.execute(() -> {
+            Context ctx = getContext();
+            JSArray arr = new JSArray();
+            if (ctx == null) {
+                JSObject ret = new JSObject();
+                ret.put("files", arr);
+                call.resolve(ret);
+                return;
+            }
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    String relPath = Environment.DIRECTORY_DOCUMENTS + "/Zaskia3D/" + subfolder + "/";
+                    ContentResolver resolver = ctx.getContentResolver();
+                    Uri collection = MediaStore.Files.getContentUri("external");
+                    String[] proj = new String[]{
+                            MediaStore.MediaColumns._ID,
+                            MediaStore.MediaColumns.DISPLAY_NAME,
+                            MediaStore.MediaColumns.SIZE,
+                            MediaStore.MediaColumns.DATE_MODIFIED
+                    };
+                    String sel = MediaStore.MediaColumns.RELATIVE_PATH + "=?";
+                    String[] args = new String[]{ relPath };
+                    try (Cursor c = resolver.query(collection, proj, sel, args, MediaStore.MediaColumns.DATE_MODIFIED + " DESC")) {
+                        if (c != null) {
+                            int nameCol = c.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME);
+                            int sizeCol = c.getColumnIndex(MediaStore.MediaColumns.SIZE);
+                            int modCol  = c.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED);
+                            while (c.moveToNext()) {
+                                String nm = nameCol >= 0 ? c.getString(nameCol) : null;
+                                if (nm == null) continue;
+                                JSObject item = new JSObject();
+                                item.put("name", nm);
+                                item.put("size", sizeCol >= 0 ? c.getLong(sizeCol) : 0L);
+                                item.put("modified", modCol >= 0 ? c.getLong(modCol) * 1000L : 0L);
+                                arr.put(item);
+                            }
+                        }
+                    }
+                } else {
+                    File baseDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS);
+                    File targetDir = new File(baseDir, "Zaskia3D/" + subfolder);
+                    if (!targetDir.exists()) {
+                        File extDir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
+                        targetDir = new File(extDir, "Zaskia3D/" + subfolder);
+                    }
+                    File[] files = targetDir.listFiles();
+                    if (files != null) {
+                        for (File f : files) {
+                            if (!f.isFile()) continue;
+                            JSObject item = new JSObject();
+                            item.put("name", f.getName());
+                            item.put("size", f.length());
+                            item.put("modified", f.lastModified());
+                            arr.put(item);
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            JSObject ret = new JSObject();
+            ret.put("files", arr);
+            ret.put("folder", "Documents/Zaskia3D/" + subfolder);
+            call.resolve(ret);
+        });
+    }
+
+    @PluginMethod
+    public void readFile(PluginCall call) {
+        final String subfolder = sanitizeSubfolder(call.getString("subfolder", "Proyek"));
+        final String filename = sanitizeFilename(call.getString("filename", ""));
+        executor.execute(() -> {
+            Context ctx = getContext();
+            if (ctx == null || filename.isEmpty()) {
+                call.reject("Nama file tidak valid");
+                return;
+            }
+            try {
+                byte[] data = null;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    String relPath = Environment.DIRECTORY_DOCUMENTS + "/Zaskia3D/" + subfolder + "/";
+                    ContentResolver resolver = ctx.getContentResolver();
+                    Uri collection = MediaStore.Files.getContentUri("external");
+                    String[] proj = new String[]{ MediaStore.MediaColumns._ID };
+                    String sel = MediaStore.MediaColumns.RELATIVE_PATH + "=? AND " + MediaStore.MediaColumns.DISPLAY_NAME + "=?";
+                    try (Cursor c = resolver.query(collection, proj, sel, new String[]{ relPath, filename }, null)) {
+                        if (c != null && c.moveToFirst()) {
+                            long id = c.getLong(0);
+                            Uri itemUri = ContentUris.withAppendedId(collection, id);
+                            try (InputStream is = resolver.openInputStream(itemUri)) {
+                                if (is != null) data = readAllBytesCompat(is);
+                            }
+                        }
+                    }
+                } else {
+                    File baseDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS);
+                    File target = new File(baseDir, "Zaskia3D/" + subfolder + "/" + filename);
+                    if (!target.exists()) {
+                        File extDir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
+                        target = new File(extDir, "Zaskia3D/" + subfolder + "/" + filename);
+                    }
+                    if (target.exists()) {
+                        try (InputStream is = new FileInputStream(target)) {
+                            data = readAllBytesCompat(is);
+                        }
+                    }
+                }
+
+                if (data == null) {
+                    call.reject("File tidak ditemukan di Documents/Zaskia3D/" + subfolder);
+                    return;
+                }
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("name", filename);
+                ret.put("content", new String(data, StandardCharsets.UTF_8));
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Gagal membaca file");
+            }
+        });
+    }
+
+    private byte[] readAllBytesCompat(InputStream is) throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        int n;
+        while ((n = is.read(buf)) != -1) {
+            bos.write(buf, 0, n);
+        }
+        return bos.toByteArray();
+    }
+
     @Override
     protected void handleOnDestroy() {
         executor.shutdownNow();
-        closeSocketQuietly();
+        // Jangan tutup socket jika ArtNetForegroundService masih aktif berjalan di background!
+        if (!ArtNetForegroundService.isRunning()) {
+            ArtNetForegroundService.closeSocketQuietly();
+        }
     }
 }

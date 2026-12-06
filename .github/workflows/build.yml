@@ -1,4 +1,4 @@
-name: Build APK & Firmware ESP32
+name: Build Zaskia3D APK & Firmware ESP32
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
 
 jobs:
   build-android-apk:
-    name: Build Android APK (Art-Net + Offline)
+    name: Build Zaskia3D Android APK (Art-Net BG + Offline)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -33,7 +33,7 @@ jobs:
       - name: Generate Android Capacitor Project
         run: npx cap add android
 
-      - name: Install ArtNetPlugin.java & Wi-Fi Permissions
+      - name: Install ArtNetPlugin, ForegroundService & Permissions
         run: node scripts/patch-android.js
 
       - name: Sync Web Assets to Android
@@ -48,12 +48,12 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PrevisLampu3DPro-APK
+          name: Zaskia3D-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
 
   build-esp32-firmware:
-    name: Compile Firmware ESP32 (.bin)
+    name: Compile Firmware ESP32 Zaskia Lighting (.bin)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -76,6 +76,6 @@ jobs:
       - name: Upload ESP32 Firmware (.bin)
         uses: actions/upload-artifact@v4
         with:
-          name: ESP32-ArtNet-Firmware-BIN
+          name: ZaskiaLighting-ESP32-BIN
           path: esp32_build/*.bin
           retention-days: 30

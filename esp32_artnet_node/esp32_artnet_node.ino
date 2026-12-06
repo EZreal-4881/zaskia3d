@@ -1,5 +1,5 @@
 /*
- * Art-Net Wi-Fi to DMX512 Node (ESP32 DevKit V1 + MAX485)
+ * Zaskia3D by Ipnu — Art-Net Wi-Fi to DMX512 Node (ESP32 DevKit V1 + MAX485)
  * Tanpa library tambahan — siap compile di Arduino IDE / GitHub Actions arduino-cli.
  *
  * Wiring:
@@ -11,16 +11,16 @@
  *   MAX485 A        -> XLR Pin 3 (Data +)
  *
  * Hotspot Wi-Fi ESP32:
- *   SSID : ArtNet-Stage
- *   PASS : 12345678
+ *   SSID : Zaskia lighting
+ *   PASS : zaskialighting
  *   IP   : 192.168.4.1 (UDP Port 6454, Universe 0)
  */
 
 #include <WiFi.h>
 #include <WiFiUdp.h>
 
-const char* AP_SSID = "ArtNet-Stage";
-const char* AP_PASS = "12345678";
+const char* AP_SSID = "Zaskia lighting";
+const char* AP_PASS = "zaskialighting";
 
 const int ARTNET_PORT  = 6454;
 const int DMX_TX_PIN   = 17;  // GPIO 17 (TX2) -> DI MAX485
