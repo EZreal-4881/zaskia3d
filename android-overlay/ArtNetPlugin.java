@@ -33,6 +33,8 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 @CapacitorPlugin(
     name = "ArtNet",
@@ -43,6 +45,44 @@ import java.util.concurrent.Executors;
 )
 public class ArtNetPlugin extends Plugin {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final AtomicReference<PendingFrame> latestFrame = new AtomicReference<>(null);
+    private final AtomicBoolean drainingFrames = new AtomicBoolean(false);
+    private volatile String lastSendError = "";
+
+    private static final class PendingFrame {
+        final byte[] data;
+        final String ip;
+        final int port;
+        PendingFrame(byte[] data, String ip, int port) {
+            this.data = data;
+            this.ip = ip;
+            this.port = port;
+        }
+    }
+
+    private void drainLatestFrames() {
+        if (!drainingFrames.compareAndSet(false, true)) return;
+        executor.execute(() -> {
+            try {
+                PendingFrame frame;
+                while ((frame = latestFrame.getAndSet(null)) != null) {
+                    try {
+                        ArtNetForegroundService.sendUdpPacket(getContext(), frame.data, frame.ip, frame.port, true);
+                        lastSendError = "";
+                    } catch (Exception e) {
+                        ArtNetForegroundService.closeSocketQuietly();
+                        lastSendError = e.getMessage() != null ? e.getMessage() : "UDP send error";
+                    }
+                }
+            } finally {
+                drainingFrames.set(false);
+                // Jika ada frame baru masuk tepat saat keluar loop, drain lagi
+                if (latestFrame.get() != null) {
+                    drainLatestFrames();
+                }
+            }
+        });
+    }
 
     @Override
     public void load() {
@@ -144,20 +184,23 @@ public class ArtNetPlugin extends Plugin {
             return;
         }
 
-        executor.execute(() -> {
-            try {
-                byte[] data = Base64.decode(b64, Base64.DEFAULT);
-                boolean wifiBound = ArtNetForegroundService.sendUdpPacket(getContext(), data, ip, port, true);
-                JSObject ret = new JSObject();
-                ret.put("ok", true);
-                ret.put("wifiBound", wifiBound);
-                ret.put("backgroundRunning", ArtNetForegroundService.isRunning());
-                call.resolve(ret);
-            } catch (Exception e) {
-                ArtNetForegroundService.closeSocketQuietly();
-                call.reject(e.getMessage() != null ? e.getMessage() : "UDP send error");
+        try {
+            byte[] data = Base64.decode(b64, Base64.DEFAULT);
+            // Coalesce frame terbaru agar antrean tidak pernah menumpuk/nyendat saat transisi background
+            latestFrame.set(new PendingFrame(data, ip, port));
+            drainLatestFrames();
+
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("wifiBound", ArtNetForegroundService.isWifiBound());
+            ret.put("backgroundRunning", ArtNetForegroundService.isRunning());
+            if (lastSendError != null && !lastSendError.isEmpty()) {
+                ret.put("error", lastSendError);
             }
-        });
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject(e.getMessage() != null ? e.getMessage() : "UDP decode error");
+        }
     }
 
     @PluginMethod
