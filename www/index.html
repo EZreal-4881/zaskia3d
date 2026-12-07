@@ -748,25 +748,29 @@ input[type="range"].fader::-moz-range-thumb {
   outline-offset: 1px;
 }
 
-/* Zaskia3D v6.2: LED Indicator Dot (Hitam = Mati, Hijau Menyala = Aktif) */
+/* Zaskia3D v6.4: Indikator LED Titik Hitam (Mati) / Hijau Menyala (Aktif) */
+.led-dot {
+  display: inline-block !important;
+  width: 10px !important;
+  height: 10px !important;
+  min-width: 10px;
+  min-height: 10px;
+  border-radius: 999px !important;
+  background-color: #07060a !important;
+  border: 1.5px solid rgba(226, 232, 240, 0.55) !important;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(0, 0, 0, 0.45) !important;
+  flex: none;
+  transition: background-color 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+.pad-btn.quick-look .led-dot,
+.custom-tile.is-toggle-tile .led-dot,
+.cue-pad-card .led-dot {
+  display: block !important;
+  margin-bottom: 3px;
+}
 .pad-btn.quick-look,
 .custom-tile.is-toggle-tile {
   align-items: center;
-}
-.pad-btn.quick-look::before,
-.custom-tile.is-toggle-tile::before,
-.cue-pad-card::before {
-  content: "";
-  display: block;
-  width: 9px;
-  height: 9px;
-  border-radius: 999px;
-  background: #09070d;
-  border: 1.5px solid rgba(255, 255, 255, 0.30);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.85);
-  margin-bottom: 2px;
-  flex: none;
-  transition: background-color 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
 }
 .cue-pad-card {
   display: flex;
@@ -774,47 +778,46 @@ input[type="range"].fader::-moz-range-thumb {
   align-items: flex-start;
   gap: 1px;
 }
-[data-theme="light"] .pad-btn.quick-look::before,
-[data-theme="light"] .custom-tile.is-toggle-tile::before,
-[data-theme="light"] .cue-pad-card::before,
-[data-theme="light"] .contrast-pair::before,
-[data-theme="light"] .beam-split::before,
-[data-theme="light"] .btn-led::before {
-  background: #111116;
-  border-color: rgba(0, 0, 0, 0.38);
+[data-theme="light"] .led-dot {
+  background-color: #0f172a !important;
+  border-color: rgba(15, 23, 42, 0.55) !important;
 }
-.pad-btn.quick-look.is-active::before,
-.pad-btn.quick-look[aria-pressed="true"]::before,
-.custom-tile.is-toggle-tile.is-active::before,
-.custom-tile.is-toggle-tile[aria-pressed="true"]::before,
-.cue-pad-card.is-running::before {
-  background: #22c55e !important;
+.pad-btn.quick-look.is-active .led-dot,
+.pad-btn.quick-look[aria-pressed="true"] .led-dot,
+.custom-tile.is-toggle-tile.is-active .led-dot,
+.custom-tile.is-toggle-tile[aria-pressed="true"] .led-dot,
+.cue-pad-card.is-running .led-dot,
+.contrast-pair.is-toggle-on .led-dot,
+.contrast-pair[aria-pressed="true"] .led-dot,
+.beam-split.is-toggle-cyan .led-dot,
+.beam-split[aria-pressed="true"] .led-dot,
+.btn-led[aria-pressed="true"] .led-dot,
+.btn-led.btn-blackout-on .led-dot {
+  background-color: #22c55e !important;
   border-color: #052e16 !important;
-  box-shadow: 0 0 8px #22c55e, 0 0 14px rgba(34, 197, 94, 0.78), inset 0 1px 1px #bbf7d0 !important;
+  box-shadow: 0 0 8px #22c55e, 0 0 15px rgba(34, 197, 94, 0.85), inset 0 1px 1px #dcfce7 !important;
 }
-.contrast-pair::before,
-.beam-split::before,
 .btn-led::before {
   content: "";
   display: inline-block;
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
   border-radius: 999px;
-  background: #09070d;
-  border: 1.5px solid rgba(255, 255, 255, 0.30);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.85);
+  background-color: #07060a;
+  border: 1.5px solid rgba(226, 232, 240, 0.55);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(0, 0, 0, 0.45);
   flex: none;
   transition: background-color 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
 }
-.contrast-pair.is-toggle-on::before,
-.contrast-pair[aria-pressed="true"]::before,
-.beam-split.is-toggle-cyan::before,
-.beam-split[aria-pressed="true"]::before,
+[data-theme="light"] .btn-led::before {
+  background-color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.55);
+}
 .btn-led[aria-pressed="true"]::before,
 .btn-led.btn-blackout-on::before {
-  background: #22c55e !important;
+  background-color: #22c55e !important;
   border-color: #052e16 !important;
-  box-shadow: 0 0 7px #22c55e, 0 0 12px rgba(34, 197, 94, 0.75), inset 0 1px 1px #bbf7d0 !important;
+  box-shadow: 0 0 8px #22c55e, 0 0 14px rgba(34, 197, 94, 0.85), inset 0 1px 1px #dcfce7 !important;
 }
 </style>
 </head>
@@ -834,7 +837,7 @@ input[type="range"].fader::-moz-range-thumb {
       </div>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub ml-0.5">by Ipnu</span>
+          Zaskia3D <span class="brand-sub ml-0.5">v6.4 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
@@ -1215,12 +1218,12 @@ input[type="range"].fader::-moz-range-thumb {
               <span class="text-[10.5px] t-mute" id="liveLookStatus">Siap Live</span>
             </div>
             <div class="grid grid-cols-3 gap-1.5">
-              <button class="pad-btn quick-look" data-look="mc"><span>🎤 MC / Sambutan</span><span class="text-[10px] t-mute font-normal">Putih Diam Depan</span></button>
-              <button class="pad-btn quick-look" data-look="foto"><span>📸 Foto / Cerah</span><span class="text-[10px] t-mute font-normal">Warm Terang</span></button>
-              <button class="pad-btn quick-look" data-look="slow"><span>🌙 Slow Galau</span><span class="text-[10px] t-mute font-normal">Biru Halus + Gobo</span></button>
-              <button class="pad-btn quick-look" data-look="mid"><span>✨ Asik / Mid</span><span class="text-[10px] t-mute font-normal">Kipas + Ballyhoo</span></button>
-              <button class="pad-btn quick-look" data-look="hype"><span>🔥 Hype / Drop</span><span class="text-[10px] t-mute font-normal">Fly-Out + Prisma</span></button>
-              <button class="pad-btn quick-look" data-look="park"><span>🅿 Safe Park</span><span class="text-[10px] t-mute font-normal">Dim 0 · Netral</span></button>
+              <button class="pad-btn quick-look" data-look="mc"><span class="led-dot" aria-hidden="true"></span><span>🎤 MC / Sambutan</span><span class="text-[10px] t-mute font-normal">Putih Diam Depan</span></button>
+              <button class="pad-btn quick-look" data-look="foto"><span class="led-dot" aria-hidden="true"></span><span>📸 Foto / Cerah</span><span class="text-[10px] t-mute font-normal">Warm Terang</span></button>
+              <button class="pad-btn quick-look" data-look="slow"><span class="led-dot" aria-hidden="true"></span><span>🌙 Slow Galau</span><span class="text-[10px] t-mute font-normal">Biru Halus + Gobo</span></button>
+              <button class="pad-btn quick-look" data-look="mid"><span class="led-dot" aria-hidden="true"></span><span>✨ Asik / Mid</span><span class="text-[10px] t-mute font-normal">Kipas + Ballyhoo</span></button>
+              <button class="pad-btn quick-look" data-look="hype"><span class="led-dot" aria-hidden="true"></span><span>🔥 Hype / Drop</span><span class="text-[10px] t-mute font-normal">Fly-Out + Prisma</span></button>
+              <button class="pad-btn quick-look" data-look="park"><span class="led-dot" aria-hidden="true"></span><span>🅿 Safe Park</span><span class="text-[10px] t-mute font-normal">Dim 0 · Netral</span></button>
             </div>
           </div>
 
@@ -1231,12 +1234,12 @@ input[type="range"].fader::-moz-range-thumb {
               <span class="text-[10px] t-mute" id="colorOverrideStatus"></span>
             </div>
             <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-              <button class="btn btn-xs contrast-pair" data-pair="par_blue">Par Biru → Putih/Kuning</button>
-              <button class="btn btn-xs contrast-pair" data-pair="par_red">Par Merah → Cyan/Putih</button>
-              <button class="btn btn-xs contrast-pair" data-pair="par_purple">Par Ungu → Warm/Putih</button>
-              <button class="btn btn-xs contrast-pair" data-pair="par_green">Par Hijau → Pink/Putih</button>
-              <button class="btn btn-xs contrast-pair" data-pair="pure_white">Full Putih Tajam</button>
-              <button class="btn btn-xs contrast-pair" data-pair="warm_gold">Warm + Kuning Gold</button>
+              <button class="btn btn-xs contrast-pair" data-pair="par_blue"><span class="led-dot" aria-hidden="true"></span>Par Biru → Putih/Kuning</button>
+              <button class="btn btn-xs contrast-pair" data-pair="par_red"><span class="led-dot" aria-hidden="true"></span>Par Merah → Cyan/Putih</button>
+              <button class="btn btn-xs contrast-pair" data-pair="par_purple"><span class="led-dot" aria-hidden="true"></span>Par Ungu → Warm/Putih</button>
+              <button class="btn btn-xs contrast-pair" data-pair="par_green"><span class="led-dot" aria-hidden="true"></span>Par Hijau → Pink/Putih</button>
+              <button class="btn btn-xs contrast-pair" data-pair="pure_white"><span class="led-dot" aria-hidden="true"></span>Full Putih Tajam</button>
+              <button class="btn btn-xs contrast-pair" data-pair="warm_gold"><span class="led-dot" aria-hidden="true"></span>Warm + Kuning Gold</button>
             </div>
           </div>
 
@@ -1251,10 +1254,10 @@ input[type="range"].fader::-moz-range-thumb {
               </div>
             </div>
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-              <button class="btn btn-xs beam-split" data-split="inout">Luar–Dalam (1,4|2,3)</button>
-              <button class="btn btn-xs beam-split" data-split="lr">Kiri–Kanan (1,2|3,4)</button>
-              <button class="btn btn-xs beam-split" data-split="oddeven">Ganjil–Genap (1,3|2,4)</button>
-              <button class="btn btn-xs beam-split" data-split="same">Semua Warna A</button>
+              <button class="btn btn-xs beam-split" data-split="inout"><span class="led-dot" aria-hidden="true"></span>Luar–Dalam (1,4|2,3)</button>
+              <button class="btn btn-xs beam-split" data-split="lr"><span class="led-dot" aria-hidden="true"></span>Kiri–Kanan (1,2|3,4)</button>
+              <button class="btn btn-xs beam-split" data-split="oddeven"><span class="led-dot" aria-hidden="true"></span>Ganjil–Genap (1,3|2,4)</button>
+              <button class="btn btn-xs beam-split" data-split="same"><span class="led-dot" aria-hidden="true"></span>Semua Warna A</button>
             </div>
           </div>
 
@@ -1602,10 +1605,10 @@ input[type="range"].fader::-moz-range-thumb {
               <div class="grid grid-cols-4 gap-1.5 pt-1.5 border-t t-line">
                 <button id="btnCueGo" class="btn btn-sm btn-acc font-bold col-span-2" title="Lanjut step / Cue berikutnya (Manual GO)">▶ GO</button>
                 <button id="btnCueBack" class="btn btn-sm" title="Kembali ke step / Cue sebelumnya">⏮ BACK</button>
-                <button id="btnCuePause" class="btn btn-sm" aria-pressed="false" title="Jeda / Lanjutkan Cue">⏸ Jeda</button>
+                <button id="btnCuePause" class="btn btn-sm btn-led" aria-pressed="false" title="Jeda / Lanjutkan Cue">⏸ Jeda</button>
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
-                <button id="btnPlayAll" class="btn btn-xs btn-cyan font-semibold">▶ Putar Bank</button>
+                <button id="btnPlayAll" class="btn btn-xs btn-cyan btn-led font-semibold">▶ Putar Bank</button>
                 <button id="btnCueStop" class="btn btn-xs btn-danger">■ Stop</button>
                 <button id="btnCueBulkTime" class="btn btn-xs no-pin cue-edit-ctrl" title="Ubah Fade &amp; Tahan semua tombol di Bank ini sekaligus">⏱ Fade Massal</button>
                 <label class="inline-flex items-center gap-1 text-xs ml-auto cursor-pointer select-none">
@@ -6966,6 +6969,7 @@ function buildContextFaders(fxType) {
           f[key] = val;
         }
       });
+      if (key === "strobe" || key === "dim") triggerBeamFxRefresh(null, 175);
       syncFadersAndRig();
       markDmxDirty();
       persist();
@@ -7021,7 +7025,7 @@ function buildContextFaders(fxType) {
       rfRow.className = "flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t t-line";
       const rfHint = document.createElement("span");
       rfHint.className = "text-[10.5px] t-mute";
-      rfHint.textContent = "Beam 255-Lock & Anti-Reset aktif · Segarkan manual:";
+      rfHint.textContent = "v6.4 · Beam 255-Lock & Anti-Reset aktif";
       const rfBtn = document.createElement("button");
       rfBtn.id = "btnBeamFxRefresh";
       rfBtn.className = "btn btn-xs btn-cyan";
@@ -7602,7 +7606,10 @@ function renderCueList() {
       prog.className = "cue-pad-prog";
       prog.style.width = isRun ? Math.round((cueRunner.progress || 0) * 100) + "%" : "0%";
 
-      card.append(titleDiv, subDiv, prog);
+      const led = document.createElement("span");
+      led.className = "led-dot";
+      led.setAttribute("aria-hidden", "true");
+      card.append(led, titleDiv, subDiv, prog);
       card.onclick = () => toggleCueButton(btn.id);
       host.appendChild(card);
     });
@@ -7834,7 +7841,7 @@ function extractPinInfoFromButton(btnEl) {
     };
   }
   if (btnEl.classList.contains("quick-look") && btnEl.dataset.look) {
-    const spans = btnEl.querySelectorAll("span");
+    const spans = btnEl.querySelectorAll("span:not(.led-dot)");
     return {
       pinKey: "look:" + btnEl.dataset.look,
       label: labelClean(spans[0] ? spans[0].textContent : btnEl.textContent),
@@ -8028,6 +8035,12 @@ function renderCustomBoard() {
       tile.dataset.pinKey = item.pinKey;
       tile.setAttribute("aria-pressed", String(active));
 
+      if (isToggle) {
+        const led = document.createElement("span");
+        led.className = "led-dot";
+        led.setAttribute("aria-hidden", "true");
+        tile.appendChild(led);
+      }
       const t1 = document.createElement("span");
       t1.className = "text-xs font-bold leading-tight truncate w-full";
       t1.textContent = displayLabel;
