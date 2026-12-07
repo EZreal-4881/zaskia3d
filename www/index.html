@@ -747,6 +747,75 @@ input[type="range"].fader::-moz-range-thumb {
   outline: 1.5px dashed var(--cyan);
   outline-offset: 1px;
 }
+
+/* Zaskia3D v6.2: LED Indicator Dot (Hitam = Mati, Hijau Menyala = Aktif) */
+.pad-btn.quick-look,
+.custom-tile.is-toggle-tile {
+  align-items: center;
+}
+.pad-btn.quick-look::before,
+.custom-tile.is-toggle-tile::before,
+.cue-pad-card::before {
+  content: "";
+  display: block;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: #09070d;
+  border: 1.5px solid rgba(255, 255, 255, 0.30);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.85);
+  margin-bottom: 2px;
+  flex: none;
+  transition: background-color 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+.cue-pad-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+[data-theme="light"] .pad-btn.quick-look::before,
+[data-theme="light"] .custom-tile.is-toggle-tile::before,
+[data-theme="light"] .cue-pad-card::before,
+[data-theme="light"] .contrast-pair::before,
+[data-theme="light"] .beam-split::before,
+[data-theme="light"] .btn-led::before {
+  background: #111116;
+  border-color: rgba(0, 0, 0, 0.38);
+}
+.pad-btn.quick-look.is-active::before,
+.pad-btn.quick-look[aria-pressed="true"]::before,
+.custom-tile.is-toggle-tile.is-active::before,
+.custom-tile.is-toggle-tile[aria-pressed="true"]::before,
+.cue-pad-card.is-running::before {
+  background: #22c55e !important;
+  border-color: #052e16 !important;
+  box-shadow: 0 0 8px #22c55e, 0 0 14px rgba(34, 197, 94, 0.78), inset 0 1px 1px #bbf7d0 !important;
+}
+.contrast-pair::before,
+.beam-split::before,
+.btn-led::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #09070d;
+  border: 1.5px solid rgba(255, 255, 255, 0.30);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.85);
+  flex: none;
+  transition: background-color 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+.contrast-pair.is-toggle-on::before,
+.contrast-pair[aria-pressed="true"]::before,
+.beam-split.is-toggle-cyan::before,
+.beam-split[aria-pressed="true"]::before,
+.btn-led[aria-pressed="true"]::before,
+.btn-led.btn-blackout-on::before {
+  background: #22c55e !important;
+  border-color: #052e16 !important;
+  box-shadow: 0 0 7px #22c55e, 0 0 12px rgba(34, 197, 94, 0.75), inset 0 1px 1px #bbf7d0 !important;
+}
 </style>
 </head>
 <body>
@@ -837,7 +906,7 @@ input[type="range"].fader::-moz-range-thumb {
       <div id="masterBarWrap" class="p-2 rounded-xl border t-panel space-y-1.5">
         <!-- Row 1: Blackout + Master Dimmer + Haze -->
         <div class="flex flex-wrap items-center gap-2">
-          <button id="btnBlackout" class="btn btn-xs font-bold tracking-wide" aria-pressed="false">BLACKOUT</button>
+          <button id="btnBlackout" class="btn btn-xs btn-led font-bold tracking-wide" aria-pressed="false">BLACKOUT</button>
 
           <div class="flex items-center gap-1.5 flex-1 min-w-[120px]">
             <label for="masterDim" class="text-[11px] font-medium t-mute shrink-0">Master</label>
@@ -857,11 +926,11 @@ input[type="range"].fader::-moz-range-thumb {
           <div class="flex items-center gap-1 flex-wrap">
             <button id="btnTapBpm" class="btn btn-xs" title="Ketuk berulang sesuai irama lagu">Tap</button>
             <input id="bpmInput" type="number" min="40" max="240" value="120" class="inp inp-sm w-12 text-center font-mono" style="min-height:27px;padding:2px 4px" aria-label="BPM Tempo">
-            <button id="btnBpmSync" class="btn btn-xs" aria-pressed="false" title="Sinkronkan pola &amp; chase ke BPM">Sync</button>
+            <button id="btnBpmSync" class="btn btn-xs btn-led" aria-pressed="false" title="Sinkronkan pola &amp; chase ke BPM">Sync</button>
             <button class="btn btn-xs spd-mul-btn" data-mul="0.5" aria-pressed="false" title="Kecepatan 0.5x (Pelan)">½×</button>
             <button class="btn btn-xs spd-mul-btn" data-mul="1" aria-pressed="true" title="Kecepatan Normal 1x">1×</button>
             <button class="btn btn-xs spd-mul-btn" data-mul="2" aria-pressed="false" title="Kecepatan 2x (Hype)">2×</button>
-            <button id="btnFreeze" class="btn btn-xs" aria-pressed="false" title="Tahan semua gerakan Beam di pose sekarang">❄ Freeze</button>
+            <button id="btnFreeze" class="btn btn-xs btn-led" aria-pressed="false" title="Tahan semua gerakan Beam di pose sekarang">❄ Freeze</button>
             <button id="btnSyncBeat1" class="btn btn-xs" title="Reset fase FX &amp; Chase ke ketukan ke-1">↻ Beat 1</button>
           </div>
 
@@ -890,7 +959,7 @@ input[type="range"].fader::-moz-range-thumb {
         <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t t-line">
           <span class="text-[10px] font-bold uppercase tracking-wider t-mute shrink-0">Flash:</span>
           <button class="btn btn-xs flash-btn flex-1" data-flash="blinder" title="Tekan-tahan: Semua lampu putih penuh (Dimmer 255 + Shutter Open)">⚡ Blinder</button>
-          <button class="btn btn-xs flash-btn flex-1" data-flash="strobe" title="Tekan-tahan: Strobe cepat penuh pada semua lampu (Dimmer 255 + Strobe Fast)">⚡ Strobe Full</button>
+          <button class="btn btn-xs flash-btn flex-1" data-flash="strobe" title="Tekan-tahan: Strobe cepat putih penuh (Dimmer 255 + Putih + Strobe Fast), otomatis balik warna &amp; gobo asli saat dilepas">⚡ Strobe Full</button>
           <button class="btn btn-xs flash-btn flex-1" data-flash="beamhit" title="Tekan-tahan: Hentakan Beam penuh tanpa kedip (Dimmer 255 + Shutter Open)">⚡ Beam Hit</button>
         </div>
 
@@ -984,7 +1053,7 @@ input[type="range"].fader::-moz-range-thumb {
                 </div>
                 <p id="aiDirSummary" class="text-[11px] t-mute truncate mt-0.5">100% Offline · Baca 6 fase lagu, bar 1–16, Markov &amp; belajar gaya operator.</p>
               </div>
-              <button id="btnAiDirToggle" class="btn btn-sm btn-acc font-bold" aria-pressed="false" data-pin-key="id:btnAiDirToggle" data-pin-label="🤖 AI Auto-Director">▶ Aktifkan AI</button>
+              <button id="btnAiDirToggle" class="btn btn-sm btn-acc btn-led font-bold" aria-pressed="false" data-pin-key="id:btnAiDirToggle" data-pin-label="🤖 AI Auto-Director">▶ Aktifkan AI</button>
             </div>
 
             <!-- Live Telemetry: Bar/Beat Grid, BPM, Flux, Current Choice -->
@@ -1017,7 +1086,7 @@ input[type="range"].fader::-moz-range-thumb {
             <div class="grid grid-cols-3 gap-1.5">
               <button id="btnAiLike" class="btn btn-xs" title="Beri +2 poin agar AI lebih sering memakai kombinasi ini di fase sekarang" data-pin-key="id:btnAiLike" data-pin-label="👍 AI Cocok">👍 Cocok (+2)</button>
               <button id="btnAiDislike" class="btn btn-xs btn-danger" title="Kurangi -2 poin &amp; langsung ganti pola/warna tanpa menunggu bar berikutnya" data-pin-key="id:btnAiDislike" data-pin-label="👎 AI Ganti">👎 Ganti (-2)</button>
-              <button id="btnAiBypassMc" class="btn btn-xs" aria-pressed="false" title="Matikan deteksi Mode MC sementara (berguna saat lagu akustik/suling)" data-pin-key="id:btnAiBypassMc" data-pin-label="🎤 Bypass MC">🎤 Bypass MC</button>
+              <button id="btnAiBypassMc" class="btn btn-xs btn-led" aria-pressed="false" title="Matikan deteksi Mode MC sementara (berguna saat lagu akustik/suling)" data-pin-key="id:btnAiBypassMc" data-pin-label="🎤 Bypass MC">🎤 Bypass MC</button>
             </div>
 
             <!-- Profil DNA Acara (4 Pilihan Siap Pakai) -->
@@ -1094,19 +1163,21 @@ input[type="range"].fader::-moz-range-thumb {
             </div>
 
             <!-- Pengaturan Gemini API (Hanya tampil jika mode Online Gemini dipilih, terkunci saat Live Lock) -->
-            <div id="aiGeminiCfgBox" class="hidden p-2 rounded-lg t-bg border t-line space-y-1.5 text-[11px] ai-lock-ctrl">
+            <div id="aiGeminiCfgBox" class="hidden p-2 rounded-lg t-bg border t-line space-y-1.5 text-[11px]">
               <div class="flex flex-wrap items-center gap-1.5">
-                <input id="aiGeminiKey" type="password" placeholder="Tempel Gemini API Key (dari Google AI Studio)" class="inp inp-sm flex-1 min-w-[150px] font-mono">
-                <select id="aiGeminiModel" class="inp inp-sm font-mono">
-                  <option value="gemini-2.5-flash" selected>gemini-2.5-flash</option>
-                  <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+                <input id="aiGeminiKey" type="password" placeholder="Tempel Gemini API Key (dari Google AI Studio)" class="inp inp-sm flex-1 min-w-[140px] font-mono">
+                <select id="aiGeminiModel" class="inp inp-sm font-mono max-w-[175px]">
+                  <option value="auto" selected>⚡ Otomatis (Aktif)</option>
+                  <option value="gemini-flash-latest">gemini-flash-latest</option>
+                  <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
                 </select>
+                <button type="button" id="btnAiCheckModels" class="btn btn-xs no-pin" title="Cek daftar model Gemini aktif untuk API Key ini">↻ Cek</button>
               </div>
-              <p class="text-[10.5px] t-mute">API Key disimpan lokal di HP saja (tidak ikut keluar saat ekspor proyek JSON). Gunakan data seluler saat Wi-Fi terhubung ke ESP32.</p>
+              <p id="aiGeminiModelInfo" class="text-[10.5px] t-mute">API Key disimpan lokal di HP saja. Mode Otomatis memilih model Flash aktif &amp; auto-fallback jika ada model lama 404.</p>
             </div>
 
             <!-- Pengaturan Lokal Termux LLM (Hanya tampil jika mode Termux dipilih) -->
-            <div id="aiTermuxCfgBox" class="hidden p-2 rounded-lg t-bg border t-line space-y-1.5 text-[11px] ai-lock-ctrl">
+            <div id="aiTermuxCfgBox" class="hidden p-2 rounded-lg t-bg border t-line space-y-1.5 text-[11px]">
               <div class="flex flex-wrap items-center gap-1.5">
                 <input id="aiTermuxUrl" type="text" value="http://127.0.0.1:8080/v1/chat/completions" placeholder="http://127.0.0.1:8080/v1/chat/completions" class="inp inp-sm flex-1 font-mono">
                 <input id="aiTermuxModel" type="text" value="local-model" placeholder="Nama model" class="inp inp-sm w-28 font-mono">
@@ -1206,10 +1277,10 @@ input[type="range"].fader::-moz-range-thumb {
               <button class="btn btn-xs btn-danger live-fx-pad" data-fx="stop">■ Stop FX</button>
             </div>
             <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t t-line">
-              <button id="btnLiveChaseQuick" class="btn btn-xs btn-cyan" aria-pressed="false">▶ Chase 4 Beam</button>
-              <button id="btnLivePrismQuick" class="btn btn-xs" aria-pressed="false">✦ Prisma ON/OFF</button>
+              <button id="btnLiveChaseQuick" class="btn btn-xs btn-cyan btn-led" aria-pressed="false">▶ Chase 4 Beam</button>
+              <button id="btnLivePrismQuick" class="btn btn-xs btn-led" aria-pressed="false">✦ Prisma ON/OFF</button>
               <button id="btnLiveGoboCycle" class="btn btn-xs">◎ Ganti Gobo</button>
-              <button id="btnLiveMirrorQuick" class="btn btn-xs" aria-pressed="false">⇄ Mirror FX</button>
+              <button id="btnLiveMirrorQuick" class="btn btn-xs btn-led" aria-pressed="false">⇄ Mirror FX</button>
             </div>
           </div>
 
@@ -1220,7 +1291,7 @@ input[type="range"].fader::-moz-range-thumb {
                 <h2 class="text-xs font-bold uppercase tracking-wider t-ink">Auto-Busk (Auto Variasi Mood)</h2>
                 <p class="text-[11px] t-mute">Otomatis gonta-ganti pola, warna, gobo &amp; prisma sesuai ketukan BPM.</p>
               </div>
-              <button id="btnAutoBusk" class="btn btn-xs btn-acc" aria-pressed="false">▶ Auto-Busk</button>
+              <button id="btnAutoBusk" class="btn btn-xs btn-acc btn-led" aria-pressed="false">▶ Auto-Busk</button>
             </div>
             <div class="grid grid-cols-2 gap-2">
               <label class="flex flex-col gap-1 text-[11px] t-mute">
@@ -1252,7 +1323,7 @@ input[type="range"].fader::-moz-range-thumb {
                 </div>
                 <p class="text-[11px] t-mute truncate" id="micBeatStatus">Isolasi bass 40–150Hz anti-suara MC + Auto-Gain.</p>
               </div>
-              <button id="btnMicBeat" class="btn btn-xs btn-cyan" aria-pressed="false">🎙 Aktifkan Mic</button>
+              <button id="btnMicBeat" class="btn btn-xs btn-cyan btn-led" aria-pressed="false">🎙 Aktifkan Mic</button>
             </div>
             <div class="mic-meter-track">
               <div id="micMeterFill" class="mic-meter-fill"></div>
@@ -1352,7 +1423,7 @@ input[type="range"].fader::-moz-range-thumb {
           <div id="quickAimBox" class="p-2.5 rounded-xl border t-panel-2 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="text-xs font-semibold t-mute">Bidik Cepat Beam (Y=<span id="aimQuickYLabel">1.6</span>m)</span>
-              <button id="btnMirrorPan" class="btn btn-xs" aria-pressed="false" title="Balik arah Pan sisi kanan secara simetris">⇄ Mirror Pan</button>
+              <button id="btnMirrorPan" class="btn btn-xs btn-led" aria-pressed="false" title="Balik arah Pan sisi kanan secara simetris">⇄ Mirror Pan</button>
             </div>
             <div class="grid grid-cols-4 gap-1.5">
               <button class="btn btn-sm aim-quick" data-aim="center">Tengah</button>
@@ -1399,14 +1470,14 @@ input[type="range"].fader::-moz-range-thumb {
         <div id="panel-fx" class="tab-panel hidden space-y-3.5">
           <div class="flex flex-wrap items-center gap-2">
             <select id="patType" class="inp flex-1 min-w-[160px]" aria-label="Jenis pola gerakan"></select>
-            <button id="btnPatToggle" class="btn btn-acc" aria-pressed="false">Jalankan Pola</button>
+            <button id="btnPatToggle" class="btn btn-acc btn-led" aria-pressed="false">Jalankan Pola</button>
           </div>
 
           <div class="flex flex-wrap items-center justify-between gap-2 p-2 rounded-xl border t-panel-2 text-xs">
             <span class="t-mute" id="patTargetInfo">Target: Beam terpilih saat dijalankan</span>
             <div class="flex items-center gap-1.5">
               <button id="btnPatDir" class="btn btn-xs" aria-pressed="false">Arah: Maju →</button>
-              <button id="btnPatMirror" class="btn btn-xs" aria-pressed="false" title="Simetri Kiri–Kanan (Mirror Wings)">⇄ Mirror/Wings</button>
+              <button id="btnPatMirror" class="btn btn-xs btn-led" aria-pressed="false" title="Simetri Kiri–Kanan (Mirror Wings)">⇄ Mirror/Wings</button>
               <button id="btnPatApplySel" class="btn btn-xs" title="Terapkan pola ke Beam terpilih">Ke Pilihan</button>
             </div>
           </div>
@@ -1456,7 +1527,7 @@ input[type="range"].fader::-moz-range-thumb {
                 <h3 class="text-xs font-bold uppercase tracking-wider t-ink">Dimmer FX &amp; Color Chase (Beam / Par / Strobe)</h3>
                 <p class="text-[11px] t-mute">Aktif di 4 Beam (otomatis cocokkan Color Wheel), Par LED, dan Strobe.</p>
               </div>
-              <button id="btnChaseToggle" class="btn btn-sm btn-acc" aria-pressed="false">Jalankan Chase</button>
+              <button id="btnChaseToggle" class="btn btn-sm btn-acc btn-led" aria-pressed="false">Jalankan Chase</button>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -2214,6 +2285,8 @@ function makeDefaultProfiles() {
       presetName: "Redsun Beam 271 (Sharpy 16CH)",
       footprint: 16,
       useColorWheel: true,
+      lockDim255: true,
+      antiResetNudge: true,
       shutter: { open: 255, slow: 235, fast: 10, invert: true, rawMode: false },
       offs: { col: 1, strobe: 2, dim: 3, gobo: 4, prism: 5, prot: 6, fx: 7, zoom: 8, focus: 9, pan: 10, panFine: 11, tilt: 12, tiltFine: 13, ptSpeed: 14, reset: 15, lamp: 16 },
       wheel: DEFAULT_BEAM_WHEEL.map((s) => Object.assign({}, s, { rgb: s.rgb.slice() }))
@@ -2548,7 +2621,7 @@ function makeDefaultFixture(i, overrides = {}) {
     panTrim: 0,
     tiltTrim: 0,
     beamAngle: TYPE_META[type].defaultAngle,
-    dim: 230,
+    dim: type === "beam" ? 255 : 230,
     pan: 127.5,
     tilt: 108,
     col: wheelDefaults[i % 4],
@@ -2657,7 +2730,7 @@ let state = {
   },
   aiGen: {
     engine: "offline",
-    geminiModel: "gemini-2.5-flash",
+    geminiModel: "auto",
     termuxUrl: "http://127.0.0.1:8080/v1/chat/completions",
     termuxModel: "local-model"
   },
@@ -3043,6 +3116,12 @@ function sanitizeProfiles(rawProf, legacyOffs) {
       if (t === "beam" && src.useColorWheel !== undefined) {
         def.beam.useColorWheel = !!src.useColorWheel;
       }
+      if (t === "beam" && src.lockDim255 !== undefined) {
+        def.beam.lockDim255 = !!src.lockDim255;
+      }
+      if (t === "beam" && src.antiResetNudge !== undefined) {
+        def.beam.antiResetNudge = !!src.antiResetNudge;
+      }
       if (src.shutter) {
         def[t].shutter = sanitizeShutter(src.shutter, def[t].shutter);
       }
@@ -3364,7 +3443,7 @@ function sanitizeProjectData(d) {
   const rawAg = (d.aiGen && typeof d.aiGen === "object") ? d.aiGen : {};
   const aiGen = {
     engine: ["offline", "gemini", "termux"].includes(rawAg.engine) ? rawAg.engine : "offline",
-    geminiModel: ["gemini-2.5-flash", "gemini-2.0-flash"].includes(rawAg.geminiModel) ? rawAg.geminiModel : "gemini-2.5-flash",
+    geminiModel: (typeof rawAg.geminiModel === "string" && /^[a-zA-Z0-9._-]{2,64}$/.test(rawAg.geminiModel.trim()) && rawAg.geminiModel.trim() !== "gemini-2.5-flash" && rawAg.geminiModel.trim() !== "gemini-2.0-flash") ? rawAg.geminiModel.trim() : "auto",
     termuxUrl: (typeof rawAg.termuxUrl === "string" && rawAg.termuxUrl.trim()) ? rawAg.termuxUrl.trim().slice(0, 140) : "http://127.0.0.1:8080/v1/chat/completions",
     termuxModel: (typeof rawAg.termuxModel === "string" && rawAg.termuxModel.trim()) ? rawAg.termuxModel.trim().slice(0, 60) : "local-model"
   };
@@ -4555,6 +4634,14 @@ function handleStageTap(e) {
 /* ============================================================================
    7. PER-TYPE DMX ENGINE (CALIBRATED SHUTTER + FULL 16CH + CONFLICT DETECTOR)
    ============================================================================ */
+function mapBeamDimmerDmx(rawDim) {
+  const v = clamp(Math.round(rawDim ?? 0), 0, 255);
+  if (state.profiles.beam && state.profiles.beam.lockDim255 !== false) {
+    return v >= 15 ? 255 : 0;
+  }
+  return v;
+}
+
 function getFixtureChannels(f, fxIdx, srcState, shutterOverrideMode = null) {
   const prof = state.profiles[f.type] || state.profiles.beam;
   const offs = prof.offs;
@@ -4572,7 +4659,7 @@ function getFixtureChannels(f, fxIdx, srcState, shutterOverrideMode = null) {
       tilt: pt.tiltCoarse,
       tiltFine: pt.tiltFine,
       col: Math.round(st.col ?? f.col),
-      dim: Math.round(st.dim ?? f.dim),
+      dim: mapBeamDimmerDmx(st.dim ?? f.dim),
       strobe: dmxShutter,
       gobo: Math.round(st.gobo ?? 0),
       prism: Math.round(st.prism ?? 0),
@@ -5006,7 +5093,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime) {
   if (cueRunner && cueRunner.curOutput && cueRunner.curOutput[i] && !liveOverride.look) {
     const cs = cueRunner.curOutput[i];
     const mk = (cueBtnObj && cueBtnObj.mask) ? cueBtnObj.mask : { pos: true, col: true, dim: true, gobo: true, fx: true };
-    if (mk.dim) { out.dim = cs.dim; out.strobe = cs.strobe ?? out.strobe; }
+    if (mk.dim) { out.dim = cs.dim; out.strobe = Math.max(cs.strobe || 0, f.strobe || 0); }
     if (mk.pos && f.type === "beam") { out.pan = cs.pan; out.tilt = cs.tilt; }
     if (mk.col) {
       if (f.type === "beam") out.col = cs.col;
@@ -5086,20 +5173,22 @@ function computeEffectiveFixtureOutput(i, f, fxTime) {
   const finalDim = isFlashingThis ? 255 : Math.round(clamp(out.dim * dimMul * masterFactor, 0, 255));
   const lim = applyPanTiltLimiter(f, out.pan, out.tilt);
 
+  const forceWhite = isBlinder || isStrobeFlash;
+
   return {
     dim: finalDim,
     pan: lim.pan,
     tilt: lim.tilt,
-    col: isBlinder ? wheelWhiteDmx : Math.round(out.col || 0),
-    r: (isBlinder || isStrobeFlash) ? 255 : Math.round(out.r ?? 255),
-    g: (isBlinder || isStrobeFlash) ? 255 : Math.round(out.g ?? 255),
-    b: (isBlinder || isStrobeFlash) ? 255 : Math.round(out.b ?? 255),
-    w: (isBlinder || isStrobeFlash) ? ((f.type === "par" || f.type === "strobe") ? 255 : 0) : Math.round(out.w ?? 0),
+    col: forceWhite ? wheelWhiteDmx : Math.round(out.col || 0),
+    r: forceWhite ? 255 : Math.round(out.r ?? 255),
+    g: forceWhite ? 255 : Math.round(out.g ?? 255),
+    b: forceWhite ? 255 : Math.round(out.b ?? 255),
+    w: forceWhite ? ((f.type === "par" || f.type === "strobe") ? 255 : 0) : Math.round(out.w ?? 0),
     strobe: Math.round(out.strobe || 0),
-    gobo: isBlinder ? 0 : Math.round(out.gobo || 0),
-    prism: isBlinder ? 0 : Math.round(out.prism || 0),
-    prot: isBlinder ? 0 : Math.round(out.prot || 0),
-    fx: isBlinder ? 0 : Math.round(out.fx || 0),
+    gobo: forceWhite ? 0 : Math.round(out.gobo || 0),
+    prism: forceWhite ? 0 : Math.round(out.prism || 0),
+    prot: forceWhite ? 0 : Math.round(out.prot || 0),
+    fx: forceWhite ? 0 : Math.round(out.fx || 0),
     zoom: Math.round(out.zoom || 0),
     focus: Math.round(out.focus ?? 128),
     ptSpeed: Math.round(out.ptSpeed || 0),
@@ -6914,11 +7003,11 @@ function buildContextFaders(fxType) {
         b.dataset.pinLabel = `${title}: ${txt}`;
         b.onclick = () => {
           pushUndo();
-          stopPlayback(false);
           sel.forEach((i) => {
             if ((key === "prism" || key === "gobo") && state.fx[i].type !== "beam") return;
             state.fx[i][key] = val;
           });
+          if (key === "strobe") triggerBeamFxRefresh(null, 140);
           syncFadersAndRig();
           markDmxDirty();
           persist();
@@ -6927,6 +7016,25 @@ function buildContextFaders(fxType) {
       });
       qfx.appendChild(wrap);
     });
+    if (fxType === "beam") {
+      const rfRow = document.createElement("div");
+      rfRow.className = "flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t t-line";
+      const rfHint = document.createElement("span");
+      rfHint.className = "text-[10.5px] t-mute";
+      rfHint.textContent = "Beam 255-Lock & Anti-Reset aktif · Segarkan manual:";
+      const rfBtn = document.createElement("button");
+      rfBtn.id = "btnBeamFxRefresh";
+      rfBtn.className = "btn btn-xs btn-cyan";
+      rfBtn.dataset.pinKey = "id:btnBeamFxRefresh";
+      rfBtn.dataset.pinLabel = "↻ Refresh FX Beam";
+      rfBtn.textContent = "↻ Refresh FX";
+      rfBtn.onclick = () => {
+        triggerBeamFxRefresh(null, 0);
+        showToast("↻ Sinyal Refresh Color/Gobo/Prisma dikirim ke Beam!", "ok");
+      };
+      rfRow.append(rfHint, rfBtn);
+      qfx.appendChild(rfRow);
+    }
   }
 
   if ($("#quickAimBox")) $("#quickAimBox").classList.toggle("hidden", fxType !== "beam");
@@ -6975,6 +7083,24 @@ function renderProfileEditor() {
     cwChk.onchange = (e) => { prof.useColorWheel = e.target.checked; syncFadersAndRig(); persist(); };
     cwLbl.append(cwChk, document.createTextNode("Color Wheel Bertahap"));
     topRow.appendChild(cwLbl);
+
+    const arLbl = document.createElement("label");
+    arLbl.className = "inline-flex items-center gap-1.5 text-xs cursor-pointer select-none";
+    arLbl.title = "Otomatis kirim denyut mikro ±2 DMX pada Color/Gobo/Prisma setelah Dimmer <255 atau Strobe berubah agar Beam 271 tidak reset ke putih/polos";
+    const arChk = document.createElement("input");
+    arChk.type = "checkbox"; arChk.checked = prof.antiResetNudge !== false; arChk.className = "accent-amber-400";
+    arChk.onchange = (e) => { prof.antiResetNudge = e.target.checked; persist(); };
+    arLbl.append(arChk, document.createTextNode("Anti-Reset Beam (Auto-Nudge)"));
+    topRow.appendChild(arLbl);
+
+    const ldLbl = document.createElement("label");
+    ldLbl.className = "inline-flex items-center gap-1.5 text-xs cursor-pointer select-none";
+    ldLbl.title = "Khusus Beam yang wajib Dimmer 255 agar Color/Gobo/Prisma aktif: nyala otomatis kunci ke 255, gelap/Blackout/Safe Park tetap 0";
+    const ldChk = document.createElement("input");
+    ldChk.type = "checkbox"; ldChk.checked = prof.lockDim255 !== false; ldChk.className = "accent-amber-400";
+    ldChk.onchange = (e) => { prof.lockDim255 = e.target.checked; renderDMX(true); persist(); };
+    ldLbl.append(ldChk, document.createTextNode("Kunci Dimmer 255 (On/Off)"));
+    topRow.appendChild(ldLbl);
   }
   host.appendChild(topRow);
 
@@ -7808,6 +7934,21 @@ function executeCustomPin(pinKey) {
   }
 }
 
+function isCustomPinToggleable(pinKey) {
+  if (!pinKey) return false;
+  const idxColon = pinKey.indexOf(":");
+  const kind = idxColon >= 0 ? pinKey.slice(0, idxColon) : "";
+  const arg = idxColon >= 0 ? pinKey.slice(idxColon + 1) : "";
+  if (["aidna", "look", "pair", "split", "cuebtn"].includes(kind)) return true;
+  if (kind === "fxpad" && arg !== "stop") return true;
+  if (kind === "id") {
+    return ["btnLiveChaseQuick", "btnChaseToggle", "btnLiveMirrorQuick", "btnPatMirror", "btnLivePrismQuick",
+      "btnAutoBusk", "btnMicBeat", "btnAiDirToggle", "btnAiBypassMc", "btnPatToggle", "btnPlayAll",
+      "btnCuePause", "btnMirrorPan", "btnBlackout", "btnFreeze", "btnBpmSync"].includes(arg);
+  }
+  return false;
+}
+
 function isCustomPinActive(pinKey) {
   if (!pinKey) return false;
   const idxColon = pinKey.indexOf(":");
@@ -7882,7 +8023,8 @@ function renderCustomBoard() {
     if (!isEdit) {
       const tile = document.createElement("button");
       tile.type = "button";
-      tile.className = `custom-tile${tintCls}${item.span2 ? " col-span-2" : ""}${active ? " is-active" : ""}`;
+      const isToggle = isCustomPinToggleable(item.pinKey);
+      tile.className = `custom-tile${isToggle ? " is-toggle-tile" : ""}${tintCls}${item.span2 ? " col-span-2" : ""}${active ? " is-active" : ""}`;
       tile.dataset.pinKey = item.pinKey;
       tile.setAttribute("aria-pressed", String(active));
 
@@ -9119,29 +9261,155 @@ function extractJsonArrayFromLlmText(txt) {
   return Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.cues) ? parsed.cues : [parsed]);
 }
 
-async function generateCueSpecsGemini(promptText) {
-  let apiKey = "";
-  try { apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || "").trim(); } catch (e) {}
-  if (!apiKey) throw new Error("API Key Gemini belum diisi. Masukkan API Key atau pakai mode Offline Instan.");
-  const model = state.aiGen.geminiModel || "gemini-2.5-flash";
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+let geminiDiscoveredModels = [];
+let geminiLastWorkingModel = "";
+
+function scoreGeminiModelName(id) {
+  const s = String(id || "").toLowerCase();
+  let sc = 0;
+  if (s === "gemini-flash-latest") sc += 500;
+  const mVer = s.match(/gemini-(\d+(?:\.\d+)?)/);
+  if (mVer) sc += parseFloat(mVer[1]) * 120;
+  if (s.includes("flash")) sc += 80;
+  if (s.includes("flash-lite") || s.includes("lite")) sc += 25;
+  if (s.includes("pro")) sc += 15;
+  if (s.includes("preview") || s.includes("exp")) sc -= 8;
+  if (s.includes("-001") || s.includes("-002") || /\-\d{3}$/.test(s)) sc -= 12;
+  return sc;
+}
+
+function populateGeminiModelSelect(modelsList) {
+  const sel = $("#aiGeminiModel");
+  if (!sel) return;
+  const want = state.aiGen.geminiModel || "auto";
+  sel.innerHTML = "";
+  sel.add(new Option("⚡ Otomatis (Aktif)", "auto"));
+  const merged = Array.from(new Set([
+    ...modelsList,
+    "gemini-flash-latest",
+    "gemini-flash-lite-latest",
+    "gemini-2.5-flash-lite"
+  ].filter(Boolean)));
+  merged.forEach((id) => sel.add(new Option(id, id)));
+  if (want !== "auto" && !merged.includes(want)) sel.add(new Option(want, want));
+  sel.value = want;
+}
+
+async function fetchAvailableGeminiModels(apiKey, showMsg = false) {
+  if (!apiKey) {
+    if (showMsg) showToast("Tempel API Key Gemini dulu.", "warn");
+    return [];
+  }
+  const infoEl = $("#aiGeminiModelInfo");
+  if (showMsg && infoEl) infoEl.textContent = "Mengecek model aktif dari Google AI Studio...";
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => "");
+      throw new Error(`HTTP ${res.status} ${errTxt.slice(0, 90)}`);
+    }
+    const data = await res.json();
+    const badRe = /(embedding|imagen|veo|tts|audio|robotics|computer-use|deep-research|aqa|gemma|learnlm|image)/i;
+    const list = (Array.isArray(data.models) ? data.models : [])
+      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
+      .map((m) => String(m.name || "").replace(/^models\//, ""))
+      .filter((id) => /^gemini-/i.test(id) && !badRe.test(id));
+    list.sort((a, b) => scoreGeminiModelName(b) - scoreGeminiModelName(a));
+    geminiDiscoveredModels = Array.from(new Set(list));
+    populateGeminiModelSelect(geminiDiscoveredModels);
+    if (infoEl) {
+      infoEl.textContent = geminiDiscoveredModels.length
+        ? `✓ Ditemukan ${geminiDiscoveredModels.length} model aktif (teratas: ${geminiDiscoveredModels[0]}).`
+        : "Tidak ada model generateContent ditemukan pada API Key ini.";
+    }
+    if (showMsg) showToast(`✓ ${geminiDiscoveredModels.length} model Gemini aktif dimuat.`, "ok");
+    return geminiDiscoveredModels;
+  } catch (err) {
+    if (infoEl) infoEl.textContent = "Gagal cek daftar model: " + (err.message || err);
+    if (showMsg) showToast("Gagal cek model: " + (err.message || err), "bad");
+    return [];
+  }
+}
+
+async function callSingleGeminiModel(apiKey, modelId, promptText, useJsonMime = true) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const genCfg = { temperature: 0.4 };
+  if (useJsonMime) genCfg.responseMimeType = "application/json";
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: buildLlmCueSystemPrompt() }] },
       contents: [{ role: "user", parts: [{ text: promptText }] }],
-      generationConfig: { temperature: 0.4, responseMimeType: "application/json" }
+      generationConfig: genCfg
     })
   });
   if (!res.ok) {
     const errTxt = await res.text().catch(() => "");
-    throw new Error(`Gemini API HTTP ${res.status}. ${errTxt.slice(0, 120)}`);
+    const e = new Error(`Gemini API HTTP ${res.status} (${modelId}). ${errTxt.slice(0, 140)}`);
+    e.httpStatus = res.status;
+    e.rawBody = errTxt;
+    throw e;
   }
   const data = await res.json();
   const txt = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
-  if (!txt) throw new Error("Respons Gemini kosong.");
+  if (!txt) throw new Error(`Respons Gemini kosong (${modelId}).`);
   return extractJsonArrayFromLlmText(txt);
+}
+
+async function generateCueSpecsGemini(promptText) {
+  let apiKey = ($("#aiGeminiKey") && $("#aiGeminiKey").value || "").trim();
+  if (!apiKey) {
+    try { apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || "").trim(); } catch (e) {}
+  }
+  if (!apiKey) throw new Error("API Key Gemini belum diisi. Masukkan API Key atau pakai mode Offline Instan.");
+  try { localStorage.setItem(GEMINI_KEY_STORAGE, apiKey); } catch (e) {}
+
+  const chosen = (state.aiGen.geminiModel || "auto").trim();
+  if (!geminiDiscoveredModels.length) {
+    await fetchAvailableGeminiModels(apiKey, false);
+  }
+
+  const fallbackPool = [
+    chosen !== "auto" ? chosen : "",
+    geminiLastWorkingModel,
+    ...geminiDiscoveredModels,
+    "gemini-flash-latest",
+    "gemini-flash-lite-latest",
+    "gemini-2.5-flash-lite"
+  ].filter(Boolean);
+  const candidates = Array.from(new Set(fallbackPool)).slice(0, 8);
+
+  let lastErr = null;
+  for (let i = 0; i < candidates.length; i++) {
+    const modelId = candidates[i];
+    if ($("#aiGenStatus")) $("#aiGenStatus").textContent = `Menghubungi ${modelId}...`;
+    try {
+      const specs = await callSingleGeminiModel(apiKey, modelId, promptText, true);
+      geminiLastWorkingModel = modelId;
+      if ($("#aiGeminiModelInfo")) $("#aiGeminiModelInfo").textContent = `✓ Berhasil terhubung memakai model aktif: ${modelId}`;
+      return specs;
+    } catch (err) {
+      lastErr = err;
+      const st = err && err.httpStatus;
+      const body = String((err && err.rawBody) || "").toLowerCase();
+      // Jika 400 karena responseMimeType tidak didukung model tertentu, coba ulang tanpa responseMimeType
+      if (st === 400 && body.includes("responsemimetype")) {
+        try {
+          const specs2 = await callSingleGeminiModel(apiKey, modelId, promptText, false);
+          geminiLastWorkingModel = modelId;
+          if ($("#aiGeminiModelInfo")) $("#aiGeminiModelInfo").textContent = `✓ Berhasil terhubung memakai model aktif: ${modelId}`;
+          return specs2;
+        } catch (err2) { lastErr = err2; }
+      }
+      // Jika 401/403 (API key salah/ditolak), langsung hentikan
+      if (st === 401 || st === 403) throw err;
+      // Jika 404 (model tidak tersedia/deprecated) atau 429 dengan limit: 0 pada model tertentu, lanjut ke kandidat berikutnya!
+      const canFallback = st === 404 || (st === 429 && (body.includes("limit: 0") || body.includes("free_tier"))) || body.includes("no longer available") || body.includes("not found");
+      if (!canFallback) throw err;
+    }
+  }
+  throw lastErr || new Error("Semua model Gemini gagal dihubungi.");
 }
 
 async function generateCueSpecsTermux(promptText) {
@@ -9171,7 +9439,8 @@ function syncAiGenUI() {
   if ($("#aiGenEngine")) $("#aiGenEngine").value = ag.engine;
   if ($("#aiGeminiCfgBox")) $("#aiGeminiCfgBox").classList.toggle("hidden", ag.engine !== "gemini" || liveLocked);
   if ($("#aiTermuxCfgBox")) $("#aiTermuxCfgBox").classList.toggle("hidden", ag.engine !== "termux" || liveLocked);
-  if ($("#aiGeminiModel")) $("#aiGeminiModel").value = ag.geminiModel || "gemini-2.5-flash";
+  populateGeminiModelSelect(geminiDiscoveredModels);
+  if ($("#aiGeminiModel")) $("#aiGeminiModel").value = ag.geminiModel || "auto";
   if ($("#aiTermuxUrl")) $("#aiTermuxUrl").value = ag.termuxUrl || "http://127.0.0.1:8080/v1/chat/completions";
   if ($("#aiTermuxModel")) $("#aiTermuxModel").value = ag.termuxModel || "local-model";
 
@@ -9647,6 +9916,23 @@ function renderRigPlot2D() {
 /* ============================================================================
    15. SINGLE-GATE LIVE DMX 512 BUFFER + BACKGROUND ART-NET FOREGROUND SERVICE
    ============================================================================ */
+const beamNudgeState = [];
+function triggerBeamFxRefresh(indices = null, delayMs = 0) {
+  const nowMs = activeNowMs || performance.now();
+  const list = Array.isArray(indices) ? indices : state.fx.map((f, i) => f.type === "beam" ? i : -1).filter((i) => i >= 0);
+  list.forEach((idx) => {
+    const ns = beamNudgeState[idx] || (beamNudgeState[idx] = { lastDim: -1, anchorDim: -1, lastShutter: -1, pendingAtMs: 0, maxWaitMs: 0, activeUntilMs: 0, cooldownUntilMs: 0 });
+    ns.cooldownUntilMs = 0;
+    if (delayMs > 0) {
+      ns.pendingAtMs = nowMs + delayMs;
+      ns.maxWaitMs = nowMs + delayMs + 250;
+    } else {
+      ns.pendingAtMs = 0;
+      ns.activeUntilMs = nowMs + 95;
+    }
+  });
+}
+
 const dmxUniverse = new Uint8Array(512);
 const artNetPacket = new Uint8Array(530);
 let artNetSeq = 1;
@@ -9717,12 +10003,57 @@ function computeLiveDmxUniverse(tmSec) {
     return activeChCount;
   }
 
-  // GATE B: LIVE SHOW ENGINE (Unified 6-Layer Non-Destructive Stack)
+  // GATE B: LIVE SHOW ENGINE (Unified 6-Layer Non-Destructive Stack + Anti-Reset Beam Auto-Nudge)
   const fxTime = getFxTimeSec(tmSec);
+  const useAntiReset = !!(state.profiles.beam && state.profiles.beam.antiResetNudge !== false);
+  const nowMs = activeNowMs || performance.now();
+
   for (let i = 0; i < state.fx.length; i++) {
     const f = state.fx[i];
     const eff = computeEffectiveFixtureOutput(i, f, fxTime);
-    const rows = getFixtureChannels(f, i, eff, eff.shutterOverride);
+    let sendEff = eff;
+
+    if (f.type === "beam" && useAntiReset) {
+      const actualDim = mapBeamDimmerDmx(eff.dim);
+      let ns = beamNudgeState[i];
+      if (!ns) {
+        ns = { lastDim: actualDim, anchorDim: actualDim, lastShutter: -1, pendingAtMs: 0, maxWaitMs: 0, activeUntilMs: 0, cooldownUntilMs: 0 };
+        beamNudgeState[i] = ns;
+      }
+      const curShutter = mapShutterDmx("beam", eff.strobe ?? 0, eff.shutterOverride);
+      if (ns.lastShutter === -1) ns.lastShutter = curShutter;
+
+      const dimTurnedOnOr255 = (ns.lastDim < 255 && actualDim === 255) || (ns.lastDim >= 255 && actualDim < 255 && actualDim > 0);
+      const dimShiftedWhileSub255 = actualDim > 0 && actualDim < 255 && Math.abs(actualDim - ns.anchorDim) >= 5;
+      const shutterChanged = curShutter !== ns.lastShutter;
+
+      if (!(eff.isBlinder || eff.isStrobeFlash) && (dimTurnedOnOr255 || dimShiftedWhileSub255 || shutterChanged) && nowMs >= ns.cooldownUntilMs) {
+        if (ns.pendingAtMs === 0) ns.maxWaitMs = nowMs + 440;
+        ns.pendingAtMs = Math.min(ns.maxWaitMs, nowMs + 175);
+        ns.anchorDim = actualDim;
+      }
+      ns.lastDim = actualDim;
+      ns.lastShutter = curShutter;
+
+      if (ns.pendingAtMs > 0 && nowMs >= ns.pendingAtMs) {
+        ns.pendingAtMs = 0;
+        ns.maxWaitMs = 0;
+        ns.activeUntilMs = nowMs + 115; // ~4 frame Art-Net 35Hz
+        ns.cooldownUntilMs = nowMs + 480;
+      }
+
+      if (nowMs < ns.activeUntilMs && actualDim > 0) {
+        const hasOpticalFx = (eff.col > 0) || (eff.gobo > 0) || (eff.prism > 0);
+        if (hasOpticalFx) {
+          sendEff = Object.assign({}, eff);
+          if (eff.col > 0)   sendEff.col   = eff.col <= 252 ? (eff.col + 3) : (eff.col - 3);
+          if (eff.gobo > 0)  sendEff.gobo  = eff.gobo <= 251 ? (eff.gobo + 4) : (eff.gobo - 4);
+          if (eff.prism > 0) sendEff.prism = eff.prism <= 251 ? (eff.prism + 4) : (eff.prism - 4);
+        }
+      }
+    }
+
+    const rows = getFixtureChannels(f, i, sendEff, sendEff.shutterOverride);
     for (let rIdx = 0; rIdx < rows.length; rIdx++) {
       const r = rows[rIdx];
       if (r.ch >= 1 && r.ch <= state.maxCh && r.ch <= 512) {
@@ -10197,6 +10528,10 @@ function bindEvents() {
     });
     const release = () => {
       setOn(false);
+      if (key === "strobe" || key === "blinder") {
+        const remHold = Math.max(0, (flashHoldUntilMs[key] || 0) - (activeNowMs || performance.now()));
+        triggerBeamFxRefresh(null, Math.ceil(remHold) + 150);
+      }
       setTimeout(syncFlashBadge, 150);
     };
     btn.addEventListener("pointerup", release);
@@ -10327,10 +10662,22 @@ function bindEvents() {
 
   // AI Cue Generator Events
   $("#aiGenEngine").onchange = (e) => { state.aiGen.engine = e.target.value; persist(); syncAiGenUI(); };
+  $("#aiGeminiKey").oninput = (e) => {
+    if (liveLocked) return;
+    try { localStorage.setItem(GEMINI_KEY_STORAGE, e.target.value.trim()); } catch (err) {}
+  };
   $("#aiGeminiKey").onchange = (e) => {
     if (guardLiveLocked("Ubah API Key")) return;
-    try { localStorage.setItem(GEMINI_KEY_STORAGE, e.target.value.trim()); } catch (err) {}
+    const k = e.target.value.trim();
+    try { localStorage.setItem(GEMINI_KEY_STORAGE, k); } catch (err) {}
+    geminiDiscoveredModels = [];
+    geminiLastWorkingModel = "";
     showToast("API Key Gemini disimpan lokal di HP.", "ok");
+    if (k.length > 20) fetchAvailableGeminiModels(k, false);
+  };
+  $("#btnAiCheckModels").onclick = () => {
+    const k = ($("#aiGeminiKey") && $("#aiGeminiKey").value || "").trim();
+    fetchAvailableGeminiModels(k, true);
   };
   $("#aiGeminiModel").onchange = (e) => { state.aiGen.geminiModel = e.target.value; persist(); };
   $("#aiTermuxUrl").onchange = (e) => { state.aiGen.termuxUrl = e.target.value.trim() || "http://127.0.0.1:8080/v1/chat/completions"; persist(); };
