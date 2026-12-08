@@ -819,6 +819,206 @@ input[type="range"].fader::-moz-range-thumb {
   border-color: #052e16 !important;
   box-shadow: 0 0 8px #22c55e, 0 0 14px rgba(34, 197, 94, 0.85), inset 0 1px 1px #dcfce7 !important;
 }
+
+/* Zaskia3D v6.5: Anti-Salin Teks (Blokir popup copy-paste tekan lama di UI, izinkan di input ketik) */
+body, .app-shell, .app-shell * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+textarea,
+[contenteditable="true"] {
+  -webkit-user-select: text !important;
+  user-select: text !important;
+  -webkit-touch-callout: default !important;
+}
+
+/* Zaskia3D v6.5: Grid 4 Kolom Fleksibel & 6 Ukuran Tombol Custom */
+.custom-board-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: 54px;
+  grid-auto-flow: dense;
+  gap: 8px;
+}
+.custom-board-grid.is-edit-mode {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.custom-tile {
+  height: 100%;
+  min-height: 0;
+  padding: 6px 8px;
+}
+.custom-tile.sz-1x1 { grid-column: span 1; grid-row: span 1; }
+.custom-tile.sz-2x1 { grid-column: span 2; grid-row: span 1; }
+.custom-tile.sz-2x2 { grid-column: span 2; grid-row: span 2; }
+.custom-tile.sz-1x2 { grid-column: span 1; grid-row: span 2; }
+.custom-tile.sz-4x1 { grid-column: span 4; grid-row: span 1; }
+.custom-tile.sz-4x2 { grid-column: span 4; grid-row: span 2; }
+
+/* Fix Warna Tombol Custom (8 Pilihan Warna, 100% kompatibel WebView Android) */
+.custom-tile.tint-amber,   .custom-edit-card.tint-amber   { border-color: #f59e0b; background-color: rgba(245, 158, 11, 0.22); }
+.custom-tile.tint-cyan,    .custom-edit-card.tint-cyan    { border-color: #38bdf8; background-color: rgba(56, 189, 248, 0.22); }
+.custom-tile.tint-emerald, .custom-edit-card.tint-emerald { border-color: #10b981; background-color: rgba(16, 185, 129, 0.22); }
+.custom-tile.tint-rose,    .custom-edit-card.tint-rose    { border-color: #f43f5e; background-color: rgba(244, 63, 94, 0.22); }
+.custom-tile.tint-violet,  .custom-edit-card.tint-violet  { border-color: #a855f7; background-color: rgba(168, 85, 247, 0.22); }
+.custom-tile.tint-blue,    .custom-edit-card.tint-blue    { border-color: #3b82f6; background-color: rgba(59, 130, 246, 0.24); }
+.custom-tile.tint-pink,    .custom-edit-card.tint-pink    { border-color: #ec4899; background-color: rgba(236, 72, 153, 0.22); }
+
+.custom-color-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  cursor: pointer;
+  flex: none;
+  transition: transform 0.1s ease, box-shadow 0.15s ease;
+}
+.custom-color-dot:active { transform: scale(0.92); }
+.custom-color-dot.is-picked {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px var(--acc);
+  transform: scale(1.1);
+}
+
+/* Zaskia3D v6.5: Kartu Buka-Tutup (Accordion ↓ / ↑) di Semua Tab */
+.zcard {
+  position: relative;
+}
+.zcard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  padding-bottom: 6px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.zcard.is-collapsed .zcard-head {
+  padding-bottom: 0;
+  margin-bottom: 0;
+  border-bottom-color: transparent;
+}
+.zcard.is-collapsed .zcard-body {
+  display: none !important;
+}
+.zcard-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zcard-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--acc);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  flex: none;
+}
+.zcard-batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.pick-mode-active .zcard-toggle,
+.pick-mode-active .zcard-batch-btn {
+  outline: none !important;
+}
+
+/* Zaskia3D v6.5: Tab Indikator & Reset Universal 5 Detik */
+.ind-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--mute);
+}
+.ind-status-pill.is-ok   { color: #34d399; border-color: rgba(52, 211, 153, 0.5); background: rgba(52, 211, 153, 0.12); }
+.ind-status-pill.is-warn { color: #fbbf24; border-color: rgba(251, 191, 36, 0.5); background: rgba(251, 191, 36, 0.12); }
+.ind-status-pill.is-bad  { color: #f87171; border-color: rgba(248, 113, 113, 0.5); background: rgba(248, 113, 113, 0.12); }
+.ind-bar-track {
+  width: 100%;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.ind-bar-fill {
+  height: 100%;
+  width: 0%;
+  transition: width 0.05s linear;
+}
+.ind-layer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  font-size: 11.5px;
+}
+.ind-layer-row.is-on {
+  border-color: rgba(34, 197, 94, 0.55);
+  background: rgba(34, 197, 94, 0.08);
+}
+.ind-layer-row.is-on .led-dot {
+  background-color: #22c55e !important;
+  border-color: #052e16 !important;
+  box-shadow: 0 0 8px #22c55e, 0 0 14px rgba(34, 197, 94, 0.85) !important;
+}
+.ind-beam-card {
+  padding: 7px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  font-size: 11px;
+}
+.ind-log-list {
+  max-height: 140px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 10.5px;
+}
+.btn-reset-factory {
+  background: rgba(220, 38, 38, 0.16);
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.65);
+  font-weight: 700;
+}
+.btn-reset-factory .hold-fill {
+  background: rgba(239, 68, 68, 0.62);
+}
 </style>
 </head>
 <body>
@@ -837,7 +1037,7 @@ input[type="range"].fader::-moz-range-thumb {
       </div>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub ml-0.5">v6.4 · by Ipnu</span>
+          Zaskia3D <span class="brand-sub ml-0.5">v6.5 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
@@ -996,6 +1196,7 @@ input[type="range"].fader::-moz-range-thumb {
         <button class="tab-btn" role="tab" data-tab="custom" aria-selected="false">⭐ Custom</button>
         <button class="tab-btn" role="tab" data-tab="ai" aria-selected="false">🤖 AI</button>
         <button class="tab-btn" role="tab" data-tab="live" aria-selected="true">🎛 Live</button>
+        <button class="tab-btn" role="tab" data-tab="indikator" aria-selected="false">📊 Indikator</button>
         <button class="tab-btn" role="tab" data-tab="ctrl" aria-selected="false">Fader</button>
         <button class="tab-btn" role="tab" data-tab="fx" aria-selected="false">FX &amp; Chase</button>
         <button class="tab-btn" role="tab" data-tab="cue" aria-selected="false">Cue <span id="cueCountBadge" class="ml-0.5 text-[10px] opacity-80">(0)</span></button>
@@ -1036,7 +1237,7 @@ input[type="range"].fader::-moz-range-thumb {
             <p class="text-[11px] t-mute">Tekan <strong>🎯 + Pilih Tombol</strong> lalu buka tab <strong>Live</strong>, <strong>Fader</strong>, <strong>FX &amp; Chase</strong>, atau <strong>Cue</strong> dan ketuk tombol mana saja (seperti MC, Slow Galau, Safe Park, atau Tombol Cue buatanmu) untuk ditaruh di sini.</p>
           </div>
 
-          <div id="customBoardGrid" class="grid grid-cols-2 gap-2"></div>
+          <div id="customBoardGrid" class="custom-board-grid"></div>
         </div>
 
 
@@ -1046,7 +1247,7 @@ input[type="range"].fader::-moz-range-thumb {
         <div id="panel-ai" class="tab-panel hidden space-y-4">
 
           <!-- BAGIAN 1: AI AUTO-DIRECTOR (100% OFFLINE REAL-TIME AUDIO) -->
-          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5">
+          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="ai_director" data-card-title="🤖 AI Auto-Director (Offline Audio)">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="min-w-0">
                 <div class="flex items-center gap-1.5 flex-wrap">
@@ -1141,7 +1342,7 @@ input[type="range"].fader::-moz-range-thumb {
           </div>
 
           <!-- BAGIAN 2: AI CUE GENERATOR (KETIK PERINTAH -> OTOMATIS JADI TOMBOL CUE) -->
-          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5">
+          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="ai_cuegen" data-card-title="✨ AI Pembuat Tombol Cue (Teks → Cue)">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 class="text-xs font-bold uppercase tracking-wider t-ink">✨ AI Pembuat Tombol Cue (Teks → Cue)</h2>
@@ -1212,7 +1413,7 @@ input[type="range"].fader::-moz-range-thumb {
              ==================================================================== -->
         <div id="panel-live" class="tab-panel space-y-3.5">
           <!-- Look Instan (Quick Scene Overrides) -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2">
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="live_look" data-card-title="⚡ Look Instan (Klik 1 ON · Klik 2 Balik)">
             <div class="flex items-center justify-between gap-2">
               <h2 class="text-xs font-bold uppercase tracking-wider t-mute">Look Instan (Klik 1 ON · Klik 2 Balik)</h2>
               <span class="text-[10.5px] t-mute" id="liveLookStatus">Siap Live</span>
@@ -1228,7 +1429,7 @@ input[type="range"].fader::-moz-range-thumb {
           </div>
 
           <!-- Pasangan Warna Kontras (Toggle ON/OFF Non-Destruktif) -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2">
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="live_contrast" data-card-title="🎨 Pasangan Warna Kontras">
             <div class="flex items-center justify-between gap-2">
               <h2 class="text-xs font-bold uppercase tracking-wider t-mute">Pasangan Warna Kontras</h2>
               <span class="text-[10px] t-mute" id="colorOverrideStatus"></span>
@@ -1244,7 +1445,7 @@ input[type="range"].fader::-moz-range-thumb {
           </div>
 
           <!-- Split Warna 4 Beam (Luar-Dalam, Kiri-Kanan, Ganjil-Genap) -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2">
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="live_split" data-card-title="🌈 Split Warna 4 Beam">
             <div class="flex flex-wrap items-center justify-between gap-1.5">
               <h2 class="text-xs font-bold uppercase tracking-wider t-mute">Split Warna 4 Beam</h2>
               <div class="flex items-center gap-1.5">
@@ -1262,7 +1463,7 @@ input[type="range"].fader::-moz-range-thumb {
           </div>
 
           <!-- Quick Busk Pads: Posisi, Pola Populer, Chase & Gobo/Prisma -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2">
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="live_pads" data-card-title="🎛 Pad Cepat Posisi, Pola &amp; Efek">
             <h2 class="text-xs font-bold uppercase tracking-wider t-mute">Pad Cepat Posisi &amp; Pola</h2>
             <div class="grid grid-cols-5 gap-1">
               <button class="btn btn-xs live-pos-pad" data-pos="center">Tengah</button>
@@ -1288,7 +1489,7 @@ input[type="range"].fader::-moz-range-thumb {
           </div>
 
           <!-- Auto-Busk Engine (Otomatis Ganti Variasi per Mood) -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2">
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="live_autobusk" data-card-title="🎲 Auto-Busk (Auto Variasi Mood)">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 class="text-xs font-bold uppercase tracking-wider t-ink">Auto-Busk (Auto Variasi Mood)</h2>
@@ -1317,7 +1518,7 @@ input[type="range"].fader::-moz-range-thumb {
           </div>
 
           <!-- Live Mic Beat Pro (Isolasi Bass Anti-MC, Auto-Gain, Divider, Silent Hold & Auto-BPM) -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2">
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="live_micbeat" data-card-title="🎙 Live Mic Beat (Bass Reactive)">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="min-w-0">
                 <div class="flex items-center gap-1.5">
@@ -1370,7 +1571,7 @@ input[type="range"].fader::-moz-range-thumb {
           </div>
 
           <!-- Kontrol Aman Bohlam & Motor Reset (Hold 3 Detik, khusus Beam 271) -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2">
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="live_safecmd" data-card-title="🛡 Kontrol Aman Lampu &amp; Reset (Tahan 3 dtk)">
             <div class="flex items-center justify-between gap-2">
               <h2 class="text-xs font-bold uppercase tracking-wider t-mute">Kontrol Aman Lampu &amp; Reset (Tahan 3 dtk)</h2>
               <span id="safeCmdStatus" class="text-[11px] font-mono t-mute">Standby</span>
@@ -1391,11 +1592,150 @@ input[type="range"].fader::-moz-range-thumb {
         </div>
 
         <!-- ====================================================================
+             TAB INDIKATOR: MIC & BAR SUARA, ART-NET, RADAR LAYER, 4 BEAM, HP/LOG
+             ==================================================================== -->
+        <div id="panel-indikator" class="tab-panel hidden space-y-3">
+
+          <!-- 1. Indikator Mic & Bar Suara Live -->
+          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="ind_mic" data-card-title="🎙 Indikator Mic &amp; Bar Suara Live">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span id="indMicStatePill" class="ind-status-pill">● MIC MATI</span>
+                <span id="indMicOwnerPill" class="ind-status-pill">Pemilik: Tidak Ada</span>
+                <span id="indMicCtxPill" class="ind-status-pill font-mono">Ctx: closed</span>
+                <span id="indMicClip" class="ai-clip-badge hidden">CLIP!</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button id="btnIndMicTest" class="btn btn-xs btn-cyan btn-led no-pin" aria-pressed="false" title="Aktifkan mikrofon hanya untuk memantau bar suara tanpa menggerakkan lampu">🎙 Tes Mic</button>
+                <button id="btnIndMicStopAll" class="btn btn-xs btn-danger no-pin" title="Matikan semua fitur mic aktif">■ Stop Mic</button>
+              </div>
+            </div>
+
+            <div class="text-[11px] font-mono t-mute truncate" id="indMicDeviceTxt">Perangkat: Belum aktif (tekan Tes Mic / AI / Mic Beat)</div>
+
+            <div class="p-2.5 rounded-lg t-bg border t-line space-y-2">
+              <div class="space-y-1">
+                <div class="flex justify-between text-[11px] font-mono">
+                  <span class="font-semibold">Volume Total (Gerak Mic)</span>
+                  <span id="indMicVolPct">0%</span>
+                </div>
+                <div class="ind-bar-track"><div id="indMicVolBar" class="ind-bar-fill" style="background:linear-gradient(90deg,#34d399,#ffb347,#f43f5e)"></div></div>
+              </div>
+              <div class="grid grid-cols-3 gap-2 text-[10.5px] font-mono t-mute">
+                <div class="space-y-1">
+                  <div class="flex justify-between"><span>Bass 40–150Hz</span><span id="indMicBassPct">0%</span></div>
+                  <div class="ind-bar-track"><div id="indMicBassBar" class="ind-bar-fill" style="background:#f43f5e"></div></div>
+                </div>
+                <div class="space-y-1">
+                  <div class="flex justify-between"><span>Vokal / Mid</span><span id="indMicMidPct">0%</span></div>
+                  <div class="ind-bar-track"><div id="indMicMidBar" class="ind-bar-fill" style="background:#34d399"></div></div>
+                </div>
+                <div class="space-y-1">
+                  <div class="flex justify-between"><span>High</span><span id="indMicHighPct">0%</span></div>
+                  <div class="ind-bar-track"><div id="indMicHighBar" class="ind-bar-fill" style="background:#38bdf8"></div></div>
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t t-line text-[11px] font-mono">
+                <span class="inline-flex items-center gap-1.5">
+                  <span id="indMicBeatDot" class="mic-beat-dot"></span>
+                  <span id="indMicBpm">BPM: 120</span>
+                </span>
+                <span id="indMicPhase" class="t-mute">Fase AI: Standby</span>
+              </div>
+            </div>
+            <p class="text-[10.5px] t-mute">Kunci Anti-Bentrok aktif: hanya 1 fitur mic (AI Auto-Director / Live Mic Beat / Tes Mic) yang berjalan pada satu waktu.</p>
+          </div>
+
+          <!-- 2. Art-Net, Wi-Fi & Status Failsafe -->
+          <div class="p-3 rounded-xl border t-panel-2 space-y-2" data-card-id="ind_artnet" data-card-title="📡 Art-Net, Wi-Fi &amp; Status Failsafe">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span id="indAnStatePill" class="ind-status-pill">● STOP</span>
+                <span id="indAnWifiPill" class="ind-status-pill">Wi-Fi: Cek...</span>
+                <span id="indAnBgPill" class="ind-status-pill">BG Service: OFF</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button id="btnIndAnRefresh" class="btn btn-xs no-pin" title="Cek ulang ikatan Wi-Fi &amp; status native">↻ Cek Wi-Fi</button>
+                <button id="btnIndAnToggle" class="btn btn-xs btn-acc no-pin">▶ Kirim Art-Net</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px] font-mono">
+              <div class="p-2 rounded-lg t-bg border t-line">
+                <div class="text-[10px] t-mute">Target Node</div>
+                <div id="indAnTarget" class="font-bold truncate">192.168.4.1:6454</div>
+              </div>
+              <div class="p-2 rounded-lg t-bg border t-line">
+                <div class="text-[10px] t-mute">Kecepatan Kirim</div>
+                <div id="indAnPps" class="font-bold">0 pkt/dtk</div>
+              </div>
+              <div class="p-2 rounded-lg t-bg border t-line">
+                <div class="text-[10px] t-mute">Paket Sukses Terakhir</div>
+                <div id="indAnLastOk" class="font-bold">Belum kirim</div>
+              </div>
+              <div class="p-2 rounded-lg t-bg border t-line">
+                <div class="text-[10px] t-mute">Mode ESP32</div>
+                <div id="indAnFailsafe" class="font-bold">Stop Resmi</div>
+              </div>
+            </div>
+            <div id="indAnErrLine" class="hidden text-[11px] font-mono px-2 py-1 rounded-lg" style="background:var(--bad-bg);color:var(--bad)"></div>
+          </div>
+
+          <!-- 3. Radar Prioritas Layer -->
+          <div class="p-3 rounded-xl border t-panel-2 space-y-2" data-card-id="ind_layers" data-card-title="🎛 Radar Prioritas Layer (Pengendali Lampu)">
+            <p class="text-[11px] t-mute">Urutan dari prioritas tertinggi ke terendah. Ketuk <strong>✕</strong> untuk langsung melepas layer yang aktif.</p>
+            <div id="indLayerList" class="space-y-1.5"></div>
+          </div>
+
+          <!-- 4. Monitor 4x Redsun Beam 271 -->
+          <div class="p-3 rounded-xl border t-panel-2 space-y-2" data-card-id="ind_beams" data-card-title="💡 Monitor Kesehatan 4× Redsun Beam 271">
+            <div class="flex flex-wrap items-center gap-1.5 text-[10.5px] font-mono">
+              <span id="indBeamDimLock" class="ind-status-pill is-ok">Dim 255-Lock: ON</span>
+              <span id="indBeamSoftStrobe" class="ind-status-pill is-ok">Soft-Strobe: ON</span>
+              <span id="indBeamNudge" class="ind-status-pill">Auto-Nudge: Standby</span>
+              <span id="indBeamLimiter" class="ind-status-pill">Limiter: OFF</span>
+            </div>
+            <div id="indBeamGrid" class="grid grid-cols-2 gap-1.5"></div>
+          </div>
+
+          <!-- 5. Kesehatan HP, Log Kejadian & Reset Universal -->
+          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="ind_health" data-card-title="📱 Kesehatan HP &amp; Log Kejadian">
+            <div class="grid grid-cols-3 gap-1.5 text-[11px] font-mono">
+              <div class="p-2 rounded-lg t-bg border t-line">
+                <div class="text-[10px] t-mute">Baterai HP</div>
+                <div id="indBatVal" class="font-bold">--%</div>
+              </div>
+              <div class="p-2 rounded-lg t-bg border t-line">
+                <div class="text-[10px] t-mute">Layar / 3D</div>
+                <div id="indRenderVal" class="font-bold">-- FPS</div>
+              </div>
+              <div class="p-2 rounded-lg t-bg border t-line">
+                <div class="text-[10px] t-mute">WakeLock</div>
+                <div id="indWakeVal" class="font-bold">ON</div>
+              </div>
+            </div>
+            <div class="space-y-1">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-semibold t-mute">Log Kejadian Terakhir</span>
+                <button id="btnIndClearLog" class="btn btn-xs no-pin">Bersihkan</button>
+              </div>
+              <div id="indLogList" class="ind-log-list p-2 rounded-lg t-bg border t-line thin-scroll"></div>
+            </div>
+            <div class="pt-2 border-t t-line flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[10.5px] t-mute">Reset penuh seperti baru install (tahan 5 dtk):</span>
+              <button class="btn btn-xs hold-btn btn-reset-factory no-pin btn-factory-reset-trigger" title="Tahan 5 detik penuh untuk hapus semua data &amp; balik seperti baru install">
+                <span class="hold-fill"></span><span class="relative reset-btn-lbl">♻ Reset Universal (Tahan 5 dtk)</span>
+              </button>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- ====================================================================
              TAB 2: KONTROL FADER MANUAL
              ==================================================================== -->
         <div id="panel-ctrl" class="tab-panel hidden space-y-3.5">
           <!-- Fixture Selector -->
-          <div>
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="ctrl_sel" data-card-title="💡 Pilih Lampu">
             <div class="flex items-center justify-between mb-1.5 flex-wrap gap-1">
               <h2 class="text-xs font-bold uppercase tracking-wider t-mute">Pilih Lampu (<span id="selCountTxt">1</span> terpilih)</h2>
               <div class="flex flex-wrap gap-1">
@@ -1423,7 +1763,7 @@ input[type="range"].fader::-moz-range-thumb {
           </div>
 
           <!-- Quick Aim & Mirror Pan -->
-          <div id="quickAimBox" class="p-2.5 rounded-xl border t-panel-2 space-y-2">
+          <div id="quickAimBox" class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="ctrl_aim" data-card-title="🎯 Bidik Cepat &amp; Mirror Pan">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="text-xs font-semibold t-mute">Bidik Cepat Beam (Y=<span id="aimQuickYLabel">1.6</span>m)</span>
               <button id="btnMirrorPan" class="btn btn-xs btn-led" aria-pressed="false" title="Balik arah Pan sisi kanan secara simetris">⇄ Mirror Pan</button>
@@ -1437,7 +1777,7 @@ input[type="range"].fader::-moz-range-thumb {
           </div>
 
           <!-- Quick Palettes (Position & Color Separate from Cue) -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2">
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="ctrl_pal" data-card-title="📌 Palette Cepat (Posisi &amp; Warna)">
             <div class="flex flex-wrap items-center justify-between gap-1.5">
               <span class="text-xs font-bold uppercase tracking-wider t-mute">Palette Cepat (Posisi &amp; Warna)</span>
               <div class="flex gap-1">
@@ -1452,7 +1792,7 @@ input[type="range"].fader::-moz-range-thumb {
           </div>
 
           <!-- Quick Color Presets -->
-          <div>
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="ctrl_col" data-card-title="🎨 Preset Warna">
             <div class="flex items-center justify-between mb-1.5">
               <span class="text-xs font-bold uppercase tracking-wider t-mute" id="colorSectionTitle">Preset Warna (Color Wheel / RGBW)</span>
               <span id="activeColorLabel" class="text-xs font-mono t-mute">Putih</span>
@@ -1461,16 +1801,17 @@ input[type="range"].fader::-moz-range-thumb {
           </div>
 
           <!-- Context-Aware DMX Faders (Semua channel aktif dari Profil muncul otomatis) -->
-          <div class="space-y-1.5" id="liveFaders"></div>
-
-          <!-- Quick Prism, Gobo & Strobe Presets -->
-          <div class="space-y-2 pt-2 border-t t-line" id="quickFxPresets"></div>
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="ctrl_faders" data-card-title="🎚 Fader Manual &amp; Efek Cepat">
+            <div class="space-y-1.5" id="liveFaders"></div>
+            <div class="space-y-2 pt-2 border-t t-line" id="quickFxPresets"></div>
+          </div>
         </div>
 
         <!-- ====================================================================
              TAB 3: POLA (40 FX) & CHASE (BEAM / PAR / STROBE)
              ==================================================================== -->
         <div id="panel-fx" class="tab-panel hidden space-y-3.5">
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2.5" data-card-id="fx_pat" data-card-title="🌀 Pola Gerakan Beam (40 FX)">
           <div class="flex flex-wrap items-center gap-2">
             <select id="patType" class="inp flex-1 min-w-[160px]" aria-label="Jenis pola gerakan"></select>
             <button id="btnPatToggle" class="btn btn-acc btn-led" aria-pressed="false">Jalankan Pola</button>
@@ -1516,15 +1857,16 @@ input[type="range"].fader::-moz-range-thumb {
               <button id="btnPatBake" class="btn btn-cyan btn-sm">Jadikan Cue</button>
             </div>
           </div>
+          </div>
 
           <!-- Saved Patterns List -->
-          <div>
-            <h3 class="text-xs font-bold uppercase tracking-wider t-mute mb-2">Preset Pola Tersimpan</h3>
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="fx_saved" data-card-title="💾 Preset Pola Tersimpan">
+            <h3 class="text-xs font-bold uppercase tracking-wider t-mute mb-1 hidden">Preset Pola Tersimpan</h3>
             <ul id="patList" class="space-y-1.5 list-none p-0 m-0"></ul>
           </div>
 
           <!-- Dimmer FX & Color Chase (FIXED: Mendukung 4 Beam, Par LED & Strobe!) -->
-          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5">
+          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="fx_chase" data-card-title="⚡ Dimmer FX &amp; Color Chase">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 class="text-xs font-bold uppercase tracking-wider t-ink">Dimmer FX &amp; Color Chase (Beam / Par / Strobe)</h3>
@@ -1630,7 +1972,7 @@ input[type="range"].fader::-moz-range-thumb {
             </div>
 
             <!-- Pembuat Tombol Cue Mandiri (1 Cue / Rangkaian Multi-Step = 1 Tombol) -->
-            <div id="cueBuilderCard" class="p-2.5 rounded-xl border t-panel-2 space-y-2 cue-edit-ctrl">
+            <div id="cueBuilderCard" class="p-2.5 rounded-xl border t-panel-2 space-y-2 cue-edit-ctrl" data-card-id="cue_builder" data-card-title="➕ Buat Tombol Cue Baru">
               <div class="flex items-center justify-between gap-2">
                 <h3 class="text-xs font-bold uppercase tracking-wider t-ink">+ Buat Tombol Cue Baru</h3>
                 <label class="inline-flex items-center gap-1 text-xs cursor-pointer select-none">
@@ -1729,7 +2071,7 @@ input[type="range"].fader::-moz-range-thumb {
           </div>
 
           <!-- Music Analyzer -> Auto-Generate Show + Editor Tipis-Tipis -->
-          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5">
+          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="cue_autoshow" data-card-title="🎵 Auto-Show dari File Musik">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 class="text-xs font-bold uppercase tracking-wider t-ink">🎵 Auto-Show dari File Musik (Edit Tipis-Tipis)</h3>
@@ -1772,16 +2114,17 @@ input[type="range"].fader::-moz-range-thumb {
           </div>
 
           <!-- 1-Klik Kalibrasi Shutter dari Fader Raw -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2">
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="test_cal" data-card-title="⚙ Kalibrasi Cepat Shutter dari Hasil Tes">
             <div class="flex flex-wrap items-center justify-between gap-1.5">
               <span class="text-xs font-bold uppercase tracking-wider t-mute">Kalibrasi Cepat Shutter dari Hasil Tes</span>
               <span id="testShutterReadout" class="text-xs font-mono" style="color:var(--cyan)">Ch 2 (Shutter) = 0</span>
             </div>
             <p class="text-[11px] t-mute">Geser fader channel Shutter di bawah sampai terlihat di Beam asli, lalu simpan angkanya:</p>
-            <div class="grid grid-cols-3 gap-1.5">
-              <button id="btnCalSaveOpen" class="btn btn-xs btn-cyan">✓ Simpan Open (Diam)</button>
-              <button id="btnCalSaveSlow" class="btn btn-xs">✓ Simpan Strobe Pelan</button>
-              <button id="btnCalSaveFast" class="btn btn-xs btn-acc">✓ Simpan Strobe Cepat</button>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              <button id="btnCalSaveOpen" class="btn btn-xs btn-cyan">✓ Open (Diam)</button>
+              <button id="btnCalSaveClosed" class="btn btn-xs">✓ Tutup (Closed)</button>
+              <button id="btnCalSaveSlow" class="btn btn-xs">✓ Strobe Pelan</button>
+              <button id="btnCalSaveFast" class="btn btn-xs btn-acc">✓ Strobe Cepat</button>
             </div>
           </div>
 
@@ -1794,7 +2137,7 @@ input[type="range"].fader::-moz-range-thumb {
              ==================================================================== -->
         <div id="panel-rig" class="tab-panel hidden space-y-4">
           <!-- Custom Stage Dimensions -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2">
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="rig_stage" data-card-title="📐 Dimensi Panggung Lapangan">
             <div class="flex items-center justify-between gap-2">
               <h2 class="text-xs font-bold uppercase tracking-wider t-mute">Dimensi Panggung Lapangan (meter)</h2>
               <label class="inline-flex items-center gap-1.5 text-[11px] cursor-pointer select-none">
@@ -1819,7 +2162,7 @@ input[type="range"].fader::-moz-range-thumb {
           </div>
 
           <!-- Stage Presets -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2">
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="rig_preset" data-card-title="🎪 Preset Rig Cepat">
             <h2 class="text-xs font-bold uppercase tracking-wider t-mute">Preset Rig Cepat</h2>
             <div class="grid grid-cols-2 gap-1.5">
               <button class="btn btn-sm rig-preset" data-preset="classic4">4 Beam Redsun 271</button>
@@ -1830,7 +2173,7 @@ input[type="range"].fader::-moz-range-thumb {
           </div>
 
           <!-- Pan/Tilt Limiter (Batas Area Aman) -->
-          <div class="p-3 rounded-xl border t-panel-2 space-y-2">
+          <div class="p-3 rounded-xl border t-panel-2 space-y-2" data-card-id="rig_limit" data-card-title="🚧 Pan / Tilt Limiter (Batas Area Aman)">
             <div class="flex items-center justify-between gap-2">
               <h2 class="text-xs font-bold uppercase tracking-wider t-ink">Pan / Tilt Limiter (Batas Area Aman)</h2>
               <label class="inline-flex items-center gap-1.5 text-xs cursor-pointer select-none">
@@ -1941,7 +2284,7 @@ input[type="range"].fader::-moz-range-thumb {
           </div>
 
           <!-- Physical Mounting & Zero-Offset Field Calibration -->
-          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5">
+          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="rig_cal" data-card-title="🧭 Kalibrasi Fisik &amp; Orientasi Base">
             <div class="flex items-center justify-between gap-2">
               <h3 class="text-xs font-bold uppercase tracking-wider t-mute">Kalibrasi Fisik &amp; Orientasi Base</h3>
               <button id="btnResetCal" class="btn btn-xs">Reset</button>
@@ -2000,7 +2343,7 @@ input[type="range"].fader::-moz-range-thumb {
              ==================================================================== -->
         <div id="panel-dmx" class="tab-panel hidden space-y-4">
           <!-- ART-NET WI-FI DMX CONNECTOR (BACKGROUND FOREGROUND SERVICE) -->
-          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5">
+          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="dmx_artnet" data-card-title="📡 Art-Net DMX Output (Background)">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-2 min-w-0">
                 <span id="artnetDot" class="artnet-dot"></span>
@@ -2046,7 +2389,7 @@ input[type="range"].fader::-moz-range-thumb {
           </div>
 
           <!-- LIVE 512-CHANNEL DMX BUFFER MONITOR -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2">
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="dmx_mon" data-card-title="📊 Monitor Live DMX Buffer">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="text-xs font-bold uppercase tracking-wider t-mute">Monitor Live DMX Buffer</span>
               <select id="dmxMonRange" class="inp inp-sm font-mono" style="min-height:26px;font-size:11px">
@@ -2061,7 +2404,7 @@ input[type="range"].fader::-moz-range-thumb {
           </div>
 
           <!-- LIBRARY PRESET FIXTURE + IMPORT INTERNET (.r20 / .qxf / .json) -->
-          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5">
+          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="dmx_lib" data-card-title="📦 Library Preset Lampu &amp; Import">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 class="text-xs font-bold uppercase tracking-wider t-ink">Library Preset Lampu &amp; Import Internet</h3>
@@ -2086,7 +2429,7 @@ input[type="range"].fader::-moz-range-thumb {
           </div>
 
           <!-- Per-Type Fixture DMX Profile & Shutter Calibration Editor -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2.5">
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2.5" data-card-id="dmx_prof" data-card-title="⚙ Kalibrasi Shutter &amp; Channel DMX">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h3 class="text-xs font-bold uppercase tracking-wider t-mute">Kalibrasi Shutter &amp; Channel DMX per Tipe</h3>
               <div class="flex gap-1">
@@ -2125,7 +2468,7 @@ input[type="range"].fader::-moz-range-thumb {
           </div>
 
           <!-- Dedicated Storage Folder Documents/Zaskia3D Export & Import -->
-          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5">
+          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="dmx_folder" data-card-title="📁 Folder Proyek &amp; Ekspor / Impor">
             <div class="flex flex-wrap items-center justify-between gap-1">
               <div>
                 <h3 class="text-xs font-bold uppercase tracking-wider t-ink">📁 Folder Khusus: Documents/Zaskia3D/</h3>
@@ -2153,7 +2496,16 @@ input[type="range"].fader::-moz-range-thumb {
                 <input type="file" id="impFile" accept=".json,.txt,application/json,text/plain" class="hidden">
               </label>
             </div>
-            <p id="expStatus" class="text-[11px] t-mute">Kompatibel dengan proyek JSON v1–v5 &amp; Zaskia3D v6 (termasuk Memori AI).</p>
+            <p id="expStatus" class="text-[11px] t-mute">Kompatibel dengan proyek JSON v1–v6.5 &amp; Zaskia3D (termasuk Memori AI).</p>
+          </div>
+
+          <!-- Reset Universal Aplikasi (Setelan Pabrik · Wajib Tahan 5 Detik) -->
+          <div class="p-3 rounded-xl border t-panel-2 space-y-2" data-card-id="dmx_reset" data-card-title="⚠️ Reset Universal Aplikasi (Seperti Baru Install)">
+            <p class="text-[11px] t-mute">Menghapus seluruh data tersimpan (Tombol Cue, susunan Tab Custom, kalibrasi, Memori AI, posisi kartu, &amp; tema) lalu memuat ulang aplikasi seperti baru dipasang. Aman saat live: <strong>wajib ditahan 5 detik penuh</strong> dan ikut terkunci saat Live Lock aktif.</p>
+            <button class="btn btn-sm hold-btn btn-reset-factory w-full no-pin btn-factory-reset-trigger" title="Tahan 5 detik penuh untuk reset semua setelan seperti baru install">
+              <span class="hold-fill"></span>
+              <span class="relative reset-btn-lbl">♻ Reset Universal Pabrik (Tahan 5 Detik)</span>
+            </button>
           </div>
         </div>
 
@@ -2237,7 +2589,7 @@ const BUILTIN_PRESETS = [
     builtin: true,
     footprint: 16,
     useColorWheel: true,
-    shutter: { open: 255, slow: 235, fast: 10, invert: true, rawMode: false },
+    shutter: { open: 255, closed: 0, slow: 235, fast: 10, invert: true, rawMode: false, softStrobe: true },
     offs: { col: 1, strobe: 2, dim: 3, gobo: 4, prism: 5, prot: 6, fx: 7, zoom: 8, focus: 9, pan: 10, panFine: 11, tilt: 12, tiltFine: 13, ptSpeed: 14, reset: 15, lamp: 16 }
   },
   {
@@ -2247,7 +2599,7 @@ const BUILTIN_PRESETS = [
     builtin: true,
     footprint: 16,
     useColorWheel: true,
-    shutter: { open: 255, slow: 10, fast: 103, invert: false, rawMode: false },
+    shutter: { open: 255, closed: 0, slow: 10, fast: 103, invert: false, rawMode: false, softStrobe: true },
     offs: { pan: 1, panFine: 2, tilt: 3, tiltFine: 4, ptSpeed: 5, col: 6, strobe: 7, dim: 8, gobo: 9, prism: 10, prot: 11, zoom: 12, focus: 13, fx: 14, reset: 15, lamp: 16 }
   },
   {
@@ -2256,7 +2608,7 @@ const BUILTIN_PRESETS = [
     type: "par",
     builtin: true,
     footprint: 8,
-    shutter: { open: 0, slow: 10, fast: 255, invert: false, rawMode: false },
+    shutter: { open: 0, closed: 0, slow: 10, fast: 255, invert: false, rawMode: false, softStrobe: false },
     offs: { dim: 1, r: 2, g: 3, b: 4, w: 5, strobe: 6, macro: 7, speed: 8 }
   },
   {
@@ -2265,7 +2617,7 @@ const BUILTIN_PRESETS = [
     type: "strobe",
     builtin: true,
     footprint: 8,
-    shutter: { open: 0, slow: 10, fast: 255, invert: false, rawMode: false },
+    shutter: { open: 0, closed: 0, slow: 10, fast: 255, invert: false, rawMode: false, softStrobe: false },
     offs: { dim: 1, strobe: 2, r: 3, g: 4, b: 5, w: 6, macro: 7, speed: 8, aux1: 0 }
   }
 ];
@@ -2290,20 +2642,20 @@ function makeDefaultProfiles() {
       useColorWheel: true,
       lockDim255: true,
       antiResetNudge: true,
-      shutter: { open: 255, slow: 235, fast: 10, invert: true, rawMode: false },
+      shutter: { open: 255, closed: 0, slow: 235, fast: 10, invert: true, rawMode: false, softStrobe: true },
       offs: { col: 1, strobe: 2, dim: 3, gobo: 4, prism: 5, prot: 6, fx: 7, zoom: 8, focus: 9, pan: 10, panFine: 11, tilt: 12, tiltFine: 13, ptSpeed: 14, reset: 15, lamp: 16 },
       wheel: DEFAULT_BEAM_WHEEL.map((s) => Object.assign({}, s, { rgb: s.rgb.slice() }))
     },
     par: {
       presetName: "Par LED RGBW 8CH",
       footprint: 8,
-      shutter: { open: 0, slow: 10, fast: 255, invert: false, rawMode: false },
+      shutter: { open: 0, closed: 0, slow: 10, fast: 255, invert: false, rawMode: false, softStrobe: false },
       offs: { dim: 1, r: 2, g: 3, b: 4, w: 5, strobe: 6, macro: 7, speed: 8 }
     },
     strobe: {
       presetName: "Strobe LED Bar 8CH",
       footprint: 8,
-      shutter: { open: 0, slow: 10, fast: 255, invert: false, rawMode: false },
+      shutter: { open: 0, closed: 0, slow: 10, fast: 255, invert: false, rawMode: false, softStrobe: false },
       offs: { dim: 1, strobe: 2, r: 3, g: 4, b: 5, w: 6, macro: 7, speed: 8, aux1: 0 }
     }
   };
@@ -2347,14 +2699,37 @@ const safeNum = (v, min, max, fallback) => {
  * Konversi nilai Strobe logis (0 = diam/open, 1..255 = pelan..cepat)
  * ke nilai DMX fisik sesuai kalibrasi Shutter per tipe lampu!
  */
-function mapShutterDmx(type, logicalVal, modeOverride = null) {
+function getSoftStrobeHz(logicalVal) {
+  const v = clamp(Math.round(logicalVal || 0), 0, 255);
+  if (v <= 0) return 0;
+  // Rentang aman pisau shutter mekanis stepper Redsun Beam 271: 1.5 Hz (pelan) s/d 11.5 Hz (cepat)
+  return 1.5 + ((v - 1) / 254) * 10.0;
+}
+
+function evalSoftStrobeOpen(logicalVal, nowSec = activeNowSec) {
+  const hz = getSoftStrobeHz(logicalVal);
+  if (hz <= 0) return true;
+  // Rasio 45% Buka / 55% Tutup agar pisau shutter mekanik sempat menutup rapat (~48ms di 11.5Hz)
+  const phase = (((nowSec * hz) % 1) + 1) % 1;
+  return phase < 0.45;
+}
+
+function mapShutterDmx(type, logicalVal, modeOverride = null, nowSec = activeNowSec) {
   const prof = state.profiles[type] || state.profiles.beam;
-  const sh = prof.shutter || { open: 255, slow: 235, fast: 10, invert: true, rawMode: false };
+  const sh = prof.shutter || { open: 255, closed: 0, slow: 235, fast: 10, invert: true, rawMode: false, softStrobe: type === "beam" };
   if (modeOverride === "open") return clamp(Math.round(sh.open), 0, 255);
+  if (modeOverride === "closed") return clamp(Math.round(sh.closed ?? 0), 0, 255);
   if (modeOverride === "fast") return clamp(Math.round(sh.fast), 0, 255);
   const v = clamp(Math.round(logicalVal || 0), 0, 255);
   if (sh.rawMode) return v;
   if (v <= 0) return clamp(Math.round(sh.open), 0, 255);
+
+  // Software Shutter Chopping khusus Beam: cacah Open <-> Closed tanpa menyentuh strobe hardware (Warna/Gobo/Prisma 100% hidup!)
+  if (type === "beam" && sh.softStrobe !== false) {
+    const isOpen = evalSoftStrobeOpen(v, nowSec);
+    return isOpen ? clamp(Math.round(sh.open), 0, 255) : clamp(Math.round(sh.closed ?? 0), 0, 255);
+  }
+
   const ratio = v / 255;
   const lo = sh.invert ? Math.max(sh.slow, sh.fast) : Math.min(sh.slow, sh.fast);
   const hi = sh.invert ? Math.min(sh.slow, sh.fast) : Math.max(sh.slow, sh.fast);
@@ -3099,10 +3474,12 @@ function sanitizeShutter(raw, fallback) {
   const s = (raw && typeof raw === "object") ? raw : {};
   return {
     open: Math.round(safeNum(s.open, 0, 255, fallback.open)),
+    closed: Math.round(safeNum(s.closed, 0, 255, fallback.closed ?? 0)),
     slow: Math.round(safeNum(s.slow, 0, 255, fallback.slow)),
     fast: Math.round(safeNum(s.fast, 0, 255, fallback.fast)),
     invert: s.invert !== undefined ? !!s.invert : fallback.invert,
-    rawMode: s.rawMode !== undefined ? !!s.rawMode : fallback.rawMode
+    rawMode: s.rawMode !== undefined ? !!s.rawMode : fallback.rawMode,
+    softStrobe: s.softStrobe !== undefined ? !!s.softStrobe : !!fallback.softStrobe
   };
 }
 
@@ -3398,7 +3775,8 @@ function sanitizeProjectData(d) {
           pinKey: it.pinKey.trim().slice(0, 80),
           label: (typeof it.label === "string" && it.label.trim()) ? it.label.trim().slice(0, 34) : "Tombol",
           sub: (typeof it.sub === "string") ? it.sub.trim().slice(0, 34) : "",
-          color: ["default", "amber", "cyan", "emerald", "rose", "violet"].includes(it.color) ? it.color : "default",
+          color: ["default", "amber", "cyan", "emerald", "rose", "violet", "blue", "pink"].includes(it.color) ? it.color : "default",
+          size: ["1x1", "2x1", "2x2", "1x2", "4x1", "4x2"].includes(it.size) ? it.size : (it.span2 ? "4x1" : "2x1"),
           span2: !!it.span2
         }));
       return {
@@ -4310,7 +4688,8 @@ function update3D(tmSec, dtSec) {
     const t = tDeg * DEG2RAD;
 
     const effStrobe = eff.isStrobeFlash ? 85 : (eff.isBlinder || eff.isBeamHit ? 0 : (eff.strobe || 0));
-    const smVal = strobeMod(effStrobe, tmSec, i);
+    const useBeamSoftStrobe = f.type === "beam" && !eff.isStrobeFlash && effStrobe > 0 && state.profiles.beam && state.profiles.beam.shutter && state.profiles.beam.shutter.softStrobe !== false && !state.profiles.beam.shutter.rawMode;
+    const smVal = useBeamSoftStrobe ? (evalSoftStrobeOpen(effStrobe, tmSec) ? 1 : 0) : strobeMod(effStrobe, tmSec, i);
     const effDim = eff.dim / 255;
     const intensity = effDim * smVal;
 
@@ -6331,30 +6710,243 @@ function updateMicFilterRouting() {
   micBeat.lpFilter.frequency.value = micBeat.bassIso ? 155 : 4200;
 }
 
-async function toggleMicBeat() {
-  if (micBeat.active) {
-    stopMicBeat();
-    return;
+const CARD_COLLAPSE_KEY = "zaskia3d_cards_v65";
+let lastBeamNudgeFireMs = 0;
+let artNetLastOkMs = 0;
+let artNetFailCount = 0;
+let batteryLevelPct = null;
+let batteryCharging = false;
+const systemEventLogs = [];
+
+function pushSystemLog(msg) {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const ts = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  systemEventLogs.unshift(`[${ts}] ${msg}`);
+  if (systemEventLogs.length > 20) systemEventLogs.length = 20;
+  if (activeTab === "indikator") renderIndikatorLogs();
+}
+
+// Unified Live Mic Telemetry & Single-Owner Anti-Bentrok Engine (AI / Mic Beat / Tes Mic Indikator)
+const micLiveStats = {
+  owner: "none", // "none" | "ai" | "beat" | "monitor"
+  active: false,
+  ctxState: "closed",
+  deviceLabel: "-",
+  volume: 0,
+  bass: 0,
+  mid: 0,
+  high: 0,
+  clipping: false,
+  beatHitUntilMs: 0,
+  bpm: 0
+};
+
+const micMonitor = {
+  active: false,
+  ctx: null,
+  stream: null,
+  analyser: null,
+  silentGain: null,
+  freqBuf: null,
+  timeBuf: null
+};
+
+function resetMicLiveStatsIfIdle() {
+  if (aiDir.active || micBeat.active || micMonitor.active) return;
+  micLiveStats.owner = "none";
+  micLiveStats.active = false;
+  micLiveStats.ctxState = "closed";
+  micLiveStats.deviceLabel = "-";
+  micLiveStats.volume = 0;
+  micLiveStats.bass = 0;
+  micLiveStats.mid = 0;
+  micLiveStats.high = 0;
+  micLiveStats.clipping = false;
+  micLiveStats.bpm = 0;
+}
+
+function acquireMicOwner(nextOwner) {
+  const switched = [];
+  if (nextOwner !== "ai" && aiDir.active) {
+    stopAiDirector(true);
+    switched.push("AI Auto-Director");
   }
+  if (nextOwner !== "beat" && micBeat.active) {
+    stopMicBeat(true);
+    switched.push("Live Mic Beat");
+  }
+  if (nextOwner !== "monitor" && micMonitor.active) {
+    stopMicMonitor(true);
+    switched.push("Tes Mic");
+  }
+  if (switched.length) {
+    pushSystemLog(`Anti-Bentrok Mic: ${switched.join(", ")} dimatikan otomatis.`);
+  }
+}
+
+async function openWebViewMicAudio(deviceId = "") {
   const plugin = getNativeArtNetPlugin();
   if (plugin && typeof plugin.requestMicPermission === "function") {
     try {
       const perm = await plugin.requestMicPermission();
       if (!perm || !perm.granted) {
-        showToast("Izin mikrofon ditolak di Android.", "bad");
-        return;
+        throw new Error("Izin mikrofon ditolak di Android.");
       }
-    } catch (e) {}
+    } catch (e) {
+      if (e && String(e.message || "").includes("ditolak")) throw e;
+    }
   }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    showToast("Mikrofon tidak didukung di browser/WebView ini.", "bad");
+    throw new Error("Mikrofon tidak didukung di WebView/browser ini.");
+  }
+
+  // Buat & buka AudioContext segera agar WebView Android tidak menahan status suspended
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) throw new Error("Web Audio API tidak tersedia.");
+  const ctx = new AudioCtx();
+  try { if (ctx.state === "suspended") await ctx.resume(); } catch (e) {}
+
+  let stream = null;
+  const rawConstraint = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+  if (deviceId) rawConstraint.deviceId = { ideal: deviceId };
+
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: rawConstraint });
+  } catch (e1) {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { deviceId: { ideal: deviceId } } : true });
+    } catch (e2) {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    }
+  }
+
+  try { if (ctx.state === "suspended") await ctx.resume(); } catch (e) {}
+  const src = ctx.createMediaStreamSource(stream);
+  // Jalur output hening (gain = 0) wajib agar Chromium/WebView Android aktif menarik sampel audio dari mic!
+  const silentGain = ctx.createGain();
+  silentGain.gain.value = 0;
+  silentGain.connect(ctx.destination);
+
+  const track = stream.getAudioTracks && stream.getAudioTracks()[0];
+  const devLabel = (track && track.label) ? track.label : "Mikrofon Perangkat";
+  return { ctx, stream, src, silentGain, devLabel };
+}
+
+function updateSpectrumToMicStats(analyser, freqBuf, timeBuf, ctx, owner, nowMs, bpmVal = 0) {
+  if (!analyser || !freqBuf) return { bass: 0, mid: 0, high: 0, vol: 0, clipping: false };
+  if (ctx && ctx.state === "suspended") {
+    try { ctx.resume(); } catch (e) {}
+  }
+  analyser.getByteFrequencyData(freqBuf);
+  let peakAmp = 0;
+  if (timeBuf) {
+    analyser.getByteTimeDomainData(timeBuf);
+    for (let i = 0; i < timeBuf.length; i += 4) {
+      const a = Math.abs(timeBuf[i] - 128) / 128;
+      if (a > peakAmp) peakAmp = a;
+    }
+  }
+  const sr = (ctx && ctx.sampleRate) ? ctx.sampleRate : 44100;
+  const binHz = sr / analyser.fftSize;
+  const b1S = Math.max(1, Math.floor(38 / binHz));
+  const b1E = Math.max(b1S + 1, Math.ceil(155 / binHz));
+  const b2S = Math.floor(300 / binHz);
+  const b2E = Math.min(freqBuf.length - 1, Math.ceil(3000 / binHz));
+  const b3S = Math.floor(3000 / binHz);
+  const b3E = Math.min(freqBuf.length - 1, Math.ceil(8000 / binHz));
+
+  let sB = 0, sM = 0, sH = 0;
+  for (let k = b1S; k <= b1E; k++) sB += freqBuf[k];
+  for (let k = b2S; k <= b2E; k++) sM += freqBuf[k];
+  for (let k = b3S; k <= b3E; k++) sH += freqBuf[k];
+
+  const bass = clamp(sB / ((b1E - b1S + 1) * 255), 0, 1);
+  const mid  = clamp(sM / ((b2E - b2S + 1) * 255), 0, 1);
+  const high = clamp(sH / ((b3E - b3S + 1) * 255), 0, 1);
+  const vol  = clamp(Math.max(peakAmp, bass * 0.55 + mid * 0.30 + high * 0.15), 0, 1);
+  const clipping = peakAmp > 0.96;
+
+  micLiveStats.owner = owner;
+  micLiveStats.active = true;
+  micLiveStats.ctxState = ctx ? ctx.state : "running";
+  micLiveStats.volume = vol;
+  micLiveStats.bass = bass;
+  micLiveStats.mid = mid;
+  micLiveStats.high = high;
+  micLiveStats.clipping = clipping;
+  if (bpmVal > 0) micLiveStats.bpm = bpmVal;
+  return { bass, mid, high, vol, clipping };
+}
+
+async function toggleMicMonitor() {
+  if (micMonitor.active) {
+    stopMicMonitor();
     return;
   }
+  acquireMicOwner("monitor");
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    const ctx = new AudioCtx();
-    const src = ctx.createMediaStreamSource(stream);
+    const devId = (state.aiDirector && state.aiDirector.deviceId) || "";
+    const { ctx, stream, src, silentGain, devLabel } = await openWebViewMicAudio(devId);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 1024;
+    analyser.smoothingTimeConstant = 0.25;
+    src.connect(analyser);
+    analyser.connect(silentGain);
+
+    micMonitor.ctx = ctx;
+    micMonitor.stream = stream;
+    micMonitor.analyser = analyser;
+    micMonitor.silentGain = silentGain;
+    micMonitor.freqBuf = new Uint8Array(analyser.frequencyBinCount);
+    micMonitor.timeBuf = new Uint8Array(analyser.fftSize);
+    micMonitor.active = true;
+    micLiveStats.owner = "monitor";
+    micLiveStats.active = true;
+    micLiveStats.deviceLabel = devLabel;
+    micLiveStats.ctxState = ctx.state;
+    pushSystemLog("Tes Mic Indikator AKTIF (" + devLabel + ")");
+    syncIndikatorMicButtons();
+    showToast("🎙 Tes Mic Indikator AKTIF — pantau bar suara (lampu tidak berubah).", "ok");
+  } catch (err) {
+    showToast("Gagal membuka mikrofon: " + (err.message || err), "bad");
+  }
+}
+
+function stopMicMonitor(silent = false) {
+  const wasActive = micMonitor.active;
+  micMonitor.active = false;
+  try { if (micMonitor.stream) micMonitor.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+  try { if (micMonitor.ctx) micMonitor.ctx.close(); } catch (e) {}
+  micMonitor.stream = null; micMonitor.ctx = null; micMonitor.analyser = null; micMonitor.silentGain = null;
+  resetMicLiveStatsIfIdle();
+  syncIndikatorMicButtons();
+  if (wasActive && !silent) pushSystemLog("Tes Mic Indikator dimatikan.");
+}
+
+function tickMicMonitor(nowMs) {
+  if (!micMonitor.active || !micMonitor.analyser) return;
+  const st = updateSpectrumToMicStats(micMonitor.analyser, micMonitor.freqBuf, micMonitor.timeBuf, micMonitor.ctx, "monitor", nowMs, state.bpm);
+  if (st.bass > 0.38) micLiveStats.beatHitUntilMs = nowMs + 110;
+}
+
+function syncIndikatorMicButtons() {
+  const b = $("#btnIndMicTest");
+  if (b) {
+    b.textContent = micMonitor.active ? "■ Stop Tes Mic" : "🎙 Tes Mic";
+    b.setAttribute("aria-pressed", String(micMonitor.active));
+  }
+}
+
+async function toggleMicBeat() {
+  if (micBeat.active) {
+    stopMicBeat();
+    return;
+  }
+  acquireMicOwner("beat");
+  try {
+    const devId = (state.aiDirector && state.aiDirector.deviceId) || "";
+    const { ctx, stream, src, silentGain, devLabel } = await openWebViewMicAudio(devId);
 
     // Filter Bandpass Bass 38-155 Hz untuk mengisolasi hentakan Kick/Sub-Bass dan menolak suara MC!
     const hp = ctx.createBiquadFilter();
@@ -6371,15 +6963,27 @@ async function toggleMicBeat() {
     analyser.fftSize = 512;
     analyser.smoothingTimeConstant = 0.35;
 
+    // Analyser spektrum penuh khusus pemantauan Tab Indikator (tidak memengaruhi filter bass)
+    const rawAnalyser = ctx.createAnalyser();
+    rawAnalyser.fftSize = 1024;
+    rawAnalyser.smoothingTimeConstant = 0.25;
+
     src.connect(hp);
     hp.connect(lp);
     lp.connect(analyser);
+    analyser.connect(silentGain);
+
+    src.connect(rawAnalyser);
+    rawAnalyser.connect(silentGain);
 
     micBeat.stream = stream;
     micBeat.ctx = ctx;
     micBeat.hpFilter = hp;
     micBeat.lpFilter = lp;
     micBeat.analyser = analyser;
+    micBeat.rawAnalyser = rawAnalyser;
+    micBeat.rawFreqBuf = new Uint8Array(rawAnalyser.frequencyBinCount);
+    micBeat.rawTimeBuf = new Uint8Array(rawAnalyser.fftSize);
     micBeat.buf = new Uint8Array(analyser.frequencyBinCount);
     micBeat.rollingAvg = 0.06;
     micBeat.rollingPeak = 0.25;
@@ -6388,6 +6992,13 @@ async function toggleMicBeat() {
     micBeat.estBpm = 0;
     micBeat.isSilent = false;
     micBeat.active = true;
+
+    micLiveStats.owner = "beat";
+    micLiveStats.active = true;
+    micLiveStats.deviceLabel = devLabel;
+    micLiveStats.ctxState = ctx.state;
+
+    pushSystemLog("Live Mic Beat AKTIF (" + devLabel + ")");
     syncMicBeatUI();
     showToast("🎙 Live Mic Beat Pro AKTIF (Isolasi Bass + Auto-Gain).", "ok");
   } catch (err) {
@@ -6395,18 +7006,21 @@ async function toggleMicBeat() {
   }
 }
 
-function stopMicBeat() {
+function stopMicBeat(silent = false) {
+  const wasActive = micBeat.active;
   micBeat.active = false;
   micBeat.pumpLevel = 0;
   micBeat.isSilent = false;
   try { if (micBeat.stream) micBeat.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
   try { if (micBeat.ctx) micBeat.ctx.close(); } catch (e) {}
-  micBeat.stream = null; micBeat.ctx = null; micBeat.analyser = null; micBeat.hpFilter = null; micBeat.lpFilter = null;
+  micBeat.stream = null; micBeat.ctx = null; micBeat.analyser = null; micBeat.rawAnalyser = null; micBeat.hpFilter = null; micBeat.lpFilter = null;
   const fill = $("#micMeterFill");
   if (fill) fill.style.width = "0%";
   const dot = $("#micBeatDot");
   if (dot) dot.classList.remove("is-hit");
+  resetMicLiveStatsIfIdle();
   syncMicBeatUI();
+  if (wasActive && !silent) pushSystemLog("Live Mic Beat dimatikan.");
 }
 
 function syncMicBeatUI() {
@@ -6445,6 +7059,12 @@ function syncMicBeatUI() {
 
 function tickMicBeat(nowMs) {
   if (!micBeat.active || !micBeat.analyser || !micBeat.buf) return;
+  if (micBeat.ctx && micBeat.ctx.state === "suspended") {
+    try { micBeat.ctx.resume(); } catch (e) {}
+  }
+  if (micBeat.rawAnalyser && micBeat.rawFreqBuf) {
+    updateSpectrumToMicStats(micBeat.rawAnalyser, micBeat.rawFreqBuf, micBeat.rawTimeBuf, micBeat.ctx, "beat", nowMs, micBeat.estBpm || state.bpm);
+  }
   micBeat.analyser.getByteFrequencyData(micBeat.buf);
 
   // Sample bins sesuai mode Isolasi Bass (FFT 512 @ 44.1/48kHz -> ~86-93Hz/bin -> bin 0..2 adalah sub-bass & kick)
@@ -6482,6 +7102,7 @@ function tickMicBeat(nowMs) {
     const dtBeat = micBeat.lastTriggerMs > 0 ? (nowMs - micBeat.lastTriggerMs) : 0;
     micBeat.lastTriggerMs = nowMs;
     micBeat.beatFlashUntilMs = nowMs + 110;
+    micLiveStats.beatHitUntilMs = nowMs + 120;
     micBeat.hitCount++;
 
     // Auto-BPM live dari interval bass (rentang 65..185 BPM)
@@ -6808,7 +7429,9 @@ function switchTab(tabName) {
   $$(".tab-panel").forEach((p) => p.classList.toggle("hidden", p.id !== "panel-" + tabName));
   const sc = $("#ctrlScroll");
   if (sc) sc.scrollTop = 0;
-  if (tabName === "custom") {
+  if (tabName === "indikator") {
+    renderIndikatorTab(true);
+  } else if (tabName === "custom") {
     renderCustomBoard();
   } else if (tabName === "ai") {
     syncAiDirectorUI();
@@ -7025,7 +7648,7 @@ function buildContextFaders(fxType) {
       rfRow.className = "flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t t-line";
       const rfHint = document.createElement("span");
       rfHint.className = "text-[10.5px] t-mute";
-      rfHint.textContent = "v6.4 · Beam 255-Lock & Anti-Reset aktif";
+      rfHint.textContent = "v6.5 · Beam 255-Lock, Soft-Strobe & Anti-Reset aktif";
       const rfBtn = document.createElement("button");
       rfBtn.id = "btnBeamFxRefresh";
       rfBtn.className = "btn btn-xs btn-cyan";
@@ -7126,6 +7749,11 @@ function renderProfileEditor() {
     l.append(c, document.createTextNode(txt));
     return l;
   };
+  if (pType === "beam") {
+    shFlags.append(
+      mkShChk("Software Strobe (Jaga Warna/Gobo)", sh.softStrobe !== false, (v) => { sh.softStrobe = v; })
+    );
+  }
   shFlags.append(
     mkShChk("Balik Kurva (Invert)", sh.invert, (v) => { sh.invert = v; }),
     mkShChk("Raw 0–255 Langsung", sh.rawMode, (v) => { sh.rawMode = v; })
@@ -7134,13 +7762,13 @@ function renderProfileEditor() {
   shBox.appendChild(shHdr);
 
   const shGrid = document.createElement("div");
-  shGrid.className = "grid grid-cols-3 gap-2";
-  [["open", "Open / Diam"], ["slow", "Strobe Pelan"], ["fast", "Strobe Cepat"]].forEach(([k, lblTxt]) => {
+  shGrid.className = "grid grid-cols-2 sm:grid-cols-4 gap-2";
+  [["open", "Open / Diam"], ["closed", "Tutup / Closed"], ["slow", "Strobe Pelan"], ["fast", "Strobe Cepat"]].forEach(([k, lblTxt]) => {
     const lb = document.createElement("label");
     lb.className = "flex flex-col gap-1 text-[11px] t-mute";
     const sp = document.createElement("span"); sp.textContent = lblTxt;
     const inp = document.createElement("input");
-    inp.type = "number"; inp.min = "0"; inp.max = "255"; inp.value = String(sh[k]);
+    inp.type = "number"; inp.min = "0"; inp.max = "255"; inp.value = String(sh[k] ?? 0);
     inp.className = "inp inp-sm font-mono w-full text-center";
     inp.onchange = (e) => {
       sh[k] = Math.round(safeNum(e.target.value, 0, 255, sh[k]));
@@ -7992,6 +8620,30 @@ function syncCustomBoardActiveStates() {
   });
 }
 
+const CUSTOM_TILE_COLORS = [
+  { key: "default", hex: "#312844", label: "Default" },
+  { key: "amber",   hex: "#f59e0b", label: "Amber"   },
+  { key: "cyan",    hex: "#38bdf8", label: "Cyan"    },
+  { key: "emerald", hex: "#10b981", label: "Hijau"   },
+  { key: "rose",    hex: "#f43f5e", label: "Merah"   },
+  { key: "violet",  hex: "#a855f7", label: "Ungu"    },
+  { key: "blue",    hex: "#3b82f6", label: "Biru"    },
+  { key: "pink",    hex: "#ec4899", label: "Pink"    }
+];
+const CUSTOM_TILE_SIZES = [
+  { key: "1x1", label: "Kecil 1×1" },
+  { key: "2x1", label: "Sedang 2×1" },
+  { key: "2x2", label: "Kotak 2×2" },
+  { key: "1x2", label: "Tinggi 1×2" },
+  { key: "4x1", label: "Lebar 4×1" },
+  { key: "4x2", label: "Besar 4×2" }
+];
+
+function resolveCustomTileSize(item) {
+  if (item && ["1x1", "2x1", "2x2", "1x2", "4x1", "4x2"].includes(item.size)) return item.size;
+  return (item && item.span2) ? "4x1" : "2x1";
+}
+
 function renderCustomBoard() {
   const pg = getActiveCustomPage();
   const selEl = $("#customPageSelect");
@@ -8012,13 +8664,14 @@ function renderCustomBoard() {
   const grid = $("#customBoardGrid");
   if (!grid) return;
   grid.innerHTML = "";
+  grid.classList.toggle("is-edit-mode", isEdit);
   if (emptyEl) emptyEl.classList.toggle("hidden", pg.items.length > 0);
-
-  const tintCycle = ["default", "amber", "cyan", "emerald", "rose", "violet"];
 
   pg.items.forEach((item, idx) => {
     const active = isCustomPinActive(item.pinKey);
-    const tintCls = (item.color && item.color !== "default") ? (" tint-" + item.color) : "";
+    const colKey = item.color || "default";
+    const tintCls = colKey !== "default" ? (" tint-" + colKey) : "";
+    const szKey = resolveCustomTileSize(item);
 
     // Sinkronkan nama otomatis jika item adalah Tombol Cue yang baru diganti namanya
     let displayLabel = item.label;
@@ -8031,7 +8684,7 @@ function renderCustomBoard() {
       const tile = document.createElement("button");
       tile.type = "button";
       const isToggle = isCustomPinToggleable(item.pinKey);
-      tile.className = `custom-tile${isToggle ? " is-toggle-tile" : ""}${tintCls}${item.span2 ? " col-span-2" : ""}${active ? " is-active" : ""}`;
+      tile.className = `custom-tile sz-${szKey}${isToggle ? " is-toggle-tile" : ""}${tintCls}${active ? " is-active" : ""}`;
       tile.dataset.pinKey = item.pinKey;
       tile.setAttribute("aria-pressed", String(active));
 
@@ -8042,11 +8695,15 @@ function renderCustomBoard() {
         tile.appendChild(led);
       }
       const t1 = document.createElement("span");
-      t1.className = "text-xs font-bold leading-tight truncate w-full";
+      t1.className = (szKey === "1x1" || szKey === "1x2")
+        ? "text-[11px] font-bold leading-tight line-clamp-2 break-words w-full"
+        : (szKey === "2x2" || szKey === "4x2"
+            ? "text-sm font-bold leading-tight line-clamp-2 break-words w-full"
+            : "text-xs font-bold leading-tight truncate w-full");
       t1.textContent = displayLabel;
       tile.appendChild(t1);
 
-      if (item.sub) {
+      if (item.sub && szKey !== "1x1") {
         const t2 = document.createElement("span");
         t2.className = "text-[10px] t-mute font-normal truncate w-full";
         t2.textContent = item.sub;
@@ -8060,7 +8717,7 @@ function renderCustomBoard() {
       grid.appendChild(tile);
     } else {
       const card = document.createElement("div");
-      card.className = `p-2 rounded-xl border t-panel-2 space-y-1.5 col-span-2${tintCls}`;
+      card.className = `custom-edit-card p-2.5 rounded-xl border t-panel-2 space-y-2${tintCls}`;
 
       const top = document.createElement("div");
       top.className = "flex items-center gap-1.5";
@@ -8075,38 +8732,62 @@ function renderCustomBoard() {
       const bDn = document.createElement("button");
       bDn.className = "btn btn-xs no-pin"; bDn.textContent = "↓"; bDn.disabled = idx === pg.items.length - 1;
       bDn.onclick = () => { const tmp = pg.items[idx + 1]; pg.items[idx + 1] = pg.items[idx]; pg.items[idx] = tmp; persist(); renderCustomBoard(); };
-
-      top.append(nm, bUp, bDn);
-
-      const bot = document.createElement("div");
-      bot.className = "flex flex-wrap items-center gap-1.5";
-
-      const bSpan = document.createElement("button");
-      bSpan.className = "btn btn-xs no-pin" + (item.span2 ? " btn-cyan" : "");
-      bSpan.textContent = item.span2 ? "↔ Lebar 2 Kolom" : "▫ 1 Kolom";
-      bSpan.onclick = () => { item.span2 = !item.span2; persist(); renderCustomBoard(); };
-
-      const bCol = document.createElement("button");
-      bCol.className = "btn btn-xs no-pin";
-      bCol.textContent = "🎨 Warna";
-      bCol.onclick = () => {
-        const curI = Math.max(0, tintCycle.indexOf(item.color || "default"));
-        item.color = tintCycle[(curI + 1) % tintCycle.length];
-        persist(); renderCustomBoard();
-      };
-
       const bDel = document.createElement("button");
-      bDel.className = "btn btn-xs btn-danger ml-auto no-pin";
-      bDel.textContent = "Hapus";
+      bDel.className = "btn btn-xs btn-danger no-pin";
+      bDel.textContent = "×";
+      bDel.title = "Hapus tombol dari Custom";
       bDel.onclick = () => { pg.items.splice(idx, 1); persist(); renderCustomBoard(); };
 
-      bot.append(bSpan, bCol, bDel);
-      card.append(top, bot);
+      top.append(nm, bUp, bDn, bDel);
+
+      // Baris Pilih Warna Langsung (8 Bulatan Warna)
+      const colRow = document.createElement("div");
+      colRow.className = "flex flex-wrap items-center gap-1.5";
+      const colLbl = document.createElement("span");
+      colLbl.className = "text-[10.5px] t-mute mr-0.5";
+      colLbl.textContent = "Warna:";
+      colRow.appendChild(colLbl);
+      CUSTOM_TILE_COLORS.forEach((cObj) => {
+        const dot = document.createElement("button");
+        dot.type = "button";
+        dot.className = "custom-color-dot no-pin" + (colKey === cObj.key ? " is-picked" : "");
+        dot.style.backgroundColor = cObj.hex;
+        dot.title = cObj.label;
+        dot.setAttribute("aria-label", "Warna " + cObj.label);
+        dot.onclick = () => {
+          item.color = cObj.key;
+          persist();
+          renderCustomBoard();
+        };
+        colRow.appendChild(dot);
+      });
+
+      // Baris Pilih Ukuran & Bentuk (6 Pilihan di Grid 4 Kolom)
+      const szRow = document.createElement("div");
+      szRow.className = "flex flex-wrap items-center gap-1";
+      const szLbl = document.createElement("span");
+      szLbl.className = "text-[10.5px] t-mute mr-0.5";
+      szLbl.textContent = "Ukuran:";
+      szRow.appendChild(szLbl);
+      CUSTOM_TILE_SIZES.forEach((sObj) => {
+        const sb = document.createElement("button");
+        sb.type = "button";
+        sb.className = "btn btn-xs no-pin" + (szKey === sObj.key ? " btn-cyan" : "");
+        sb.textContent = sObj.label;
+        sb.onclick = () => {
+          item.size = sObj.key;
+          item.span2 = (sObj.key === "4x1" || sObj.key === "4x2");
+          persist();
+          renderCustomBoard();
+        };
+        szRow.appendChild(sb);
+      });
+
+      card.append(top, colRow, szRow);
       grid.appendChild(card);
     }
   });
 }
-
 
 /* ============================================================================
    13C. AI AUTO-DIRECTOR (100% OFFLINE DSP + MARKOV + RL) & AI CUE GENERATOR
@@ -8584,39 +9265,17 @@ async function toggleAiDirector() {
     stopAiDirector();
     return;
   }
-  if (micBeat.active) stopMicBeat();
+  acquireMicOwner("ai");
   if (autoBusk.active) { autoBusk.active = false; syncAutoBuskUI(); }
 
-  const plugin = getNativeArtNetPlugin();
-  if (plugin && typeof plugin.requestMicPermission === "function") {
-    try {
-      const perm = await plugin.requestMicPermission();
-      if (!perm || !perm.granted) {
-        showToast("Izin mikrofon ditolak di Android.", "bad");
-        return;
-      }
-    } catch (e) {}
-  }
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    showToast("Audio input tidak didukung di WebView/browser ini.", "bad");
-    return;
-  }
   try {
-    const audioConstraint = {
-      echoCancellation: false,
-      noiseSuppression: false,
-      autoGainControl: false
-    };
-    if (state.aiDirector.deviceId) audioConstraint.deviceId = { ideal: state.aiDirector.deviceId };
-
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraint });
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    const ctx = new AudioCtx();
-    const src = ctx.createMediaStreamSource(stream);
+    const devId = (state.aiDirector && state.aiDirector.deviceId) || "";
+    const { ctx, stream, src, silentGain, devLabel } = await openWebViewMicAudio(devId);
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 1024;
     analyser.smoothingTimeConstant = 0.25;
     src.connect(analyser);
+    analyser.connect(silentGain);
 
     const nowMs = activeNowMs || performance.now();
     aiDir.stream = stream;
@@ -8639,6 +9298,12 @@ async function toggleAiDirector() {
     aiDir.rollingBassPeak = 0.25;
     enterAiPhase("intro", nowMs, true);
 
+    micLiveStats.owner = "ai";
+    micLiveStats.active = true;
+    micLiveStats.deviceLabel = devLabel;
+    micLiveStats.ctxState = ctx.state;
+
+    pushSystemLog(`AI Auto-Director AKTIF (${getAiDna().label} · ${devLabel})`);
     refreshAiAudioDevices();
     syncAiDirectorUI();
     showToast(`🤖 AI Auto-Director AKTIF (Profil: ${getAiDna().label})!`, "ok");
@@ -8647,16 +9312,21 @@ async function toggleAiDirector() {
   }
 }
 
-function stopAiDirector() {
+function stopAiDirector(silent = false) {
+  const wasActive = aiDir.active;
   aiDir.active = false;
+  aiDir.calibratingUntilMs = 0;
   aiDir.frozenOutput = null;
   aiDir.crossfadeFrom = null;
   try { if (aiDir.stream) aiDir.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
   try { if (aiDir.ctx) aiDir.ctx.close(); } catch (e) {}
   aiDir.stream = null; aiDir.ctx = null; aiDir.analyser = null;
   aiDir.phase = "standby";
+  if ($("#btnAiCalibrate")) $("#btnAiCalibrate").textContent = "🎚 Kalibrasi 3 dtk";
   ["#aiBassBar", "#aiMidBar", "#aiHighBar", "#aiFluxBar"].forEach((s) => { if ($(s)) $(s).style.width = "0%"; });
+  resetMicLiveStatsIfIdle();
   syncAiDirectorUI();
+  if (wasActive && !silent) pushSystemLog("AI Auto-Director dimatikan.");
 }
 
 function syncAiPhaseBadges() {
@@ -8709,6 +9379,9 @@ function setAiDirectorProfile(dnaKey) {
 
 function tickAiDirector(nowMs) {
   if (!aiDir.active || !aiDir.analyser || !aiDir.freqBuf || testRaw.active) return;
+  if (aiDir.ctx && aiDir.ctx.state === "suspended") {
+    try { aiDir.ctx.resume(); } catch (e) {}
+  }
 
   aiDir.analyser.getByteFrequencyData(aiDir.freqBuf);
   aiDir.analyser.getByteTimeDomainData(aiDir.timeBuf);
@@ -8750,16 +9423,34 @@ function tickAiDirector(nowMs) {
 
   aiDir.bass = bass; aiDir.mid = mid; aiDir.high = high; aiDir.flux = normFlux;
 
-  if (nowMs < aiDir.calibratingUntilMs) {
-    aiDir.calNoiseSum += totalEnergy;
-    aiDir.calVocalRatioSum += (mid / Math.max(0.02, bass));
-    aiDir.calSamples++;
-    if (nowMs + 40 >= aiDir.calibratingUntilMs && aiDir.calSamples > 5) {
-      state.aiDirector.noiseFloor = clamp((aiDir.calNoiseSum / aiDir.calSamples) * 1.45, 0.02, 0.28);
-      state.aiDirector.vocalBaseRatio = clamp((aiDir.calVocalRatioSum / aiDir.calSamples) * 1.15, 1.0, 3.2);
+  // Sinkronkan ke monitor Tab Indikator
+  micLiveStats.owner = "ai";
+  micLiveStats.active = true;
+  micLiveStats.ctxState = aiDir.ctx ? aiDir.ctx.state : "running";
+  micLiveStats.volume = clamp(Math.max(peakAmp, totalEnergy), 0, 1);
+  micLiveStats.bass = bass;
+  micLiveStats.mid = mid;
+  micLiveStats.high = high;
+  micLiveStats.clipping = nowMs < aiDir.clippingUntilMs;
+  micLiveStats.bpm = aiDir.estBpm || state.bpm;
+
+  // Fix Kalibrasi 3 Detik: tidak ada lagi celah frame 40ms, selalu selesai 100%!
+  if (aiDir.calibratingUntilMs > 0) {
+    if (nowMs < aiDir.calibratingUntilMs) {
+      aiDir.calNoiseSum += totalEnergy;
+      aiDir.calVocalRatioSum += (mid / Math.max(0.02, bass));
+      aiDir.calSamples++;
+      const remS = Math.max(0.1, (aiDir.calibratingUntilMs - nowMs) / 1000);
+      if ($("#btnAiCalibrate")) $("#btnAiCalibrate").textContent = `🎚 Kalibrasi ${remS.toFixed(1)}s...`;
+    } else {
+      const samples = Math.max(1, aiDir.calSamples);
+      state.aiDirector.noiseFloor = clamp((aiDir.calNoiseSum / samples) * 1.45, 0.02, 0.28);
+      state.aiDirector.vocalBaseRatio = clamp((aiDir.calVocalRatioSum / samples) * 1.15, 1.0, 3.2);
       aiDir.calibratingUntilMs = 0;
+      if ($("#btnAiCalibrate")) $("#btnAiCalibrate").textContent = "🎚 Kalibrasi 3 dtk";
       persist();
       updateAiRlStatsUI();
+      pushSystemLog(`Kalibrasi Mic AI selesai (Noise ${Math.round(state.aiDirector.noiseFloor * 100)}%)`);
       showToast(`✓ Kalibrasi selesai! Noise floor: ${Math.round(state.aiDirector.noiseFloor * 100)}%.`, "ok");
     }
   }
@@ -8784,6 +9475,7 @@ function tickAiDirector(nowMs) {
   if (totalEnergy > noiseFloor && normBass >= bassThresh && bass > aiDir.rollingBassAvg * 1.18 && (nowMs - aiDir.lastBeatMs) > 270) {
     const dtBeat = aiDir.lastBeatMs > 0 ? (nowMs - aiDir.lastBeatMs) : 0;
     aiDir.lastBeatMs = nowMs;
+    micLiveStats.beatHitUntilMs = nowMs + 120;
 
     if (dtBeat >= 320 && dtBeat <= 950) {
       aiDir.beatIntervals.push(dtBeat);
@@ -10033,7 +10725,9 @@ function computeLiveDmxUniverse(tmSec) {
         ns = { lastDim: actualDim, anchorDim: actualDim, lastShutter: -1, pendingAtMs: 0, maxWaitMs: 0, activeUntilMs: 0, cooldownUntilMs: 0 };
         beamNudgeState[i] = ns;
       }
-      const curShutter = mapShutterDmx("beam", eff.strobe ?? 0, eff.shutterOverride);
+      const shProf = (state.profiles.beam && state.profiles.beam.shutter) || {};
+      const usingSoftChop = (shProf.softStrobe !== false && !shProf.rawMode && !eff.shutterOverride && (eff.strobe || 0) > 0);
+      const curShutter = usingSoftChop ? (shProf.open ?? 255) : mapShutterDmx("beam", eff.strobe ?? 0, eff.shutterOverride, tmSec);
       if (ns.lastShutter === -1) ns.lastShutter = curShutter;
 
       const dimTurnedOnOr255 = (ns.lastDim < 255 && actualDim === 255) || (ns.lastDim >= 255 && actualDim < 255 && actualDim > 0);
@@ -10053,6 +10747,7 @@ function computeLiveDmxUniverse(tmSec) {
         ns.maxWaitMs = 0;
         ns.activeUntilMs = nowMs + 115; // ~4 frame Art-Net 35Hz
         ns.cooldownUntilMs = nowMs + 480;
+        lastBeamNudgeFireMs = nowMs;
       }
 
       if (nowMs < ns.activeUntilMs && actualDim > 0) {
@@ -10101,15 +10796,19 @@ function tickArtNetOutput(nowMs) {
     })).then((res) => {
       artNetInFlight = false;
       artNetSentCount++;
-      artNetLastErr = "";
+      artNetLastOkMs = performance.now();
+      artNetLastErr = (res && res.error) ? String(res.error) : "";
+      if (artNetLastErr) artNetFailCount++;
       if (res && typeof res.wifiBound === "boolean") artNetWifiBound = res.wifiBound;
       if (res && typeof res.backgroundRunning === "boolean") artNetBgRunning = res.backgroundRunning;
     }).catch((err) => {
       artNetInFlight = false;
+      artNetFailCount++;
       artNetLastErr = (err && err.message) ? err.message : "Gagal kirim UDP";
     });
   } else {
     artNetSentCount++;
+    artNetLastOkMs = performance.now();
   }
 }
 
@@ -10137,6 +10836,7 @@ async function toggleArtNetEnabled() {
         } catch (e) {}
       }
     }
+    pushSystemLog(`Art-Net LIVE → ${state.artnet.ip}:${state.artnet.port} (${state.artnet.hz}Hz)`);
     showToast(
       artNetNativeReady
         ? `Art-Net LIVE + Background Service aktif → ${state.artnet.ip}:${state.artnet.port}`
@@ -10149,6 +10849,7 @@ async function toggleArtNetEnabled() {
     }
     artNetBgRunning = false;
     stopBackgroundJsFallback();
+    pushSystemLog("Art-Net dihentikan (Stop Resmi).");
     showToast("Pengiriman Art-Net & Background Service dihentikan.");
   }
 
@@ -10198,6 +10899,7 @@ function runBackgroundDmxStep() {
   tickAutoBusk(nowMs);
   tickMicBeat(nowMs);
   tickAiDirector(nowMs);
+  tickMicMonitor(nowMs);
   tickSafeCmd(nowMs);
   tickAutoShowPlayback();
   tickCueTimecode();
@@ -10361,6 +11063,406 @@ function renderLiveDmxMonitor() {
     cell.firstChild.style.height = Math.round((v / 255) * 100) + "%";
     cell.lastChild.textContent = String(v);
   }
+}
+
+/* ============================================================================
+   15B. ZASKIA3D v6.5: KARTU BUKA-TUTUP (↓/↑), TAB INDIKATOR & RESET UNIVERSAL 5s
+   ============================================================================ */
+let collapsedCardsMap = {};
+function loadCollapsedCards() {
+  try {
+    const raw = localStorage.getItem(CARD_COLLAPSE_KEY);
+    if (raw) collapsedCardsMap = JSON.parse(raw) || {};
+  } catch (e) { collapsedCardsMap = {}; }
+}
+function saveCollapsedCards() {
+  try { localStorage.setItem(CARD_COLLAPSE_KEY, JSON.stringify(collapsedCardsMap)); } catch (e) {}
+}
+
+function setCardCollapsed(cardEl, collapsed, save = true) {
+  if (!cardEl) return;
+  const cid = cardEl.dataset.cardId;
+  cardEl.classList.toggle("is-collapsed", !!collapsed);
+  const btn = cardEl.querySelector(":scope > .zcard-head > .zcard-toggle");
+  if (btn) {
+    // Tertutup -> tampilkan ↓ (buka ke bawah); Terbuka -> tampilkan ↑ (tutup ke atas)
+    btn.textContent = collapsed ? "↓" : "↑";
+    btn.setAttribute("aria-expanded", String(!collapsed));
+    btn.title = collapsed ? "Buka kartu ke bawah" : "Tutup kartu ke atas";
+  }
+  if (save && cid) {
+    if (collapsed) collapsedCardsMap[cid] = true;
+    else delete collapsedCardsMap[cid];
+    saveCollapsedCards();
+  }
+}
+
+function initCollapsibleCards() {
+  loadCollapsedCards();
+  const cards = $$("[data-card-id]");
+  cards.forEach((card) => {
+    if (card.dataset.cardInited === "1") return;
+    card.dataset.cardInited = "1";
+    const cid = card.dataset.cardId;
+    const title = card.dataset.cardTitle || "Bagian";
+    card.classList.add("zcard");
+
+    const body = document.createElement("div");
+    body.className = "zcard-body space-y-2";
+    while (card.firstChild) {
+      body.appendChild(card.firstChild);
+    }
+
+    const head = document.createElement("div");
+    head.className = "zcard-head";
+    const tSpan = document.createElement("span");
+    tSpan.className = "zcard-title";
+    tSpan.textContent = title;
+    const tBtn = document.createElement("button");
+    tBtn.type = "button";
+    tBtn.className = "zcard-toggle no-pin";
+    tBtn.textContent = "↑";
+    tBtn.setAttribute("aria-expanded", "true");
+
+    const onToggle = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const willCollapse = !card.classList.contains("is-collapsed");
+      setCardCollapsed(card, willCollapse, true);
+    };
+    head.addEventListener("click", onToggle);
+    tBtn.addEventListener("click", onToggle);
+
+    head.append(tSpan, tBtn);
+    card.append(head, body);
+
+    if (collapsedCardsMap[cid]) {
+      setCardCollapsed(card, true, false);
+    }
+  });
+
+  // Tambah bar kecil Buka Semua ↓ / Tutup Semua ↑ di tab yang punya >= 2 kartu
+  $$(".tab-panel").forEach((panel) => {
+    const pCards = Array.from(panel.querySelectorAll("[data-card-id]"));
+    if (pCards.length < 2 || panel.querySelector(".zcard-batch-bar")) return;
+    const bar = document.createElement("div");
+    bar.className = "zcard-batch-bar";
+    const bOpen = document.createElement("button");
+    bOpen.type = "button";
+    bOpen.className = "btn btn-xs no-pin zcard-batch-btn";
+    bOpen.textContent = "Buka Semua ↓";
+    bOpen.onclick = () => pCards.forEach((c) => setCardCollapsed(c, false, true));
+    const bClose = document.createElement("button");
+    bClose.type = "button";
+    bClose.className = "btn btn-xs no-pin zcard-batch-btn";
+    bClose.textContent = "Tutup Semua ↑";
+    bClose.onclick = () => pCards.forEach((c) => setCardCollapsed(c, true, true));
+    bar.append(bOpen, bClose);
+    panel.insertBefore(bar, panel.firstChild);
+  });
+}
+
+function initBatteryMonitor() {
+  if (typeof navigator.getBattery !== "function") return;
+  navigator.getBattery().then((bat) => {
+    const syncBat = () => {
+      batteryLevelPct = Math.round((bat.level || 0) * 100);
+      batteryCharging = !!bat.charging;
+    };
+    syncBat();
+    bat.addEventListener("levelchange", syncBat);
+    bat.addEventListener("chargingchange", syncBat);
+  }).catch(() => {});
+}
+
+function renderIndikatorLogs() {
+  const host = $("#indLogList");
+  if (!host) return;
+  if (!systemEventLogs.length) {
+    host.innerHTML = '<div class="t-mute italic">Belum ada catatan kejadian.</div>';
+    return;
+  }
+  host.innerHTML = "";
+  systemEventLogs.slice(0, 10).forEach((line) => {
+    const d = document.createElement("div");
+    d.className = "truncate";
+    d.textContent = line;
+    host.appendChild(d);
+  });
+}
+
+let lastIndikatorTickMs = 0;
+function renderIndikatorTab(force = false) {
+  if (activeTab !== "indikator") return;
+  const nowMs = activeNowMs || performance.now();
+  if (!force && (nowMs - lastIndikatorTickMs) < 95) return;
+  lastIndikatorTickMs = nowMs;
+
+  // 1. Mic & Bar Suara Live
+  const ownerMap = { none: "Tidak Ada", ai: "AI Auto-Director", beat: "Live Mic Beat", monitor: "Tes Mic" };
+  const sPill = $("#indMicStatePill");
+  if (sPill) {
+    sPill.textContent = micLiveStats.active ? "● MIC AKTIF" : "● MIC MATI";
+    sPill.className = "ind-status-pill" + (micLiveStats.active ? " is-ok" : "");
+  }
+  const oPill = $("#indMicOwnerPill");
+  if (oPill) {
+    oPill.textContent = "Pemilik: " + (ownerMap[micLiveStats.owner] || "Tidak Ada");
+    oPill.className = "ind-status-pill" + (micLiveStats.active ? " is-warn" : "");
+  }
+  const cPill = $("#indMicCtxPill");
+  if (cPill) {
+    cPill.textContent = "Ctx: " + (micLiveStats.ctxState || "closed");
+    cPill.className = "ind-status-pill font-mono" + (micLiveStats.ctxState === "running" ? " is-ok" : (micLiveStats.ctxState === "suspended" ? " is-bad" : ""));
+  }
+  if ($("#indMicClip")) $("#indMicClip").classList.toggle("hidden", !micLiveStats.clipping);
+  if ($("#indMicDeviceTxt")) {
+    $("#indMicDeviceTxt").textContent = micLiveStats.active
+      ? `Perangkat: ${micLiveStats.deviceLabel}`
+      : "Perangkat: Belum aktif (tekan Tes Mic / AI / Mic Beat)";
+  }
+
+  const pV = Math.round(micLiveStats.volume * 100);
+  const pB = Math.round(micLiveStats.bass * 100);
+  const pM = Math.round(micLiveStats.mid * 100);
+  const pH = Math.round(micLiveStats.high * 100);
+  if ($("#indMicVolBar"))  $("#indMicVolBar").style.width  = pV + "%";
+  if ($("#indMicBassBar")) $("#indMicBassBar").style.width = pB + "%";
+  if ($("#indMicMidBar"))  $("#indMicMidBar").style.width  = pM + "%";
+  if ($("#indMicHighBar")) $("#indMicHighBar").style.width = pH + "%";
+  if ($("#indMicVolPct"))  $("#indMicVolPct").textContent  = pV + "%";
+  if ($("#indMicBassPct")) $("#indMicBassPct").textContent = pB + "%";
+  if ($("#indMicMidPct"))  $("#indMicMidPct").textContent  = pM + "%";
+  if ($("#indMicHighPct")) $("#indMicHighPct").textContent = pH + "%";
+  if ($("#indMicBeatDot")) $("#indMicBeatDot").classList.toggle("is-hit", nowMs < micLiveStats.beatHitUntilMs);
+  if ($("#indMicBpm")) $("#indMicBpm").textContent = `BPM: ${micLiveStats.bpm || state.bpm}`;
+  if ($("#indMicPhase")) $("#indMicPhase").textContent = `Fase AI: ${aiDir.active ? aiDir.phase.toUpperCase() : "Standby"}`;
+  syncIndikatorMicButtons();
+
+  // 2. Art-Net, Wi-Fi & Status Failsafe
+  const an = state.artnet;
+  const anPill = $("#indAnStatePill");
+  if (anPill) {
+    anPill.textContent = an.enabled ? (artNetLastErr ? "● ERROR" : "● LIVE") : "● STOP";
+    anPill.className = "ind-status-pill" + (an.enabled ? (artNetLastErr ? " is-bad" : " is-ok") : "");
+  }
+  const wfPill = $("#indAnWifiPill");
+  if (wfPill) {
+    const wfTxt = artNetNativeReady ? (artNetWifiBound ? "Wi-Fi Terkunci" : "Jalur Default") : "Browser Sim";
+    wfPill.textContent = wfTxt;
+    wfPill.className = "ind-status-pill" + (artNetWifiBound ? " is-ok" : "");
+  }
+  const bgPill = $("#indAnBgPill");
+  if (bgPill) {
+    bgPill.textContent = artNetBgRunning ? "BG Service: ON" : "BG Service: OFF";
+    bgPill.className = "ind-status-pill" + (artNetBgRunning ? " is-ok" : "");
+  }
+  if ($("#btnIndAnToggle")) $("#btnIndAnToggle").textContent = an.enabled ? "■ Stop Art-Net" : "▶ Kirim Art-Net";
+  if ($("#indAnTarget")) $("#indAnTarget").textContent = `${an.ip}:${an.port}`;
+  if ($("#indAnPps")) $("#indAnPps").textContent = `${artNetPps} pkt/dtk` + (artNetFailCount ? ` (${artNetFailCount} err)` : "");
+  if ($("#indAnLastOk")) {
+    if (!artNetLastOkMs) $("#indAnLastOk").textContent = "Belum kirim";
+    else {
+      const agoSec = Math.max(0, (performance.now() - artNetLastOkMs) / 1000);
+      $("#indAnLastOk").textContent = agoSec < 0.2 ? "Baru saja" : `${agoSec.toFixed(1)} dtk lalu`;
+    }
+  }
+  if ($("#indAnFailsafe")) {
+    $("#indAnFailsafe").textContent = !an.enabled
+      ? "Stop Resmi"
+      : (artNetLastErr ? "Koneksi Gangguan" : "Live Normal");
+  }
+  const errLine = $("#indAnErrLine");
+  if (errLine) {
+    errLine.classList.toggle("hidden", !artNetLastErr);
+    if (artNetLastErr) errLine.textContent = "Error terakhir: " + artNetLastErr;
+  }
+
+  // 3. Radar Prioritas Layer
+  const lHost = $("#indLayerList");
+  if (lHost) {
+    const isFlashOn = isFlashActive("blinder") || isFlashActive("strobe") || isFlashActive("beamhit");
+    const fxActive = !!((patTargets && patTargets.length) || chaseRunning || autoBusk.active);
+    const layers = [
+      { id: "test",     name: "Test Raw 16CH",    on: !!testRaw.active,     detail: testRaw.active ? "Bypass semua mesin Live" : "Mati", clear: () => { testRaw.active = false; renderTestRawUI(); } },
+      { id: "blackout", name: "BLACKOUT",         on: !!blackout,           detail: blackout ? "Semua Dimmer 0" : "Mati", clear: () => { blackout = false; syncMasterBarUI(); } },
+      { id: "flash",    name: "Flash / Bump",     on: isFlashOn,            detail: isFlashOn ? "Ditahan aktif" : "Mati", clear: null },
+      { id: "color",    name: "Warna Override",   on: !!liveOverride.color, detail: liveOverride.color ? `${liveOverride.color.kind}: ${liveOverride.color.key}` : "Mati", clear: () => { liveOverride.color = null; syncLiveOverrideUI(); } },
+      { id: "look",     name: "Look Instan",      on: !!liveOverride.look,  detail: liveOverride.look ? (LOOK_LABELS[liveOverride.look] || liveOverride.look) : "Mati", clear: () => { liveOverride.look = null; syncLiveOverrideUI(); } },
+      { id: "cue",      name: "Tombol Cue",       on: !!(cueRunner && cueRunner.curBtn), detail: (cueRunner && cueRunner.curBtn) ? cueRunner.curBtn.name : "Mati", clear: () => stopPlayback(true) },
+      { id: "ai",       name: "AI Auto-Director", on: !!aiDir.active,       detail: aiDir.active ? `Fase ${aiDir.phase.toUpperCase()}` : "Mati", clear: () => stopAiDirector() },
+      { id: "fx",       name: "FX Pola / Chase",  on: fxActive,             detail: fxActive ? [patTargets && patTargets.length ? state.pp.type : "", chaseRunning ? "Chase" : "", autoBusk.active ? "Auto-Busk" : ""].filter(Boolean).join(" + ") : "Mati", clear: () => { patTargets = null; chaseRunning = false; autoBusk.active = false; syncPatternUI(); syncChaseUI(); syncAutoBuskUI(); } },
+      { id: "base",     name: "Fader Dasar",      on: true,                 detail: `Master ${masterDim}%`, clear: null }
+    ];
+    lHost.innerHTML = "";
+    layers.forEach((ly) => {
+      const row = document.createElement("div");
+      row.className = "ind-layer-row" + (ly.on ? " is-on" : "");
+      const left = document.createElement("div");
+      left.className = "flex items-center gap-2 min-w-0";
+      const dot = document.createElement("span");
+      dot.className = "led-dot";
+      const txt = document.createElement("span");
+      txt.className = "truncate";
+      txt.innerHTML = `<strong>${ly.name}</strong> <span class="t-mute text-[10.5px]">· ${ly.detail}</span>`;
+      left.append(dot, txt);
+      row.appendChild(left);
+      if (ly.on && typeof ly.clear === "function") {
+        const xb = document.createElement("button");
+        xb.type = "button";
+        xb.className = "btn btn-xs btn-danger no-pin shrink-0";
+        xb.style.minHeight = "22px";
+        xb.textContent = "✕";
+        xb.title = "Matikan " + ly.name;
+        xb.onclick = () => { ly.clear(); renderIndikatorTab(true); };
+        row.appendChild(xb);
+      }
+      lHost.appendChild(row);
+    });
+  }
+
+  // 4. Monitor 4x Redsun Beam 271
+  const bProf = state.profiles.beam || {};
+  const shCfg = bProf.shutter || {};
+  const dimLockEl = $("#indBeamDimLock");
+  if (dimLockEl) {
+    const on = bProf.lockDim255 !== false;
+    dimLockEl.textContent = on ? "Dim 255-Lock: ON" : "Dim 255-Lock: OFF";
+    dimLockEl.className = "ind-status-pill" + (on ? " is-ok" : "");
+  }
+  const softEl = $("#indBeamSoftStrobe");
+  if (softEl) {
+    const on = shCfg.softStrobe !== false && !shCfg.rawMode;
+    softEl.textContent = on ? "Soft-Strobe: ON (1.5–11.5Hz)" : "Soft-Strobe: OFF (HW)";
+    softEl.className = "ind-status-pill" + (on ? " is-ok" : " is-warn");
+  }
+  const nudgeEl = $("#indBeamNudge");
+  if (nudgeEl) {
+    const firing = (nowMs - lastBeamNudgeFireMs) < 500;
+    nudgeEl.textContent = firing ? "⚡ Auto-Nudge: TEMBAK!" : (bProf.antiResetNudge !== false ? "Auto-Nudge: Siaga" : "Auto-Nudge: OFF");
+    nudgeEl.className = "ind-status-pill" + (firing ? " is-warn" : "");
+  }
+  const limEl = $("#indBeamLimiter");
+  if (limEl) {
+    const on = !!(state.ptLimit && state.ptLimit.enabled);
+    limEl.textContent = on ? `Limiter: ON (${state.ptLimit.panMin}-${state.ptLimit.panMax})` : "Limiter: OFF";
+    limEl.className = "ind-status-pill" + (on ? " is-ok" : "");
+  }
+
+  const bGrid = $("#indBeamGrid");
+  if (bGrid) {
+    const fxTime = getFxTimeSec(activeNowSec);
+    const beams = getBeamIndicesSorted();
+    bGrid.innerHTML = "";
+    beams.slice(0, 8).forEach((fxIdx, rIdx) => {
+      const f = state.fx[fxIdx];
+      const eff = computeEffectiveFixtureOutput(fxIdx, f, fxTime);
+      const slot = resolveBeamWheelSlot(eff.col);
+      const goboObj = GOBO_SLOTS[resolveBeamGoboIndex(eff.gobo)] || GOBO_SLOTS[0];
+      const actDim = mapBeamDimmerDmx(eff.dim);
+      const prTxt = eff.prism < 10 ? "Off" : (eff.prism < 85 ? "3S" : (eff.prism < 170 ? "5S" : "8S"));
+      let strTxt = "Open";
+      if (eff.isStrobeFlash) strTxt = "FLASH";
+      else if (eff.strobe > 0) {
+        strTxt = (shCfg.softStrobe !== false && !shCfg.rawMode)
+          ? `Soft ${getSoftStrobeHz(eff.strobe).toFixed(1)}Hz`
+          : `HW ${eff.strobe}`;
+      }
+      const card = document.createElement("div");
+      card.className = "ind-beam-card space-y-1";
+      card.innerHTML =
+        `<div class="flex items-center justify-between gap-1 font-bold">` +
+        `<span>B${rIdx + 1} (L${fxIdx + 1})</span>` +
+        `<span class="inline-flex items-center gap-1 text-[10.5px] font-normal"><span style="width:9px;height:9px;border-radius:99px;background:${slot.css};border:1px solid rgba(255,255,255,0.4);display:inline-block"></span>${slot.name}</span>` +
+        `</div>` +
+        `<div class="font-mono text-[10px] t-mute">Dim:${actDim} · ${strTxt}</div>` +
+        `<div class="font-mono text-[10px] t-mute">Gb:${goboObj.name} · Pr:${prTxt}</div>` +
+        `<div class="font-mono text-[10px] t-mute">P:${Math.round(eff.pan)} · T:${Math.round(eff.tilt)}</div>`;
+      bGrid.appendChild(card);
+    });
+  }
+
+  // 5. Kesehatan HP & Log
+  if ($("#indBatVal")) {
+    $("#indBatVal").textContent = batteryLevelPct !== null ? `${batteryLevelPct}%${batteryCharging ? " ⚡" : ""}` : "Tidak terbaca";
+  }
+  if ($("#indRenderVal")) {
+    const fpsTxt = $("#fpsBadge") ? $("#fpsBadge").textContent : "-- FPS";
+    $("#indRenderVal").textContent = pause3D ? "3D PAUSE" : fpsTxt;
+  }
+  if ($("#indWakeVal")) {
+    $("#indWakeVal").textContent = state.artnet.wakeLock ? "ON (Nyala)" : "OFF";
+  }
+  renderIndikatorLogs();
+}
+
+function bindCountdownHoldReset(btn, holdMs, onComplete) {
+  const fillEl = btn.querySelector(".hold-fill");
+  const lblEl = btn.querySelector(".reset-btn-lbl");
+  const origTxt = lblEl ? lblEl.textContent : "";
+  let timer = null, rafId = null, t0 = 0, activeHold = false;
+
+  const cancel = (showCancelToast = false) => {
+    const wasHolding = activeHold;
+    activeHold = false;
+    clearTimeout(timer); timer = null;
+    if (rafId) cancelAnimationFrame(rafId); rafId = null;
+    if (fillEl) fillEl.style.width = "0%";
+    if (lblEl) lblEl.textContent = origTxt;
+    if (showCancelToast && wasHolding) {
+      showToast("Reset Universal dibatalkan (harus ditahan penuh 5 detik).", "info");
+    }
+  };
+
+  btn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    if (guardLiveLocked("Reset Universal Pabrik")) return;
+    cancel(false);
+    activeHold = true;
+    t0 = performance.now();
+    const tickFill = () => {
+      if (!activeHold) return;
+      const elapsed = performance.now() - t0;
+      const pct = clamp((elapsed / holdMs) * 100, 0, 100);
+      const rem = Math.max(0, (holdMs - elapsed) / 1000);
+      if (fillEl) fillEl.style.width = pct + "%";
+      if (lblEl) lblEl.textContent = `⏳ Tahan ${rem.toFixed(1)} dtk lagi...`;
+      if (pct < 100 && timer) rafId = requestAnimationFrame(tickFill);
+    };
+    timer = setTimeout(() => {
+      activeHold = false;
+      if (fillEl) fillEl.style.width = "100%";
+      if (lblEl) lblEl.textContent = "♻ Mereset ke Setelan Pabrik...";
+      onComplete();
+    }, holdMs);
+    rafId = requestAnimationFrame(tickFill);
+  });
+  btn.addEventListener("pointerup", () => cancel(true));
+  btn.addEventListener("pointercancel", () => cancel(false));
+  btn.addEventListener("pointerleave", () => cancel(true));
+}
+
+async function performUniversalFactoryReset() {
+  if (guardLiveLocked("Reset Universal Pabrik")) return;
+  try { stopAiDirector(true); } catch (e) {}
+  try { stopMicBeat(true); } catch (e) {}
+  try { stopMicMonitor(true); } catch (e) {}
+  try { stopPlayback(false); } catch (e) {}
+  try {
+    const plugin = getNativeArtNetPlugin();
+    if (plugin && typeof plugin.stopBackground === "function") {
+      await plugin.stopBackground();
+    }
+  } catch (e) {}
+  try {
+    [STORAGE_KEY, THEME_KEY, GEMINI_KEY_STORAGE, CARD_COLLAPSE_KEY].forEach((k) => {
+      try { localStorage.removeItem(k); } catch (e) {}
+    });
+  } catch (e) {}
+  showToast("♻ Reset Universal selesai! Memuat ulang Zaskia3D seperti baru install...", "ok");
+  setTimeout(() => {
+    try { window.location.reload(); } catch (e) {}
+  }, 380);
 }
 
 /* ============================================================================
@@ -10771,6 +11873,7 @@ function bindEvents() {
       label: info.label,
       sub: info.sub,
       color: "default",
+      size: "2x1",
       span2: false
     });
     persist();
@@ -11085,6 +12188,7 @@ function bindEvents() {
     showToast(`✓ Kalibrasi ${TYPE_META[sample.type].label}: ${labelTxt} = ${val} tersimpan!`, "ok");
   };
   $("#btnCalSaveOpen").onclick = () => saveShutterFromTest("open", "Open (Diam)");
+  if ($("#btnCalSaveClosed")) $("#btnCalSaveClosed").onclick = () => saveShutterFromTest("closed", "Tutup (Closed)");
   $("#btnCalSaveSlow").onclick = () => saveShutterFromTest("slow", "Strobe Pelan");
   $("#btnCalSaveFast").onclick = () => saveShutterFromTest("fast", "Strobe Cepat");
 
@@ -11373,6 +12477,44 @@ function bindEvents() {
     }
   });
 
+  // Anti-Salin Teks (Blokir menu konteks & seleksi teks tekan lama di luar kolom ketik)
+  const isEditableField = (el) => {
+    if (!el || !el.tagName) return false;
+    const tag = el.tagName.toUpperCase();
+    if (tag === "TEXTAREA") return true;
+    if (tag === "INPUT") {
+      const tp = (el.type || "text").toLowerCase();
+      return !["range", "checkbox", "radio", "color", "button", "submit"].includes(tp);
+    }
+    return !!el.isContentEditable;
+  };
+  document.addEventListener("contextmenu", (e) => {
+    if (isEditableField(e.target)) return;
+    e.preventDefault();
+  });
+  document.addEventListener("selectstart", (e) => {
+    if (isEditableField(e.target)) return;
+    e.preventDefault();
+  });
+
+  // Tab Indikator Controls
+  if ($("#btnIndMicTest")) $("#btnIndMicTest").onclick = toggleMicMonitor;
+  if ($("#btnIndMicStopAll")) $("#btnIndMicStopAll").onclick = () => {
+    stopAiDirector();
+    stopMicBeat();
+    stopMicMonitor();
+    renderIndikatorTab(true);
+    showToast("Semua jalur mikrofon dimatikan.");
+  };
+  if ($("#btnIndAnToggle")) $("#btnIndAnToggle").onclick = () => { toggleArtNetEnabled(); renderIndikatorTab(true); };
+  if ($("#btnIndAnRefresh")) $("#btnIndAnRefresh").onclick = () => { checkNativeArtNetStatus(); renderIndikatorTab(true); showToast("Status Wi-Fi & Art-Net diperbarui."); };
+  if ($("#btnIndClearLog")) $("#btnIndClearLog").onclick = () => { systemEventLogs.length = 0; renderIndikatorLogs(); };
+
+  // Reset Universal Pabrik (Wajib Tahan 5 Detik Penuh)
+  $$(".btn-factory-reset-trigger").forEach((btn) => {
+    bindCountdownHoldReset(btn, 5000, performUniversalFactoryReset);
+  });
+
   window.addEventListener("resize", fitCanvas);
 }
 
@@ -11395,6 +12537,7 @@ function animateLoop(nowMs) {
   tickAutoBusk(nowMs);
   tickMicBeat(nowMs);
   tickAiDirector(nowMs);
+  tickMicMonitor(nowMs);
   tickSafeCmd(nowMs);
   tickAutoShowPlayback();
   tickCueTimecode();
@@ -11412,6 +12555,9 @@ function animateLoop(nowMs) {
   if (activeTab === "dmx" && nowMs - lastMonTickMs > 125) {
     lastMonTickMs = nowMs;
     renderLiveDmxMonitor();
+  }
+  if (activeTab === "indikator") {
+    renderIndikatorTab(false);
   }
 
   if (nowMs - telemetryTick > 160) {
@@ -11468,6 +12614,9 @@ window.onload = function () {
   renderCustomBoard();
   renderDMX(true);
   renderLiveDmxMonitor();
+  initCollapsibleCards();
+  initBatteryMonitor();
+  pushSystemLog("Zaskia3D v6.5 siap digunakan.");
   fitCanvas();
 
   fpsLastTime = performance.now();

@@ -18,6 +18,7 @@ public class MainActivity extends BridgeActivity {
         try {
             if (this.bridge == null || this.bridge.getWebView() == null) return;
             WebView wv = this.bridge.getWebView();
+            wv.getSettings().setMediaPlaybackRequiresUserGesture(false);
             wv.setWebChromeClient(new BridgeWebChromeClient(this.bridge) {
                 @Override
                 public void onPermissionRequest(final PermissionRequest request) {
