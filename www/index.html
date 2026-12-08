@@ -1037,7 +1037,7 @@ textarea,
       </div>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub ml-0.5">v6.5 · by Ipnu</span>
+          Zaskia3D <span class="brand-sub ml-0.5">v6.6 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
@@ -2379,6 +2379,26 @@ textarea,
               </label>
             </div>
 
+            <div class="p-2 rounded-lg t-bg border t-line space-y-1.5 text-[11px]">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label class="inline-flex items-center gap-1.5 cursor-pointer select-none font-semibold">
+                  <input type="checkbox" id="chkArtNetFailsafe" checked class="accent-amber-400">
+                  <span>🛡 Failsafe Auto-Lanjut Gerak (ESP32)</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 t-mute">
+                  <span>Batas Putus:</span>
+                  <select id="artnetFsTimeout" class="inp inp-sm font-mono" style="min-height:24px;padding:1px 6px;font-size:11px">
+                    <option value="1.5">1.5 dtk</option>
+                    <option value="2.5" selected>2.5 dtk</option>
+                    <option value="4">4.0 dtk</option>
+                    <option value="6">6.0 dtk</option>
+                    <option value="10">10.0 dtk</option>
+                  </select>
+                </label>
+              </div>
+              <p class="text-[10.5px] t-mute">Jika Wi-Fi/Art-Net putus melewati batas detik, ESP32 lanjutkan ayunan Pan/Tilt terakhir &amp; jaga warna/gobo tetap hidup. <strong>Tekan Stop Art-Net = langsung diam (Stop Resmi).</strong></p>
+            </div>
+
             <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t t-line text-[11px]">
               <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
                 <input type="checkbox" id="chkWakeLock" checked class="accent-amber-400">
@@ -3113,7 +3133,7 @@ let state = {
     termuxModel: "local-model"
   },
   autoShow: { trackName: "", bpm: 120, segments: [] },
-  artnet: { enabled: false, ip: "192.168.4.1", port: 6454, universe: 0, hz: 35, wakeLock: true },
+  artnet: { enabled: false, ip: "192.168.4.1", port: 6454, universe: 0, hz: 35, wakeLock: true, failsafeEnabled: true, failsafeTimeoutSec: 2.5 },
   maxCh: 256,
   bpm: 120,
   bpmSync: false,
@@ -3836,7 +3856,9 @@ function sanitizeProjectData(d) {
     port: Math.round(safeNum(rawAn.port, 1, 65535, 6454)),
     universe: Math.round(safeNum(rawAn.universe, 0, 15, 0)),
     hz: [25, 30, 35, 40].includes(Number(rawAn.hz)) ? Number(rawAn.hz) : 35,
-    wakeLock: rawAn.wakeLock !== undefined ? !!rawAn.wakeLock : true
+    wakeLock: rawAn.wakeLock !== undefined ? !!rawAn.wakeLock : true,
+    failsafeEnabled: rawAn.failsafeEnabled !== undefined ? !!rawAn.failsafeEnabled : true,
+    failsafeTimeoutSec: safeNum(rawAn.failsafeTimeoutSec, 0.5, 60, 2.5)
   };
 
   return {
@@ -7648,7 +7670,7 @@ function buildContextFaders(fxType) {
       rfRow.className = "flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t t-line";
       const rfHint = document.createElement("span");
       rfHint.className = "text-[10.5px] t-mute";
-      rfHint.textContent = "v6.5 · Beam 255-Lock, Soft-Strobe & Anti-Reset aktif";
+      rfHint.textContent = "v6.6 · Beam 255-Lock, Soft-Strobe & Anti-Reset aktif";
       const rfBtn = document.createElement("button");
       rfBtn.id = "btnBeamFxRefresh";
       rfBtn.className = "btn btn-xs btn-cyan";
@@ -10653,19 +10675,106 @@ let webWakeLockSentinel = null;
 let lastMonTickMs = 0;
 let bgFallbackTimer = null;
 
-function initArtNetHeader() {
+let lastFsCfgSendMs = 0;
+let artNetDropLogged = false;
+
+function getArtNetPhysicalFlag(isStopResmi = false) {
+  if (isStopResmi) return 0xff;
+  if (state.artnet && state.artnet.failsafeEnabled !== false) {
+    const halfSecs = clamp(Math.round((state.artnet.failsafeTimeoutSec || 2.5) * 2), 1, 120);
+    return 0x80 | (halfSecs & 0x7f);
+  }
+  return 0x00;
+}
+
+function initArtNetHeader(isStopResmi = false) {
   const id = [0x41, 0x72, 0x74, 0x2d, 0x4e, 0x65, 0x74, 0x00];
   artNetPacket.set(id, 0);
   artNetPacket[8]  = 0x00;
   artNetPacket[9]  = 0x50;
   artNetPacket[10] = 0x00;
   artNetPacket[11] = 0x0e;
-  artNetPacket[13] = 0x00;
+  artNetPacket[13] = getArtNetPhysicalFlag(isStopResmi);
   const u = clamp(Math.round(state.artnet.universe || 0), 0, 32767);
   artNetPacket[14] = u & 0xff;
   artNetPacket[15] = (u >> 8) & 0x7f;
   artNetPacket[16] = 0x02;
   artNetPacket[17] = 0x00;
+}
+
+function buildStopResmiPayloadBase64() {
+  const stopPkt = new Uint8Array(530);
+  const id = [0x41, 0x72, 0x74, 0x2d, 0x4e, 0x65, 0x74, 0x00];
+  stopPkt.set(id, 0);
+  stopPkt[8]  = 0x00;
+  stopPkt[9]  = 0x50;
+  stopPkt[10] = 0x00;
+  stopPkt[11] = 0x0e;
+  stopPkt[12] = artNetSeq;
+  stopPkt[13] = 0xff; // Kode Stop Resmi (patuh penuh tombol Stop Art-Net!)
+  const u = clamp(Math.round(state.artnet.universe || 0), 0, 32767);
+  stopPkt[14] = u & 0xff;
+  stopPkt[15] = (u >> 8) & 0x7f;
+  stopPkt[16] = 0x02;
+  stopPkt[17] = 0x00;
+  stopPkt.set(dmxUniverse, 18);
+  return uint8ToBase64(stopPkt);
+}
+
+function buildFailsafeConfigPayloadBase64() {
+  const beams = getBeamIndicesSorted().slice(0, 16);
+  const prof = state.profiles.beam || makeDefaultProfiles().beam;
+  const offs = prof.offs || {};
+  const sh = prof.shutter || { open: 255, closed: 0 };
+  const lim = state.ptLimit || { enabled: false, panMin: 20, panMax: 235, tiltMin: 25, tiltMax: 220 };
+
+  const buf = new Uint8Array(16 + beams.length * 14);
+  const magic = [0x5a, 0x33, 0x44, 0x46, 0x53, 0x43, 0x46, 0x47]; // "Z3DFSCFG"
+  buf.set(magic, 0);
+  buf[8] = 0x01; // version 1
+  const fsOn = state.artnet.failsafeEnabled !== false;
+  buf[9] = (fsOn ? 0x01 : 0x00) | (lim.enabled ? 0x02 : 0x00);
+  buf[10] = clamp(Math.round((state.artnet.failsafeTimeoutSec || 2.5) * 2), 1, 120);
+  buf[11] = beams.length;
+  buf[12] = lim.enabled ? clamp(Math.round(lim.panMin), 0, 255) : 15;
+  buf[13] = lim.enabled ? clamp(Math.round(lim.panMax), 0, 255) : 240;
+  buf[14] = lim.enabled ? clamp(Math.round(lim.tiltMin), 0, 255) : 20;
+  buf[15] = lim.enabled ? clamp(Math.round(lim.tiltMax), 0, 255) : 235;
+
+  const putU16 = (pos, val) => {
+    const v = clamp(Math.round(val || 0), 0, 512);
+    buf[pos] = v & 0xff;
+    buf[pos + 1] = (v >> 8) & 0xff;
+  };
+
+  for (let i = 0; i < beams.length; i++) {
+    const f = state.fx[beams[i]];
+    const o = 16 + i * 14;
+    const chOf = (k) => (offs[k] && offs[k] > 0) ? (f.addr + offs[k] - 1) : 0;
+    putU16(o + 0,  chOf("pan"));
+    putU16(o + 2,  chOf("panFine"));
+    putU16(o + 4,  chOf("tilt"));
+    putU16(o + 6,  chOf("tiltFine"));
+    putU16(o + 8,  chOf("dim"));
+    putU16(o + 10, chOf("strobe"));
+    buf[o + 12] = clamp(Math.round(sh.open ?? 255), 0, 255);
+    buf[o + 13] = clamp(Math.round(sh.closed ?? 0), 0, 255);
+  }
+  return uint8ToBase64(buf);
+}
+
+function sendFailsafeConfigToEsp32() {
+  if (!state.artnet.enabled) return;
+  const plugin = getNativeArtNetPlugin();
+  if (!plugin || typeof plugin.sendRaw !== "function") return;
+  lastFsCfgSendMs = performance.now();
+  try {
+    Promise.resolve(plugin.sendRaw({
+      ip: state.artnet.ip || "192.168.4.1",
+      port: state.artnet.port || 6454,
+      payload: buildFailsafeConfigPayloadBase64()
+    })).catch(() => {});
+  } catch (e) {}
 }
 
 function uint8ToBase64(bytes) {
@@ -10779,7 +10888,8 @@ function tickArtNetOutput(nowMs) {
   if (nowMs - artNetLastSendMs < intervalMs) return;
   artNetLastSendMs = nowMs;
 
-  initArtNetHeader();
+  if ((performance.now() - lastFsCfgSendMs) > 2500) sendFailsafeConfigToEsp32();
+  initArtNetHeader(false);
   artNetPacket[12] = artNetSeq;
   artNetSeq = artNetSeq >= 255 ? 1 : artNetSeq + 1;
   artNetPacket.set(dmxUniverse, 18);
@@ -10796,9 +10906,16 @@ function tickArtNetOutput(nowMs) {
     })).then((res) => {
       artNetInFlight = false;
       artNetSentCount++;
-      artNetLastOkMs = performance.now();
       artNetLastErr = (res && res.error) ? String(res.error) : "";
-      if (artNetLastErr) artNetFailCount++;
+      if (artNetLastErr) {
+        artNetFailCount++;
+      } else {
+        if (artNetDropLogged) {
+          artNetDropLogged = false;
+          pushSystemLog("Koneksi Art-Net pulih — kembali ke kontrol Live.");
+        }
+        artNetLastOkMs = performance.now();
+      }
       if (res && typeof res.wifiBound === "boolean") artNetWifiBound = res.wifiBound;
       if (res && typeof res.backgroundRunning === "boolean") artNetBgRunning = res.backgroundRunning;
     }).catch((err) => {
@@ -10836,21 +10953,32 @@ async function toggleArtNetEnabled() {
         } catch (e) {}
       }
     }
-    pushSystemLog(`Art-Net LIVE → ${state.artnet.ip}:${state.artnet.port} (${state.artnet.hz}Hz)`);
+    artNetDropLogged = false;
+    sendFailsafeConfigToEsp32();
+    const fsInfo = state.artnet.failsafeEnabled !== false ? ` · Failsafe ${state.artnet.failsafeTimeoutSec || 2.5}s` : "";
+    pushSystemLog(`Art-Net LIVE → ${state.artnet.ip}:${state.artnet.port} (${state.artnet.hz}Hz${fsInfo})`);
     showToast(
       artNetNativeReady
-        ? `Art-Net LIVE + Background Service aktif → ${state.artnet.ip}:${state.artnet.port}`
+        ? `Art-Net LIVE + Background aktif${fsInfo} → ${state.artnet.ip}:${state.artnet.port}`
         : "Art-Net aktif dalam mode Simulasi Browser.",
       "ok"
     );
   } else {
+    stopBackgroundJsFallback();
+    const stopPayload = buildStopResmiPayloadBase64();
     if (plugin && typeof plugin.stopBackground === "function") {
-      try { await plugin.stopBackground(); } catch (e) {}
+      try {
+        await plugin.stopBackground({
+          ip: state.artnet.ip || "192.168.4.1",
+          port: state.artnet.port || 6454,
+          stopPayload
+        });
+      } catch (e) {}
     }
     artNetBgRunning = false;
-    stopBackgroundJsFallback();
-    pushSystemLog("Art-Net dihentikan (Stop Resmi).");
-    showToast("Pengiriman Art-Net & Background Service dihentikan.");
+    artNetDropLogged = false;
+    pushSystemLog("Art-Net Stop Resmi (0xFF ×3) → lampu langsung diam.");
+    showToast("■ Art-Net dihentikan (Stop Resmi terkirim ke ESP32).");
   }
 
   syncArtNetUI();
@@ -10985,6 +11113,8 @@ function syncArtNetUI() {
   if ($("#artnetUniv")) $("#artnetUniv").value = String(an.universe);
   if ($("#artnetHz")) $("#artnetHz").value = String(an.hz);
   if ($("#chkWakeLock")) $("#chkWakeLock").checked = !!an.wakeLock;
+  if ($("#chkArtNetFailsafe")) $("#chkArtNetFailsafe").checked = an.failsafeEnabled !== false;
+  if ($("#artnetFsTimeout")) $("#artnetFsTimeout").value = String(an.failsafeTimeoutSec || 2.5);
 
   const btn = $("#btnArtNetToggle");
   if (btn) {
@@ -11268,9 +11398,26 @@ function renderIndikatorTab(force = false) {
     }
   }
   if ($("#indAnFailsafe")) {
-    $("#indAnFailsafe").textContent = !an.enabled
-      ? "Stop Resmi"
-      : (artNetLastErr ? "Koneksi Gangguan" : "Live Normal");
+    const fsOn = an.failsafeEnabled !== false;
+    const fsSec = an.failsafeTimeoutSec || 2.5;
+    const silentSec = artNetLastOkMs ? Math.max(0, (performance.now() - artNetLastOkMs) / 1000) : 0;
+    if (!an.enabled) {
+      $("#indAnFailsafe").textContent = "Stop Resmi (Diam)";
+      $("#indAnFailsafe").style.color = "";
+    } else if (artNetLastErr && fsOn && silentSec >= fsSec) {
+      $("#indAnFailsafe").textContent = "⚡ Failsafe Gerak!";
+      $("#indAnFailsafe").style.color = "var(--acc)";
+      if (!artNetDropLogged) {
+        artNetDropLogged = true;
+        pushSystemLog(`Art-Net putus >${fsSec}s → ESP32 Failsafe Auto-Lanjut Gerak aktif.`);
+      }
+    } else if (artNetLastErr) {
+      $("#indAnFailsafe").textContent = fsOn ? `Gangguan (<${fsSec}s)` : "Koneksi Gangguan";
+      $("#indAnFailsafe").style.color = "var(--bad)";
+    } else {
+      $("#indAnFailsafe").textContent = fsOn ? `Siaga (${fsSec}s)` : "Live (FS OFF)";
+      $("#indAnFailsafe").style.color = "var(--ok)";
+    }
   }
   const errLine = $("#indAnErrLine");
   if (errLine) {
@@ -11451,7 +11598,11 @@ async function performUniversalFactoryReset() {
   try {
     const plugin = getNativeArtNetPlugin();
     if (plugin && typeof plugin.stopBackground === "function") {
-      await plugin.stopBackground();
+      await plugin.stopBackground({
+        ip: state.artnet.ip || "192.168.4.1",
+        port: state.artnet.port || 6454,
+        stopPayload: buildStopResmiPayloadBase64()
+      });
     }
   } catch (e) {}
   try {
@@ -12451,6 +12602,8 @@ function bindEvents() {
   $("#artnetUniv").onchange = (e) => { state.artnet.universe = Math.round(safeNum(e.target.value, 0, 15, 0)); e.target.value = String(state.artnet.universe); initArtNetHeader(); syncArtNetUI(); persist(); };
   $("#artnetHz").onchange = (e) => { const hz = Number(e.target.value); state.artnet.hz = [25, 30, 35, 40].includes(hz) ? hz : 35; persist(); };
   $("#chkWakeLock").onchange = (e) => { state.artnet.wakeLock = e.target.checked; applyWakeLock(state.artnet.wakeLock); persist(); };
+  if ($("#chkArtNetFailsafe")) $("#chkArtNetFailsafe").onchange = (e) => { state.artnet.failsafeEnabled = e.target.checked; initArtNetHeader(false); sendFailsafeConfigToEsp32(); syncArtNetUI(); persist(); showToast(state.artnet.failsafeEnabled ? `🛡 Failsafe Auto-Lanjut Gerak ON (${state.artnet.failsafeTimeoutSec}s)` : "Failsafe Auto-Lanjut Gerak dimatikan."); };
+  if ($("#artnetFsTimeout")) $("#artnetFsTimeout").onchange = (e) => { state.artnet.failsafeTimeoutSec = safeNum(e.target.value, 0.5, 60, 2.5); initArtNetHeader(false); sendFailsafeConfigToEsp32(); syncArtNetUI(); persist(); };
   $("#dmxMonRange").onchange = () => renderLiveDmxMonitor();
 
   // Undo/Redo & Keyboard Shortcuts
@@ -12616,7 +12769,7 @@ window.onload = function () {
   renderLiveDmxMonitor();
   initCollapsibleCards();
   initBatteryMonitor();
-  pushSystemLog("Zaskia3D v6.5 siap digunakan.");
+  pushSystemLog("Zaskia3D v6.6 (Failsafe ESP32) siap digunakan.");
   fitCanvas();
 
   fpsLastTime = performance.now();

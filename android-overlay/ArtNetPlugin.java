@@ -155,23 +155,65 @@ public class ArtNetPlugin extends Plugin {
 
     @PluginMethod
     public void stopBackground(PluginCall call) {
-        Context ctx = getContext();
-        if (ctx != null) {
-            try {
-                Intent svc = new Intent(ctx, ArtNetForegroundService.class);
-                svc.setAction(ArtNetForegroundService.ACTION_STOP);
-                ctx.startService(svc);
-            } catch (Exception ignored) {
+        final String ip = call.getString("ip", "192.168.4.1");
+        final int port = call.getInt("port", 6454);
+        final String stopB64 = call.getString("stopPayload", "");
+        final Context ctx = getContext();
+
+        // Bersihkan antrean frame live sebelum mengirim Stop Resmi 0xFF
+        latestFrame.set(null);
+
+        executor.execute(() -> {
+            byte[] stopBytes = null;
+            if (stopB64 != null && !stopB64.isEmpty()) {
                 try {
-                    ctx.stopService(new Intent(ctx, ArtNetForegroundService.class));
-                } catch (Exception ignored2) {
+                    stopBytes = Base64.decode(stopB64, Base64.DEFAULT);
+                } catch (Exception ignored) {
                 }
             }
+            if (ctx != null) {
+                ArtNetForegroundService.sendStopResmiBurst(ctx, stopBytes, ip, port);
+                try {
+                    Intent svc = new Intent(ctx, ArtNetForegroundService.class);
+                    svc.setAction(ArtNetForegroundService.ACTION_STOP);
+                    ctx.startService(svc);
+                } catch (Exception ignored) {
+                    try {
+                        ctx.stopService(new Intent(ctx, ArtNetForegroundService.class));
+                    } catch (Exception ignored2) {
+                    }
+                }
+            }
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("backgroundRunning", false);
+            call.resolve(ret);
+        });
+    }
+
+    @PluginMethod
+    public void sendRaw(PluginCall call) {
+        final String ip = call.getString("ip", "192.168.4.1");
+        final int port = call.getInt("port", 6454);
+        final String b64 = call.getString("payload");
+        if (b64 == null || b64.isEmpty()) {
+            call.reject("Payload kosong");
+            return;
         }
-        JSObject ret = new JSObject();
-        ret.put("ok", true);
-        ret.put("backgroundRunning", false);
-        call.resolve(ret);
+        try {
+            final byte[] data = Base64.decode(b64, Base64.DEFAULT);
+            executor.execute(() -> {
+                try {
+                    ArtNetForegroundService.sendUdpPacket(getContext(), data, ip, port, false);
+                } catch (Exception ignored) {
+                }
+            });
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject(e.getMessage() != null ? e.getMessage() : "UDP raw error");
+        }
     }
 
     @PluginMethod

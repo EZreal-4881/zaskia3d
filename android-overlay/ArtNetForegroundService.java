@@ -123,17 +123,31 @@ public class ArtNetForegroundService extends Service {
         }
     }
 
-    public static boolean sendUdpPacket(Context ctx, byte[] data, String ip, int port, boolean isDirectFromJs) throws Exception {
+    private static boolean isArtNetLiveFrame(byte[] data) {
         if (data == null || data.length < 18) return false;
-        targetIp = (ip != null && !ip.isEmpty()) ? ip : "192.168.4.1";
-        targetPort = port > 0 ? port : 6454;
+        return data[0] == 'A' && data[1] == 'r' && data[2] == 't' && data[3] == '-'
+                && data[4] == 'N' && data[5] == 'e' && data[6] == 't' && data[7] == 0
+                && data[8] == 0x00 && data[9] == 0x50
+                && (data[13] & 0xff) != 0xFF;
+    }
+
+    public static boolean sendUdpPacket(Context ctx, byte[] data, String ip, int port, boolean isDirectFromJs) throws Exception {
+        if (data == null || data.length < 16) return false;
+        String destIp = (ip != null && !ip.isEmpty()) ? ip : "192.168.4.1";
+        int destPort = port > 0 ? port : 6454;
 
         byte[] copy = new byte[data.length];
         System.arraycopy(data, 0, copy, 0, data.length);
-        latestPacket = copy;
-        if (isDirectFromJs) {
-            lastDirectSendMs = System.currentTimeMillis();
-            bgSeq = (copy[12] & 0xff);
+
+        // Hanya simpan frame Art-Net LIVE (bukan Z3DFSCFG & bukan Stop Resmi 0xFF) untuk keep-alive background
+        if (isArtNetLiveFrame(copy)) {
+            targetIp = destIp;
+            targetPort = destPort;
+            latestPacket = copy;
+            if (isDirectFromJs) {
+                lastDirectSendMs = System.currentTimeMillis();
+                bgSeq = (copy[12] & 0xff);
+            }
         }
 
         synchronized (SOCKET_LOCK) {
@@ -141,13 +155,45 @@ public class ArtNetForegroundService extends Service {
             if (sharedSocket == null) {
                 throw new Exception("Socket UDP belum siap");
             }
-            if (cachedAddr == null || !targetIp.equals(cachedIp)) {
-                cachedAddr = InetAddress.getByName(targetIp);
-                cachedIp = targetIp;
+            if (cachedAddr == null || !destIp.equals(cachedIp)) {
+                cachedAddr = InetAddress.getByName(destIp);
+                cachedIp = destIp;
             }
-            DatagramPacket packet = new DatagramPacket(copy, copy.length, cachedAddr, targetPort);
+            DatagramPacket packet = new DatagramPacket(copy, copy.length, cachedAddr, destPort);
             sharedSocket.send(packet);
             return boundWifiNetwork != null;
+        }
+    }
+
+    /**
+     * Hentikan keep-alive background seketika, hapus buffer terakhir, lalu kirim sinyal Stop Resmi (0xFF) 3x
+     * agar ESP32 langsung mendiamkan lampu tanpa pernah ditimpa paket live susulan.
+     */
+    public static void sendStopResmiBurst(Context ctx, byte[] stopData, String ip, int port) {
+        serviceRunning = false;
+        latestPacket = null;
+        if (stopData == null || stopData.length < 18) return;
+        String destIp = (ip != null && !ip.isEmpty()) ? ip : targetIp;
+        int destPort = port > 0 ? port : targetPort;
+
+        synchronized (SOCKET_LOCK) {
+            try {
+                ensureSocketReady(ctx);
+                if (sharedSocket == null) return;
+                if (cachedAddr == null || !destIp.equals(cachedIp)) {
+                    cachedAddr = InetAddress.getByName(destIp);
+                    cachedIp = destIp;
+                }
+                for (int k = 0; k < 3; k++) {
+                    DatagramPacket packet = new DatagramPacket(stopData, stopData.length, cachedAddr, destPort);
+                    sharedSocket.send(packet);
+                    if (k < 2) {
+                        try { Thread.sleep(18L); } catch (InterruptedException ignored) {}
+                    }
+                }
+            } catch (Exception ignored) {
+                closeSocketQuietly();
+            }
         }
     }
 
@@ -267,6 +313,7 @@ public class ArtNetForegroundService extends Service {
 
     private void stopSelfSafely() {
         serviceRunning = false;
+        latestPacket = null;
         if (pulseTask != null) {
             pulseTask.cancel(true);
             pulseTask = null;
