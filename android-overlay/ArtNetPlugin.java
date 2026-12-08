@@ -1,6 +1,7 @@
 package com.previslampu.pro;
 
 import android.Manifest;
+import android.app.ActivityManager;
 import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
@@ -9,7 +10,9 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Debug;
 import android.os.Environment;
+import android.os.Process;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.view.WindowManager;
@@ -497,6 +500,55 @@ public class ArtNetPlugin extends Plugin {
                 call.resolve(ret);
             } catch (Exception e) {
                 call.reject(e.getMessage() != null ? e.getMessage() : "Gagal membaca file");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void getMemoryStats(PluginCall call) {
+        executor.execute(() -> {
+            try {
+                Context ctx = getContext();
+                if (ctx == null) {
+                    call.reject("Context tidak tersedia");
+                    return;
+                }
+                ActivityManager am = (ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
+                if (am == null) {
+                    call.reject("ActivityManager tidak tersedia");
+                    return;
+                }
+                ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+                am.getMemoryInfo(mi);
+                double sysTotalMb = mi.totalMem / (1024.0 * 1024.0);
+                double sysAvailMb = mi.availMem / (1024.0 * 1024.0);
+                double sysUsedMb = Math.max(0.0, sysTotalMb - sysAvailMb);
+
+                double appPssMb = 0.0;
+                double dalvikPssMb = 0.0;
+                double nativePssMb = 0.0;
+                double otherPssMb = 0.0;
+                Debug.MemoryInfo[] pmi = am.getProcessMemoryInfo(new int[]{ Process.myPid() });
+                if (pmi != null && pmi.length > 0 && pmi[0] != null) {
+                    appPssMb = pmi[0].getTotalPss() / 1024.0;
+                    dalvikPssMb = pmi[0].dalvikPss / 1024.0;
+                    nativePssMb = pmi[0].nativePss / 1024.0;
+                    otherPssMb = pmi[0].otherPss / 1024.0;
+                }
+
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("appPssMb", Math.round(appPssMb * 10.0) / 10.0);
+                ret.put("dalvikPssMb", Math.round(dalvikPssMb * 10.0) / 10.0);
+                ret.put("nativePssMb", Math.round(nativePssMb * 10.0) / 10.0);
+                ret.put("otherPssMb", Math.round(otherPssMb * 10.0) / 10.0);
+                ret.put("sysTotalMb", Math.round(sysTotalMb * 10.0) / 10.0);
+                ret.put("sysUsedMb", Math.round(sysUsedMb * 10.0) / 10.0);
+                ret.put("sysAvailMb", Math.round(sysAvailMb * 10.0) / 10.0);
+                ret.put("lowMemory", mi.lowMemory);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Gagal membaca RAM");
             }
         });
     }
