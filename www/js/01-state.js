@@ -1,0 +1,1356 @@
+"use strict";
+/* ============================================================================
+   Zaskia3D — 01-state.js: Constants, Profiles, State, Runtime Vars, Undo/Redo, Sanitizer & Storage
+   ============================================================================ */
+
+/* ============================================================================
+   1. CONSTANTS, FIXTURE PROFILES, BUILT-IN PRESET LIBRARY & SAFE UTILITIES
+   ============================================================================ */
+const STORAGE_KEY = "previs3d";
+const THEME_KEY = "previs3d_theme";
+const MAX_FIXTURES = 16;
+const DEG2RAD = Math.PI / 180;
+const RAD2DEG = 180 / Math.PI;
+
+const TYPE_META = {
+  beam:   { label: "Beam",    short: "B", defaultAngle: 3.5  },
+  par:    { label: "Par LED", short: "P", defaultAngle: 25.0 },
+  strobe: { label: "Strobe",  short: "S", defaultAngle: 85.0 }
+};
+
+// Standard Redsun Beam 271 / Sharpy Color Wheel slots (editable DMX values)
+const DEFAULT_BEAM_WHEEL = [
+  { name: "Putih",  dmx: 0,   css: "#ffffff", rgb: [255, 255, 255] },
+  { name: "Merah",  dmx: 15,  css: "#ff2626", rgb: [255, 38,  38 ] },
+  { name: "Oranye", dmx: 25,  css: "#ff7a14", rgb: [255, 122, 20 ] },
+  { name: "Cyan",   dmx: 35,  css: "#00e5ff", rgb: [0,   229, 255] },
+  { name: "Hijau",  dmx: 45,  css: "#18e64a", rgb: [24,  230, 74 ] },
+  { name: "Kuning", dmx: 55,  css: "#ffe600", rgb: [255, 230, 0  ] },
+  { name: "Pink",   dmx: 65,  css: "#ff2ea6", rgb: [255, 46,  166] },
+  { name: "Biru",   dmx: 75,  css: "#2962ff", rgb: [41,  98,  255] },
+  { name: "Warm",   dmx: 85,  css: "#ffd89b", rgb: [255, 216, 155] },
+  { name: "Ungu",   dmx: 95,  css: "#9d2bff", rgb: [157, 43,  255] }
+];
+
+const GOBO_SLOTS = [
+  { name: "Open",   dmx: 0   },
+  { name: "Dot",    dmx: 40  },
+  { name: "Ring",   dmx: 85  },
+  { name: "Star",   dmx: 130 },
+  { name: "Bar",    dmx: 175 },
+  { name: "Flower", dmx: 220 }
+];
+
+const BUILTIN_PRESETS = [
+  {
+    id: "builtin_redsun_271",
+    name: "Redsun Beam 271 (Sharpy 16CH)",
+    type: "beam",
+    builtin: true,
+    footprint: 16,
+    useColorWheel: true,
+    shutter: { open: 255, closed: 0, slow: 235, fast: 10, invert: true, rawMode: false, softStrobe: true },
+    offs: { col: 1, strobe: 2, dim: 3, gobo: 4, prism: 5, prot: 6, fx: 7, zoom: 8, focus: 9, pan: 10, panFine: 11, tilt: 12, tiltFine: 13, ptSpeed: 14, reset: 15, lamp: 16 }
+  },
+  {
+    id: "builtin_beam_pan1",
+    name: "Beam 230/260 (Pan Ch1 · 16CH)",
+    type: "beam",
+    builtin: true,
+    footprint: 16,
+    useColorWheel: true,
+    shutter: { open: 255, closed: 0, slow: 10, fast: 103, invert: false, rawMode: false, softStrobe: true },
+    offs: { pan: 1, panFine: 2, tilt: 3, tiltFine: 4, ptSpeed: 5, col: 6, strobe: 7, dim: 8, gobo: 9, prism: 10, prot: 11, zoom: 12, focus: 13, fx: 14, reset: 15, lamp: 16 }
+  },
+  {
+    id: "builtin_par_rgbw8",
+    name: "Par LED RGBW 8CH",
+    type: "par",
+    builtin: true,
+    footprint: 8,
+    shutter: { open: 0, closed: 0, slow: 10, fast: 255, invert: false, rawMode: false, softStrobe: false },
+    offs: { dim: 1, r: 2, g: 3, b: 4, w: 5, strobe: 6, macro: 7, speed: 8 }
+  },
+  {
+    id: "builtin_strobe_8ch",
+    name: "Strobe LED Bar 8CH (Full Fitur)",
+    type: "strobe",
+    builtin: true,
+    footprint: 8,
+    shutter: { open: 0, closed: 0, slow: 10, fast: 255, invert: false, rawMode: false, softStrobe: false },
+    offs: { dim: 1, strobe: 2, r: 3, g: 4, b: 5, w: 6, macro: 7, speed: 8, aux1: 0 }
+  }
+];
+
+function resolveBeamGoboIndex(goboVal) {
+  const v = clamp(goboVal || 0, 0, 255);
+  let bestIdx = 0;
+  let bestDist = Infinity;
+  for (let i = 0; i < GOBO_SLOTS.length; i++) {
+    const d = Math.abs(v - GOBO_SLOTS[i].dmx);
+    if (d < bestDist) { bestDist = d; bestIdx = i; }
+  }
+  return bestIdx;
+}
+
+// Default Profiles: Redsun Beam 271 (Sharpy 16CH) ready out of the box!
+function makeDefaultProfiles() {
+  return {
+    beam: {
+      presetName: "Redsun Beam 271 (Sharpy 16CH)",
+      footprint: 16,
+      useColorWheel: true,
+      lockDim255: true,
+      antiResetNudge: true,
+      shutter: { open: 255, closed: 0, slow: 235, fast: 10, invert: true, rawMode: false, softStrobe: true },
+      offs: { col: 1, strobe: 2, dim: 3, gobo: 4, prism: 5, prot: 6, fx: 7, zoom: 8, focus: 9, pan: 10, panFine: 11, tilt: 12, tiltFine: 13, ptSpeed: 14, reset: 15, lamp: 16 },
+      wheel: DEFAULT_BEAM_WHEEL.map((s) => Object.assign({}, s, { rgb: s.rgb.slice() }))
+    },
+    par: {
+      presetName: "Par LED RGBW 8CH",
+      footprint: 8,
+      shutter: { open: 0, closed: 0, slow: 10, fast: 255, invert: false, rawMode: false, softStrobe: false },
+      offs: { dim: 1, r: 2, g: 3, b: 4, w: 5, strobe: 6, macro: 7, speed: 8 }
+    },
+    strobe: {
+      presetName: "Strobe LED Bar 8CH",
+      footprint: 8,
+      shutter: { open: 0, closed: 0, slow: 10, fast: 255, invert: false, rawMode: false, softStrobe: false },
+      offs: { dim: 1, strobe: 2, r: 3, g: 4, b: 5, w: 6, macro: 7, speed: 8, aux1: 0 }
+    }
+  };
+}
+
+const CHANNEL_LABELS = {
+  pan: "Pan (Coarse)",
+  panFine: "Pan Fine",
+  tilt: "Tilt (Coarse)",
+  tiltFine: "Tilt Fine",
+  col: "Color Wheel",
+  dim: "Dimmer",
+  strobe: "Strobe/Shut",
+  gobo: "Gobo Wheel",
+  prism: "Prisma",
+  prot: "Putar Prisma",
+  fx: "Effect/Rainbow",
+  zoom: "Frost/Zoom",
+  focus: "Focus",
+  ptSpeed: "PT Speed",
+  reset: "Reset/Macro",
+  lamp: "Lamp Control",
+  r: "Merah (R)",
+  g: "Hijau (G)",
+  b: "Biru (B)",
+  w: "Putih (W)",
+  macro: "Auto/Macro",
+  speed: "Speed FX",
+  aux1: "Aux / Tambahan"
+};
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+const safeNum = (v, min, max, fallback) => {
+  const n = (v !== null && v !== "" && v !== undefined) ? Number(v) : NaN;
+  return Number.isFinite(n) ? clamp(n, min, max) : fallback;
+};
+
+/**
+ * Konversi nilai Strobe logis (0 = diam/open, 1..255 = pelan..cepat)
+ * ke nilai DMX fisik sesuai kalibrasi Shutter per tipe lampu!
+ */
+function getSoftStrobeHz(logicalVal) {
+  const v = clamp(Math.round(logicalVal || 0), 0, 255);
+  if (v <= 0) return 0;
+  // Rentang aman pisau shutter mekanis stepper Redsun Beam 271: 1.5 Hz (pelan) s/d 11.5 Hz (cepat)
+  return 1.5 + ((v - 1) / 254) * 10.0;
+}
+
+function evalSoftStrobeOpen(logicalVal, nowSec = activeNowSec) {
+  const hz = getSoftStrobeHz(logicalVal);
+  if (hz <= 0) return true;
+  // Rasio 45% Buka / 55% Tutup agar pisau shutter mekanik sempat menutup rapat (~48ms di 11.5Hz)
+  const phase = (((nowSec * hz) % 1) + 1) % 1;
+  return phase < 0.45;
+}
+
+function mapShutterDmx(type, logicalVal, modeOverride = null, nowSec = activeNowSec) {
+  const prof = state.profiles[type] || state.profiles.beam;
+  const sh = prof.shutter || { open: 255, closed: 0, slow: 235, fast: 10, invert: true, rawMode: false, softStrobe: type === "beam" };
+  if (modeOverride === "open") return clamp(Math.round(sh.open), 0, 255);
+  if (modeOverride === "closed") return clamp(Math.round(sh.closed ?? 0), 0, 255);
+  if (modeOverride === "fast") return clamp(Math.round(sh.fast), 0, 255);
+  const v = clamp(Math.round(logicalVal || 0), 0, 255);
+  if (sh.rawMode) return v;
+  if (v <= 0) return clamp(Math.round(sh.open), 0, 255);
+
+  // Software Shutter Chopping khusus Beam: cacah Open <-> Closed tanpa menyentuh strobe hardware (Warna/Gobo/Prisma 100% hidup!)
+  if (type === "beam" && sh.softStrobe !== false) {
+    const isOpen = evalSoftStrobeOpen(v, nowSec);
+    return isOpen ? clamp(Math.round(sh.open), 0, 255) : clamp(Math.round(sh.closed ?? 0), 0, 255);
+  }
+
+  const ratio = v / 255;
+  const lo = sh.invert ? Math.max(sh.slow, sh.fast) : Math.min(sh.slow, sh.fast);
+  const hi = sh.invert ? Math.min(sh.slow, sh.fast) : Math.max(sh.slow, sh.fast);
+  return clamp(Math.round(lo + ratio * (hi - lo)), 0, 255);
+}
+
+/**
+ * Terapkan Pan/Tilt Limiter (Batas Area Aman) khusus Beam saat mode Live
+ */
+function applyPanTiltLimiter(f, panVal, tiltVal) {
+  if (f.type !== "beam" || !state.ptLimit || !state.ptLimit.enabled) {
+    return { pan: clamp(panVal, 0, 255), tilt: clamp(tiltVal, 0, 255) };
+  }
+  const lim = state.ptLimit;
+  return {
+    pan: clamp(panVal, Math.min(lim.panMin, lim.panMax), Math.max(lim.panMin, lim.panMax)),
+    tilt: clamp(tiltVal, Math.min(lim.tiltMin, lim.tiltMax), Math.max(lim.tiltMin, lim.tiltMax))
+  };
+}
+
+function copyToClipboard(text) {
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-9999px";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    if (ok) return true;
+  } catch (err) {}
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    navigator.clipboard.writeText(text).catch(() => {});
+    return true;
+  }
+  return false;
+}
+
+function showToast(message, type = "info", undoCb = null) {
+  const host = $("#toastHost");
+  if (!host) return;
+  const el = document.createElement("div");
+  el.className = "toast-msg" + (type === "ok" ? " t-ok" : type === "warn" ? " t-warn" : type === "bad" ? " t-bad" : "");
+  const span = document.createElement("span");
+  span.textContent = message;
+  el.appendChild(span);
+
+  if (typeof undoCb === "function") {
+    const btn = document.createElement("button");
+    btn.className = "btn btn-xs btn-acc shrink-0";
+    btn.textContent = "Urungkan";
+    btn.onclick = () => { undoCb(); el.remove(); };
+    el.appendChild(btn);
+  }
+  host.appendChild(el);
+  while (host.children.length > 3) host.firstChild.remove();
+  setTimeout(() => { if (el.parentNode) el.remove(); }, undoCb ? 5500 : 3000);
+}
+
+function escapeCsvCell(val) {
+  const s = String(val ?? "");
+  if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+  return s;
+}
+
+function legacyColToRgbw(colVal) {
+  const v = clamp(colVal || 0, 0, 255);
+  if (v <= 7) return [255, 255, 255, 255];
+  if (v <= 15) return [255, 210, 140, 180];
+  const h = ((v - 16) / 239) * 360;
+  const c = 1;
+  const x = 1 - Math.abs(((h / 60) % 2) - 1);
+  let r1 = 0, g1 = 0, b1 = 0;
+  if (h < 60) { r1 = c; g1 = x; }
+  else if (h < 120) { r1 = x; g1 = c; }
+  else if (h < 180) { g1 = c; b1 = x; }
+  else if (h < 240) { g1 = x; b1 = c; }
+  else if (h < 300) { r1 = x; b1 = c; }
+  else { r1 = c; b1 = x; }
+  return [Math.round(r1 * 255), Math.round(g1 * 255), Math.round(b1 * 255), 0];
+}
+
+function resolveBeamWheelSlot(colVal) {
+  const wheel = state.profiles.beam.wheel || DEFAULT_BEAM_WHEEL;
+  const v = clamp(colVal || 0, 0, 255);
+  let best = wheel[0];
+  let bestDist = Infinity;
+  for (let i = 0; i < wheel.length; i++) {
+    const d = Math.abs(v - wheel[i].dmx);
+    if (d < bestDist) { bestDist = d; best = wheel[i]; }
+  }
+  return best;
+}
+
+function rgbToNearestBeamWheelDmx(r, g, b) {
+  const wheel = state.profiles.beam.wheel || DEFAULT_BEAM_WHEEL;
+  let best = wheel[0];
+  let bestDist = Infinity;
+  for (let i = 0; i < wheel.length; i++) {
+    const wr = wheel[i].rgb[0], wg = wheel[i].rgb[1], wb = wheel[i].rgb[2];
+    const d = (r - wr) * (r - wr) + (g - wg) * (g - wg) + (b - wb) * (b - wb);
+    if (d < bestDist) { bestDist = d; best = wheel[i]; }
+  }
+  return best.dmx;
+}
+
+function applyFixtureColor(f, targetThreeColor, lightnessBoost = 0) {
+  if (f.type === "beam") {
+    if (state.profiles.beam.useColorWheel) {
+      const slot = resolveBeamWheelSlot(f.col);
+      const r = slot.rgb[0] / 255;
+      const g = slot.rgb[1] / 255;
+      const b = slot.rgb[2] / 255;
+      targetThreeColor.setRGB(
+        clamp(r + lightnessBoost * (1 - r) * 0.45, 0, 1),
+        clamp(g + lightnessBoost * (1 - g) * 0.45, 0, 1),
+        clamp(b + lightnessBoost * (1 - b) * 0.45, 0, 1)
+      );
+      return targetThreeColor;
+    }
+    const v = clamp(f.col || 0, 0, 255);
+    if (v <= 7) targetThreeColor.setHSL(0, 0, clamp(0.92 + lightnessBoost * 0.08, 0.25, 1));
+    else if (v <= 15) targetThreeColor.setHSL(0.10, 0.95, clamp(0.76 + lightnessBoost * 0.14, 0.25, 0.98));
+    else targetThreeColor.setHSL((v - 16) / 239, 1.0, clamp(0.54 + lightnessBoost * 0.22, 0.22, 0.92));
+    return targetThreeColor;
+  }
+
+  const wAdd = (f.type === "par" || f.type === "strobe") ? ((f.w || 0) / 255) * 0.85 : 0;
+  let r = clamp((f.r || 0) / 255 + wAdd, 0, 1);
+  let g = clamp((f.g || 0) / 255 + wAdd * 0.96, 0, 1);
+  let b = clamp((f.b || 0) / 255 + wAdd * 0.88, 0, 1);
+  if (f.type === "strobe" && state.profiles.strobe.offs.r === 0 && state.profiles.strobe.offs.g === 0 && state.profiles.strobe.offs.b === 0) {
+    r = 1; g = 1; b = 1;
+  }
+  targetThreeColor.setRGB(
+    clamp(r + lightnessBoost * (1 - r) * 0.35, 0, 1),
+    clamp(g + lightnessBoost * (1 - g) * 0.35, 0, 1),
+    clamp(b + lightnessBoost * (1 - b) * 0.35, 0, 1)
+  );
+  return targetThreeColor;
+}
+
+function fixtureColorToCss(f) {
+  if (f.type === "beam") {
+    if (state.profiles.beam.useColorWheel) return resolveBeamWheelSlot(f.col).css;
+    const v = clamp(f.col || 0, 0, 255);
+    if (v <= 7) return "#ffffff";
+    if (v <= 15) return "#ffe3a8";
+    return `hsl(${Math.round(((v - 16) / 239) * 360)}, 100%, 56%)`;
+  }
+  const wAdd = Math.round((f.w || 0) * 0.85);
+  const r = clamp(Math.round((f.r || 0) + wAdd), 0, 255);
+  const g = clamp(Math.round((f.g || 0) + wAdd * 0.96), 0, 255);
+  const b = clamp(Math.round((f.b || 0) + wAdd * 0.88), 0, 255);
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+function computePhysicalDmxPanTilt(f, panLogical, tiltLogical) {
+  const pBase = f.invertPan ? (255 - panLogical) : panLogical;
+  const tBase = f.invertTilt ? (255 - tiltLogical) : tiltLogical;
+  const pOut = clamp(pBase + (f.panTrim || 0), 0, 255);
+  const tOut = clamp(tBase + (f.tiltTrim || 0), 0, 255);
+
+  const p16 = Math.round((pOut / 255) * 65535);
+  const t16 = Math.round((tOut / 255) * 65535);
+  return {
+    panFloat: pOut,
+    tiltFloat: tOut,
+    panCoarse: (p16 >> 8) & 0xff,
+    panFine: p16 & 0xff,
+    tiltCoarse: (t16 >> 8) & 0xff,
+    tiltFine: t16 & 0xff
+  };
+}
+
+
+/* ============================================================================
+   3. APPLICATION STATE & DATA SANITIZATION (V1, V2, V3 & ZASKIA3D V4)
+   ============================================================================ */
+function makeDefaultFixture(i, overrides = {}) {
+  const type = overrides.type && TYPE_META[overrides.type] ? overrides.type : "beam";
+  const wheelDefaults = [0, 35, 55, 75];
+  const base = {
+    type,
+    x: clamp(-3 + (i % 4) * 2, -12, 12),
+    y: 5.3,
+    z: clamp(-3.2 + Math.floor(i / 4) * 2.2, -10, 10),
+    addr: 1 + 16 * i,
+    mount: "hanging",
+    baseYaw: 0,
+    invertPan: false,
+    invertTilt: false,
+    panRange: 540,
+    tiltRange: 270,
+    panTrim: 0,
+    tiltTrim: 0,
+    beamAngle: TYPE_META[type].defaultAngle,
+    dim: type === "beam" ? 255 : 230,
+    pan: 127.5,
+    tilt: 108,
+    col: wheelDefaults[i % 4],
+    r: 255,
+    g: 255,
+    b: 255,
+    w: type === "par" ? 180 : 0,
+    strobe: 0,
+    prism: 0,
+    prot: 0,
+    fx: 0,
+    zoom: 0,
+    gobo: 0,
+    focus: 128,
+    ptSpeed: 0,
+    reset: 0,
+    lamp: 0,
+    macro: 0,
+    speed: 0,
+    aux1: 0
+  };
+  return Object.assign(base, overrides);
+}
+
+function makeFixtureState(f) {
+  return {
+    dim: f.dim,
+    pan: f.pan,
+    tilt: f.tilt,
+    col: f.col,
+    r: f.r ?? 255,
+    g: f.g ?? 255,
+    b: f.b ?? 255,
+    w: f.w ?? 0,
+    strobe: f.strobe || 0,
+    prism: f.prism || 0,
+    prot: f.prot || 0,
+    fx: f.fx || 0,
+    zoom: f.zoom ?? 0,
+    gobo: f.gobo || 0,
+    focus: f.focus ?? 128,
+    ptSpeed: f.ptSpeed || 0,
+    reset: f.reset || 0,
+    lamp: f.lamp || 0,
+    macro: f.macro || 0,
+    speed: f.speed || 0,
+    aux1: f.aux1 || 0
+  };
+}
+
+function makeDefaultChase() {
+  return {
+    target: "beam",
+    dimMode: "chase_lr",
+    colMode: "none",
+    colA: "#ffffff",
+    colB: "#00e5ff",
+    period: 2,
+    beats: 2
+  };
+}
+
+function makeDefaultPalettes() {
+  return {
+    pos: [
+      { name: "Vokal",    preset: "center"   },
+      { name: "Musik",    preset: "fan"      },
+      { name: "Penonton", preset: "audience" },
+      { name: "Langit",   preset: "sky"      }
+    ],
+    col: [
+      { name: "Putih",      col: 0,  rgbw: [255, 255, 255, 255] },
+      { name: "Warm",       col: 85, rgbw: [255, 216, 155, 180] },
+      { name: "Biru+Cyan",  col: 35, rgbw: [0,   200, 255, 0]   },
+      { name: "Merah+Ungu", col: 95, rgbw: [190, 30,  255, 0]   }
+    ]
+  };
+}
+
+let state = {
+  stage: { width: 10, depth: 8, trussH: 5.5, showHuman: true },
+  fx: [0, 1, 2, 3].map((i) => makeDefaultFixture(i)),
+  cues: [],
+  profiles: makeDefaultProfiles(),
+  customPresets: [],
+  patterns: [],
+  pp: { type: "ballyhoo", size: 42, period: 4, beats: 4, spread: 25, rev: false, mirror: true },
+  chase: makeDefaultChase(),
+  palettes: makeDefaultPalettes(),
+  ptLimit: { enabled: false, panMin: 20, panMax: 235, tiltMin: 25, tiltMax: 220 },
+  cueBanks: [{ id: "bank_main", name: "Bank 1 · Utama", buttons: [] }],
+  activeCueBankId: "bank_main",
+  customPages: [{ id: "page_main", name: "Halaman 1 · Show", items: [] }],
+  activeCustomPageId: "page_main",
+  micConfig: { action: "chase", sens: 65, cooldownMs: 240, divider: 1, bassIso: true, autoGain: true, autoBpm: false, silentHold: true },
+  aiDirector: {
+    profile: "koplo",
+    auth: { motion: true, color: true, dim: true, gobo: true },
+    autoDropFlash: false,
+    bypassMc: false,
+    sens: 65,
+    noiseFloor: 0.04,
+    vocalBaseRatio: 1.45,
+    deviceId: "",
+    hybridEnabled: false,
+    hybridTrigger: "song",
+    rlScores: {}
+  },
+  aiGen: {
+    engine: "offline",
+    geminiModel: "auto",
+    termuxUrl: "http://127.0.0.1:8080/v1/chat/completions",
+    termuxModel: "local-model"
+  },
+  autoShow: { trackName: "", bpm: 120, segments: [] },
+  artnet: { enabled: false, ip: "192.168.4.1", port: 6454, universe: 0, hz: 35, wakeLock: true, failsafeEnabled: true, failsafeTimeoutSec: 2.5 },
+  maxCh: 256,
+  bpm: 120,
+  bpmSync: false,
+  simMotor: true,
+  haze: 55,
+  mirrorPan: false,
+  aimY: 1.6,
+  transFadeSec: 0
+};
+
+// Runtime (non-persisted) state — single source of truth, zero duplicates
+let sel = new Set([0]);
+let blackout = false;
+let masterDim = 100;
+let aimMode = false;
+let activeTab = "live";
+let activeProfTab = "beam";
+let patTargets = null;
+let chaseRunning = false;
+let liveLocked = false;
+let pause3D = false;
+let fxSpeedMul = 1;
+let fxFrozen = false;
+let fxPhaseBaseSec = 0;
+let fxFrozenAtSec = 0;
+
+// Test Raw 16CH isolated state (Single-Gate Switch: NEVER mixes with Live Engine!)
+let testRaw = {
+  active: false,
+  targetMode: "0", // fixture index string or "all_beam" / "all_par" / "all_strobe"
+  values: new Array(32).fill(0)
+};
+
+// Momentary Flash state with minimum 140ms hold so quick taps always fire UDP!
+let flashState = { blinder: false, strobe: false, beamhit: false };
+let flashHoldUntilMs = { blinder: 0, strobe: 0, beamhit: 0 };
+
+// Smooth Palette / Look transition engine
+let smoothTrans = null;
+
+// Safe Lamp / Motor Reset 5-second pulse override
+let safeCmdOverride = { active: false, key: "", value: 0, untilMs: 0, label: "" };
+
+// Auto-Busk runtime state
+let autoBusk = { active: false, mood: "asik", beats: 16, lastStepMs: 0, stepIdx: 0 };
+
+// Non-Destructive Live Overrides (Klik 1 ON, Klik 2 OFF & balik otomatis tanpa mereset Fader/Cue!)
+let liveOverride = {
+  look: null,   // "mc" | "foto" | "slow" | "mid" | "hype" | "park" | null
+  lookT0Sec: 0,
+  color: null   // { kind: "pair"|"split", key: string, cols: { [fxIdx]: dmxVal } } | null
+};
+
+// Synthesized Cue Runner (Non-Destructive Tombol Cue Mandiri + Bank Sequence + Dynamic FX + MIB + GO/Beat/Timer)
+let cueRunner = null; // { mode:"button"|"bank", bankId, btnId, btnIdx, stepIdx, stepT0Ms, paused, pauseStartMs, pausedByLook, lookPauseMs, beatCount, fromSnap, curOutput, progress, waitGo }
+let cueViewEditMode = false;
+let cueDraftSteps = [];
+let lastTimecodeSec = -1;
+
+// Custom Tab Runtime State
+let customPickMode = false;
+let customEditMode = false;
+const GEMINI_KEY_STORAGE = "zaskia3d_gemini_key";
+
+// Persistent AudioContext bridge for internal MP3/WAV player (createMediaElementSource is 1x per element lifetime!)
+const appPlayerAudioBridge = {
+  ctx: null,
+  src: null,
+  analyser: null,
+  connected: false
+};
+
+// AI Auto-Director Runtime State (v6.7: Offline DSP + Flywheel Beat + Debounce/Hysteresis + Hybrid Online)
+let aiDir = {
+  active: false,
+  isAppPlayer: false,
+  ctx: null,
+  stream: null,
+  analyser: null,
+  freqBuf: null,
+  timeBuf: null,
+  prevMag: null,
+  phase: "standby",
+  phaseEnteredMs: 0,
+  phaseLockedUntilMs: 0,
+  patternLockedUntilMs: 0,
+  lastAudioMs: 0,
+  highEnergyUntilMs: 0,
+  mcDominantSinceMs: 0,
+  silentSinceMs: 0,
+  dropCandSinceMs: 0,
+  dropBeatHits: 0,
+  buildCandSinceMs: 0,
+  dropCalmSinceMs: 0,
+  musicConfirmSinceMs: 0,
+  wakeBeatCount: 0,
+  lastWakeBeatMs: 0,
+  calibratingUntilMs: 0,
+  calNoiseSum: 0,
+  calVocalRatioSum: 0,
+  calSamples: 0,
+  bass: 0, mid: 0, high: 0, flux: 0,
+  spectralFlatness: 0.35,
+  spectralCentroidHz: 1100,
+  midEnvHistory: [],
+  shortEnergy: 0.05,
+  longEnergy: 0.08,
+  rollingBassAvg: 0.08,
+  rollingBassPeak: 0.25,
+  onsetTimes: [],
+  clippingUntilMs: 0,
+  lastBeatMs: 0,
+  nextBeatPredMs: 0,
+  beatPeriodMs: 500,
+  missedBeats: 0,
+  beatIntervals: [],
+  estBpm: 120,
+  beatInBar: 1,
+  barInPhrase: 1,
+  totalBars: 0,
+  fatigueScore: 0,
+  lastAccentBar: -10,
+  accentTiltUntilMs: 0,
+  lastColorChangeBar: -10,
+  currentPattern: "ballyhoo",
+  currentPaletteIdx: 0,
+  currentPaletteKey: "",
+  currentGoboKey: "",
+  currentSplit: "inout",
+  currentCueBtnId: null,
+  currentItemKey: "",
+  choiceStartedMs: 0,
+  rewardedCurrent: false,
+  pendingSwitch: null,
+  frozenOutput: null,
+  crossfadeFrom: null,
+  crossfadeT0Ms: 0,
+  crossfadeDurMs: 550,
+  lastOutputCache: [],
+  dropFlashUntilMs: 0,
+  hybridBusy: false,
+  hybridLastCallMs: 0,
+  hybridLastTrack: "",
+  hybridHint: null,
+  lastUiMs: 0
+};
+
+// Live Mic Beat Pro runtime state (Isolasi Bass, Auto-Gain, Divider, Silent Hold, Auto-BPM)
+let micBeat = {
+  active: false,
+  action: "chase",
+  sens: 65,
+  cooldownMs: 240,
+  divider: 1,
+  bassIso: true,
+  autoGain: true,
+  autoBpm: false,
+  silentHold: true,
+  lastTriggerMs: 0,
+  hitCount: 0,
+  beatFlashUntilMs: 0,
+  pumpLevel: 0,
+  manualChaseStep: 0,
+  rollingAvg: 0.08,
+  rollingPeak: 0.25,
+  isSilent: false,
+  beatIntervals: [],
+  estBpm: 0,
+  ctx: null,
+  hpFilter: null,
+  lpFilter: null,
+  analyser: null,
+  stream: null,
+  buf: null
+};
+
+// Music Auto-Show playback runtime state
+let autoShowPlaying = false;
+let autoShowActiveSegIdx = -1;
+let audioDecodedFile = null;
+
+let undoStack = [];
+let redoStack = [];
+const MAX_UNDO = 40;
+let audioEl = null;
+let audioObjectUrl = null;
+let play = null;
+let lastCueIdx = -1;
+let dmxTxtCache = "";
+let tapTimes = [];
+let lastUiTick = 0;
+let lastDmxSignature = "";
+let activeNowMs = 0;
+let activeNowSec = 0;
+let prevFrameSec = 0;
+let motorState = [];
+
+function isFlashActive(key) {
+  return !!flashState[key] || activeNowMs < (flashHoldUntilMs[key] || 0);
+}
+
+function getFxTimeSec(tmSec) {
+  const base = fxFrozen ? fxFrozenAtSec : tmSec;
+  return Math.max(0, (base - fxPhaseBaseSec) * fxSpeedMul);
+}
+
+function getActiveIdx() {
+  if (!sel.size) sel.add(0);
+  const first = sel.values().next().value;
+  return clamp(first, 0, state.fx.length - 1);
+}
+
+function snapAll(includeFx = false, sampleSec = activeNowSec, overrideBeamTargets = null, overrideChase = false) {
+  const bTargets = overrideBeamTargets !== null ? overrideBeamTargets : patTargets;
+  const fxTime = includeFx ? sampleSec : getFxTimeSec(sampleSec);
+  return state.fx.map((f, i) => {
+    const s = makeFixtureState(f);
+    if (includeFx) {
+      if (f.type === "beam" && bTargets && bTargets.length) {
+        const rank = bTargets.indexOf(i);
+        if (rank >= 0) {
+          const ev = evalBeamFxForFixture(i, rank, bTargets.length, fxTime);
+          const lim = applyPanTiltLimiter(f, clamp(f.pan + ev.panOff, 0, 255), clamp(f.tilt + ev.tiltOff, 0, 255));
+          s.pan = Number(lim.pan.toFixed(2));
+          s.tilt = Number(lim.tilt.toFixed(2));
+          s.dim = Math.round(clamp(f.dim * ev.dimMul, 0, 255));
+        }
+      }
+      if (chaseRunning || overrideChase) {
+        const ch = evalChaseForFixture(i, fxTime, overrideChase);
+        if (ch) {
+          s.dim = Math.round(clamp(s.dim * ch.dimMul, 0, 255));
+          if (f.type === "beam" && ch.beamCol !== null) {
+            s.col = ch.beamCol;
+          } else if (f.type !== "beam" && ch.rgbw) {
+            s.r = ch.rgbw[0];
+            s.g = ch.rgbw[1];
+            s.b = ch.rgbw[2];
+            s.w = f.type === "par" ? ch.rgbw[3] : 0;
+          }
+        }
+      }
+    }
+    return s;
+  });
+}
+
+/* ============================================================================
+   UNDO / REDO ENGINE
+   ============================================================================ */
+function captureUndoSnapshot() {
+  return JSON.stringify({
+    stage: state.stage,
+    fx: state.fx,
+    cues: state.cues,
+    cueBanks: state.cueBanks,
+    activeCueBankId: state.activeCueBankId,
+    customPages: state.customPages,
+    activeCustomPageId: state.activeCustomPageId,
+    palettes: state.palettes,
+    pp: state.pp,
+    chase: state.chase,
+    ptLimit: state.ptLimit,
+    maxCh: state.maxCh,
+    bpm: state.bpm,
+    bpmSync: state.bpmSync,
+    mirrorPan: state.mirrorPan,
+    aimY: state.aimY
+  });
+}
+
+function pushUndo() {
+  const snap = captureUndoSnapshot();
+  if (undoStack.length && undoStack[undoStack.length - 1] === snap) return;
+  undoStack.push(snap);
+  if (undoStack.length > MAX_UNDO) undoStack.shift();
+  redoStack = [];
+  syncUndoButtons();
+}
+
+function restoreUndoSnapshot(jsonStr) {
+  const prevFxSig = state.fx.map((f) => f.type).join(",");
+  const prevStSig = `${state.stage.width}|${state.stage.depth}|${state.stage.trussH}|${state.stage.showHuman}`;
+  const data = JSON.parse(jsonStr);
+
+  stopPlayback(false);
+  Object.assign(state, data);
+  if (patTargets) {
+    patTargets = patTargets.filter((i) => state.fx[i] && state.fx[i].type === "beam");
+    if (!patTargets.length) patTargets = null;
+  }
+
+  const nextFxSig = state.fx.map((f) => f.type).join(",");
+  const nextStSig = `${state.stage.width}|${state.stage.depth}|${state.stage.trussH}|${state.stage.showHuman}`;
+  if (nextStSig !== prevStSig) rebuildStageEnvironment();
+  if (nextFxSig !== prevFxSig) {
+    renderedFaderMode = "";
+    rebuild3D();
+  }
+
+  syncMasterBarUI();
+  syncSelectionUI();
+  syncFadersAndRig();
+  syncPatternUI();
+  syncChaseUI();
+  renderPalettes();
+  renderCueList();
+  renderCustomBoard();
+  syncLiveOverrideUI();
+  renderTestRawUI();
+  renderDMX(true);
+  persist(true);
+  syncUndoButtons();
+}
+
+function doUndo() {
+  if (!undoStack.length) return;
+  redoStack.push(captureUndoSnapshot());
+  restoreUndoSnapshot(undoStack.pop());
+  showToast("Perubahan diurungkan (Undo).");
+}
+
+function doRedo() {
+  if (!redoStack.length) return;
+  undoStack.push(captureUndoSnapshot());
+  restoreUndoSnapshot(redoStack.pop());
+  showToast("Perubahan dikembalikan (Redo).");
+}
+
+function syncUndoButtons() {
+  const bu = $("#btnUndo");
+  const br = $("#btnRedo");
+  if (bu) bu.disabled = undoStack.length === 0;
+  if (br) br.disabled = redoStack.length === 0;
+}
+
+function sanitizeFixture(raw, i, maxCh, stage) {
+  const f = (raw && typeof raw === "object") ? raw : {};
+  const type = TYPE_META[f.type] ? f.type : "beam";
+  const def = makeDefaultFixture(i, { type });
+  const halfW = Math.max(5, stage.width / 2 + 1);
+  const halfD = Math.max(5, stage.depth / 2 + 1);
+  const maxH = Math.max(8, stage.trussH + 2);
+
+  let r = f.r, g = f.g, b = f.b, w = f.w;
+  if (r === undefined && g === undefined && b === undefined) {
+    const conv = legacyColToRgbw(f.col ?? def.col);
+    r = conv[0]; g = conv[1]; b = conv[2]; w = (type === "par" ? conv[3] : 0);
+  }
+
+  return {
+    type,
+    x: safeNum(f.x, -halfW, halfW, clamp(def.x, -halfW, halfW)),
+    y: safeNum(f.y, 0.2, maxH, Math.min(stage.trussH - 0.15, def.y)),
+    z: safeNum(f.z, -halfD, halfD, clamp(def.z, -halfD, halfD)),
+    addr: Math.round(safeNum(f.addr, 1, maxCh, clamp(def.addr, 1, maxCh))),
+    mount: f.mount === "standing" ? "standing" : "hanging",
+    baseYaw: [0, 90, 180, 270].includes(Number(f.baseYaw)) ? Number(f.baseYaw) : 0,
+    invertPan: !!f.invertPan,
+    invertTilt: !!f.invertTilt,
+    panRange: safeNum(f.panRange, 180, 630, 540),
+    tiltRange: safeNum(f.tiltRange, 90, 270, 270),
+    panTrim: safeNum(f.panTrim, -30, 30, 0),
+    tiltTrim: safeNum(f.tiltTrim, -30, 30, 0),
+    beamAngle: safeNum(f.beamAngle, 1, 120, TYPE_META[type].defaultAngle),
+    dim: safeNum(f.dim, 0, 255, def.dim),
+    pan: safeNum(f.pan, 0, 255, 127.5),
+    tilt: safeNum(f.tilt, 0, 255, 108),
+    col: safeNum(f.col, 0, 255, def.col),
+    r: safeNum(r, 0, 255, 255),
+    g: safeNum(g, 0, 255, 255),
+    b: safeNum(b, 0, 255, 255),
+    w: safeNum(w, 0, 255, type === "par" ? 120 : 0),
+    strobe: safeNum(f.strobe, 0, 255, 0),
+    prism: safeNum(f.prism, 0, 255, 0),
+    prot: safeNum(f.prot, 0, 255, 0),
+    fx: safeNum(f.fx, 0, 255, 0),
+    zoom: safeNum(f.zoom, 0, 255, 0),
+    gobo: safeNum(f.gobo, 0, 255, 0),
+    focus: safeNum(f.focus, 0, 255, 128),
+    ptSpeed: safeNum(f.ptSpeed, 0, 255, 0),
+    reset: safeNum(f.reset, 0, 255, 0),
+    lamp: safeNum(f.lamp, 0, 255, 0),
+    macro: safeNum(f.macro, 0, 255, 0),
+    speed: safeNum(f.speed, 0, 255, 0),
+    aux1: safeNum(f.aux1, 0, 255, 0)
+  };
+}
+
+function sanitizeShutter(raw, fallback) {
+  const s = (raw && typeof raw === "object") ? raw : {};
+  return {
+    open: Math.round(safeNum(s.open, 0, 255, fallback.open)),
+    closed: Math.round(safeNum(s.closed, 0, 255, fallback.closed ?? 0)),
+    slow: Math.round(safeNum(s.slow, 0, 255, fallback.slow)),
+    fast: Math.round(safeNum(s.fast, 0, 255, fallback.fast)),
+    invert: s.invert !== undefined ? !!s.invert : fallback.invert,
+    rawMode: s.rawMode !== undefined ? !!s.rawMode : fallback.rawMode,
+    softStrobe: s.softStrobe !== undefined ? !!s.softStrobe : !!fallback.softStrobe
+  };
+}
+
+function sanitizeProfiles(rawProf, legacyOffs) {
+  const def = makeDefaultProfiles();
+  if (rawProf && typeof rawProf === "object") {
+    ["beam", "par", "strobe"].forEach((t) => {
+      const src = rawProf[t];
+      if (!src || typeof src !== "object") return;
+      def[t].footprint = Math.round(safeNum(src.footprint, 1, 32, def[t].footprint));
+      if (typeof src.presetName === "string" && src.presetName.trim()) {
+        def[t].presetName = src.presetName.trim().slice(0, 48);
+      }
+      if (t === "beam" && src.useColorWheel !== undefined) {
+        def.beam.useColorWheel = !!src.useColorWheel;
+      }
+      if (t === "beam" && src.lockDim255 !== undefined) {
+        def.beam.lockDim255 = !!src.lockDim255;
+      }
+      if (t === "beam" && src.antiResetNudge !== undefined) {
+        def.beam.antiResetNudge = !!src.antiResetNudge;
+      }
+      if (src.shutter) {
+        def[t].shutter = sanitizeShutter(src.shutter, def[t].shutter);
+      }
+      if (src.offs && typeof src.offs === "object") {
+        Object.keys(def[t].offs).forEach((k) => {
+          if (src.offs[k] !== undefined) {
+            def[t].offs[k] = Math.round(safeNum(src.offs[k], 0, 32, def[t].offs[k]));
+          }
+        });
+      }
+      if (t === "beam" && Array.isArray(src.wheel) && src.wheel.length >= 2) {
+        def.beam.wheel = src.wheel.slice(0, 14).map((slot, idx) => {
+          const fallback = DEFAULT_BEAM_WHEEL[idx % DEFAULT_BEAM_WHEEL.length];
+          return {
+            name: (typeof slot.name === "string" && slot.name.trim()) ? slot.name.trim().slice(0, 16) : fallback.name,
+            dmx: Math.round(safeNum(slot.dmx, 0, 255, fallback.dmx)),
+            css: (typeof slot.css === "string" && slot.css.startsWith("#")) ? slot.css : fallback.css,
+            rgb: (Array.isArray(slot.rgb) && slot.rgb.length === 3)
+              ? slot.rgb.map((c) => Math.round(safeNum(c, 0, 255, 255)))
+              : fallback.rgb.slice()
+          };
+        });
+      }
+    });
+  } else if (legacyOffs && typeof legacyOffs === "object") {
+    ["pan", "tilt", "col", "dim", "strobe", "prism", "prot", "zoom"].forEach((k) => {
+      if (legacyOffs[k] !== undefined) {
+        def.beam.offs[k] = Math.round(safeNum(legacyOffs[k], 0, 32, def.beam.offs[k]));
+      }
+    });
+    def.beam.useColorWheel = false;
+  }
+  return def;
+}
+
+function sanitizeProjectData(d) {
+  if (!d || typeof d !== "object" || !Array.isArray(d.fx) || !d.fx.length) return null;
+  const maxCh = (d.maxCh === 512) ? 512 : 256;
+  const rawSt = (d.stage && typeof d.stage === "object") ? d.stage : {};
+  const stage = {
+    width: safeNum(rawSt.width, 3, 24, 10),
+    depth: safeNum(rawSt.depth, 3, 20, 8),
+    trussH: safeNum(rawSt.trussH, 2.5, 12, 5.5),
+    showHuman: rawSt.showHuman !== undefined ? !!rawSt.showHuman : true
+  };
+
+  const fx = d.fx.slice(0, MAX_FIXTURES).map((f, i) => sanitizeFixture(f, i, maxCh, stage));
+  const profiles = sanitizeProfiles(d.profiles, d.offs);
+
+  const cues = (Array.isArray(d.cues) ? d.cues : []).slice(0, 120).map((q, j) => {
+    const qObj = (q && typeof q === "object") ? q : {};
+    const rawName = typeof qObj.name === "string" ? qObj.name.trim().slice(0, 40) : "";
+    const stArr = Array.isArray(qObj.state) ? qObj.state : [];
+    const st = fx.map((m, i) => {
+      const s = (stArr[i] && typeof stArr[i] === "object") ? stArr[i] : {};
+      let r = s.r, g = s.g, b = s.b, w = s.w;
+      if (r === undefined && g === undefined && b === undefined) {
+        const conv = legacyColToRgbw(s.col ?? m.col);
+        r = conv[0]; g = conv[1]; b = conv[2]; w = (m.type === "par" ? conv[3] : 0);
+      }
+      return {
+        dim: safeNum(s.dim, 0, 255, m.dim),
+        pan: safeNum(s.pan, 0, 255, m.pan),
+        tilt: safeNum(s.tilt, 0, 255, m.tilt),
+        col: safeNum(s.col, 0, 255, m.col),
+        r: safeNum(r, 0, 255, m.r),
+        g: safeNum(g, 0, 255, m.g),
+        b: safeNum(b, 0, 255, m.b),
+        w: safeNum(w, 0, 255, m.w),
+        strobe: safeNum(s.strobe, 0, 255, 0),
+        prism: safeNum(s.prism, 0, 255, 0),
+        prot: safeNum(s.prot, 0, 255, 0),
+        fx: safeNum(s.fx, 0, 255, 0),
+        zoom: safeNum(s.zoom, 0, 255, m.zoom),
+        gobo: safeNum(s.gobo, 0, 255, m.gobo ?? 0),
+        focus: safeNum(s.focus, 0, 255, m.focus ?? 128),
+        ptSpeed: safeNum(s.ptSpeed, 0, 255, 0),
+        reset: 0,
+        lamp: 0,
+        macro: safeNum(s.macro, 0, 255, 0),
+        speed: safeNum(s.speed, 0, 255, 0),
+        aux1: safeNum(s.aux1, 0, 255, 0)
+      };
+    });
+    return {
+      name: rawName || ("Cue " + (j + 1)),
+      time: safeNum(qObj.time, 0, 60, 2),
+      hold: safeNum(qObj.hold, 0, 30, 0.8),
+      state: st
+    };
+  });
+
+  const patterns = (Array.isArray(d.patterns) ? d.patterns : [])
+    .filter((p) => p && typeof p === "object" && PATTERNS_DEF[p.type])
+    .slice(0, 60)
+    .map((p, j) => ({
+      name: (typeof p.name === "string" && p.name.trim()) ? p.name.trim().slice(0, 32) : ("Pola " + (j + 1)),
+      type: p.type,
+      size: safeNum(p.size, 5, 127, 40),
+      period: safeNum(p.period, 0.5, 20, 4),
+      beats: safeNum(p.beats, 1, 32, 4),
+      spread: safeNum(p.spread, 0, 100, 0),
+      rev: !!p.rev,
+      mirror: !!p.mirror
+    }));
+
+  const rawPp = (d.pp && typeof d.pp === "object") ? d.pp : {};
+  const pp = {
+    type: PATTERNS_DEF[rawPp.type] ? rawPp.type : "ballyhoo",
+    size: safeNum(rawPp.size, 5, 127, 42),
+    period: safeNum(rawPp.period, 0.5, 20, 4),
+    beats: safeNum(rawPp.beats, 1, 32, 4),
+    spread: safeNum(rawPp.spread, 0, 100, 25),
+    rev: !!rawPp.rev,
+    mirror: rawPp.mirror !== undefined ? !!rawPp.mirror : true
+  };
+
+  const rawCh = (d.chase && typeof d.chase === "object") ? d.chase : {};
+  const defCh = makeDefaultChase();
+  const chase = {
+    target: ["beam", "all", "both", "par", "strobe"].includes(rawCh.target) ? rawCh.target : defCh.target,
+    dimMode: ["none", "chase_lr", "chase_rl", "wings_in", "wings_out", "odd_even", "sparkle"].includes(rawCh.dimMode) ? rawCh.dimMode : defCh.dimMode,
+    colMode: ["none", "swap2", "rainbow"].includes(rawCh.colMode) ? rawCh.colMode : defCh.colMode,
+    colA: (typeof rawCh.colA === "string" && /^#[0-9a-fA-F]{6}$/.test(rawCh.colA)) ? rawCh.colA : defCh.colA,
+    colB: (typeof rawCh.colB === "string" && /^#[0-9a-fA-F]{6}$/.test(rawCh.colB)) ? rawCh.colB : defCh.colB,
+    period: safeNum(rawCh.period, 0.2, 16, defCh.period),
+    beats: safeNum(rawCh.beats, 0.5, 16, defCh.beats)
+  };
+
+  const defPal = makeDefaultPalettes();
+  const rawPal = (d.palettes && typeof d.palettes === "object") ? d.palettes : {};
+  const palettes = {
+    pos: Array.isArray(rawPal.pos) ? rawPal.pos.slice(0, 24) : defPal.pos,
+    col: Array.isArray(rawPal.col) ? rawPal.col.slice(0, 24) : defPal.col
+  };
+
+  const rawLim = (d.ptLimit && typeof d.ptLimit === "object") ? d.ptLimit : {};
+  const ptLimit = {
+    enabled: !!rawLim.enabled,
+    panMin: Math.round(safeNum(rawLim.panMin, 0, 127, 20)),
+    panMax: Math.round(safeNum(rawLim.panMax, 128, 255, 235)),
+    tiltMin: Math.round(safeNum(rawLim.tiltMin, 0, 127, 25)),
+    tiltMax: Math.round(safeNum(rawLim.tiltMax, 128, 255, 220))
+  };
+
+  const customPresets = Array.isArray(d.customPresets)
+    ? d.customPresets.filter((p) => p && typeof p === "object" && TYPE_META[p.type] && p.offs).slice(0, 40)
+    : [];
+
+  const rawAs = (d.autoShow && typeof d.autoShow === "object") ? d.autoShow : {};
+  const autoShow = {
+    trackName: typeof rawAs.trackName === "string" ? rawAs.trackName.slice(0, 80) : "",
+    bpm: Math.round(safeNum(rawAs.bpm, 60, 200, 120)),
+    segments: Array.isArray(rawAs.segments) ? rawAs.segments.slice(0, 80) : []
+  };
+
+  const sanitizeStepStateArr = (stArr) => fx.map((m, i) => {
+    const s = (Array.isArray(stArr) && stArr[i] && typeof stArr[i] === "object") ? stArr[i] : {};
+    let r = s.r, g = s.g, b = s.b, w = s.w;
+    if (r === undefined && g === undefined && b === undefined) {
+      const conv = legacyColToRgbw(s.col ?? m.col);
+      r = conv[0]; g = conv[1]; b = conv[2]; w = (m.type === "par" ? conv[3] : 0);
+    }
+    return {
+      dim: safeNum(s.dim, 0, 255, m.dim),
+      pan: safeNum(s.pan, 0, 255, m.pan),
+      tilt: safeNum(s.tilt, 0, 255, m.tilt),
+      col: safeNum(s.col, 0, 255, m.col),
+      r: safeNum(r, 0, 255, m.r),
+      g: safeNum(g, 0, 255, m.g),
+      b: safeNum(b, 0, 255, m.b),
+      w: safeNum(w, 0, 255, m.w),
+      strobe: safeNum(s.strobe, 0, 255, 0),
+      prism: safeNum(s.prism, 0, 255, 0),
+      prot: safeNum(s.prot, 0, 255, 0),
+      fx: safeNum(s.fx, 0, 255, 0),
+      zoom: safeNum(s.zoom, 0, 255, m.zoom),
+      gobo: safeNum(s.gobo, 0, 255, m.gobo ?? 0),
+      focus: safeNum(s.focus, 0, 255, m.focus ?? 128),
+      ptSpeed: safeNum(s.ptSpeed, 0, 255, 0),
+      reset: 0,
+      lamp: 0,
+      macro: safeNum(s.macro, 0, 255, 0),
+      speed: safeNum(s.speed, 0, 255, 0),
+      aux1: safeNum(s.aux1, 0, 255, 0)
+    };
+  });
+
+  const validColors = ["amber", "cyan", "emerald", "rose", "violet", "slate"];
+  let cueBanks = [];
+  if (Array.isArray(d.cueBanks) && d.cueBanks.length) {
+    cueBanks = d.cueBanks.slice(0, 16).map((bk, bIdx) => {
+      const bObj = (bk && typeof bk === "object") ? bk : {};
+      const btns = (Array.isArray(bObj.buttons) ? bObj.buttons : []).slice(0, 64).map((btn, j) => {
+        const o = (btn && typeof btn === "object") ? btn : {};
+        const stepsRaw = Array.isArray(o.steps) && o.steps.length ? o.steps : [{ time: 1.2, hold: 0.3, state: [] }];
+        const steps = stepsRaw.slice(0, 48).map((st) => ({
+          time: safeNum(st && st.time, 0, 60, 1.2),
+          hold: safeNum(st && st.hold, 0, 30, 0.3),
+          state: sanitizeStepStateArr(st && st.state)
+        }));
+        const mk = (o.mask && typeof o.mask === "object") ? o.mask : {};
+        let dynFx = null;
+        if (o.dynamicFx && typeof o.dynamicFx === "object") {
+          dynFx = {
+            patActive: !!o.dynamicFx.patActive,
+            pp: (o.dynamicFx.pp && typeof o.dynamicFx.pp === "object") ? Object.assign({}, pp, o.dynamicFx.pp) : null,
+            chaseActive: !!o.dynamicFx.chaseActive,
+            chase: (o.dynamicFx.chase && typeof o.dynamicFx.chase === "object") ? Object.assign({}, chase, o.dynamicFx.chase) : null
+          };
+        }
+        return {
+          id: (typeof o.id === "string" && o.id.trim()) ? o.id.trim().slice(0, 40) : `cb_${bIdx}_${j}_${Date.now()}`,
+          name: (typeof o.name === "string" && o.name.trim()) ? o.name.trim().slice(0, 36) : ("Tombol Cue " + (j + 1)),
+          color: validColors.includes(o.color) ? o.color : "amber",
+          loop: o.loop !== undefined ? !!o.loop : true,
+          trigger: ["timer", "beat", "go"].includes(o.trigger) ? o.trigger : "timer",
+          beats: [1, 2, 4, 8].includes(Number(o.beats)) ? Number(o.beats) : 2,
+          curve: ["smooth", "linear", "snap"].includes(o.curve) ? o.curve : "smooth",
+          mib: !!o.mib,
+          snapAt: [0, 0.5, 1].includes(Number(o.snapAt)) ? Number(o.snapAt) : 0.5,
+          timecodeSec: (o.timecodeSec !== null && o.timecodeSec !== "" && Number.isFinite(Number(o.timecodeSec))) ? Math.max(0, Number(o.timecodeSec)) : null,
+          aiTag: ["", "intro", "build", "drop", "break", "mc"].includes(o.aiTag) ? o.aiTag : "",
+          mask: {
+            pos: mk.pos !== undefined ? !!mk.pos : true,
+            col: mk.col !== undefined ? !!mk.col : true,
+            dim: mk.dim !== undefined ? !!mk.dim : true,
+            gobo: mk.gobo !== undefined ? !!mk.gobo : true,
+            fx: mk.fx !== undefined ? !!mk.fx : true
+          },
+          dynamicFx: dynFx,
+          steps
+        };
+      });
+      return {
+        id: (typeof bObj.id === "string" && bObj.id.trim()) ? bObj.id.trim().slice(0, 36) : ("bank_" + (bIdx + 1)),
+        name: (typeof bObj.name === "string" && bObj.name.trim()) ? bObj.name.trim().slice(0, 32) : ("Bank " + (bIdx + 1)),
+        buttons: btns
+      };
+    });
+  } else {
+    // Auto-migrate legacy v1-v4 state.cues into Bank 1 Tombol Cue Mandiri!
+    const migratedBtns = cues.map((q, j) => ({
+      id: "cb_mig_" + (j + 1),
+      name: q.name,
+      color: "amber",
+      loop: false,
+      trigger: "timer",
+      beats: 2,
+      curve: "smooth",
+      mib: false,
+      snapAt: 0.5,
+      timecodeSec: null,
+      aiTag: "",
+      mask: { pos: true, col: true, dim: true, gobo: true, fx: false },
+      dynamicFx: null,
+      steps: [{ time: q.time, hold: q.hold ?? 0.8, state: q.state }]
+    }));
+    cueBanks = [{ id: "bank_main", name: "Bank 1 · Utama", buttons: migratedBtns }];
+  }
+  const activeCueBankId = cueBanks.some((b) => b.id === d.activeCueBankId) ? d.activeCueBankId : cueBanks[0].id;
+
+  let customPages = [];
+  if (Array.isArray(d.customPages) && d.customPages.length) {
+    customPages = d.customPages.slice(0, 12).map((pg, pIdx) => {
+      const pObj = (pg && typeof pg === "object") ? pg : {};
+      const items = (Array.isArray(pObj.items) ? pObj.items : []).slice(0, 60)
+        .filter((it) => it && typeof it === "object" && typeof it.pinKey === "string" && it.pinKey.trim())
+        .map((it, k) => ({
+          id: (typeof it.id === "string" && it.id.trim()) ? it.id.trim().slice(0, 36) : `pin_${pIdx}_${k}`,
+          pinKey: it.pinKey.trim().slice(0, 80),
+          label: (typeof it.label === "string" && it.label.trim()) ? it.label.trim().slice(0, 34) : "Tombol",
+          sub: (typeof it.sub === "string") ? it.sub.trim().slice(0, 34) : "",
+          color: ["default", "amber", "cyan", "emerald", "rose", "violet", "blue", "pink"].includes(it.color) ? it.color : "default",
+          size: ["1x1", "2x1", "2x2", "1x2", "4x1", "4x2"].includes(it.size) ? it.size : (it.span2 ? "4x1" : "2x1"),
+          span2: !!it.span2
+        }));
+      return {
+        id: (typeof pObj.id === "string" && pObj.id.trim()) ? pObj.id.trim().slice(0, 36) : ("page_" + (pIdx + 1)),
+        name: (typeof pObj.name === "string" && pObj.name.trim()) ? pObj.name.trim().slice(0, 32) : ("Halaman " + (pIdx + 1)),
+        items
+      };
+    });
+  } else {
+    customPages = [{ id: "page_main", name: "Halaman 1 · Show", items: [] }];
+  }
+  const activeCustomPageId = customPages.some((p) => p.id === d.activeCustomPageId) ? d.activeCustomPageId : customPages[0].id;
+
+  const rawMic = (d.micConfig && typeof d.micConfig === "object") ? d.micConfig : {};
+  const micConfig = {
+    action: ["chase", "cue", "snap", "color", "pump"].includes(rawMic.action) ? rawMic.action : "chase",
+    sens: Math.round(safeNum(rawMic.sens, 15, 95, 65)),
+    cooldownMs: Math.round(safeNum(rawMic.cooldownMs, 100, 600, 240)),
+    divider: [1, 2, 4].includes(Number(rawMic.divider)) ? Number(rawMic.divider) : 1,
+    bassIso: rawMic.bassIso !== undefined ? !!rawMic.bassIso : true,
+    autoGain: rawMic.autoGain !== undefined ? !!rawMic.autoGain : true,
+    autoBpm: !!rawMic.autoBpm,
+    silentHold: rawMic.silentHold !== undefined ? !!rawMic.silentHold : true
+  };
+
+  const rawAi = (d.aiDirector && typeof d.aiDirector === "object") ? d.aiDirector : {};
+  const rawAuth = (rawAi.auth && typeof rawAi.auth === "object") ? rawAi.auth : {};
+  const aiDirector = {
+    profile: ["formal", "akustik", "koplo", "party"].includes(rawAi.profile) ? rawAi.profile : "koplo",
+    auth: {
+      motion: rawAuth.motion !== undefined ? !!rawAuth.motion : true,
+      color: rawAuth.color !== undefined ? !!rawAuth.color : true,
+      dim: rawAuth.dim !== undefined ? !!rawAuth.dim : true,
+      gobo: rawAuth.gobo !== undefined ? !!rawAuth.gobo : true
+    },
+    autoDropFlash: !!rawAi.autoDropFlash,
+    bypassMc: !!rawAi.bypassMc,
+    sens: Math.round(safeNum(rawAi.sens, 20, 95, 65)),
+    noiseFloor: safeNum(rawAi.noiseFloor, 0.01, 0.35, 0.04),
+    vocalBaseRatio: safeNum(rawAi.vocalBaseRatio, 0.8, 4.0, 1.45),
+    deviceId: typeof rawAi.deviceId === "string" ? rawAi.deviceId.slice(0, 120) : "",
+    hybridEnabled: !!rawAi.hybridEnabled,
+    hybridTrigger: ["song", "periodic"].includes(rawAi.hybridTrigger) ? rawAi.hybridTrigger : "song",
+    rlScores: (rawAi.rlScores && typeof rawAi.rlScores === "object") ? rawAi.rlScores : {}
+  };
+
+  const rawAg = (d.aiGen && typeof d.aiGen === "object") ? d.aiGen : {};
+  const aiGen = {
+    engine: ["offline", "gemini", "termux"].includes(rawAg.engine) ? rawAg.engine : "offline",
+    geminiModel: (typeof rawAg.geminiModel === "string" && /^[a-zA-Z0-9._-]{2,64}$/.test(rawAg.geminiModel.trim()) && rawAg.geminiModel.trim() !== "gemini-2.5-flash" && rawAg.geminiModel.trim() !== "gemini-2.0-flash") ? rawAg.geminiModel.trim() : "auto",
+    termuxUrl: (typeof rawAg.termuxUrl === "string" && rawAg.termuxUrl.trim()) ? rawAg.termuxUrl.trim().slice(0, 140) : "http://127.0.0.1:8080/v1/chat/completions",
+    termuxModel: (typeof rawAg.termuxModel === "string" && rawAg.termuxModel.trim()) ? rawAg.termuxModel.trim().slice(0, 60) : "local-model"
+  };
+
+  const rawAn = (d.artnet && typeof d.artnet === "object") ? d.artnet : {};
+  const artnet = {
+    enabled: false,
+    ip: (typeof rawAn.ip === "string" && rawAn.ip.trim()) ? rawAn.ip.trim().slice(0, 45) : "192.168.4.1",
+    port: Math.round(safeNum(rawAn.port, 1, 65535, 6454)),
+    universe: Math.round(safeNum(rawAn.universe, 0, 15, 0)),
+    hz: [25, 30, 35, 40].includes(Number(rawAn.hz)) ? Number(rawAn.hz) : 35,
+    wakeLock: rawAn.wakeLock !== undefined ? !!rawAn.wakeLock : true,
+    failsafeEnabled: rawAn.failsafeEnabled !== undefined ? !!rawAn.failsafeEnabled : true,
+    failsafeTimeoutSec: safeNum(rawAn.failsafeTimeoutSec, 0.5, 60, 2.5)
+  };
+
+  return {
+    stage,
+    fx,
+    cues,
+    cueBanks,
+    activeCueBankId,
+    customPages,
+    activeCustomPageId,
+    micConfig,
+    aiDirector,
+    aiGen,
+    profiles,
+    customPresets,
+    patterns,
+    pp,
+    chase,
+    palettes,
+    ptLimit,
+    autoShow,
+    artnet,
+    maxCh,
+    bpm: Math.round(safeNum(d.bpm, 40, 240, 120)),
+    bpmSync: !!d.bpmSync,
+    simMotor: d.simMotor !== undefined ? !!d.simMotor : true,
+    haze: Math.round(safeNum(d.haze, 0, 100, 55)),
+    mirrorPan: !!d.mirrorPan,
+    aimY: safeNum(d.aimY, 0, 4, 1.6),
+    transFadeSec: [0, 0.8, 1.8].includes(Number(d.transFadeSec)) ? Number(d.transFadeSec) : 0
+  };
+}
+
+function loadLocalStorage() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    const clean = sanitizeProjectData(parsed);
+    if (clean) state = clean;
+  } catch (err) {}
+}
+
+let persistTimer = null;
+function persist(immediate = false) {
+  const write = () => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        app: "previs3d",
+        brand: "Zaskia3D by Ipnu",
+        v: 6,
+        ...state
+      }));
+    } catch (err) {}
+  };
+  if (immediate) { clearTimeout(persistTimer); write(); }
+  else { clearTimeout(persistTimer); persistTimer = setTimeout(write, 180); }
+}
+
+
+function getBeamIndicesSorted() {
+  return state.fx
+    .map((f, i) => ({ f, i }))
+    .filter(({ f }) => f.type === "beam")
+    .sort((a, b) => a.f.x - b.f.x || a.i - b.i)
+    .map((o) => o.i);
+}
+
+
+const CARD_COLLAPSE_KEY = "zaskia3d_cards_v65";
+let lastBeamNudgeFireMs = 0;
+let artNetLastOkMs = 0;
+let artNetFailCount = 0;
+let batteryLevelPct = null;
+let batteryCharging = false;
+const systemEventLogs = [];
+
+function pushSystemLog(msg) {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const ts = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  systemEventLogs.unshift(`[${ts}] ${msg}`);
+  if (systemEventLogs.length > 20) systemEventLogs.length = 20;
+  if (activeTab === "indikator") renderIndikatorLogs();
+}
+

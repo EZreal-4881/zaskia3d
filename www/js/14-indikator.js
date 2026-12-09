@@ -1,0 +1,511 @@
+"use strict";
+/* ============================================================================
+   Zaskia3D — 14-indikator.js: Accordion Cards, Battery, Tab Indikator, On-Demand RAM Monitor & 5s Factory Reset
+   ============================================================================ */
+
+/* ============================================================================
+   15B. ZASKIA3D v6.5: KARTU BUKA-TUTUP (↓/↑), TAB INDIKATOR & RESET UNIVERSAL 5s
+   ============================================================================ */
+let collapsedCardsMap = {};
+function loadCollapsedCards() {
+  try {
+    const raw = localStorage.getItem(CARD_COLLAPSE_KEY);
+    if (raw) collapsedCardsMap = JSON.parse(raw) || {};
+  } catch (e) { collapsedCardsMap = {}; }
+}
+function saveCollapsedCards() {
+  try { localStorage.setItem(CARD_COLLAPSE_KEY, JSON.stringify(collapsedCardsMap)); } catch (e) {}
+}
+
+function setCardCollapsed(cardEl, collapsed, save = true) {
+  if (!cardEl) return;
+  const cid = cardEl.dataset.cardId;
+  cardEl.classList.toggle("is-collapsed", !!collapsed);
+  const btn = cardEl.querySelector(":scope > .zcard-head > .zcard-toggle");
+  if (btn) {
+    // Tertutup -> tampilkan ↓ (buka ke bawah); Terbuka -> tampilkan ↑ (tutup ke atas)
+    btn.textContent = collapsed ? "↓" : "↑";
+    btn.setAttribute("aria-expanded", String(!collapsed));
+    btn.title = collapsed ? "Buka kartu ke bawah" : "Tutup kartu ke atas";
+  }
+  if (save && cid) {
+    if (collapsed) collapsedCardsMap[cid] = true;
+    else delete collapsedCardsMap[cid];
+    saveCollapsedCards();
+  }
+}
+
+function initCollapsibleCards() {
+  loadCollapsedCards();
+  const cards = $$("[data-card-id]");
+  cards.forEach((card) => {
+    if (card.dataset.cardInited === "1") return;
+    card.dataset.cardInited = "1";
+    const cid = card.dataset.cardId;
+    const title = card.dataset.cardTitle || "Bagian";
+    card.classList.add("zcard");
+
+    const body = document.createElement("div");
+    body.className = "zcard-body space-y-2";
+    while (card.firstChild) {
+      body.appendChild(card.firstChild);
+    }
+
+    const head = document.createElement("div");
+    head.className = "zcard-head";
+    const tSpan = document.createElement("span");
+    tSpan.className = "zcard-title";
+    tSpan.textContent = title;
+    const tBtn = document.createElement("button");
+    tBtn.type = "button";
+    tBtn.className = "zcard-toggle no-pin";
+    tBtn.textContent = "↑";
+    tBtn.setAttribute("aria-expanded", "true");
+
+    const onToggle = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const willCollapse = !card.classList.contains("is-collapsed");
+      setCardCollapsed(card, willCollapse, true);
+    };
+    head.addEventListener("click", onToggle);
+    tBtn.addEventListener("click", onToggle);
+
+    head.append(tSpan, tBtn);
+    card.append(head, body);
+
+    if (collapsedCardsMap[cid]) {
+      setCardCollapsed(card, true, false);
+    }
+  });
+
+  // Tambah bar kecil Buka Semua ↓ / Tutup Semua ↑ di tab yang punya >= 2 kartu
+  $$(".tab-panel").forEach((panel) => {
+    const pCards = Array.from(panel.querySelectorAll("[data-card-id]"));
+    if (pCards.length < 2 || panel.querySelector(".zcard-batch-bar")) return;
+    const bar = document.createElement("div");
+    bar.className = "zcard-batch-bar";
+    const bOpen = document.createElement("button");
+    bOpen.type = "button";
+    bOpen.className = "btn btn-xs no-pin zcard-batch-btn";
+    bOpen.textContent = "Buka Semua ↓";
+    bOpen.onclick = () => pCards.forEach((c) => setCardCollapsed(c, false, true));
+    const bClose = document.createElement("button");
+    bClose.type = "button";
+    bClose.className = "btn btn-xs no-pin zcard-batch-btn";
+    bClose.textContent = "Tutup Semua ↑";
+    bClose.onclick = () => pCards.forEach((c) => setCardCollapsed(c, true, true));
+    bar.append(bOpen, bClose);
+    panel.insertBefore(bar, panel.firstChild);
+  });
+}
+
+function initBatteryMonitor() {
+  if (typeof navigator.getBattery !== "function") return;
+  navigator.getBattery().then((bat) => {
+    const syncBat = () => {
+      batteryLevelPct = Math.round((bat.level || 0) * 100);
+      batteryCharging = !!bat.charging;
+    };
+    syncBat();
+    bat.addEventListener("levelchange", syncBat);
+    bat.addEventListener("chargingchange", syncBat);
+  }).catch(() => {});
+}
+
+function renderIndikatorLogs() {
+  const host = $("#indLogList");
+  if (!host) return;
+  if (!systemEventLogs.length) {
+    host.innerHTML = '<div class="t-mute italic">Belum ada catatan kejadian.</div>';
+    return;
+  }
+  host.innerHTML = "";
+  systemEventLogs.slice(0, 10).forEach((line) => {
+    const d = document.createElement("div");
+    d.className = "truncate";
+    d.textContent = line;
+    host.appendChild(d);
+  });
+}
+
+let lastIndikatorTickMs = 0;
+function renderIndikatorTab(force = false) {
+  if (activeTab !== "indikator") return;
+  const nowMs = activeNowMs || performance.now();
+  if (!force && (nowMs - lastIndikatorTickMs) < 95) return;
+  lastIndikatorTickMs = nowMs;
+
+  // 1. Mic & Bar Suara Live
+  const ownerMap = { none: "Tidak Ada", ai: "AI Auto-Director", beat: "Live Mic Beat", monitor: "Tes Mic" };
+  const sPill = $("#indMicStatePill");
+  if (sPill) {
+    sPill.textContent = micLiveStats.active ? (aiDir.active && aiDir.isAppPlayer ? "● LAGU INTERNAL" : "● MIC AKTIF") : "● MIC MATI";
+    sPill.className = "ind-status-pill" + (micLiveStats.active ? " is-ok" : "");
+  }
+  const oPill = $("#indMicOwnerPill");
+  if (oPill) {
+    oPill.textContent = "Pemilik: " + (ownerMap[micLiveStats.owner] || "Tidak Ada");
+    oPill.className = "ind-status-pill" + (micLiveStats.active ? " is-warn" : "");
+  }
+  const cPill = $("#indMicCtxPill");
+  if (cPill) {
+    cPill.textContent = "Ctx: " + (micLiveStats.ctxState || "closed");
+    cPill.className = "ind-status-pill font-mono" + (micLiveStats.ctxState === "running" ? " is-ok" : (micLiveStats.ctxState === "suspended" ? " is-bad" : ""));
+  }
+  if ($("#indMicClip")) $("#indMicClip").classList.toggle("hidden", !micLiveStats.clipping);
+  if ($("#indMicDeviceTxt")) {
+    $("#indMicDeviceTxt").textContent = micLiveStats.active
+      ? `Perangkat: ${micLiveStats.deviceLabel}`
+      : "Perangkat: Belum aktif (tekan Tes Mic / AI / Mic Beat)";
+  }
+
+  const pV = Math.round(micLiveStats.volume * 100);
+  const pB = Math.round(micLiveStats.bass * 100);
+  const pM = Math.round(micLiveStats.mid * 100);
+  const pH = Math.round(micLiveStats.high * 100);
+  if ($("#indMicVolBar"))  $("#indMicVolBar").style.width  = pV + "%";
+  if ($("#indMicBassBar")) $("#indMicBassBar").style.width = pB + "%";
+  if ($("#indMicMidBar"))  $("#indMicMidBar").style.width  = pM + "%";
+  if ($("#indMicHighBar")) $("#indMicHighBar").style.width = pH + "%";
+  if ($("#indMicVolPct"))  $("#indMicVolPct").textContent  = pV + "%";
+  if ($("#indMicBassPct")) $("#indMicBassPct").textContent = pB + "%";
+  if ($("#indMicMidPct"))  $("#indMicMidPct").textContent  = pM + "%";
+  if ($("#indMicHighPct")) $("#indMicHighPct").textContent = pH + "%";
+  if ($("#indMicBeatDot")) $("#indMicBeatDot").classList.toggle("is-hit", nowMs < micLiveStats.beatHitUntilMs);
+  if ($("#indMicBpm")) $("#indMicBpm").textContent = `BPM: ${micLiveStats.bpm || state.bpm}`;
+  if ($("#indMicPhase")) $("#indMicPhase").textContent = `Fase AI: ${aiDir.active ? aiDir.phase.toUpperCase() : "Standby"}`;
+  syncIndikatorMicButtons();
+
+  // 2. Art-Net, Wi-Fi & Status Failsafe
+  const an = state.artnet;
+  const anPill = $("#indAnStatePill");
+  if (anPill) {
+    anPill.textContent = an.enabled ? (artNetLastErr ? "● ERROR" : "● LIVE") : "● STOP";
+    anPill.className = "ind-status-pill" + (an.enabled ? (artNetLastErr ? " is-bad" : " is-ok") : "");
+  }
+  const wfPill = $("#indAnWifiPill");
+  if (wfPill) {
+    const wfTxt = artNetNativeReady ? (artNetWifiBound ? "Wi-Fi Terkunci" : "Jalur Default") : "Browser Sim";
+    wfPill.textContent = wfTxt;
+    wfPill.className = "ind-status-pill" + (artNetWifiBound ? " is-ok" : "");
+  }
+  const bgPill = $("#indAnBgPill");
+  if (bgPill) {
+    bgPill.textContent = artNetBgRunning ? "BG Service: ON" : "BG Service: OFF";
+    bgPill.className = "ind-status-pill" + (artNetBgRunning ? " is-ok" : "");
+  }
+  if ($("#btnIndAnToggle")) $("#btnIndAnToggle").textContent = an.enabled ? "■ Stop Art-Net" : "▶ Kirim Art-Net";
+  if ($("#indAnTarget")) $("#indAnTarget").textContent = `${an.ip}:${an.port}`;
+  if ($("#indAnPps")) $("#indAnPps").textContent = `${artNetPps} pkt/dtk` + (artNetFailCount ? ` (${artNetFailCount} err)` : "");
+  if ($("#indAnLastOk")) {
+    if (!artNetLastOkMs) $("#indAnLastOk").textContent = "Belum kirim";
+    else {
+      const agoSec = Math.max(0, (performance.now() - artNetLastOkMs) / 1000);
+      $("#indAnLastOk").textContent = agoSec < 0.2 ? "Baru saja" : `${agoSec.toFixed(1)} dtk lalu`;
+    }
+  }
+  if ($("#indAnFailsafe")) {
+    const fsOn = an.failsafeEnabled !== false;
+    const fsSec = an.failsafeTimeoutSec || 2.5;
+    const silentSec = artNetLastOkMs ? Math.max(0, (performance.now() - artNetLastOkMs) / 1000) : 0;
+    if (!an.enabled) {
+      $("#indAnFailsafe").textContent = "Stop Resmi (Diam)";
+      $("#indAnFailsafe").style.color = "";
+    } else if (artNetLastErr && fsOn && silentSec >= fsSec) {
+      $("#indAnFailsafe").textContent = "⚡ Failsafe Gerak!";
+      $("#indAnFailsafe").style.color = "var(--acc)";
+      if (!artNetDropLogged) {
+        artNetDropLogged = true;
+        pushSystemLog(`Art-Net putus >${fsSec}s → ESP32 Failsafe Auto-Lanjut Gerak aktif.`);
+      }
+    } else if (artNetLastErr) {
+      $("#indAnFailsafe").textContent = fsOn ? `Gangguan (<${fsSec}s)` : "Koneksi Gangguan";
+      $("#indAnFailsafe").style.color = "var(--bad)";
+    } else {
+      $("#indAnFailsafe").textContent = fsOn ? `Siaga (${fsSec}s)` : "Live (FS OFF)";
+      $("#indAnFailsafe").style.color = "var(--ok)";
+    }
+  }
+  const errLine = $("#indAnErrLine");
+  if (errLine) {
+    errLine.classList.toggle("hidden", !artNetLastErr);
+    if (artNetLastErr) errLine.textContent = "Error terakhir: " + artNetLastErr;
+  }
+
+  // 3. Radar Prioritas Layer
+  const lHost = $("#indLayerList");
+  if (lHost) {
+    const isFlashOn = isFlashActive("blinder") || isFlashActive("strobe") || isFlashActive("beamhit");
+    const fxActive = !!((patTargets && patTargets.length) || chaseRunning || autoBusk.active);
+    const layers = [
+      { id: "test",     name: "Test Raw 16CH",    on: !!testRaw.active,     detail: testRaw.active ? "Bypass semua mesin Live" : "Mati", clear: () => { testRaw.active = false; renderTestRawUI(); } },
+      { id: "blackout", name: "BLACKOUT",         on: !!blackout,           detail: blackout ? "Semua Dimmer 0" : "Mati", clear: () => { blackout = false; syncMasterBarUI(); } },
+      { id: "flash",    name: "Flash / Bump",     on: isFlashOn,            detail: isFlashOn ? "Ditahan aktif" : "Mati", clear: null },
+      { id: "color",    name: "Warna Override",   on: !!liveOverride.color, detail: liveOverride.color ? `${liveOverride.color.kind}: ${liveOverride.color.key}` : "Mati", clear: () => { liveOverride.color = null; syncLiveOverrideUI(); } },
+      { id: "look",     name: "Look Instan",      on: !!liveOverride.look,  detail: liveOverride.look ? (LOOK_LABELS[liveOverride.look] || liveOverride.look) : "Mati", clear: () => { liveOverride.look = null; syncLiveOverrideUI(); } },
+      { id: "cue",      name: "Tombol Cue",       on: !!(cueRunner && cueRunner.curBtn), detail: (cueRunner && cueRunner.curBtn) ? cueRunner.curBtn.name : "Mati", clear: () => stopPlayback(true) },
+      { id: "ai",       name: "AI Auto-Director", on: !!aiDir.active,       detail: aiDir.active ? `Fase ${aiDir.phase.toUpperCase()}` : "Mati", clear: () => stopAiDirector() },
+      { id: "fx",       name: "FX Pola / Chase",  on: fxActive,             detail: fxActive ? [patTargets && patTargets.length ? state.pp.type : "", chaseRunning ? "Chase" : "", autoBusk.active ? "Auto-Busk" : ""].filter(Boolean).join(" + ") : "Mati", clear: () => { patTargets = null; chaseRunning = false; autoBusk.active = false; syncPatternUI(); syncChaseUI(); syncAutoBuskUI(); } },
+      { id: "base",     name: "Fader Dasar",      on: true,                 detail: `Master ${masterDim}%`, clear: null }
+    ];
+    lHost.innerHTML = "";
+    layers.forEach((ly) => {
+      const row = document.createElement("div");
+      row.className = "ind-layer-row" + (ly.on ? " is-on" : "");
+      const left = document.createElement("div");
+      left.className = "flex items-center gap-2 min-w-0";
+      const dot = document.createElement("span");
+      dot.className = "led-dot";
+      const txt = document.createElement("span");
+      txt.className = "truncate";
+      txt.innerHTML = `<strong>${ly.name}</strong> <span class="t-mute text-[10.5px]">· ${ly.detail}</span>`;
+      left.append(dot, txt);
+      row.appendChild(left);
+      if (ly.on && typeof ly.clear === "function") {
+        const xb = document.createElement("button");
+        xb.type = "button";
+        xb.className = "btn btn-xs btn-danger no-pin shrink-0";
+        xb.style.minHeight = "22px";
+        xb.textContent = "✕";
+        xb.title = "Matikan " + ly.name;
+        xb.onclick = () => { ly.clear(); renderIndikatorTab(true); };
+        row.appendChild(xb);
+      }
+      lHost.appendChild(row);
+    });
+  }
+
+  // 4. Monitor 4x Redsun Beam 271
+  const bProf = state.profiles.beam || {};
+  const shCfg = bProf.shutter || {};
+  const dimLockEl = $("#indBeamDimLock");
+  if (dimLockEl) {
+    const on = bProf.lockDim255 !== false;
+    dimLockEl.textContent = on ? "Dim 255-Lock: ON" : "Dim 255-Lock: OFF";
+    dimLockEl.className = "ind-status-pill" + (on ? " is-ok" : "");
+  }
+  const softEl = $("#indBeamSoftStrobe");
+  if (softEl) {
+    const on = shCfg.softStrobe !== false && !shCfg.rawMode;
+    softEl.textContent = on ? "Soft-Strobe: ON (1.5–11.5Hz)" : "Soft-Strobe: OFF (HW)";
+    softEl.className = "ind-status-pill" + (on ? " is-ok" : " is-warn");
+  }
+  const nudgeEl = $("#indBeamNudge");
+  if (nudgeEl) {
+    const firing = (nowMs - lastBeamNudgeFireMs) < 500;
+    nudgeEl.textContent = firing ? "⚡ Auto-Nudge: TEMBAK!" : (bProf.antiResetNudge !== false ? "Auto-Nudge: Siaga" : "Auto-Nudge: OFF");
+    nudgeEl.className = "ind-status-pill" + (firing ? " is-warn" : "");
+  }
+  const limEl = $("#indBeamLimiter");
+  if (limEl) {
+    const on = !!(state.ptLimit && state.ptLimit.enabled);
+    limEl.textContent = on ? `Limiter: ON (${state.ptLimit.panMin}-${state.ptLimit.panMax})` : "Limiter: OFF";
+    limEl.className = "ind-status-pill" + (on ? " is-ok" : "");
+  }
+
+  const bGrid = $("#indBeamGrid");
+  if (bGrid) {
+    const fxTime = getFxTimeSec(activeNowSec);
+    const beams = getBeamIndicesSorted();
+    bGrid.innerHTML = "";
+    beams.slice(0, 8).forEach((fxIdx, rIdx) => {
+      const f = state.fx[fxIdx];
+      const eff = computeEffectiveFixtureOutput(fxIdx, f, fxTime);
+      const slot = resolveBeamWheelSlot(eff.col);
+      const goboObj = GOBO_SLOTS[resolveBeamGoboIndex(eff.gobo)] || GOBO_SLOTS[0];
+      const actDim = mapBeamDimmerDmx(eff.dim);
+      const prTxt = eff.prism < 10 ? "Off" : (eff.prism < 85 ? "3S" : (eff.prism < 170 ? "5S" : "8S"));
+      let strTxt = "Open";
+      if (eff.isStrobeFlash) strTxt = "FLASH";
+      else if (eff.strobe > 0) {
+        strTxt = (shCfg.softStrobe !== false && !shCfg.rawMode)
+          ? `Soft ${getSoftStrobeHz(eff.strobe).toFixed(1)}Hz`
+          : `HW ${eff.strobe}`;
+      }
+      const card = document.createElement("div");
+      card.className = "ind-beam-card space-y-1";
+      card.innerHTML =
+        `<div class="flex items-center justify-between gap-1 font-bold">` +
+        `<span>B${rIdx + 1} (L${fxIdx + 1})</span>` +
+        `<span class="inline-flex items-center gap-1 text-[10.5px] font-normal"><span style="width:9px;height:9px;border-radius:99px;background:${slot.css};border:1px solid rgba(255,255,255,0.4);display:inline-block"></span>${slot.name}</span>` +
+        `</div>` +
+        `<div class="font-mono text-[10px] t-mute">Dim:${actDim} · ${strTxt}</div>` +
+        `<div class="font-mono text-[10px] t-mute">Gb:${goboObj.name} · Pr:${prTxt}</div>` +
+        `<div class="font-mono text-[10px] t-mute">P:${Math.round(eff.pan)} · T:${Math.round(eff.tilt)}</div>`;
+      bGrid.appendChild(card);
+    });
+  }
+
+  // 5. Kesehatan HP, RAM On-Demand & Log
+  if ($("#indBatVal")) {
+    $("#indBatVal").textContent = batteryLevelPct !== null ? `${batteryLevelPct}%${batteryCharging ? " ⚡" : ""}` : "Tidak terbaca";
+  }
+  if ($("#indRenderVal")) {
+    const fpsTxt = $("#fpsBadge") ? $("#fpsBadge").textContent : "-- FPS";
+    $("#indRenderVal").textContent = pause3D ? "3D PAUSE" : fpsTxt;
+  }
+  if ($("#indWakeVal")) {
+    $("#indWakeVal").textContent = state.artnet.wakeLock ? "ON (Nyala)" : "OFF";
+  }
+  if (ramMonitorActive && (nowMs - ramMonitorLastPollMs) >= 2000) {
+    pollRamStatsNow();
+  }
+  renderIndikatorLogs();
+}
+
+let ramMonitorActive = false;
+let ramMonitorLastPollMs = 0;
+
+function syncRamMonitorUI() {
+  const btn = $("#btnIndRamToggle");
+  if (btn) {
+    btn.textContent = ramMonitorActive ? "📊 Cek RAM: ON" : "📊 Cek RAM: OFF";
+    btn.setAttribute("aria-pressed", String(ramMonitorActive));
+  }
+  if ($("#btnIndRamRefresh")) $("#btnIndRamRefresh").classList.toggle("hidden", !ramMonitorActive);
+  if ($("#indRamBox")) $("#indRamBox").classList.toggle("hidden", !ramMonitorActive);
+}
+
+function stopRamMonitor(silent = false) {
+  ramMonitorActive = false;
+  syncRamMonitorUI();
+  if (!silent) pushSystemLog("Cek RAM On-Demand dimatikan.");
+}
+
+function toggleRamMonitor() {
+  if (ramMonitorActive) {
+    stopRamMonitor(false);
+    return;
+  }
+  ramMonitorActive = true;
+  ramMonitorLastPollMs = 0;
+  syncRamMonitorUI();
+  pollRamStatsNow();
+}
+
+async function pollRamStatsNow() {
+  if (!ramMonitorActive) return;
+  ramMonitorLastPollMs = activeNowMs || performance.now();
+
+  // 1. JS Heap WebView
+  const perfMem = (window.performance && window.performance.memory) ? window.performance.memory : null;
+  if ($("#indRamHeapVal")) {
+    if (perfMem && perfMem.usedJSHeapSize) {
+      const usedMb = (perfMem.usedJSHeapSize / (1024 * 1024)).toFixed(1);
+      const limMb = perfMem.jsHeapSizeLimit ? Math.round(perfMem.jsHeapSizeLimit / (1024 * 1024)) : 0;
+      $("#indRamHeapVal").textContent = limMb ? `${usedMb} / ${limMb} MB` : `${usedMb} MB`;
+    } else {
+      $("#indRamHeapVal").textContent = "N/A (WebView)";
+    }
+  }
+
+  // 2. Native Android PSS & System RAM via ArtNetPlugin.getMemoryStats()
+  const plugin = getNativeArtNetPlugin();
+  if (plugin && typeof plugin.getMemoryStats === "function") {
+    try {
+      const st = await plugin.getMemoryStats();
+      if (!ramMonitorActive) return;
+      if (st && st.ok) {
+        if ($("#indRamAppVal")) $("#indRamAppVal").textContent = `${Number(st.appPssMb || 0).toFixed(1)} MB`;
+        if ($("#indRamAppDetail")) {
+          $("#indRamAppDetail").textContent = `J:${Math.round(st.dalvikPssMb || 0)}M · N:${Math.round(st.nativePssMb || 0)}M · WV:${Math.round(st.otherPssMb || 0)}M`;
+        }
+        const totGb = (Number(st.sysTotalMb || 0) / 1024).toFixed(2);
+        const usedGb = (Number(st.sysUsedMb || 0) / 1024).toFixed(2);
+        const availGb = (Number(st.sysAvailMb || 0) / 1024).toFixed(2);
+        const pct = st.sysTotalMb > 0 ? clamp(Math.round((st.sysUsedMb / st.sysTotalMb) * 100), 0, 100) : 0;
+        if ($("#indRamSysVal")) $("#indRamSysVal").textContent = `${usedGb} / ${totGb} GB (Sisa ${availGb} GB)`;
+        if ($("#indRamSysBar")) {
+          $("#indRamSysBar").style.width = pct + "%";
+          $("#indRamSysBar").style.background = pct >= 85 ? "var(--bad)" : (pct >= 70 ? "var(--acc)" : "var(--ok)");
+        }
+        if ($("#indRamLowFlag")) {
+          $("#indRamLowFlag").textContent = st.lowMemory ? "⚠ RAM HP Menipis!" : `Terpakai: ${pct}%`;
+        }
+        return;
+      }
+    } catch (e) {}
+  }
+
+  // Fallback jika dijalankan di browser PC tanpa APK
+  if ($("#indRamAppVal")) $("#indRamAppVal").textContent = perfMem ? `${(perfMem.usedJSHeapSize / (1024 * 1024)).toFixed(1)} MB (Heap)` : "Khusus APK";
+  if ($("#indRamSysVal")) {
+    const devMem = navigator.deviceMemory ? `${navigator.deviceMemory} GB (Browser)` : "Khusus APK Android";
+    $("#indRamSysVal").textContent = devMem;
+  }
+}
+
+function bindCountdownHoldReset(btn, holdMs, onComplete) {
+  const fillEl = btn.querySelector(".hold-fill");
+  const lblEl = btn.querySelector(".reset-btn-lbl");
+  const origTxt = lblEl ? lblEl.textContent : "";
+  let timer = null, rafId = null, t0 = 0, activeHold = false;
+
+  const cancel = (showCancelToast = false) => {
+    const wasHolding = activeHold;
+    activeHold = false;
+    clearTimeout(timer); timer = null;
+    if (rafId) cancelAnimationFrame(rafId); rafId = null;
+    if (fillEl) fillEl.style.width = "0%";
+    if (lblEl) lblEl.textContent = origTxt;
+    if (showCancelToast && wasHolding) {
+      showToast("Reset Universal dibatalkan (harus ditahan penuh 5 detik).", "info");
+    }
+  };
+
+  btn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    if (guardLiveLocked("Reset Universal Pabrik")) return;
+    cancel(false);
+    activeHold = true;
+    t0 = performance.now();
+    const tickFill = () => {
+      if (!activeHold) return;
+      const elapsed = performance.now() - t0;
+      const pct = clamp((elapsed / holdMs) * 100, 0, 100);
+      const rem = Math.max(0, (holdMs - elapsed) / 1000);
+      if (fillEl) fillEl.style.width = pct + "%";
+      if (lblEl) lblEl.textContent = `⏳ Tahan ${rem.toFixed(1)} dtk lagi...`;
+      if (pct < 100 && timer) rafId = requestAnimationFrame(tickFill);
+    };
+    timer = setTimeout(() => {
+      activeHold = false;
+      if (fillEl) fillEl.style.width = "100%";
+      if (lblEl) lblEl.textContent = "♻ Mereset ke Setelan Pabrik...";
+      onComplete();
+    }, holdMs);
+    rafId = requestAnimationFrame(tickFill);
+  });
+  btn.addEventListener("pointerup", () => cancel(true));
+  btn.addEventListener("pointercancel", () => cancel(false));
+  btn.addEventListener("pointerleave", () => cancel(true));
+}
+
+async function performUniversalFactoryReset() {
+  if (guardLiveLocked("Reset Universal Pabrik")) return;
+  try { stopAiDirector(true); } catch (e) {}
+  try { stopMicBeat(true); } catch (e) {}
+  try { stopMicMonitor(true); } catch (e) {}
+  try { stopPlayback(false); } catch (e) {}
+  try {
+    const plugin = getNativeArtNetPlugin();
+    if (plugin && typeof plugin.stopBackground === "function") {
+      await plugin.stopBackground({
+        ip: state.artnet.ip || "192.168.4.1",
+        port: state.artnet.port || 6454,
+        stopPayload: buildStopResmiPayloadBase64()
+      });
+    }
+  } catch (e) {}
+  try {
+    [STORAGE_KEY, THEME_KEY, GEMINI_KEY_STORAGE, CARD_COLLAPSE_KEY].forEach((k) => {
+      try { localStorage.removeItem(k); } catch (e) {}
+    });
+  } catch (e) {}
+  showToast("♻ Reset Universal selesai! Memuat ulang Zaskia3D seperti baru install...", "ok");
+  setTimeout(() => {
+    try { window.location.reload(); } catch (e) {}
+  }, 380);
+}
+

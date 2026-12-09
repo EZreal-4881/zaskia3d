@@ -1,0 +1,1177 @@
+"use strict";
+/* ============================================================================
+   Zaskia3D — 15-events-boot.js: Event Listeners (bindEvents), 60FPS Animation Loop & Safe Startup (window.onload)
+   ============================================================================ */
+
+/* ============================================================================
+   16. WIRE ALL EVENTS & CONTROLS (AUDITED · ZERO DUPLICATES)
+   ============================================================================ */
+function bindHoldAction(btn, holdMs, onComplete, fillEl = null) {
+  let timer = null;
+  let rafId = null;
+  let t0 = 0;
+  const cancel = () => {
+    clearTimeout(timer); timer = null;
+    if (rafId) cancelAnimationFrame(rafId); rafId = null;
+    if (fillEl) fillEl.style.width = "0%";
+  };
+  btn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    cancel();
+    t0 = performance.now();
+    const tickFill = () => {
+      const pct = clamp(((performance.now() - t0) / holdMs) * 100, 0, 100);
+      if (fillEl) fillEl.style.width = pct + "%";
+      if (pct < 100 && timer) rafId = requestAnimationFrame(tickFill);
+    };
+    timer = setTimeout(() => {
+      cancel();
+      onComplete();
+    }, holdMs);
+    rafId = requestAnimationFrame(tickFill);
+  });
+  btn.addEventListener("pointerup", cancel);
+  btn.addEventListener("pointercancel", cancel);
+  btn.addEventListener("pointerleave", cancel);
+}
+
+function bindEvents() {
+  // Theme Toggle
+  const applyTheme = (theme) => {
+    document.documentElement.setAttribute("data-theme", theme);
+    $("#themeIcon").textContent = theme === "dark" ? "☀️" : "🌙";
+    $("#themeLabel").textContent = theme === "dark" ? "Terang" : "Gelap";
+    try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
+  };
+  let savedTheme = "dark";
+  try { savedTheme = localStorage.getItem(THEME_KEY) || "dark"; } catch (e) {}
+  applyTheme(savedTheme === "light" ? "light" : "dark");
+  $("#themeToggle").onclick = () => applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
+
+  // Header Quick Art-Net (works in BOTH Test and Live!)
+  $("#btnArtNetQuick").onclick = toggleArtNetEnabled;
+  $("#btnArtNetToggle").onclick = toggleArtNetEnabled;
+
+  // Header Manual Live Lock (1 click to LOCK, hold 1.5s to UNLOCK!)
+  const lockBtn = $("#btnLiveLock");
+  const lockFill = $("#liveLockFill");
+  let lockHoldTimer = null, lockHoldRaf = null, lockT0 = 0;
+  const cancelLockHold = () => {
+    clearTimeout(lockHoldTimer); lockHoldTimer = null;
+    if (lockHoldRaf) cancelAnimationFrame(lockHoldRaf); lockHoldRaf = null;
+    if (lockFill) lockFill.style.width = "0%";
+  };
+  lockBtn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    if (!liveLocked) {
+      setLiveLocked(true);
+      return;
+    }
+    cancelLockHold();
+    lockT0 = performance.now();
+    const animFill = () => {
+      const pct = clamp(((performance.now() - lockT0) / 1500) * 100, 0, 100);
+      if (lockFill) lockFill.style.width = pct + "%";
+      if (pct < 100 && lockHoldTimer) lockHoldRaf = requestAnimationFrame(animFill);
+    };
+    lockHoldTimer = setTimeout(() => {
+      cancelLockHold();
+      setLiveLocked(false);
+    }, 1500);
+    lockHoldRaf = requestAnimationFrame(animFill);
+  });
+  lockBtn.addEventListener("pointerup", cancelLockHold);
+  lockBtn.addEventListener("pointercancel", cancelLockHold);
+  lockBtn.addEventListener("pointerleave", cancelLockHold);
+
+  // Pause 3D Render (Battery Saver during Live)
+  $("#btnPause3D").onclick = () => {
+    pause3D = !pause3D;
+    syncMasterBarUI();
+    setTimeout(fitCanvas, 120);
+    showToast(pause3D ? "3D Previs dijeda (HP lebih adem · Art-Net tetap jalan penuh)." : "3D Previs aktif kembali.");
+  };
+
+  // Mobile Master Bar Collapsible & Stage Height
+  $("#btnMasterDrawer").onclick = () => {
+    const hidden = $("#masterBarWrap").classList.toggle("hidden");
+    $("#btnMasterDrawer").setAttribute("aria-pressed", String(!hidden));
+    setTimeout(fitCanvas, 50);
+  };
+  const sizes = ["sz-md", "sz-lg", "sz-sm"];
+  let sizeIdx = 0;
+  $("#stageSizeBtn").onclick = () => {
+    if (pause3D) { pause3D = false; syncMasterBarUI(); }
+    const wrap = $("#stageWrap");
+    wrap.classList.remove(sizes[sizeIdx]);
+    sizeIdx = (sizeIdx + 1) % sizes.length;
+    wrap.classList.add(sizes[sizeIdx]);
+    setTimeout(fitCanvas, 200);
+  };
+
+  // Tab Navigation
+  $$(".tab-btn").forEach((btn) => { btn.onclick = () => switchTab(btn.dataset.tab); });
+
+  // Master Bar Controls
+  $("#btnBlackout").onclick = () => { blackout = !blackout; syncMasterBarUI(); };
+  $("#masterDim").oninput = (e) => { masterDim = Number(e.target.value); $("#masterDimOut").textContent = masterDim + "%"; };
+  $("#hazeSlider").oninput = (e) => { state.haze = Number(e.target.value); $("#hazeOut").textContent = state.haze + "%"; persist(); };
+
+  // BPM Tap, Sync, Speed Multipliers, Freeze, Sync Beat 1, Transition
+  $("#btnTapBpm").onclick = () => {
+    const now = performance.now();
+    if (tapTimes.length && (now - tapTimes[tapTimes.length - 1]) > 2400) tapTimes = [];
+    tapTimes.push(now);
+    if (tapTimes.length > 6) tapTimes.shift();
+    if (tapTimes.length >= 2) {
+      let sum = 0;
+      for (let i = 1; i < tapTimes.length; i++) sum += tapTimes[i] - tapTimes[i - 1];
+      const avgMs = sum / (tapTimes.length - 1);
+      if (avgMs > 0) {
+        state.bpm = Math.round(clamp(60000 / avgMs, 40, 240));
+        syncMasterBarUI(); syncPatternUI(); syncChaseUI(); persist();
+      }
+    }
+  };
+  $("#bpmInput").onchange = (e) => { state.bpm = Math.round(safeNum(e.target.value, 40, 240, 120)); syncMasterBarUI(); syncPatternUI(); syncChaseUI(); persist(); };
+  $("#btnBpmSync").onclick = () => { state.bpmSync = !state.bpmSync; syncMasterBarUI(); syncPatternUI(); syncChaseUI(); persist(); };
+  $$(".spd-mul-btn").forEach((b) => {
+    b.onclick = () => { fxSpeedMul = Number(b.dataset.mul) || 1; syncSpeedMulUI(); };
+  });
+  $("#btnFreeze").onclick = () => {
+    fxFrozen = !fxFrozen;
+    if (fxFrozen) fxFrozenAtSec = activeNowSec;
+    else fxPhaseBaseSec += (activeNowSec - fxFrozenAtSec);
+    syncMasterBarUI();
+  };
+  $("#btnSyncBeat1").onclick = () => {
+    fxPhaseBaseSec = activeNowSec;
+    if (fxFrozen) fxFrozenAtSec = activeNowSec;
+    showToast("↻ Fase FX & Chase di-reset ke Ketukan ke-1.");
+  };
+  $("#transFadeSec").onchange = (e) => { state.transFadeSec = Number(e.target.value) || 0; persist(); };
+  $("#btnSimMotor").onclick = () => { state.simMotor = !state.simMotor; syncMasterBarUI(); persist(); };
+
+  // Camera & Aim
+  $$(".cam-preset").forEach((btn) => { btn.onclick = () => setCameraPreset(btn.dataset.cam); });
+  $("#btnAimMode").onclick = () => {
+    aimMode = !aimMode; syncMasterBarUI();
+    if (aimMode) showToast(`Mode Bidik aktif (Y=${state.aimY}m) — ketuk panggung 3D.`);
+  };
+  $("#aimHeightPreset").onchange = (e) => { state.aimY = safeNum(e.target.value, 0, 4, 1.6); syncMasterBarUI(); persist(); };
+
+  // Momentary Flash / Bump Buttons (FIXED: 140ms minimum hold + touch-safe!)
+  const syncFlashBadge = () => {
+    const anyOn = isFlashActive("blinder") || isFlashActive("strobe") || isFlashActive("beamhit");
+    const b = $("#flashBadge");
+    if (b) b.classList.toggle("hidden", !anyOn);
+  };
+  $$(".flash-btn").forEach((btn) => {
+    const key = btn.dataset.flash;
+    const setOn = (on) => {
+      flashState[key] = on;
+      if (on) flashHoldUntilMs[key] = (activeNowMs || performance.now()) + 140;
+      btn.classList.toggle("is-flashing", on);
+      syncFlashBadge();
+    };
+    btn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      try { btn.setPointerCapture(e.pointerId); } catch (err) {}
+      setOn(true);
+    });
+    const release = () => {
+      setOn(false);
+      if (key === "strobe" || key === "blinder") {
+        const remHold = Math.max(0, (flashHoldUntilMs[key] || 0) - (activeNowMs || performance.now()));
+        triggerBeamFxRefresh(null, Math.ceil(remHold) + 150);
+      }
+      setTimeout(syncFlashBadge, 150);
+    };
+    btn.addEventListener("pointerup", release);
+    btn.addEventListener("pointercancel", release);
+    btn.addEventListener("lostpointercapture", release);
+  });
+
+  // TAB 1: LIVE SHOW DECK EVENTS
+  $$(".quick-look").forEach((b) => { b.onclick = () => applyQuickLook(b.dataset.look); });
+  $$(".contrast-pair").forEach((b) => { b.onclick = () => applyContrastPair(b.dataset.pair); });
+  $$(".beam-split").forEach((b) => { b.onclick = () => applyBeamColorSplit(b.dataset.split); });
+  $$(".live-pos-pad").forEach((b) => { b.onclick = () => applyPosPalette({ preset: b.dataset.pos }); });
+  $$(".live-fx-pad").forEach((b) => {
+    b.onclick = () => {
+      const fxKey = b.dataset.fx;
+      if (fxKey === "stop") { patTargets = null; syncPatternUI(); return; }
+      const beams = getBeamIndicesSorted();
+      if (!beams.length) { showToast("Tidak ada Beam di panggung.", "warn"); return; }
+      state.pp.type = fxKey;
+      patTargets = beams;
+      syncPatternUI(); persist();
+    };
+  });
+  $("#btnLiveChaseQuick").onclick = () => {
+    if (!chaseRunning) {
+      if (!getChaseTargetIndices().length) state.chase.target = "beam";
+      if (!getChaseTargetIndices().length) { showToast("Tidak ada lampu untuk Chase.", "warn"); return; }
+    }
+    chaseRunning = !chaseRunning;
+    syncChaseUI();
+  };
+  $("#btnLivePrismQuick").onclick = () => {
+    const beams = getBeamIndicesSorted();
+    if (!beams.length) return;
+    const anyOn = beams.some((i) => (state.fx[i].prism || 0) >= 10);
+    pushUndo();
+    beams.forEach((i) => { state.fx[i].prism = anyOn ? 0 : 125; state.fx[i].prot = anyOn ? 0 : 75; });
+    syncFadersAndRig(); syncLiveQuickButtons(); markDmxDirty(); persist();
+  };
+  let liveGoboCursor = 0;
+  $("#btnLiveGoboCycle").onclick = () => {
+    const beams = getBeamIndicesSorted();
+    if (!beams.length) return;
+    liveGoboCursor = (liveGoboCursor + 1) % GOBO_SLOTS.length;
+    const g = GOBO_SLOTS[liveGoboCursor];
+    pushUndo();
+    beams.forEach((i) => { state.fx[i].gobo = g.dmx; });
+    syncFadersAndRig(); markDmxDirty(); persist();
+    showToast(`Gobo: ${g.name}`);
+  };
+  $("#btnLiveMirrorQuick").onclick = () => { state.pp.mirror = !state.pp.mirror; syncPatternUI(); persist(); };
+
+  // Auto-Busk Controls
+  $("#btnAutoBusk").onclick = () => {
+    autoBusk.active = !autoBusk.active;
+    autoBusk.lastStepMs = 0;
+    syncAutoBuskUI();
+    if (autoBusk.active) { tickAutoBusk(activeNowMs || performance.now()); showToast(`Auto-Busk AKTIF (Mood: ${autoBusk.mood}).`, "ok"); }
+  };
+  $("#autoBuskMood").onchange = (e) => { autoBusk.mood = e.target.value; autoBusk.lastStepMs = 0; };
+  $("#autoBuskBeats").onchange = (e) => { autoBusk.beats = Number(e.target.value) || 16; };
+
+  // Live Mic Beat Pro Controls
+  $("#btnMicBeat").onclick = toggleMicBeat;
+  $("#micAction").onchange = (e) => { micBeat.action = e.target.value; syncMicBeatUI(); saveMicConfigFromRuntime(); };
+  $("#micDivider").onchange = (e) => { micBeat.divider = [1, 2, 4].includes(Number(e.target.value)) ? Number(e.target.value) : 1; syncMicBeatUI(); saveMicConfigFromRuntime(); };
+  $("#micSens").oninput = (e) => { micBeat.sens = Number(e.target.value); syncMicBeatUI(); saveMicConfigFromRuntime(); };
+  $("#micCool").oninput = (e) => { micBeat.cooldownMs = Number(e.target.value); syncMicBeatUI(); saveMicConfigFromRuntime(); };
+  $("#chkMicBassIso").onchange = (e) => { micBeat.bassIso = e.target.checked; updateMicFilterRouting(); syncMicBeatUI(); saveMicConfigFromRuntime(); };
+  $("#chkMicAutoGain").onchange = (e) => { micBeat.autoGain = e.target.checked; saveMicConfigFromRuntime(); };
+  $("#chkMicSilentHold").onchange = (e) => { micBeat.silentHold = e.target.checked; saveMicConfigFromRuntime(); };
+  $("#chkMicAutoBpm").onchange = (e) => { micBeat.autoBpm = e.target.checked; saveMicConfigFromRuntime(); };
+
+
+  // TAB AI: AUTO-DIRECTOR & CUE GENERATOR EVENTS
+  $("#btnAiDirToggle").onclick = toggleAiDirector;
+  $$(".ai-dna-btn").forEach((b) => { b.onclick = () => setAiDirectorProfile(b.dataset.dna); });
+  $("#btnAiBypassMc").onclick = () => {
+    state.aiDirector.bypassMc = !state.aiDirector.bypassMc;
+    if (state.aiDirector.bypassMc && aiDir.active && aiDir.phase === "mc") {
+      enterAiPhase("intro", activeNowMs || performance.now(), false);
+    }
+    persist(); syncAiDirectorUI();
+  };
+  $("#btnAiLike").onclick = () => {
+    if (!aiDir.active || !aiDir.currentItemKey) { showToast("Aktifkan AI Auto-Director dulu.", "warn"); return; }
+    rewardOrPenalizeCurrentAiBundle(+0.70);
+    aiDir.rewardedCurrent = true;
+    showToast("👍 Disimpan! AI makin sering memakai pola & warna ini di zona " + getAiTempoZone().toUpperCase() + ".", "ok");
+  };
+  $("#btnAiDislike").onclick = () => {
+    if (!aiDir.active) { showToast("Aktifkan AI Auto-Director dulu.", "warn"); return; }
+    rewardOrPenalizeCurrentAiBundle(-0.70);
+    applyAiDirectorChoice(aiDir.phase === "standby" || aiDir.phase === "mc" ? "intro" : aiDir.phase, activeNowMs || performance.now(), false, true);
+    showToast("👎 Diganti langsung ke kandidat terbaik berikutnya!");
+  };
+  if ($("#btnAiHybridToggle")) $("#btnAiHybridToggle").onclick = toggleAiHybridMode;
+  if ($("#aiHybridTrigger")) $("#aiHybridTrigger").onchange = (e) => { state.aiDirector.hybridTrigger = e.target.value; persist(); };
+  if ($("#btnAiHybridNow")) $("#btnAiHybridNow").onclick = () => runAiHybridCheck("manual");
+  $("#chkAiAuthMotion").onchange = (e) => { state.aiDirector.auth.motion = e.target.checked; persist(); };
+  $("#chkAiAuthColor").onchange = (e) => { state.aiDirector.auth.color = e.target.checked; persist(); };
+  $("#chkAiAuthDim").onchange = (e) => { state.aiDirector.auth.dim = e.target.checked; persist(); };
+  $("#chkAiAuthGobo").onchange = (e) => { state.aiDirector.auth.gobo = e.target.checked; persist(); };
+  $("#chkAiDropFlash").onchange = (e) => { state.aiDirector.autoDropFlash = e.target.checked; persist(); };
+  $("#aiSensSlider").oninput = (e) => { state.aiDirector.sens = Number(e.target.value); $("#aiSensOut").textContent = state.aiDirector.sens + "%"; persist(); };
+  $("#aiAudioDeviceSel").onchange = (e) => {
+    state.aiDirector.deviceId = e.target.value;
+    persist();
+    if (aiDir.active) { stopAiDirector(); toggleAiDirector(); }
+  };
+  $("#btnAiRefreshDev").onclick = () => { refreshAiAudioDevices(); showToast("Daftar perangkat audio diperbarui."); };
+  $("#btnAiCalibrate").onclick = async () => {
+    if ((state.aiDirector && state.aiDirector.deviceId) === "__app_player__") {
+      showToast("Kalibrasi 3 dtk khusus Mic/USB OTG (Pemutar Lagu internal sudah bersih otomatis).", "info");
+      return;
+    }
+    if (!aiDir.active) {
+      await toggleAiDirector();
+      if (!aiDir.active) return;
+    }
+    const nowMs = activeNowMs || performance.now();
+    aiDir.calNoiseSum = 0;
+    aiDir.calVocalRatioSum = 0;
+    aiDir.calSamples = 0;
+    aiDir.calibratingUntilMs = nowMs + 3000;
+    showToast("🎚 Kalibrasi ruangan 3 detik... biarkan suara latar apa adanya.", "info");
+  };
+  $("#btnAiResetRl").onclick = () => {
+    if (guardLiveLocked("Reset Memori AI")) return;
+    state.aiDirector.rlScores = {};
+    persist(true);
+    updateAiRlStatsUI();
+    showToast("Memori belajar AI direset ke awal.", "ok");
+  };
+
+  // AI Cue Generator Events
+  $("#aiGenEngine").onchange = (e) => { state.aiGen.engine = e.target.value; persist(); syncAiGenUI(); };
+  $("#aiGeminiKey").oninput = (e) => {
+    if (liveLocked) return;
+    try { localStorage.setItem(GEMINI_KEY_STORAGE, e.target.value.trim()); } catch (err) {}
+  };
+  $("#aiGeminiKey").onchange = (e) => {
+    if (guardLiveLocked("Ubah API Key")) return;
+    const k = e.target.value.trim();
+    try { localStorage.setItem(GEMINI_KEY_STORAGE, k); } catch (err) {}
+    geminiDiscoveredModels = [];
+    geminiLastWorkingModel = "";
+    showToast("API Key Gemini disimpan lokal di HP.", "ok");
+    if (k.length > 20) fetchAvailableGeminiModels(k, false);
+  };
+  $("#btnAiCheckModels").onclick = () => {
+    const k = ($("#aiGeminiKey") && $("#aiGeminiKey").value || "").trim();
+    fetchAvailableGeminiModels(k, true);
+  };
+  $("#aiGeminiModel").onchange = (e) => { state.aiGen.geminiModel = e.target.value; persist(); };
+  $("#aiTermuxUrl").onchange = (e) => { state.aiGen.termuxUrl = e.target.value.trim() || "http://127.0.0.1:8080/v1/chat/completions"; persist(); };
+  $("#aiTermuxModel").onchange = (e) => { state.aiGen.termuxModel = e.target.value.trim() || "local-model"; persist(); };
+  $$(".ai-prompt-chip").forEach((ch) => {
+    ch.onclick = () => {
+      if ($("#aiPromptInput")) $("#aiPromptInput").value = ch.dataset.prompt || "";
+    };
+  });
+  $("#btnAiGenRun").onclick = runAiCueGenerator;
+
+  // TAB 0: CUSTOM SHOWBOARD & UNIVERSAL PIN PICKER (hanya dari Live, Fader, FX & Chase, Cue — Test/Rig/DMX tetap aktif normal!)
+  $("#customPageSelect").onchange = (e) => { state.activeCustomPageId = e.target.value; persist(); renderCustomBoard(); };
+  $("#btnCustomAddPage").onclick = () => {
+    if (guardLiveLocked("Tambah Halaman Custom")) return;
+    const nm = prompt("Nama Halaman Custom Baru:", "Halaman " + (state.customPages.length + 1));
+    if (!nm || !nm.trim()) return;
+    const np = { id: "page_" + Date.now(), name: nm.trim().slice(0, 32), items: [] };
+    state.customPages.push(np);
+    state.activeCustomPageId = np.id;
+    persist(); renderCustomBoard();
+  };
+  $("#btnCustomRenPage").onclick = () => {
+    if (guardLiveLocked("Ubah Nama Halaman")) return;
+    const pg = getActiveCustomPage();
+    const nm = prompt("Nama baru untuk halaman ini:", pg.name);
+    if (!nm || !nm.trim()) return;
+    pg.name = nm.trim().slice(0, 32);
+    persist(); renderCustomBoard();
+  };
+  $("#btnCustomDelPage").onclick = () => {
+    if (guardLiveLocked("Hapus Halaman")) return;
+    if (state.customPages.length <= 1) { showToast("Minimal harus ada 1 halaman Custom.", "warn"); return; }
+    const idx = state.customPages.findIndex((p) => p.id === state.activeCustomPageId);
+    if (idx >= 0) state.customPages.splice(idx, 1);
+    state.activeCustomPageId = state.customPages[0].id;
+    persist(); renderCustomBoard();
+  };
+  $("#btnCustomPickMode").onclick = () => {
+    if (guardLiveLocked("Pilih Tombol")) return;
+    setCustomPickMode(!customPickMode);
+    if (customPickMode) {
+      customEditMode = false;
+      renderCustomBoard();
+      showToast("🎯 Mode Pilih AKTIF! Buka tab Live, Fader, FX, atau Cue lalu ketuk tombol yang mau disematkan.", "ok");
+    }
+  };
+  $("#btnPickModeDone").onclick = () => { setCustomPickMode(false); switchTab("custom"); };
+  $("#btnCustomEditMode").onclick = () => {
+    if (guardLiveLocked("Atur Custom")) return;
+    if (customPickMode) setCustomPickMode(false);
+    customEditMode = !customEditMode;
+    renderCustomBoard();
+  };
+
+  // Capture-phase interceptor untuk Mode Pilih Tombol (NON-DESTRUKTIF: tombol asli tidak pernah hilang!)
+  $("#ctrlScroll").addEventListener("click", (e) => {
+    if (!customPickMode) return;
+    const btnEl = e.target.closest("button");
+    if (!btnEl) return;
+    const panelEl = btnEl.closest(".tab-panel");
+    if (!panelEl || !PINNABLE_PANEL_IDS.includes(panelEl.id)) return;
+    if (btnEl.classList.contains("no-pin") || btnEl.classList.contains("safe-beam-cmd")) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    const info = extractPinInfoFromButton(btnEl);
+    if (!info) return;
+    const pg = getActiveCustomPage();
+    if (pg.items.some((x) => x.pinKey === info.pinKey)) {
+      showToast(`"${info.label}" sudah ada di ${pg.name}.`, "warn");
+      return;
+    }
+    pg.items.push({
+      id: "pin_" + Date.now() + "_" + Math.floor(Math.random() * 999),
+      pinKey: info.pinKey,
+      label: info.label,
+      sub: info.sub,
+      color: "default",
+      size: "2x1",
+      span2: false
+    });
+    persist();
+    renderCustomBoard();
+    showToast(`⭐ "${info.label}" ditambahkan ke ${pg.name}!`, "ok");
+  }, true);
+
+  // Safe Hold 3s Lamp ON / Lamp OFF / Motor Reset
+  $$(".safe-beam-cmd").forEach((btn) => {
+    bindHoldAction(btn, 3000, () => triggerSafeBeamCmd(btn.dataset.cmd), btn.querySelector(".hold-fill"));
+  });
+
+  // TAB 2: KONTROL FADER SELECTION & AIM
+  $$(".sel-quick").forEach((btn) => {
+    btn.onclick = () => {
+      const q = btn.dataset.q;
+      const next = new Set();
+      const beams = getBeamIndicesSorted();
+      state.fx.forEach((f, i) => {
+        if (q === "all") next.add(i);
+        else if (q === "odd" && i % 2 === 0) next.add(i);
+        else if (q === "even" && i % 2 === 1) next.add(i);
+        else if (q === "beam" && f.type === "beam") next.add(i);
+        else if (q === "par" && f.type === "par") next.add(i);
+        else if (q === "strobe" && f.type === "strobe") next.add(i);
+        else if (q === "inv" && !sel.has(i)) next.add(i);
+        else if (q === "left" && f.x <= 0.05) next.add(i);
+        else if (q === "right" && f.x > 0.05) next.add(i);
+        else if (q === "outer" && beams.length >= 2 && (i === beams[0] || i === beams[beams.length - 1])) next.add(i);
+        else if (q === "inner" && beams.length >= 3 && beams.includes(i) && i !== beams[0] && i !== beams[beams.length - 1]) next.add(i);
+      });
+      if (!next.size) { showToast("Tidak ada lampu yang cocok.", "warn"); return; }
+      sel = next; syncSelectionUI(); syncFadersAndRig();
+    };
+  });
+  $("#btnMirrorPan").onclick = () => { state.mirrorPan = !state.mirrorPan; syncMasterBarUI(); persist(); };
+  $$(".aim-quick").forEach((btn) => {
+    btn.onclick = () => applyPosPalette({ preset: btn.dataset.aim });
+  });
+
+  // TAB 3: POLA FX & CHASE
+  $("#patType").onchange = (e) => { state.pp.type = PATTERNS_DEF[e.target.value] ? e.target.value : "ballyhoo"; syncPatternUI(); persist(); };
+  $("#patSize").oninput = (e) => { state.pp.size = Number(e.target.value); syncPatternUI(); persist(); };
+  $("#patPeriod").oninput = (e) => {
+    const v = Number(e.target.value);
+    if (state.bpmSync) state.pp.beats = clamp(Math.round(v), 1, 16);
+    else state.pp.period = clamp(v, 0.5, 20);
+    syncPatternUI(); persist();
+  };
+  $("#patSpread").oninput = (e) => { state.pp.spread = Number(e.target.value); syncPatternUI(); persist(); };
+  $("#btnPatDir").onclick = () => { state.pp.rev = !state.pp.rev; syncPatternUI(); persist(); };
+  $("#btnPatMirror").onclick = () => { state.pp.mirror = !state.pp.mirror; syncPatternUI(); persist(); };
+
+  const pickBeamTargets = () => {
+    const sortByX = (a, b) => (state.fx[a].x - state.fx[b].x) || (a - b);
+    const beams = Array.from(sel).filter((i) => state.fx[i] && state.fx[i].type === "beam").sort(sortByX);
+    return beams.length ? beams : getBeamIndicesSorted();
+  };
+  $("#btnPatToggle").onclick = () => {
+    if (patTargets) patTargets = null;
+    else {
+      const tg = pickBeamTargets();
+      if (!tg.length) { showToast("Tidak ada Beam di panggung.", "warn"); return; }
+      patTargets = tg;
+    }
+    syncPatternUI();
+  };
+  $("#btnPatApplySel").onclick = () => {
+    const tg = pickBeamTargets();
+    if (!tg.length) { showToast("Pilih minimal 1 Beam.", "warn"); return; }
+    patTargets = tg; syncPatternUI();
+    showToast(`Pola diterapkan ke ${patTargets.length} Beam.`);
+  };
+  $("#btnPatSave").onclick = () => {
+    state.patterns.push({ name: "Pola " + (state.patterns.length + 1), ...state.pp });
+    syncPatternUI(); persist(); showToast("Preset pola disimpan.", "ok");
+  };
+  $("#btnPatBake").onclick = () => {
+    const tg = patTargets || pickBeamTargets();
+    const hasBeamFx = tg.length > 0 && (!!patTargets || !chaseRunning);
+    const hasChase = chaseRunning && getChaseTargetIndices().length > 0;
+    if (!hasBeamFx && !hasChase) { showToast("Tidak ada Pola atau Chase untuk dijadikan Cue.", "warn"); return; }
+    pushUndo();
+    const steps = clamp(Number($("#bakeSteps").value) || 12, 4, 32);
+    const period = hasBeamFx ? getEffectivePeriodSec() : getChasePeriodSec();
+    stopPlayback(false);
+    const pDef = PATTERNS_DEF[state.pp.type] || PATTERNS_DEF.ballyhoo;
+    const labelBase = hasBeamFx ? pDef[0] : ("Chase " + state.chase.dimMode);
+    const stepTime = Number((period / steps).toFixed(3));
+    const bakedSteps = [];
+    for (let k = 0; k < steps; k++) {
+      const tSample = (k / steps) * period;
+      bakedSteps.push({ time: stepTime, hold: 0, state: snapAll(true, tSample, hasBeamFx ? tg : [], hasChase) });
+    }
+    const bk = getActiveCueBank();
+    bk.buttons.push({
+      id: "cb_bake_" + Date.now(),
+      name: labelBase.replace(/^★\s*/, "").slice(0, 32),
+      color: "cyan",
+      loop: true,
+      trigger: "timer",
+      beats: 2,
+      curve: "linear",
+      mib: false,
+      snapAt: 0.5,
+      timecodeSec: null,
+      aiTag: "",
+      mask: { pos: true, col: true, dim: true, gobo: true, fx: false },
+      dynamicFx: null,
+      steps: bakedSteps
+    });
+    patTargets = null; chaseRunning = false;
+    syncPatternUI(); syncChaseUI(); persist(true); renderCueList();
+    showToast(`Tombol Cue "${labelBase.replace(/^★\s*/, "")}" (${steps} step · Loop ON) siap di Tab Cue!`, "ok");
+  };
+
+  // Chase Controls (FIXED for Beam, Par & Strobe!)
+  $("#btnChaseToggle").onclick = () => {
+    if (!chaseRunning && !getChaseTargetIndices().length) {
+      showToast("Tidak ada lampu yang cocok dengan target Chase.", "warn");
+      return;
+    }
+    chaseRunning = !chaseRunning;
+    syncChaseUI();
+  };
+  $("#chaseTarget").onchange = (e) => { state.chase.target = e.target.value; syncChaseUI(); persist(); };
+  $("#chaseDimMode").onchange = (e) => { state.chase.dimMode = e.target.value; syncChaseUI(); persist(); };
+  $("#chaseColMode").onchange = (e) => { state.chase.colMode = e.target.value; syncChaseUI(); persist(); };
+  $("#chaseColA").oninput = (e) => { state.chase.colA = e.target.value; persist(); };
+  $("#chaseColB").oninput = (e) => { state.chase.colB = e.target.value; persist(); };
+  $("#chaseSpeed").oninput = (e) => {
+    const v = Number(e.target.value);
+    if (state.bpmSync) state.chase.beats = clamp(v, 0.5, 8);
+    else state.chase.period = clamp(v, 0.2, 8);
+    syncChaseUI(); persist();
+  };
+
+  // TAB 4: SYNTHESIZED CUE BANKS, TOMBOL CUE MANDIRI & MUSIC AUTO-SHOW
+  $("#cueBankSelect").onchange = (e) => { state.activeCueBankId = e.target.value; persist(); renderCueList(); };
+  $("#btnCueAddBank").onclick = () => {
+    if (guardLiveLocked("Tambah Bank")) return;
+    const nm = prompt("Nama Bank Cue Baru:", "Bank " + (state.cueBanks.length + 1));
+    if (!nm || !nm.trim()) return;
+    const nb = { id: "bank_" + Date.now(), name: nm.trim().slice(0, 32), buttons: [] };
+    state.cueBanks.push(nb);
+    state.activeCueBankId = nb.id;
+    persist(); renderCueList();
+  };
+  $("#btnCueRenBank").onclick = () => {
+    if (guardLiveLocked("Ubah Nama Bank")) return;
+    const bk = getActiveCueBank();
+    const nm = prompt("Nama baru untuk Bank ini:", bk.name);
+    if (!nm || !nm.trim()) return;
+    bk.name = nm.trim().slice(0, 32);
+    persist(); renderCueList();
+  };
+  $("#btnCueDelBank").onclick = () => {
+    if (guardLiveLocked("Hapus Bank")) return;
+    if (state.cueBanks.length <= 1) { showToast("Minimal harus ada 1 Bank Cue.", "warn"); return; }
+    const idx = state.cueBanks.findIndex((b) => b.id === state.activeCueBankId);
+    if (cueRunner && cueRunner.bankId === state.activeCueBankId) stopPlayback(false);
+    if (idx >= 0) state.cueBanks.splice(idx, 1);
+    state.activeCueBankId = state.cueBanks[0].id;
+    persist(); renderCueList(); renderCustomBoard();
+  };
+  $("#btnCueViewMode").onclick = () => {
+    if (guardLiveLocked("Mode Edit Cue")) return;
+    cueViewEditMode = !cueViewEditMode;
+    renderCueList();
+  };
+  $("#btnCueGo").onclick = cueGoNext;
+  $("#btnCueBack").onclick = cueGoBack;
+  $("#btnCuePause").onclick = toggleCuePause;
+  $("#btnCueStop").onclick = () => stopPlayback(true);
+  $("#btnPlayAll").onclick = () => {
+    if (cueRunner && cueRunner.mode === "bank") { stopPlayback(true); return; }
+    startCueBank(0);
+  };
+  $("#btnCueBulkTime").onclick = () => {
+    if (guardLiveLocked("Fade Massal")) return;
+    const bk = getActiveCueBank();
+    if (!bk.buttons.length) { showToast("Bank masih kosong.", "warn"); return; }
+    const fStr = prompt("Set Fade (detik) untuk SEMUA tombol di bank ini:", "1.0");
+    if (fStr === null) return;
+    const hStr = prompt("Set Tahan/Hold (detik) untuk SEMUA tombol di bank ini:", "0.5");
+    if (hStr === null) return;
+    const fVal = safeNum(fStr, 0, 60, 1.0);
+    const hVal = safeNum(hStr, 0, 30, 0.5);
+    pushUndo();
+    bk.buttons.forEach((b) => b.steps.forEach((s) => { s.time = fVal; s.hold = hVal; }));
+    persist(); renderCueList();
+    showToast(`Fade ${fVal}s & Tahan ${hVal}s diterapkan ke semua tombol di ${bk.name}.`, "ok");
+  };
+
+  // Builder: Rekam multi-step & Simpan jadi 1 Tombol Cue Mandiri
+  $("#btnCbAddStep").onclick = () => {
+    const tVal = safeNum($("#cbFade").value, 0, 60, 1.2);
+    const hVal = safeNum($("#cbHold").value, 0, 30, 0.3);
+    cueDraftSteps.push({ time: tVal, hold: hVal, state: snapAll(false) });
+    renderCueDraftUI();
+    showToast(`Step ${cueDraftSteps.length} direkam! Atur posisi berikutnya lalu rekam lagi atau klik Simpan.`, "ok");
+  };
+  $("#btnCbClearDraft").onclick = () => { cueDraftSteps = []; renderCueDraftUI(); };
+  $("#btnSaveCue").onclick = () => {
+    const bk = getActiveCueBank();
+    const rawName = ($("#cbName").value || "").trim().slice(0, 36);
+    const name = rawName || ("Cue " + (bk.buttons.length + 1));
+    const fadeVal = safeNum($("#cbFade").value, 0, 60, 1.2);
+    const holdVal = safeNum($("#cbHold").value, 0, 30, 0.3);
+    const mask = {
+      pos: $("#cbMaskPos").checked,
+      col: $("#cbMaskCol").checked,
+      dim: $("#cbMaskDim").checked,
+      gobo: $("#cbMaskGobo").checked,
+      fx: $("#cbMaskFx").checked
+    };
+    const steps = cueDraftSteps.length
+      ? cueDraftSteps.map((s) => ({ time: s.time, hold: s.hold, state: s.state }))
+      : [{ time: fadeVal, hold: holdVal, state: snapAll(false) }];
+
+    const hasDynFx = mask.fx && ((patTargets && patTargets.length) || chaseRunning);
+    const dynamicFx = hasDynFx
+      ? { patActive: !!(patTargets && patTargets.length), pp: Object.assign({}, state.pp), chaseActive: !!chaseRunning, chase: Object.assign({}, state.chase) }
+      : null;
+
+    const rawTc = $("#cbTimecode").value.trim();
+    const tcVal = rawTc !== "" && Number.isFinite(Number(rawTc)) ? Math.max(0, Number(rawTc)) : null;
+
+    pushUndo();
+    const newBtn = {
+      id: "cb_" + Date.now() + "_" + Math.floor(Math.random() * 999),
+      name,
+      color: $("#cbColor").value || "amber",
+      loop: $("#cbLoop").checked,
+      trigger: $("#cbTrigger").value || "timer",
+      beats: Number($("#cbBeats").value) || 2,
+      curve: $("#cbCurve").value || "smooth",
+      mib: $("#cbMib").checked,
+      snapAt: Number($("#cbSnapAt").value),
+      timecodeSec: tcVal,
+      aiTag: ($("#cbAiTag") && $("#cbAiTag").value) || "",
+      mask,
+      dynamicFx,
+      steps
+    };
+    bk.buttons.push(newBtn);
+    cueDraftSteps = [];
+    $("#cbName").value = "";
+    $("#cbTimecode").value = "";
+    renderCueDraftUI();
+    persist(true);
+    renderCueList();
+    showToast(`Tombol Cue "${name}" (${steps.length} step${newBtn.loop ? " · Loop ON" : ""}) disimpan!`, "ok");
+  };
+
+  $("#autoShowFileInp").onchange = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; loadAudioFile(f); };
+  $("#btnAnalyzeMusic").onclick = analyzeLoadedAudioFile;
+  const startMusicAutoShow = () => {
+    if (!audioEl || !audioEl.src) { showToast("Pilih file MP3/WAV dulu.", "warn"); return; }
+    if (!state.autoShow.segments.length) { showToast("Belum ada segmen show. Tekan Analisa dulu.", "warn"); return; }
+    audioEl.currentTime = 0;
+    audioEl.play().catch(() => showToast("Gagal memutar lagu.", "bad"));
+    autoShowPlaying = true;
+    autoShowActiveSegIdx = -1;
+    $("#btnAudioPlay").textContent = "⏸ Jeda";
+    $("#btnAudioPlay").setAttribute("aria-pressed", "true");
+    showToast("▶ Memutar lagu sinkron Timeline Auto-Show!", "ok");
+  };
+  $("#btnPlayAutoShow").onclick = startMusicAutoShow;
+  $("#btnAudioSyncShow").onclick = startMusicAutoShow;
+  $("#btnAddSegment").onclick = () => {
+    const segs = state.autoShow.segments;
+    const lastT = segs.length ? segs[segs.length - 1].tSec + 10 : 0;
+    segs.push({ tSec: lastT, label: "Segmen " + (segs.length + 1), pat: "ballyhoo", col: 0, chase: false, strobe: false, speed: 1 });
+    renderAutoShowTimeline();
+    $("#btnPlayAutoShow").disabled = !(audioEl && audioEl.src);
+    $("#btnAudioSyncShow").disabled = !(audioEl && audioEl.src);
+    persist();
+  };
+
+  // TAB 5: TEST MANUAL RAW 16CH EVENTS
+  $("#btnTestRawToggle").onclick = () => {
+    if (guardLiveLocked("Test Raw")) return;
+    testRaw.active = !testRaw.active;
+    renderTestRawUI();
+    showToast(testRaw.active ? "🧪 Output Test Raw AKTIF — Mesin Live di-bypass." : "Output Test Raw dimatikan — Kembali ke Mesin Live.", testRaw.active ? "warn" : "ok");
+  };
+  $("#testTargetFx").onchange = (e) => { testRaw.targetMode = e.target.value; renderTestRawUI(); };
+  $("#btnTestResetZero").onclick = () => { testRaw.values.fill(0); renderTestRawUI(); };
+  $("#btnTestQuickLight").onclick = () => {
+    const sample = getTestTargetFixtureSample();
+    if (!sample) return;
+    const prof = state.profiles[sample.type] || state.profiles.beam;
+    if (prof.offs.dim > 0) testRaw.values[prof.offs.dim - 1] = 255;
+    if (prof.offs.strobe > 0) testRaw.values[prof.offs.strobe - 1] = prof.shutter ? prof.shutter.open : 255;
+    if (prof.offs.pan > 0) testRaw.values[prof.offs.pan - 1] = 128;
+    if (prof.offs.tilt > 0) testRaw.values[prof.offs.tilt - 1] = 108;
+    renderTestRawUI();
+  };
+  const saveShutterFromTest = (field, labelTxt) => {
+    const sample = getTestTargetFixtureSample();
+    if (!sample) return;
+    const prof = state.profiles[sample.type] || state.profiles.beam;
+    const shCh = prof.offs.strobe || 2;
+    const val = clamp(Math.round(testRaw.values[shCh - 1] || 0), 0, 255);
+    prof.shutter[field] = val;
+    if (field === "slow" || field === "fast") {
+      prof.shutter.invert = prof.shutter.slow > prof.shutter.fast;
+    }
+    renderProfileEditor();
+    persist(true);
+    showToast(`✓ Kalibrasi ${TYPE_META[sample.type].label}: ${labelTxt} = ${val} tersimpan!`, "ok");
+  };
+  $("#btnCalSaveOpen").onclick = () => saveShutterFromTest("open", "Open (Diam)");
+  if ($("#btnCalSaveClosed")) $("#btnCalSaveClosed").onclick = () => saveShutterFromTest("closed", "Tutup (Closed)");
+  $("#btnCalSaveSlow").onclick = () => saveShutterFromTest("slow", "Strobe Pelan");
+  $("#btnCalSaveFast").onclick = () => saveShutterFromTest("fast", "Strobe Cepat");
+
+  // TAB 6: RIG & PAN/TILT LIMITER
+  const onStageChange = () => {
+    state.stage.width = safeNum($("#stageW").value, 3, 24, 10);
+    state.stage.depth = safeNum($("#stageD").value, 3, 20, 8);
+    state.stage.trussH = safeNum($("#stageH").value, 2.5, 12, 5.5);
+    state.stage.showHuman = $("#chkShowHuman").checked;
+    rebuildStageEnvironment(); syncFadersAndRig(); updateHeaderMeta(); persist();
+  };
+  $("#stageW").onchange = onStageChange;
+  $("#stageD").onchange = onStageChange;
+  $("#stageH").onchange = onStageChange;
+  $("#chkShowHuman").onchange = onStageChange;
+
+  const onPtLimChange = () => {
+    state.ptLimit.enabled = $("#chkPtLimit").checked;
+    state.ptLimit.panMin = Math.round(safeNum($("#limPanMin").value, 0, 127, 20));
+    state.ptLimit.panMax = Math.round(safeNum($("#limPanMax").value, 128, 255, 235));
+    state.ptLimit.tiltMin = Math.round(safeNum($("#limTiltMin").value, 0, 127, 25));
+    state.ptLimit.tiltMax = Math.round(safeNum($("#limTiltMax").value, 128, 255, 220));
+    persist();
+  };
+  $("#chkPtLimit").onchange = onPtLimChange;
+  $("#limPanMin").onchange = onPtLimChange;
+  $("#limPanMax").onchange = onPtLimChange;
+  $("#limTiltMin").onchange = onPtLimChange;
+  $("#limTiltMax").onchange = onPtLimChange;
+
+  $$(".rig-preset").forEach((btn) => { btn.onclick = () => applyStagePreset(btn.dataset.preset); });
+  $("#btnAddFx").onclick = () => addFixture(false);
+  $("#btnDupFx").onclick = () => addFixture(true);
+  $("#btnDelFx").onclick = () => deleteActiveFixture();
+
+  $("#fxTypeSelect").onchange = (e) => {
+    if (guardLiveLocked("Ganti Tipe Lampu")) { syncFadersAndRig(); return; }
+    pushUndo();
+    const newType = TYPE_META[e.target.value] ? e.target.value : "beam";
+    sel.forEach((i) => { state.fx[i].type = newType; state.fx[i].beamAngle = TYPE_META[newType].defaultAngle; });
+    if (patTargets) { patTargets = patTargets.filter((i) => state.fx[i] && state.fx[i].type === "beam"); if (!patTargets.length) patTargets = null; syncPatternUI(); }
+    renderedFaderMode = ""; rebuild3D(); syncSelectionUI(); syncFadersAndRig(); renderTestRawUI(); markDmxDirty(); persist();
+  };
+  $("#fxBeamAngle").onchange = (e) => {
+    const val = safeNum(e.target.value, 1, 120, TYPE_META[state.fx[getActiveIdx()].type].defaultAngle);
+    sel.forEach((i) => { state.fx[i].beamAngle = val; });
+    e.target.value = String(val); syncFadersAndRig(); persist();
+  };
+  [["posX", "x"], ["posY", "y"], ["posZ", "z"]].forEach(([id, key]) => {
+    $("#" + id).addEventListener("pointerdown", () => pushUndo());
+    $("#" + id).oninput = (e) => { state.fx[getActiveIdx()][key] = safeNum(e.target.value, Number(e.target.min), Number(e.target.max), 0); syncFadersAndRig(); persist(); };
+  });
+  $("#posAddr").onchange = (e) => {
+    if (guardLiveLocked("Ubah Alamat DMX")) { syncFadersAndRig(); return; }
+    const f = state.fx[getActiveIdx()];
+    f.addr = Math.round(safeNum(e.target.value, 1, state.maxCh, f.addr));
+    syncFadersAndRig(); renderTestRawUI(); markDmxDirty(); persist();
+  };
+  $("#brkPan").oninput = (e) => { state.fx[getActiveIdx()].pan = Number(e.target.value); syncFadersAndRig(); persist(); };
+  $("#brkTilt").oninput = (e) => { state.fx[getActiveIdx()].tilt = Number(e.target.value); syncFadersAndRig(); persist(); };
+  $("#btnBracketCenter").onclick = () => { aimFixtureAtPoint(state.fx[getActiveIdx()], 0, state.aimY, 0); syncFadersAndRig(); persist(); };
+  $("#fxMount").onchange = (e) => {
+    const m = e.target.value === "standing" ? "standing" : "hanging";
+    const f = state.fx[getActiveIdx()]; f.mount = m;
+    if (m === "standing" && f.y > 2.5) f.y = 0.2;
+    else if (m === "hanging" && f.y < 1.5) f.y = Number((state.stage.trussH - 0.15).toFixed(1));
+    syncFadersAndRig(); persist();
+  };
+  $("#fxBaseYaw").onchange = (e) => { state.fx[getActiveIdx()].baseYaw = [0, 90, 180, 270].includes(Number(e.target.value)) ? Number(e.target.value) : 0; syncFadersAndRig(); persist(); };
+  $("#btnInvPan").onclick = () => { state.fx[getActiveIdx()].invertPan = !state.fx[getActiveIdx()].invertPan; syncFadersAndRig(); markDmxDirty(); persist(); };
+  $("#btnInvTilt").onclick = () => { state.fx[getActiveIdx()].invertTilt = !state.fx[getActiveIdx()].invertTilt; syncFadersAndRig(); markDmxDirty(); persist(); };
+  $("#fxPanRange").onchange = (e) => { state.fx[getActiveIdx()].panRange = safeNum(e.target.value, 180, 630, 540); syncFadersAndRig(); persist(); };
+  $("#fxTiltRange").onchange = (e) => { state.fx[getActiveIdx()].tiltRange = safeNum(e.target.value, 90, 270, 270); syncFadersAndRig(); persist(); };
+  $("#fxPanTrim").onchange = (e) => { state.fx[getActiveIdx()].panTrim = safeNum(e.target.value, -30, 30, 0); syncFadersAndRig(); markDmxDirty(); persist(); };
+  $("#fxTiltTrim").onchange = (e) => { state.fx[getActiveIdx()].tiltTrim = safeNum(e.target.value, -30, 30, 0); syncFadersAndRig(); markDmxDirty(); persist(); };
+  $("#btnResetCal").onclick = () => {
+    const f = state.fx[getActiveIdx()];
+    f.mount = "hanging"; f.baseYaw = 0; f.invertPan = false; f.invertTilt = false; f.panRange = 540; f.tiltRange = 270; f.panTrim = 0; f.tiltTrim = 0;
+    f.beamAngle = TYPE_META[f.type].defaultAngle;
+    syncFadersAndRig(); markDmxDirty(); persist(); showToast("Kalibrasi lampu direset.");
+  };
+
+  // TAB 7: DMX, PRESET LIBRARY & FOLDER ZASKIA3D
+  $("#btnApplyPreset").onclick = () => applyPresetById($("#presetSelect").value);
+  $("#btnDelPreset").onclick = () => {
+    const id = $("#presetSelect").value;
+    const idx = state.customPresets.findIndex((p) => p.id === id);
+    if (idx < 0) { showToast("Preset bawaan tidak bisa dihapus.", "warn"); return; }
+    state.customPresets.splice(idx, 1);
+    renderPresetLibraryUI(); persist(true); showToast("Preset custom dihapus.");
+  };
+  $("#btnSaveCurPreset").onclick = () => {
+    const prof = state.profiles[activeProfTab];
+    const name = prompt("Nama Preset Baru:", prof.presetName || `Custom ${TYPE_META[activeProfTab].label}`);
+    if (!name || !name.trim()) return;
+    const np = {
+      id: "custom_" + Date.now(),
+      name: name.trim().slice(0, 44),
+      type: activeProfTab,
+      builtin: false,
+      footprint: prof.footprint,
+      useColorWheel: activeProfTab === "beam" ? !!prof.useColorWheel : false,
+      shutter: Object.assign({}, prof.shutter),
+      offs: Object.assign({}, prof.offs),
+      wheel: activeProfTab === "beam" && prof.wheel ? prof.wheel.map((s) => Object.assign({}, s, { rgb: s.rgb.slice() })) : undefined
+    };
+    state.customPresets.push(np);
+    renderPresetLibraryUI();
+    $("#presetSelect").value = np.id;
+    persist(true);
+    showToast(`Preset "${np.name}" disimpan ke Library!`, "ok");
+  };
+  $("#btnExportPreset").onclick = () => {
+    const prof = state.profiles[activeProfTab];
+    const obj = {
+      app: "zaskia3d_preset",
+      name: prof.presetName || `Preset_${TYPE_META[activeProfTab].label}`,
+      type: activeProfTab,
+      footprint: prof.footprint,
+      useColorWheel: activeProfTab === "beam" ? !!prof.useColorWheel : false,
+      shutter: prof.shutter,
+      offs: prof.offs,
+      wheel: activeProfTab === "beam" ? prof.wheel : undefined
+    };
+    const fname = (obj.name.replace(/[^a-zA-Z0-9_-]/g, "_") || "preset") + ".json";
+    saveToZaskiaFolder("Preset", fname, JSON.stringify(obj, null, 2), "application/json");
+  };
+  $("#btnBrowsePresetFolder").onclick = () => {
+    const box = $("#presetFolderList");
+    const hidden = box.classList.toggle("hidden");
+    if (!hidden) refreshZaskiaFolderList("Preset", "#presetFolderList");
+  };
+  $("#impPresetFile").onchange = (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = parseImportedPresetFile(file.name, String(reader.result || ""));
+        state.customPresets.push(parsed);
+        renderPresetLibraryUI();
+        $("#presetSelect").value = parsed.id;
+        applyPresetById(parsed.id);
+      } catch (err) {
+        showToast("Gagal impor preset: " + (err.message || err), "bad");
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  $$(".univ-btn").forEach((btn) => {
+    btn.onclick = () => {
+      state.maxCh = Number(btn.dataset.ch) === 512 ? 512 : 256;
+      syncMasterBarUI(); syncFadersAndRig(); renderDMX(true); persist();
+    };
+  });
+  $("#btnAutoPatch16").onclick = () => autoPatchDmx("block16");
+  $("#btnAutoPatchTight").onclick = () => autoPatchDmx("tight");
+  $("#dmxSource").onchange = () => renderDMX(true);
+  $$(".prof-tab").forEach((btn) => { btn.onclick = () => { activeProfTab = btn.dataset.ptype; renderProfileEditor(); }; });
+  $("#btnCopyDmx").onclick = () => { renderDMX(true); const ok = copyToClipboard(dmxTxtCache); showToast(ok ? "Tabel DMX tersalin!" : "Gagal menyalin.", ok ? "ok" : "bad"); };
+
+  // Dedicated Folder Documents/Zaskia3D Export & Import
+  $("#btnRefreshFolder").onclick = () => refreshZaskiaFolderList("Proyek", "#folderProyekList");
+  const makeExport = () => { $("#expText").value = buildExportText($("#expFormat").value); $("#expStatus").textContent = "Teks ekspor siap. Tekan Simpan File."; };
+  $("#btnExpMake").onclick = makeExport;
+  $("#expFormat").onchange = makeExport;
+  $("#btnExpCopy").onclick = () => { if (!$("#expText").value.trim()) makeExport(); const ok = copyToClipboard($("#expText").value); showToast(ok ? "Teks tersalin!" : "Gagal menyalin.", ok ? "ok" : "bad"); };
+  $("#btnExpDownload").onclick = () => {
+    const fmt = $("#expFormat").value;
+    const content = buildExportText(fmt);
+    $("#expText").value = content;
+    const stamp = new Date().toISOString().slice(0, 10);
+    if (fmt === "json") saveToZaskiaFolder("Proyek", `zaskia3d-proyek_${stamp}.json`, content, "application/json");
+    else if (fmt === "csv") saveToZaskiaFolder("Proyek", `zaskia3d-dmx_${stamp}.csv`, content, "text/csv");
+    else saveToZaskiaFolder("Proyek", `zaskia3d-cue_${stamp}.txt`, content, "text/plain");
+  };
+  $("#btnImpText").onclick = () => { const res = importProjectJson($("#expText").value); $("#expStatus").textContent = res.msg; showToast(res.msg, res.ok ? "ok" : "bad"); };
+  $("#impFile").onchange = (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const txt = String(reader.result || "");
+      $("#expText").value = txt;
+      const res = importProjectJson(txt);
+      $("#expStatus").textContent = res.msg;
+      showToast(res.msg, res.ok ? "ok" : "bad");
+    };
+    reader.readAsText(file);
+  };
+
+  // Palettes Save
+  $("#btnSavePosPal").onclick = () => {
+    const name = prompt("Nama Palette Posisi:", "Posisi " + (state.palettes.pos.length + 1));
+    if (!name || !name.trim()) return;
+    pushUndo();
+    state.palettes.pos.push({ name: name.trim().slice(0, 18), values: state.fx.map((f) => ({ pan: Number(f.pan.toFixed(2)), tilt: Number(f.tilt.toFixed(2)) })) });
+    renderPalettes(); persist(); showToast(`Palette "${name.trim()}" disimpan.`, "ok");
+  };
+  $("#btnSaveColPal").onclick = () => {
+    const name = prompt("Nama Palette Warna:", "Warna " + (state.palettes.col.length + 1));
+    if (!name || !name.trim()) return;
+    pushUndo();
+    const act = state.fx[getActiveIdx()];
+    state.palettes.col.push({
+      name: name.trim().slice(0, 18),
+      col: act ? act.col : 0,
+      rgbw: act ? [Math.round(act.r), Math.round(act.g), Math.round(act.b), Math.round(act.w)] : [255, 255, 255, 0],
+      perFx: state.fx.map((f) => ({ col: f.col, rgbw: [Math.round(f.r), Math.round(f.g), Math.round(f.b), Math.round(f.w)] }))
+    });
+    renderPalettes(); persist(); showToast(`Palette "${name.trim()}" disimpan.`, "ok");
+  };
+
+  // Audio Bar
+  $("#btnAudioBar").onclick = () => {
+    const hidden = $("#audioBarWrap").classList.toggle("hidden");
+    $("#btnAudioBar").setAttribute("aria-pressed", String(!hidden));
+    setTimeout(fitCanvas, 50);
+  };
+  $("#audioFileInp").onchange = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; loadAudioFile(f); };
+  $("#btnAudioPlay").onclick = () => {
+    if (!audioEl || !audioEl.src) return;
+    if (audioEl.paused) {
+      if (appPlayerAudioBridge.ctx && appPlayerAudioBridge.ctx.state === "suspended") {
+        try { appPlayerAudioBridge.ctx.resume(); } catch (e) {}
+      }
+      audioEl.play().catch(() => showToast("Gagal memutar audio.", "bad"));
+      $("#btnAudioPlay").textContent = "⏸ Jeda"; $("#btnAudioPlay").setAttribute("aria-pressed", "true");
+    } else {
+      audioEl.pause();
+      $("#btnAudioPlay").textContent = "▶ Putar"; $("#btnAudioPlay").setAttribute("aria-pressed", "false");
+    }
+  };
+  $("#btnAudioSyncCue").onclick = () => {
+    if (!audioEl || !audioEl.src) return;
+    audioEl.currentTime = 0; audioEl.play().catch(() => {});
+    $("#btnAudioPlay").textContent = "⏸ Jeda"; $("#btnAudioPlay").setAttribute("aria-pressed", "true");
+    if (getActiveCueBank().buttons.length) startCueBank(0);
+  };
+  $("#audioSeek").oninput = (e) => { if (audioEl && audioEl.duration) audioEl.currentTime = Number(e.target.value); };
+  $("#audioVol").oninput = (e) => { if (audioEl) audioEl.volume = clamp(Number(e.target.value) / 100, 0, 1); };
+  $("#btnAudioTap").onclick = () => $("#btnTapBpm").click();
+
+  // 2D Rig Plot Modal & Save PNG to Documents/Zaskia3D/Denah/
+  const openPlotModal = () => { renderRigPlot2D(); $("#plotModal").classList.remove("hidden"); };
+  $("#btnOpenPlot").onclick = openPlotModal;
+  $("#btnOpenPlotRig").onclick = openPlotModal;
+  $("#btnPlotClose").onclick = () => $("#plotModal").classList.add("hidden");
+  $("#plotModal").onclick = (e) => { if (e.target === $("#plotModal")) $("#plotModal").classList.add("hidden"); };
+  $("#btnPlotDownload").onclick = () => {
+    renderRigPlot2D();
+    const dataUrl = $("#rigPlotCanvas").toDataURL("image/png");
+    const b64 = dataUrl.split(",")[1] || "";
+    const fname = `zaskia3d-denah-rig_${new Date().toISOString().slice(0, 10)}.png`;
+    saveToZaskiaFolder("Denah", fname, b64, "image/png", true);
+  };
+
+  // Art-Net Settings
+  $("#artnetIp").onchange = (e) => { state.artnet.ip = e.target.value.trim().slice(0, 45) || "192.168.4.1"; e.target.value = state.artnet.ip; syncArtNetUI(); persist(); };
+  $("#artnetUniv").onchange = (e) => { state.artnet.universe = Math.round(safeNum(e.target.value, 0, 15, 0)); e.target.value = String(state.artnet.universe); initArtNetHeader(); syncArtNetUI(); persist(); };
+  $("#artnetHz").onchange = (e) => { const hz = Number(e.target.value); state.artnet.hz = [25, 30, 35, 40].includes(hz) ? hz : 35; persist(); };
+  $("#chkWakeLock").onchange = (e) => { state.artnet.wakeLock = e.target.checked; applyWakeLock(state.artnet.wakeLock); persist(); };
+  if ($("#chkArtNetFailsafe")) $("#chkArtNetFailsafe").onchange = (e) => { state.artnet.failsafeEnabled = e.target.checked; initArtNetHeader(false); sendFailsafeConfigToEsp32(); syncArtNetUI(); persist(); showToast(state.artnet.failsafeEnabled ? `🛡 Failsafe Auto-Lanjut Gerak ON (${state.artnet.failsafeTimeoutSec}s)` : "Failsafe Auto-Lanjut Gerak dimatikan."); };
+  if ($("#artnetFsTimeout")) $("#artnetFsTimeout").onchange = (e) => { state.artnet.failsafeTimeoutSec = safeNum(e.target.value, 0.5, 60, 2.5); initArtNetHeader(false); sendFailsafeConfigToEsp32(); syncArtNetUI(); persist(); };
+  $("#dmxMonRange").onchange = () => renderLiveDmxMonitor();
+
+  // Undo/Redo & Keyboard Shortcuts
+  $("#btnUndo").onclick = doUndo;
+  $("#btnRedo").onclick = doRedo;
+  window.addEventListener("keydown", (e) => {
+    if (e.target && ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) doRedo(); else doUndo(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); doRedo(); }
+  });
+
+  // Visibility handler: saat keluar aplikasi tanpa menutup (background), jalankan fallback JS timer
+  // berdampingan dengan native ArtNetForegroundService agar Art-Net & pola FX tetap jalan!
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      if (state.artnet.enabled) startBackgroundJsFallback();
+    } else {
+      if (state.artnet.enabled) {
+        if (state.artnet.wakeLock) applyWakeLock(true);
+        startBackgroundJsFallback();
+      } else {
+        stopBackgroundJsFallback();
+      }
+    }
+  });
+
+  // Anti-Salin Teks (Blokir menu konteks & seleksi teks tekan lama di luar kolom ketik)
+  const isEditableField = (el) => {
+    if (!el || !el.tagName) return false;
+    const tag = el.tagName.toUpperCase();
+    if (tag === "TEXTAREA") return true;
+    if (tag === "INPUT") {
+      const tp = (el.type || "text").toLowerCase();
+      return !["range", "checkbox", "radio", "color", "button", "submit"].includes(tp);
+    }
+    return !!el.isContentEditable;
+  };
+  document.addEventListener("contextmenu", (e) => {
+    if (isEditableField(e.target)) return;
+    e.preventDefault();
+  });
+  document.addEventListener("selectstart", (e) => {
+    if (isEditableField(e.target)) return;
+    e.preventDefault();
+  });
+
+  // Tab Indikator Controls
+  if ($("#btnIndMicTest")) $("#btnIndMicTest").onclick = toggleMicMonitor;
+  if ($("#btnIndMicStopAll")) $("#btnIndMicStopAll").onclick = () => {
+    stopAiDirector();
+    stopMicBeat();
+    stopMicMonitor();
+    renderIndikatorTab(true);
+    showToast("Semua jalur mikrofon dimatikan.");
+  };
+  if ($("#btnIndAnToggle")) $("#btnIndAnToggle").onclick = () => { toggleArtNetEnabled(); renderIndikatorTab(true); };
+  if ($("#btnIndAnRefresh")) $("#btnIndAnRefresh").onclick = () => { checkNativeArtNetStatus(); renderIndikatorTab(true); showToast("Status Wi-Fi & Art-Net diperbarui."); };
+  if ($("#btnIndRamToggle")) $("#btnIndRamToggle").onclick = toggleRamMonitor;
+  if ($("#btnIndRamRefresh")) $("#btnIndRamRefresh").onclick = () => { pollRamStatsNow(); showToast("Pembacaan RAM diperbarui."); };
+  if ($("#btnIndClearLog")) $("#btnIndClearLog").onclick = () => { systemEventLogs.length = 0; renderIndikatorLogs(); };
+
+  // Reset Universal Pabrik (Wajib Tahan 5 Detik Penuh)
+  $$(".btn-factory-reset-trigger").forEach((btn) => {
+    bindCountdownHoldReset(btn, 5000, performUniversalFactoryReset);
+  });
+
+  window.addEventListener("resize", fitCanvas);
+}
+
+/* ============================================================================
+   17. MAIN 60FPS ANIMATION LOOP & SAFE INITIALIZATION
+   ============================================================================ */
+let fpsFrames = 0;
+let fpsLastTime = 0;
+let telemetryTick = 0;
+
+function animateLoop(nowMs) {
+  lastRafNowMs = nowMs;
+  activeNowMs = nowMs;
+  activeNowSec = nowMs * 0.001;
+  const dtSec = prevFrameSec > 0 ? clamp(activeNowSec - prevFrameSec, 0.001, 0.1) : 0.016;
+  prevFrameSec = activeNowSec;
+
+  if (cueRunner) tickPlayback(nowMs);
+  if (smoothTrans) tickSmoothTransition(nowMs);
+  tickAutoBusk(nowMs);
+  tickMicBeat(nowMs);
+  tickAiDirector(nowMs);
+  tickMicMonitor(nowMs);
+  tickSafeCmd(nowMs);
+  tickAutoShowPlayback();
+  tickCueTimecode();
+
+  // Always compute final 512-byte DMX universe (Single-Gate: Test Raw OR Live) & send Art-Net UDP
+  const activeChCount = computeLiveDmxUniverse(activeNowSec);
+  tickArtNetOutput(nowMs);
+
+  if (hasWebGL && !pause3D) {
+    update3D(activeNowSec, dtSec);
+    updateCamera();
+    renderer.render(scene, camera);
+  }
+
+  if (activeTab === "dmx" && nowMs - lastMonTickMs > 125) {
+    lastMonTickMs = nowMs;
+    renderLiveDmxMonitor();
+  }
+  if (activeTab === "indikator") {
+    renderIndikatorTab(false);
+  }
+
+  if (nowMs - telemetryTick > 160) {
+    telemetryTick = nowMs;
+    syncTelemetryUI();
+  }
+
+  fpsFrames++;
+  if (nowMs - fpsLastTime >= 1000) {
+    const badge = $("#fpsBadge");
+    if (badge) badge.textContent = pause3D ? "3D OFF" : (fpsFrames + " FPS");
+    artNetPps = artNetSentCount;
+    artNetSentCount = 0;
+    const statsEl = $("#artnetStats");
+    if (statsEl) statsEl.textContent = `${artNetPps} pkt/dtk · Ch Aktif: ${activeChCount}`;
+    if (state.artnet.enabled) syncArtNetUI();
+    fpsFrames = 0;
+    fpsLastTime = nowMs;
+  }
+
+  requestAnimationFrame(animateLoop);
+}
+
+window.onload = function () {
+  loadLocalStorage();
+  buildStaticUI();
+  initThree();
+  initAudioPlayer();
+  setupCanvasInteractions();
+  bindEvents();
+
+  rebuild3D();
+  syncMasterBarUI();
+  syncLiveLockUI();
+  syncSelectionUI();
+  syncFadersAndRig();
+  syncPatternUI();
+  syncChaseUI();
+  syncAutoBuskUI();
+  loadMicConfigIntoRuntime();
+  syncMicBeatUI();
+  syncLiveOverrideUI();
+  renderPalettes();
+  renderTestRawUI();
+  syncUndoButtons();
+  initArtNetHeader();
+  checkNativeArtNetStatus();
+  applyWakeLock(state.artnet.wakeLock);
+  syncAiDirectorUI();
+  syncAiGenUI();
+  refreshAiAudioDevices();
+  renderCueDraftUI();
+  renderCueList();
+  renderCustomBoard();
+  renderDMX(true);
+  renderLiveDmxMonitor();
+  initCollapsibleCards();
+  initBatteryMonitor();
+  pushSystemLog("Zaskia3D v6.7m (Modular 15 file JS) siap digunakan.");
+  fitCanvas();
+
+  fpsLastTime = performance.now();
+  activeNowMs = fpsLastTime;
+  requestAnimationFrame(animateLoop);
+};

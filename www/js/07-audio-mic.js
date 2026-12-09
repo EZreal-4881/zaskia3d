@@ -1,0 +1,777 @@
+"use strict";
+/* ============================================================================
+   Zaskia3D — 07-audio-mic.js: Audio Player, Persistent AudioContext Bridge, WebView Mic, Tes Mic, Mic Beat & Auto-Show
+   ============================================================================ */
+
+function fmtAudioSec(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return "00:00";
+  const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function loadAudioFile(file) {
+  if (!file) return;
+  audioDecodedFile = file;
+  if (audioObjectUrl) URL.revokeObjectURL(audioObjectUrl);
+  audioObjectUrl = URL.createObjectURL(file);
+  audioEl.src = audioObjectUrl;
+  audioEl.load();
+  $("#audioTrackName").textContent = file.name;
+  $("#btnAudioPlay").textContent = "▶ Putar";
+  $("#btnAudioPlay").setAttribute("aria-pressed", "false");
+  $("#btnAnalyzeMusic").disabled = false;
+  $("#autoShowStatus").textContent = `Lagu siap dianalisa: ${file.name}`;
+  showToast(`Lagu dimuat: ${file.name}`, "ok");
+}
+
+function initAudioPlayer() {
+  audioEl = new Audio();
+  audioEl.preload = "metadata";
+  audioEl.volume = 0.8;
+  audioEl.addEventListener("loadedmetadata", () => {
+    $("#audioSeek").max = String(audioEl.duration || 100);
+    $("#audioSeek").disabled = false;
+    $("#btnAudioPlay").disabled = false;
+    $("#btnAudioSyncCue").disabled = false;
+    const hasSegs = (state.autoShow && state.autoShow.segments && state.autoShow.segments.length > 0);
+    $("#btnAudioSyncShow").disabled = !hasSegs;
+    $("#btnPlayAutoShow").disabled = !hasSegs;
+    $("#audioTime").textContent = `00:00 / ${fmtAudioSec(audioEl.duration)}`;
+  });
+  audioEl.addEventListener("timeupdate", () => {
+    if (!audioEl.duration) return;
+    $("#audioSeek").value = String(audioEl.currentTime);
+    $("#audioTime").textContent = `${fmtAudioSec(audioEl.currentTime)} / ${fmtAudioSec(audioEl.duration)}`;
+  });
+  audioEl.addEventListener("pause", () => {
+    if (aiDir.active && aiDir.isAppPlayer && aiDir.phase !== "standby") {
+      enterAiPhase("standby", activeNowMs || performance.now(), false);
+    }
+  });
+  audioEl.addEventListener("ended", () => {
+    autoShowPlaying = false;
+    autoShowActiveSegIdx = -1;
+    $("#btnAudioPlay").textContent = "▶ Putar";
+    $("#btnAudioPlay").setAttribute("aria-pressed", "false");
+    if (aiDir.active && aiDir.isAppPlayer && aiDir.phase !== "standby") {
+      enterAiPhase("standby", activeNowMs || performance.now(), false);
+    }
+    renderAutoShowTimeline();
+  });
+}
+
+
+function ensureAppPlayerAudioGraph() {
+  if (!audioEl && typeof initAudioPlayer === "function") initAudioPlayer();
+  if (!audioEl) throw new Error("Pemutar lagu aplikasi belum siap.");
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) throw new Error("Web Audio API tidak tersedia.");
+
+  if (!appPlayerAudioBridge.ctx) {
+    appPlayerAudioBridge.ctx = new AudioCtx();
+  }
+  const ctx = appPlayerAudioBridge.ctx;
+  if (ctx.state === "suspended") {
+    try { ctx.resume(); } catch (e) {}
+  }
+  if (!appPlayerAudioBridge.connected) {
+    const src = ctx.createMediaElementSource(audioEl);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 1024;
+    analyser.smoothingTimeConstant = 0.25;
+    // Sadap digital ke Analyser AI sekaligus teruskan suara lagu ke speaker/earphone!
+    src.connect(analyser);
+    src.connect(ctx.destination);
+    appPlayerAudioBridge.src = src;
+    appPlayerAudioBridge.analyser = analyser;
+    appPlayerAudioBridge.connected = true;
+  }
+  return appPlayerAudioBridge;
+}
+
+
+function loadMicConfigIntoRuntime() {
+  const mc = state.micConfig || {};
+  micBeat.action = mc.action || "chase";
+  micBeat.sens = clamp(Number(mc.sens ?? 65), 15, 95);
+  micBeat.cooldownMs = clamp(Number(mc.cooldownMs ?? 240), 100, 600);
+  micBeat.divider = [1, 2, 4].includes(Number(mc.divider)) ? Number(mc.divider) : 1;
+  micBeat.bassIso = mc.bassIso !== undefined ? !!mc.bassIso : true;
+  micBeat.autoGain = mc.autoGain !== undefined ? !!mc.autoGain : true;
+  micBeat.autoBpm = !!mc.autoBpm;
+  micBeat.silentHold = mc.silentHold !== undefined ? !!mc.silentHold : true;
+}
+
+function saveMicConfigFromRuntime() {
+  state.micConfig = {
+    action: micBeat.action,
+    sens: micBeat.sens,
+    cooldownMs: micBeat.cooldownMs,
+    divider: micBeat.divider,
+    bassIso: micBeat.bassIso,
+    autoGain: micBeat.autoGain,
+    autoBpm: micBeat.autoBpm,
+    silentHold: micBeat.silentHold
+  };
+  persist();
+}
+
+function updateMicFilterRouting() {
+  if (!micBeat.ctx || !micBeat.lpFilter || !micBeat.hpFilter) return;
+  micBeat.hpFilter.frequency.value = micBeat.bassIso ? 38 : 20;
+  micBeat.lpFilter.frequency.value = micBeat.bassIso ? 155 : 4200;
+}
+
+
+// Unified Live Mic Telemetry & Single-Owner Anti-Bentrok Engine (AI / Mic Beat / Tes Mic Indikator)
+const micLiveStats = {
+  owner: "none", // "none" | "ai" | "beat" | "monitor"
+  active: false,
+  ctxState: "closed",
+  deviceLabel: "-",
+  volume: 0,
+  bass: 0,
+  mid: 0,
+  high: 0,
+  clipping: false,
+  beatHitUntilMs: 0,
+  bpm: 0
+};
+
+const micMonitor = {
+  active: false,
+  ctx: null,
+  stream: null,
+  analyser: null,
+  silentGain: null,
+  freqBuf: null,
+  timeBuf: null
+};
+
+function resetMicLiveStatsIfIdle() {
+  if (aiDir.active || micBeat.active || micMonitor.active) return;
+  micLiveStats.owner = "none";
+  micLiveStats.active = false;
+  micLiveStats.ctxState = "closed";
+  micLiveStats.deviceLabel = "-";
+  micLiveStats.volume = 0;
+  micLiveStats.bass = 0;
+  micLiveStats.mid = 0;
+  micLiveStats.high = 0;
+  micLiveStats.clipping = false;
+  micLiveStats.bpm = 0;
+}
+
+function acquireMicOwner(nextOwner) {
+  const switched = [];
+  if (nextOwner !== "ai" && aiDir.active) {
+    stopAiDirector(true);
+    switched.push("AI Auto-Director");
+  }
+  if (nextOwner !== "beat" && micBeat.active) {
+    stopMicBeat(true);
+    switched.push("Live Mic Beat");
+  }
+  if (nextOwner !== "monitor" && micMonitor.active) {
+    stopMicMonitor(true);
+    switched.push("Tes Mic");
+  }
+  if (switched.length) {
+    pushSystemLog(`Anti-Bentrok Mic: ${switched.join(", ")} dimatikan otomatis.`);
+  }
+}
+
+async function openWebViewMicAudio(deviceId = "") {
+  const plugin = getNativeArtNetPlugin();
+  if (plugin && typeof plugin.requestMicPermission === "function") {
+    try {
+      const perm = await plugin.requestMicPermission();
+      if (!perm || !perm.granted) {
+        throw new Error("Izin mikrofon ditolak di Android.");
+      }
+    } catch (e) {
+      if (e && String(e.message || "").includes("ditolak")) throw e;
+    }
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw new Error("Mikrofon tidak didukung di WebView/browser ini.");
+  }
+
+  // Buat & buka AudioContext segera agar WebView Android tidak menahan status suspended
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) throw new Error("Web Audio API tidak tersedia.");
+  const ctx = new AudioCtx();
+  try { if (ctx.state === "suspended") await ctx.resume(); } catch (e) {}
+
+  let stream = null;
+  const rawConstraint = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+  if (deviceId) rawConstraint.deviceId = { ideal: deviceId };
+
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: rawConstraint });
+  } catch (e1) {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { deviceId: { ideal: deviceId } } : true });
+    } catch (e2) {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    }
+  }
+
+  try { if (ctx.state === "suspended") await ctx.resume(); } catch (e) {}
+  const src = ctx.createMediaStreamSource(stream);
+  // Jalur output hening (gain = 0) wajib agar Chromium/WebView Android aktif menarik sampel audio dari mic!
+  const silentGain = ctx.createGain();
+  silentGain.gain.value = 0;
+  silentGain.connect(ctx.destination);
+
+  const track = stream.getAudioTracks && stream.getAudioTracks()[0];
+  const devLabel = (track && track.label) ? track.label : "Mikrofon Perangkat";
+  return { ctx, stream, src, silentGain, devLabel };
+}
+
+function updateSpectrumToMicStats(analyser, freqBuf, timeBuf, ctx, owner, nowMs, bpmVal = 0) {
+  if (!analyser || !freqBuf) return { bass: 0, mid: 0, high: 0, vol: 0, clipping: false };
+  if (ctx && ctx.state === "suspended") {
+    try { ctx.resume(); } catch (e) {}
+  }
+  analyser.getByteFrequencyData(freqBuf);
+  let peakAmp = 0;
+  if (timeBuf) {
+    analyser.getByteTimeDomainData(timeBuf);
+    for (let i = 0; i < timeBuf.length; i += 4) {
+      const a = Math.abs(timeBuf[i] - 128) / 128;
+      if (a > peakAmp) peakAmp = a;
+    }
+  }
+  const sr = (ctx && ctx.sampleRate) ? ctx.sampleRate : 44100;
+  const binHz = sr / analyser.fftSize;
+  const b1S = Math.max(1, Math.floor(38 / binHz));
+  const b1E = Math.max(b1S + 1, Math.ceil(155 / binHz));
+  const b2S = Math.floor(300 / binHz);
+  const b2E = Math.min(freqBuf.length - 1, Math.ceil(3000 / binHz));
+  const b3S = Math.floor(3000 / binHz);
+  const b3E = Math.min(freqBuf.length - 1, Math.ceil(8000 / binHz));
+
+  let sB = 0, sM = 0, sH = 0;
+  for (let k = b1S; k <= b1E; k++) sB += freqBuf[k];
+  for (let k = b2S; k <= b2E; k++) sM += freqBuf[k];
+  for (let k = b3S; k <= b3E; k++) sH += freqBuf[k];
+
+  const bass = clamp(sB / ((b1E - b1S + 1) * 255), 0, 1);
+  const mid  = clamp(sM / ((b2E - b2S + 1) * 255), 0, 1);
+  const high = clamp(sH / ((b3E - b3S + 1) * 255), 0, 1);
+  const vol  = clamp(Math.max(peakAmp, bass * 0.55 + mid * 0.30 + high * 0.15), 0, 1);
+  const clipping = peakAmp > 0.96;
+
+  micLiveStats.owner = owner;
+  micLiveStats.active = true;
+  micLiveStats.ctxState = ctx ? ctx.state : "running";
+  micLiveStats.volume = vol;
+  micLiveStats.bass = bass;
+  micLiveStats.mid = mid;
+  micLiveStats.high = high;
+  micLiveStats.clipping = clipping;
+  if (bpmVal > 0) micLiveStats.bpm = bpmVal;
+  return { bass, mid, high, vol, clipping };
+}
+
+async function toggleMicMonitor() {
+  if (micMonitor.active) {
+    stopMicMonitor();
+    return;
+  }
+  acquireMicOwner("monitor");
+  try {
+    const devId = (state.aiDirector && state.aiDirector.deviceId) || "";
+    const { ctx, stream, src, silentGain, devLabel } = await openWebViewMicAudio(devId);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 1024;
+    analyser.smoothingTimeConstant = 0.25;
+    src.connect(analyser);
+    analyser.connect(silentGain);
+
+    micMonitor.ctx = ctx;
+    micMonitor.stream = stream;
+    micMonitor.analyser = analyser;
+    micMonitor.silentGain = silentGain;
+    micMonitor.freqBuf = new Uint8Array(analyser.frequencyBinCount);
+    micMonitor.timeBuf = new Uint8Array(analyser.fftSize);
+    micMonitor.active = true;
+    micLiveStats.owner = "monitor";
+    micLiveStats.active = true;
+    micLiveStats.deviceLabel = devLabel;
+    micLiveStats.ctxState = ctx.state;
+    pushSystemLog("Tes Mic Indikator AKTIF (" + devLabel + ")");
+    syncIndikatorMicButtons();
+    showToast("🎙 Tes Mic Indikator AKTIF — pantau bar suara (lampu tidak berubah).", "ok");
+  } catch (err) {
+    showToast("Gagal membuka mikrofon: " + (err.message || err), "bad");
+  }
+}
+
+function stopMicMonitor(silent = false) {
+  const wasActive = micMonitor.active;
+  micMonitor.active = false;
+  try { if (micMonitor.stream) micMonitor.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+  try { if (micMonitor.ctx) micMonitor.ctx.close(); } catch (e) {}
+  micMonitor.stream = null; micMonitor.ctx = null; micMonitor.analyser = null; micMonitor.silentGain = null;
+  resetMicLiveStatsIfIdle();
+  syncIndikatorMicButtons();
+  if (wasActive && !silent) pushSystemLog("Tes Mic Indikator dimatikan.");
+}
+
+function tickMicMonitor(nowMs) {
+  if (!micMonitor.active || !micMonitor.analyser) return;
+  const st = updateSpectrumToMicStats(micMonitor.analyser, micMonitor.freqBuf, micMonitor.timeBuf, micMonitor.ctx, "monitor", nowMs, state.bpm);
+  if (st.bass > 0.38) micLiveStats.beatHitUntilMs = nowMs + 110;
+}
+
+function syncIndikatorMicButtons() {
+  const b = $("#btnIndMicTest");
+  if (b) {
+    b.textContent = micMonitor.active ? "■ Stop Tes Mic" : "🎙 Tes Mic";
+    b.setAttribute("aria-pressed", String(micMonitor.active));
+  }
+}
+
+async function toggleMicBeat() {
+  if (micBeat.active) {
+    stopMicBeat();
+    return;
+  }
+  acquireMicOwner("beat");
+  try {
+    const devId = (state.aiDirector && state.aiDirector.deviceId) || "";
+    const { ctx, stream, src, silentGain, devLabel } = await openWebViewMicAudio(devId);
+
+    // Filter Bandpass Bass 38-155 Hz untuk mengisolasi hentakan Kick/Sub-Bass dan menolak suara MC!
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = micBeat.bassIso ? 38 : 20;
+    hp.Q.value = 0.7;
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = micBeat.bassIso ? 155 : 4200;
+    lp.Q.value = 0.9;
+
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 512;
+    analyser.smoothingTimeConstant = 0.35;
+
+    // Analyser spektrum penuh khusus pemantauan Tab Indikator (tidak memengaruhi filter bass)
+    const rawAnalyser = ctx.createAnalyser();
+    rawAnalyser.fftSize = 1024;
+    rawAnalyser.smoothingTimeConstant = 0.25;
+
+    src.connect(hp);
+    hp.connect(lp);
+    lp.connect(analyser);
+    analyser.connect(silentGain);
+
+    src.connect(rawAnalyser);
+    rawAnalyser.connect(silentGain);
+
+    micBeat.stream = stream;
+    micBeat.ctx = ctx;
+    micBeat.hpFilter = hp;
+    micBeat.lpFilter = lp;
+    micBeat.analyser = analyser;
+    micBeat.rawAnalyser = rawAnalyser;
+    micBeat.rawFreqBuf = new Uint8Array(rawAnalyser.frequencyBinCount);
+    micBeat.rawTimeBuf = new Uint8Array(rawAnalyser.fftSize);
+    micBeat.buf = new Uint8Array(analyser.frequencyBinCount);
+    micBeat.rollingAvg = 0.06;
+    micBeat.rollingPeak = 0.25;
+    micBeat.hitCount = 0;
+    micBeat.beatIntervals = [];
+    micBeat.estBpm = 0;
+    micBeat.isSilent = false;
+    micBeat.active = true;
+
+    micLiveStats.owner = "beat";
+    micLiveStats.active = true;
+    micLiveStats.deviceLabel = devLabel;
+    micLiveStats.ctxState = ctx.state;
+
+    pushSystemLog("Live Mic Beat AKTIF (" + devLabel + ")");
+    syncMicBeatUI();
+    showToast("🎙 Live Mic Beat Pro AKTIF (Isolasi Bass + Auto-Gain).", "ok");
+  } catch (err) {
+    showToast("Gagal membuka mikrofon: " + (err.message || err), "bad");
+  }
+}
+
+function stopMicBeat(silent = false) {
+  const wasActive = micBeat.active;
+  micBeat.active = false;
+  micBeat.pumpLevel = 0;
+  micBeat.isSilent = false;
+  try { if (micBeat.stream) micBeat.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+  try { if (micBeat.ctx) micBeat.ctx.close(); } catch (e) {}
+  micBeat.stream = null; micBeat.ctx = null; micBeat.analyser = null; micBeat.rawAnalyser = null; micBeat.hpFilter = null; micBeat.lpFilter = null;
+  const fill = $("#micMeterFill");
+  if (fill) fill.style.width = "0%";
+  const dot = $("#micBeatDot");
+  if (dot) dot.classList.remove("is-hit");
+  resetMicLiveStatsIfIdle();
+  syncMicBeatUI();
+  if (wasActive && !silent) pushSystemLog("Live Mic Beat dimatikan.");
+}
+
+function syncMicBeatUI() {
+  if ($("#micAction")) $("#micAction").value = micBeat.action;
+  if ($("#micDivider")) $("#micDivider").value = String(micBeat.divider);
+  if ($("#micSens")) $("#micSens").value = String(micBeat.sens);
+  if ($("#micSensOut")) $("#micSensOut").textContent = micBeat.sens + "%";
+  if ($("#micCool")) $("#micCool").value = String(micBeat.cooldownMs);
+  if ($("#micCoolOut")) $("#micCoolOut").textContent = micBeat.cooldownMs + "ms";
+  if ($("#chkMicBassIso")) $("#chkMicBassIso").checked = !!micBeat.bassIso;
+  if ($("#chkMicAutoGain")) $("#chkMicAutoGain").checked = !!micBeat.autoGain;
+  if ($("#chkMicSilentHold")) $("#chkMicSilentHold").checked = !!micBeat.silentHold;
+  if ($("#chkMicAutoBpm")) $("#chkMicAutoBpm").checked = !!micBeat.autoBpm;
+
+  const threshPct = Math.round(clamp((1.0 - (micBeat.sens / 100) * 0.82) * 100, 12, 92));
+  if ($("#micThreshLine")) $("#micThreshLine").style.left = threshPct + "%";
+
+  const btn = $("#btnMicBeat");
+  if (btn) {
+    btn.textContent = micBeat.active ? "■ Stop Mic" : "🎙 Aktifkan Mic";
+    btn.setAttribute("aria-pressed", String(micBeat.active));
+  }
+  const b = $("#micBadge");
+  if (b) b.classList.toggle("hidden", !micBeat.active);
+  const st = $("#micBeatStatus");
+  if (st) {
+    const divTxt = micBeat.divider === 1 ? "1×" : (micBeat.divider === 2 ? "½×" : "¼×");
+    st.textContent = micBeat.active
+      ? `Aktif · ${micBeat.action.toUpperCase()} · ${divTxt}${micBeat.bassIso ? " · Bass 40-150Hz" : ""}`
+      : "Isolasi bass 40–150Hz anti-suara MC + Auto-Gain.";
+  }
+  const info = $("#micLiveInfo");
+  if (info && !micBeat.active) info.textContent = "Standby";
+  syncCustomBoardActiveStates();
+}
+
+function tickMicBeat(nowMs) {
+  if (!micBeat.active || !micBeat.analyser || !micBeat.buf) return;
+  if (micBeat.ctx && micBeat.ctx.state === "suspended") {
+    try { micBeat.ctx.resume(); } catch (e) {}
+  }
+  if (micBeat.rawAnalyser && micBeat.rawFreqBuf) {
+    updateSpectrumToMicStats(micBeat.rawAnalyser, micBeat.rawFreqBuf, micBeat.rawTimeBuf, micBeat.ctx, "beat", nowMs, micBeat.estBpm || state.bpm);
+  }
+  micBeat.analyser.getByteFrequencyData(micBeat.buf);
+
+  // Sample bins sesuai mode Isolasi Bass (FFT 512 @ 44.1/48kHz -> ~86-93Hz/bin -> bin 0..2 adalah sub-bass & kick)
+  const binEnd = micBeat.bassIso ? 4 : 14;
+  let sum = 0;
+  for (let i = 0; i < binEnd; i++) sum += micBeat.buf[i] * (i < 2 ? 1.45 : 0.75);
+  const rawLevel = clamp(sum / (binEnd * 255), 0, 1);
+
+  // Silent Hold: jika suara sangat pelan/jeda MC, jangan picu lampu acak
+  const isSilent = micBeat.silentHold && rawLevel < 0.04;
+  micBeat.isSilent = isSilent;
+
+  // Auto-Gain: adaptasi otomatis ke volume sound system kecil maupun besar
+  micBeat.rollingAvg = micBeat.rollingAvg * 0.96 + rawLevel * 0.04;
+  if (rawLevel > micBeat.rollingPeak) micBeat.rollingPeak = micBeat.rollingPeak * 0.7 + rawLevel * 0.3;
+  else micBeat.rollingPeak = Math.max(0.14, micBeat.rollingPeak * 0.996);
+
+  const normLevel = micBeat.autoGain
+    ? clamp(rawLevel / Math.max(0.15, micBeat.rollingPeak), 0, 1)
+    : rawLevel;
+
+  const fill = $("#micMeterFill");
+  if (fill) fill.style.width = Math.round(normLevel * 100) + "%";
+
+  const dot = $("#micBeatDot");
+  if (dot) dot.classList.toggle("is-hit", nowMs < micBeat.beatFlashUntilMs);
+
+  // Smooth decay untuk Dimmer Pump
+  micBeat.pumpLevel = Math.max(0, micBeat.pumpLevel - 0.055);
+
+  const baseThresh = 1.0 - (micBeat.sens / 100) * 0.82;
+  const needSpike = micBeat.autoGain ? (rawLevel > micBeat.rollingAvg * (1.18 + (100 - micBeat.sens) * 0.008)) : true;
+
+  if (!isSilent && normLevel >= baseThresh && needSpike && (nowMs - micBeat.lastTriggerMs) >= micBeat.cooldownMs) {
+    const dtBeat = micBeat.lastTriggerMs > 0 ? (nowMs - micBeat.lastTriggerMs) : 0;
+    micBeat.lastTriggerMs = nowMs;
+    micBeat.beatFlashUntilMs = nowMs + 110;
+    micLiveStats.beatHitUntilMs = nowMs + 120;
+    micBeat.hitCount++;
+
+    // Auto-BPM live dari interval bass (rentang 65..185 BPM)
+    if (dtBeat >= 320 && dtBeat <= 950) {
+      micBeat.beatIntervals.push(dtBeat);
+      if (micBeat.beatIntervals.length > 8) micBeat.beatIntervals.shift();
+      if (micBeat.beatIntervals.length >= 4) {
+        const sorted = micBeat.beatIntervals.slice().sort((a, b) => a - b);
+        const med = sorted[Math.floor(sorted.length / 2)];
+        micBeat.estBpm = Math.round(clamp(60000 / med, 65, 185));
+        if (micBeat.autoBpm && Math.abs(state.bpm - micBeat.estBpm) >= 2) {
+          state.bpm = micBeat.estBpm;
+          if ($("#bpmInput")) $("#bpmInput").value = String(state.bpm);
+        }
+      }
+    }
+
+    // Beat Divider (1x / 1/2x / 1/4x) agar motor Beam tetap rapi di lagu kencang
+    if (micBeat.hitCount % (micBeat.divider || 1) === 0) {
+      micBeat.pumpLevel = 1.0;
+
+      // Selalu beri sinyal ke Cue yang pakai trigger Auto-Beat
+      onCueExternalBeatHit(nowMs);
+
+      if (micBeat.action === "chase") {
+        micBeat.manualChaseStep++;
+        if (!chaseRunning) { chaseRunning = true; syncChaseUI(); }
+      } else if (micBeat.action === "cue") {
+        if (cueRunner) advanceCueRunnerStep(nowMs, 0);
+        else cueGoNext();
+      } else if (micBeat.action === "snap") {
+        const beams = getBeamIndicesSorted();
+        if (beams.length) {
+          fxPhaseBaseSec -= 0.45;
+          if (!patTargets) { state.pp.type = "snap4"; patTargets = beams; syncPatternUI(); }
+        }
+      } else if (micBeat.action === "color") {
+        const wheel = state.profiles.beam.wheel || DEFAULT_BEAM_WHEEL;
+        const nextSlot = wheel[(micBeat.manualChaseStep++) % wheel.length];
+        state.fx.forEach((f) => {
+          if (f.type === "beam") f.col = nextSlot.dmx;
+          else { f.r = nextSlot.rgb[0]; f.g = nextSlot.rgb[1]; f.b = nextSlot.rgb[2]; }
+        });
+      }
+    }
+  }
+
+  const info = $("#micLiveInfo");
+  if (info && (nowMs % 180 < 25)) {
+    info.textContent = isSilent
+      ? "Silent Hold"
+      : (micBeat.estBpm ? `~${micBeat.estBpm} BPM` : `Bass ${Math.round(normLevel * 100)}%`);
+  }
+}
+
+
+// Music Analyzer -> Auto-Generate Timeline Show (Editable Tipis-Tipis!)
+async function analyzeLoadedAudioFile() {
+  if (!audioDecodedFile) {
+    showToast("Pilih file MP3/WAV dulu.", "warn");
+    return;
+  }
+  $("#autoShowStatus").textContent = "Menganalisa beat & energi lagu (2–5 detik)...";
+  try {
+    const ab = await audioDecodedFile.arrayBuffer();
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AudioCtx();
+    const audioBuf = await ctx.decodeAudioData(ab.slice(0));
+    const chData = audioBuf.getChannelData(0);
+    const sr = audioBuf.sampleRate;
+    const dur = audioBuf.duration;
+
+    // 1. Hitung energi RMS per 0.5 detik
+    const winSamples = Math.max(1, Math.floor(sr * 0.5));
+    const rmsArr = [];
+    for (let i = 0; i < chData.length; i += winSamples) {
+      let sum = 0;
+      const end = Math.min(chData.length, i + winSamples);
+      for (let j = i; j < end; j++) sum += chData[j] * chData[j];
+      rmsArr.push(Math.sqrt(sum / Math.max(1, end - i)));
+    }
+    const sorted = rmsArr.slice().sort((a, b) => a - b);
+    const p30 = sorted[Math.floor(sorted.length * 0.30)] || 0.05;
+    const p72 = sorted[Math.floor(sorted.length * 0.72)] || 0.15;
+
+    // 2. Estimasi BPM sederhana dari puncak energi onset per 0.05 detik (20Hz)
+    const hop = Math.max(1, Math.floor(sr * 0.05));
+    const env = [];
+    for (let i = 0; i < Math.min(chData.length, sr * 45); i += hop) {
+      let s = 0;
+      const end = Math.min(chData.length, i + hop);
+      for (let j = i; j < end; j++) s += Math.abs(chData[j]);
+      env.push(s / (end - i));
+    }
+    let bestLag = 10, bestCorr = -1;
+    // BPM 80..160 => period 0.375s..0.75s => lag 7..15 (at 20Hz)
+    for (let lag = 7; lag <= 15; lag++) {
+      let corr = 0;
+      for (let i = 0; i < env.length - lag; i++) corr += env[i] * env[i + lag];
+      if (corr > bestCorr) { bestCorr = corr; bestLag = lag; }
+    }
+    const estBpm = Math.round(clamp(60 / (bestLag * 0.05), 70, 175));
+
+    // 3. Kelompokkan ke blok 8–16 detik berdasarkan tingkat energi (Intro / Tenang / Build / Drop / Outro)
+    const blockSec = Math.max(8, Math.round((60 / estBpm) * 16));
+    const wheel = state.profiles.beam.wheel || DEFAULT_BEAM_WHEEL;
+    const segments = [];
+    let prevMood = "";
+    for (let t = 0; t < dur - 2; t += blockSec) {
+      const i0 = Math.floor(t * 2);
+      const i1 = Math.min(rmsArr.length, Math.floor((t + blockSec) * 2));
+      let avg = 0;
+      for (let k = i0; k < i1; k++) avg += rmsArr[k];
+      avg /= Math.max(1, i1 - i0);
+
+      let mood = "mid", label = "Mid / Verse", pat = "ballyhoo", colIdx = 3, chase = false, strobe = false, spd = 1;
+      if (t === 0) {
+        mood = "intro"; label = "Intro"; pat = "skysearch"; colIdx = 8; chase = false; strobe = false; spd = 0.5;
+      } else if (t >= dur - blockSec * 1.2) {
+        mood = "outro"; label = "Outro"; pat = "tiltwave"; colIdx = 7; chase = false; strobe = false; spd = 0.5;
+      } else if (avg >= p72) {
+        mood = "drop"; label = "Drop / Reff"; pat = (segments.length % 2 === 0) ? "flyout" : "dropslam";
+        colIdx = (segments.length % 2 === 0) ? 0 : 1; chase = true; strobe = false; spd = 1;
+      } else if (avg <= p30) {
+        mood = "break"; label = "Break / Tenang"; pat = "fansweep"; colIdx = 9; chase = false; strobe = false; spd = 0.5;
+      } else if (prevMood === "break" || prevMood === "intro") {
+        mood = "build"; label = "Build-Up"; pat = "helix"; colIdx = 5; chase = true; strobe = false; spd = 1;
+      }
+      prevMood = mood;
+      segments.push({
+        tSec: Number(t.toFixed(1)),
+        label,
+        pat,
+        col: (wheel[colIdx % wheel.length] || wheel[0]).dmx,
+        chase,
+        strobe,
+        speed: spd
+      });
+    }
+
+    try { ctx.close(); } catch (e) {}
+    state.autoShow = { trackName: audioDecodedFile.name, bpm: estBpm, segments };
+    state.bpm = estBpm;
+    syncMasterBarUI();
+    renderAutoShowTimeline();
+    persist(true);
+    $("#btnPlayAutoShow").disabled = false;
+    $("#btnAudioSyncShow").disabled = false;
+    $("#autoShowStatus").textContent = `✓ Selesai: ~${estBpm} BPM · ${segments.length} segmen siap diedit tipis-tipis!`;
+    showToast(`Auto-Show dibuat (${estBpm} BPM, ${segments.length} segmen)!`, "ok");
+  } catch (err) {
+    $("#autoShowStatus").textContent = "Gagal analisa audio: " + (err.message || err);
+    showToast("Gagal analisa file audio.", "bad");
+  }
+}
+
+function renderAutoShowTimeline() {
+  const ul = $("#autoShowList");
+  if (!ul) return;
+  ul.innerHTML = "";
+  const segs = (state.autoShow && Array.isArray(state.autoShow.segments)) ? state.autoShow.segments : [];
+  if (!segs.length) {
+    ul.innerHTML = '<li class="text-xs t-mute italic py-2">Belum ada segmen Auto-Show. Pilih MP3/WAV lalu tekan Analisa, atau klik + Segmen.</li>';
+    return;
+  }
+  const wheel = state.profiles.beam.wheel || DEFAULT_BEAM_WHEEL;
+  segs.sort((a, b) => a.tSec - b.tSec);
+
+  segs.forEach((seg, idx) => {
+    const li = document.createElement("li");
+    li.className = "cue-item space-y-1.5" + (autoShowPlaying && autoShowActiveSegIdx === idx ? " is-playing" : "");
+
+    const r1 = document.createElement("div");
+    r1.className = "flex flex-wrap items-center gap-1.5";
+
+    const tInp = document.createElement("input");
+    tInp.type = "number"; tInp.min = "0"; tInp.step = "0.5"; tInp.value = String(seg.tSec);
+    tInp.className = "inp inp-sm w-16 font-mono text-center";
+    tInp.title = "Detik mulai";
+    tInp.onchange = (e) => { seg.tSec = Math.max(0, Number(e.target.value) || 0); persist(); renderAutoShowTimeline(); };
+
+    const lblInp = document.createElement("input");
+    lblInp.type = "text"; lblInp.value = seg.label || ("Segmen " + (idx + 1));
+    lblInp.className = "inp inp-sm flex-1 min-w-[90px] font-semibold";
+    lblInp.onchange = (e) => { seg.label = e.target.value.slice(0, 28); persist(); };
+
+    const btnDel = document.createElement("button");
+    btnDel.className = "btn btn-xs btn-danger no-pin";
+    btnDel.textContent = "×";
+    btnDel.onclick = () => { segs.splice(idx, 1); persist(); renderAutoShowTimeline(); };
+
+    r1.append(tInp, lblInp, btnDel);
+
+    const r2 = document.createElement("div");
+    r2.className = "flex flex-wrap items-center gap-1.5 text-[11px]";
+
+    const patSel = document.createElement("select");
+    patSel.className = "inp inp-sm flex-1 min-w-[110px]";
+    patSel.add(new Option("Diam (Tanpa FX)", "none"));
+    Object.entries(PATTERNS_DEF).forEach(([k, v]) => patSel.add(new Option(v[0], k)));
+    patSel.value = seg.pat || "ballyhoo";
+    patSel.onchange = (e) => { seg.pat = e.target.value; persist(); };
+
+    const colSel = document.createElement("select");
+    colSel.className = "inp inp-sm w-24";
+    wheel.forEach((w) => colSel.add(new Option(w.name, String(w.dmx))));
+    colSel.value = String(seg.col ?? 0);
+    colSel.onchange = (e) => { seg.col = Number(e.target.value); persist(); };
+
+    const spdSel = document.createElement("select");
+    spdSel.className = "inp inp-sm w-16 font-mono";
+    [[0.5, "½×"], [1, "1×"], [2, "2×"]].forEach(([v, t]) => spdSel.add(new Option(t, String(v))));
+    spdSel.value = String(seg.speed || 1);
+    spdSel.onchange = (e) => { seg.speed = Number(e.target.value); persist(); };
+
+    const mkChk = (txt, checked, cb) => {
+      const l = document.createElement("label");
+      l.className = "inline-flex items-center gap-1 cursor-pointer select-none";
+      const c = document.createElement("input");
+      c.type = "checkbox"; c.checked = !!checked; c.className = "accent-amber-400";
+      c.onchange = (e) => { cb(e.target.checked); persist(); };
+      l.append(c, document.createTextNode(txt));
+      return l;
+    };
+
+    r2.append(
+      patSel, colSel, spdSel,
+      mkChk("Chase", seg.chase, (v) => { seg.chase = v; }),
+      mkChk("Strobe", seg.strobe, (v) => { seg.strobe = v; })
+    );
+
+    li.append(r1, r2);
+    ul.appendChild(li);
+  });
+}
+
+function applyAutoShowSegment(seg) {
+  const beams = getBeamIndicesSorted();
+  fxSpeedMul = seg.speed || 1;
+  syncSpeedMulUI();
+  if (seg.pat && seg.pat !== "none" && PATTERNS_DEF[seg.pat] && beams.length) {
+    state.pp.type = seg.pat;
+    state.pp.mirror = true;
+    patTargets = beams;
+  } else {
+    patTargets = null;
+  }
+  state.fx.forEach((f) => {
+    f.dim = 240;
+    if (f.type === "beam") f.col = seg.col ?? 0;
+    f.strobe = seg.strobe ? 120 : 0;
+  });
+  state.chase.target = "beam";
+  chaseRunning = !!seg.chase;
+  syncPatternUI();
+  syncChaseUI();
+  syncFadersAndRig();
+  syncLiveQuickButtons();
+}
+
+function tickAutoShowPlayback() {
+  if (!autoShowPlaying || !audioEl || audioEl.paused) return;
+  const segs = state.autoShow.segments || [];
+  if (!segs.length) return;
+  const t = audioEl.currentTime;
+  let activeIdx = -1;
+  for (let i = 0; i < segs.length; i++) {
+    if (t >= segs[i].tSec) activeIdx = i;
+  }
+  if (activeIdx >= 0 && activeIdx !== autoShowActiveSegIdx) {
+    autoShowActiveSegIdx = activeIdx;
+    applyAutoShowSegment(segs[activeIdx]);
+    renderAutoShowTimeline();
+  }
+}
+
