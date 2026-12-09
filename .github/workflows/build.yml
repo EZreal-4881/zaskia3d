@@ -9,6 +9,8 @@ jobs:
   build-android-apk:
     name: Build Zaskia3D Android APK (Art-Net BG + Offline)
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -33,7 +35,7 @@ jobs:
       - name: Generate Android Capacitor Project
         run: npx cap add android
 
-      - name: Install ArtNetPlugin, ForegroundService & Permissions
+      - name: Install ArtNetPlugin, ForegroundService, Version & Stable Keystore
         run: node scripts/patch-android.js
 
       - name: Sync Web Assets to Android
@@ -51,6 +53,29 @@ jobs:
           name: Zaskia3D-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
+
+      - name: Publish Permanent APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="v${VERSION}"
+          APK_SRC="android/app/build/outputs/apk/debug/app-debug.apk"
+          APK_OUT="Zaskia3D-${TAG}.apk"
+          cp "${APK_SRC}" "${APK_OUT}"
+          NOTES_FILE="changelogs/${TAG}.txt"
+          if [ ! -f "${NOTES_FILE}" ]; then
+            NOTES_FILE="/tmp/release-notes.txt"
+            echo "Rilis otomatis Zaskia3D ${TAG}" > "${NOTES_FILE}"
+          fi
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${APK_OUT}" --clobber
+            gh release edit "${TAG}" --notes-file "${NOTES_FILE}"
+          else
+            gh release create "${TAG}" "${APK_OUT}" \
+              --title "Zaskia3D ${TAG}" \
+              --notes-file "${NOTES_FILE}"
+          fi
 
   build-esp32-firmware:
     name: Compile Firmware ESP32 Zaskia Lighting (.bin)

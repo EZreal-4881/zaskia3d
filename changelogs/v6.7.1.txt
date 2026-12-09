@@ -1,0 +1,38 @@
+ZASKIA3D — CHANGELOG v6.7.1 (Tahap 1: Sistem Build, Versi & Arsip Permanen)
+============================================================
+Versi UI       : v6.7.1
+Android Build  : 6.7.1 (60701)
+Tanggal        : 2026-12-10
+
+1. FITUR & PENINGKATAN SISTEM BUILD
+- Keystore Tetap (scripts/zaskia3d-stable.jks):
+  Tanda tangan APK dikunci permanen sehingga mulai rilis berikutnya (v7.0.0 dst.)
+  update APK cukup ditimpa langsung tanpa uninstall dan tanpa menghapus data
+  tersimpan (Cue, Custom, Profil, localStorage).
+- Sinkronisasi Versi Info Aplikasi Android Otomatis:
+  scripts/patch-android.js kini otomatis membaca versi dari package.json dan
+  menanamkan versionName ("6.7.1") serta versionCode (60701) ke build.gradle.
+- Arsip APK Permanen di GitHub Releases:
+  Workflow GitHub Actions otomatis membuat halaman rilis per versi berisi file
+  Zaskia3D-vX.X.X.apk (tidak terhapus otomatis setelah 30 hari) lengkap dengan
+  catatan rilis dari folder changelogs/.
+- Folder Khusus Audit Perubahan (changelogs/):
+  Menyimpan riwayat update per versi dalam format .txt yang rapi di GitHub
+  (tidak ikut masuk ke dalam file APK).
+
+2. FILE YANG DIUBAH / DITAMBAHKAN
+- scripts/zaskia3d-stable.jks (baru — keystore permanen 2048-bit RSA)
+- package.json (versi diset ke 6.7.1)
+- scripts/patch-android.js (injeksi versionName, versionCode, & signingConfigs)
+- .github/workflows/build.yml (izin contents: write + publish GitHub Releases)
+- changelogs/v6.7m.txt (arsip awal modular)
+- changelogs/v6.7.1.txt (catatan versi ini)
+- www/index.html (label header -> v6.7.1 · by Ipnu)
+- www/js/15-events-boot.js (log startup -> v6.7.1)
+
+3. CATATAN INSTALASI & TES LAPANGAN
+- WAJIB 1x UNINSTALL TERAKHIR dari APK v6.7m (karena v6.7m masih memakai
+  tanda tangan acak bawaan GitHub Actions).
+- Pasang Zaskia3D-v6.7.1.apk, lalu cek Info Aplikasi Android -> pastikan
+  tertulis versi 6.7.1 (60701).
+- Mulai update v7.0.0 dan seterusnya, cukup timpa langsung tanpa uninstall!

@@ -5,6 +5,10 @@ const root = path.join(__dirname, "..");
 const javaDest = path.join(root, "android", "app", "src", "main", "java", "com", "previslampu", "pro");
 const manifestPath = path.join(root, "android", "app", "src", "main", "AndroidManifest.xml");
 const stringsPath = path.join(root, "android", "app", "src", "main", "res", "values", "strings.xml");
+const appGradlePath = path.join(root, "android", "app", "build.gradle");
+const pkgPath = path.join(root, "package.json");
+const keystoreSrc = path.join(root, "scripts", "zaskia3d-stable.jks");
+const keystoreDest = path.join(root, "android", "app", "zaskia3d-stable.jks");
 
 fs.mkdirSync(javaDest, { recursive: true });
 for (const fname of ["ArtNetForegroundService.java", "ArtNetPlugin.java", "MainActivity.java"]) {
@@ -80,4 +84,50 @@ if (fs.existsSync(stringsPath)) {
   strXml = strXml.replace(/<string name="title_activity_main">[^<]*<\/string>/, '<string name="title_activity_main">Zaskia3D</string>');
   fs.writeFileSync(stringsPath, strXml, "utf8");
   console.log("Updated strings.xml app_name -> Zaskia3D");
+}
+
+// Sync versionName & versionCode from package.json + apply stable signing keystore
+if (fs.existsSync(appGradlePath)) {
+  let gradle = fs.readFileSync(appGradlePath, "utf8");
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+  const versionName = String(pkg.version || "1.0.0").trim();
+  const parts = versionName.split(".").map((n) => parseInt(n, 10) || 0);
+  const major = parts[0] || 0;
+  const minor = parts[1] || 0;
+  const patch = parts[2] || 0;
+  const versionCode = Math.max(1, major * 10000 + minor * 100 + patch);
+
+  gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`);
+  gradle = gradle.replace(/versionName\s+"[^"]*"/, `versionName "${versionName}"`);
+
+  if (fs.existsSync(keystoreSrc)) {
+    fs.copyFileSync(keystoreSrc, keystoreDest);
+    if (!gradle.includes("signingConfigs")) {
+      const signingBlock =
+        '    signingConfigs {\n' +
+        '        zaskiaStable {\n' +
+        '            storeFile file("zaskia3d-stable.jks")\n' +
+        '            storePassword "zaskia3d_keypass"\n' +
+        '            keyAlias "zaskia3d"\n' +
+        '            keyPassword "zaskia3d_keypass"\n' +
+        '        }\n' +
+        '    }\n' +
+        '    buildTypes {';
+      gradle = gradle.replace(/buildTypes\s*\{/, signingBlock);
+    }
+    if (!gradle.includes("signingConfigs.zaskiaStable")) {
+      if (/debug\s*\{/.test(gradle)) {
+        gradle = gradle.replace(/debug\s*\{/, 'debug {\n            signingConfig signingConfigs.zaskiaStable');
+      } else {
+        gradle = gradle.replace(
+          /buildTypes\s*\{/,
+          'buildTypes {\n        debug {\n            signingConfig signingConfigs.zaskiaStable\n        }'
+        );
+      }
+    }
+    console.log("Applied stable keystore signing (zaskia3d-stable.jks) to debug build.");
+  }
+
+  fs.writeFileSync(appGradlePath, gradle, "utf8");
+  console.log(`Updated android/app/build.gradle -> versionName "${versionName}", versionCode ${versionCode}`);
 }

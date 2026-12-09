@@ -1,0 +1,22 @@
+ZASKIA3D — CHANGELOG v6.7m (Arsip Awal Modular)
+============================================================
+Versi UI       : v6.7m
+Android Build  : 1.0 (1) [build lama sebelum sinkronisasi versi]
+Tanggal        : 2026-12-09
+
+1. PERUBAHAN UTAMA
+- Pecah kode murni dari file tunggal www/index.html (13.524 baris) menjadi
+  arsitektur modular 1 CSS + 15 file JS berurutan (01-state.js s/d 15-events-boot.js).
+- Penambahan tailwind.config.js agar proses kompilasi Tailwind CSS offline
+  memindai seluruh file HTML dan JS di folder www/.
+- Seluruh fitur, logika 3D, Cue Engine, AI Auto-Director, Art-Net, dan
+  Tab Indikator dijaga 100% identik dengan v6.7.
+
+2. FILE YANG DIUBAH / DITAMBAHKAN
+- tailwind.config.js
+- www/index.html
+- www/css/00-style.css
+- www/js/01-state.js s/d www/js/15-events-boot.js
+
+3. CATATAN TES
+- Teruji berjalan lancar di HP tanpa error boot maupun tampilan.

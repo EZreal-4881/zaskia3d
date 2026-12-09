@@ -1168,7 +1168,7 @@ window.onload = function () {
   renderLiveDmxMonitor();
   initCollapsibleCards();
   initBatteryMonitor();
-  pushSystemLog("Zaskia3D v6.7m (Modular 15 file JS) siap digunakan.");
+  pushSystemLog("Zaskia3D v6.7.1 (Build System + Keystore Tetap) siap digunakan.");
   fitCanvas();
 
   fpsLastTime = performance.now();
