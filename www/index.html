@@ -40,7 +40,7 @@ tailwind.config = {
       </div>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub ml-0.5">v6.7.1 · by Ipnu</span>
+          Zaskia3D <span class="brand-sub ml-0.5">v7.0.0 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
@@ -463,11 +463,17 @@ tailwind.config = {
             </div>
           </div>
 
-          <!-- Split Warna 4 Beam (Luar-Dalam, Kiri-Kanan, Ganjil-Genap) -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="live_split" data-card-title="🌈 Split Warna 4 Beam">
+          <!-- Split Warna Lintas Merek & Grup (Luar-Dalam, Kiri-Kanan, Ganjil-Genap) -->
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="live_split" data-card-title="🌈 Split Warna Lintas Merek &amp; Grup">
             <div class="flex flex-wrap items-center justify-between gap-1.5">
-              <h2 class="text-xs font-bold uppercase tracking-wider t-mute">Split Warna 4 Beam</h2>
-              <div class="flex items-center gap-1.5">
+              <h2 class="text-xs font-bold uppercase tracking-wider t-mute">Split Warna</h2>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <select id="splitTargetSel" class="inp inp-sm font-mono" style="min-height:26px;font-size:11px" aria-label="Target Split Warna">
+                  <option value="beam" selected>Beam</option>
+                  <option value="all">Semua</option>
+                  <option value="par">Par LED</option>
+                  <option value="strobe">Strobe</option>
+                </select>
                 <select id="splitColA" class="inp inp-sm font-mono" style="min-height:26px;font-size:11px" aria-label="Warna A"></select>
                 <span class="text-[10px] t-mute">+</span>
                 <select id="splitColB" class="inp inp-sm font-mono" style="min-height:26px;font-size:11px" aria-label="Warna B"></select>
@@ -706,7 +712,7 @@ tailwind.config = {
           </div>
 
           <!-- 4. Monitor 4x Redsun Beam 271 -->
-          <div class="p-3 rounded-xl border t-panel-2 space-y-2" data-card-id="ind_beams" data-card-title="💡 Monitor Kesehatan 4× Redsun Beam 271">
+          <div class="p-3 rounded-xl border t-panel-2 space-y-2" data-card-id="ind_beams" data-card-title="💡 Monitor Kesehatan Beam Multi-Merek">
             <div class="flex flex-wrap items-center gap-1.5 text-[10.5px] font-mono">
               <span id="indBeamDimLock" class="ind-status-pill is-ok">Dim 255-Lock: ON</span>
               <span id="indBeamSoftStrobe" class="ind-status-pill is-ok">Soft-Strobe: ON</span>
@@ -785,25 +791,34 @@ tailwind.config = {
              TAB 2: KONTROL FADER MANUAL
              ==================================================================== -->
         <div id="panel-ctrl" class="tab-panel hidden space-y-3.5">
-          <!-- Fixture Selector -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="ctrl_sel" data-card-title="💡 Pilih Lampu">
-            <div class="flex items-center justify-between mb-1.5 flex-wrap gap-1">
+          <!-- Fixture Selector (Multi-Merek + Grup Bebas + Locate 1-Klik) -->
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="ctrl_sel" data-card-title="💡 Pilih Lampu, Merek &amp; Grup">
+            <div class="flex items-center justify-between flex-wrap gap-1">
               <h2 class="text-xs font-bold uppercase tracking-wider t-mute">Pilih Lampu (<span id="selCountTxt">1</span> terpilih)</h2>
-              <div class="flex flex-wrap gap-1">
-                <button class="btn btn-xs sel-quick" data-q="all">Semua</button>
-                <button class="btn btn-xs sel-quick" data-q="odd">Ganjil</button>
-                <button class="btn btn-xs sel-quick" data-q="even">Genap</button>
-                <button class="btn btn-xs sel-quick" data-q="outer">Luar (1,4)</button>
-                <button class="btn btn-xs sel-quick" data-q="inner">Dalam (2,3)</button>
-                <button class="btn btn-xs sel-quick" data-q="left">Kiri</button>
-                <button class="btn btn-xs sel-quick" data-q="right">Kanan</button>
-                <button class="btn btn-xs sel-quick" data-q="beam">Beam</button>
-                <button class="btn btn-xs sel-quick" data-q="par">Par</button>
-                <button class="btn btn-xs sel-quick" data-q="strobe">Strobe</button>
-                <button class="btn btn-xs sel-quick" data-q="inv">Balik</button>
+              <div class="flex items-center gap-1">
+                <button id="btnLocateSel" class="btn btn-xs btn-cyan" data-pin-key="id:btnLocateSel" data-pin-label="🎯 Locate" title="Reset lampu terpilih ke nilai awal bersih (Locate profil masing-masing)">🎯 Locate</button>
+                <button id="btnSaveFxGroup" class="btn btn-xs no-pin" title="Simpan pilihan lampu sekarang jadi Grup Bebas (bisa di-Pin ke Tab Custom &amp; dipakai di Chase/Split)">★ + Grup</button>
               </div>
             </div>
-            <div id="fixtureChips" class="flex flex-wrap gap-1.5"></div>
+            <div class="flex flex-wrap gap-1">
+              <button class="btn btn-xs sel-quick" data-q="all">Semua</button>
+              <button class="btn btn-xs sel-quick" data-q="odd">Ganjil</button>
+              <button class="btn btn-xs sel-quick" data-q="even">Genap</button>
+              <button class="btn btn-xs sel-quick" data-q="outer">Luar (1,4)</button>
+              <button class="btn btn-xs sel-quick" data-q="inner">Dalam (2,3)</button>
+              <button class="btn btn-xs sel-quick" data-q="left">Kiri</button>
+              <button class="btn btn-xs sel-quick" data-q="right">Kanan</button>
+              <button class="btn btn-xs sel-quick" data-q="beam">Beam</button>
+              <button class="btn btn-xs sel-quick" data-q="par">Par</button>
+              <button class="btn btn-xs sel-quick" data-q="strobe">Strobe</button>
+              <button class="btn btn-xs sel-quick" data-q="inv">Balik</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-1 pt-1 border-t t-line">
+              <span class="text-[10px] font-bold uppercase t-mute mr-0.5">Merek:</span>
+              <div id="profileFilterChips" class="flex flex-wrap gap-1"></div>
+              <div id="customGroupChips" class="flex flex-wrap gap-1"></div>
+            </div>
+            <div id="fixtureChips" class="flex flex-wrap gap-1.5 pt-1 border-t t-line"></div>
           </div>
 
           <!-- Live Optical & 16-bit DMX Telemetry Bar -->
@@ -1159,8 +1174,23 @@ tailwind.config = {
                 <span>Target Tes:</span>
                 <select id="testTargetFx" class="inp inp-sm font-mono"></select>
               </label>
+              <label class="inline-flex items-center gap-1 text-xs" title="Ubah jumlah channel scan untuk lampu baru / Strobo tanpa buku manual">
+                <span>Scan:</span>
+                <select id="testScanFootprint" class="inp inp-sm font-mono">
+                  <option value="0" selected>Auto Profil</option>
+                  <option value="8">8 CH</option>
+                  <option value="12">12 CH</option>
+                  <option value="14">14 CH</option>
+                  <option value="16">16 CH</option>
+                  <option value="18">18 CH</option>
+                  <option value="20">20 CH</option>
+                  <option value="24">24 CH</option>
+                  <option value="32">32 CH</option>
+                </select>
+              </label>
               <button id="btnTestResetZero" class="btn btn-xs">Reset Semua 0</button>
               <button id="btnTestQuickLight" class="btn btn-xs btn-cyan">Tes Nyala (Dim+Open)</button>
+              <button id="btnTestSaveProfile" class="btn btn-xs btn-acc font-bold ml-auto" title="Simpan hasil tandai fungsi channel di bawah jadi Profil Lampu baru">💾 Simpan Jadi Profil Baru</button>
             </div>
           </div>
 
@@ -1217,9 +1247,10 @@ tailwind.config = {
             <h2 class="text-xs font-bold uppercase tracking-wider t-mute">Preset Rig Cepat</h2>
             <div class="grid grid-cols-2 gap-1.5">
               <button class="btn btn-sm rig-preset" data-preset="classic4">4 Beam Redsun 271</button>
+              <button class="btn btn-sm rig-preset btn-cyan" data-preset="mix_red_lun">2 Redsun + 2 Lunar</button>
               <button class="btn btn-sm rig-preset" data-preset="fullrig">Full Rig (2B+4P+4S)</button>
               <button class="btn btn-sm rig-preset" data-preset="truss6">6 Beam Truss</button>
-              <button class="btn btn-sm rig-preset" data-preset="sym8">8 Beam Simetris</button>
+              <button class="btn btn-sm rig-preset col-span-2" data-preset="sym8">8 Beam Simetris</button>
             </div>
           </div>
 
@@ -1262,10 +1293,11 @@ tailwind.config = {
             <button id="btnOpenPlotRig" class="btn btn-cyan btn-sm shrink-0">🗺 Buka Denah</button>
           </div>
 
-          <!-- Fixture CRUD -->
+          <!-- Fixture CRUD + Fixture Cloning -->
           <div class="flex flex-wrap items-center gap-1.5">
             <button id="btnAddFx" class="btn btn-acc btn-sm">+ Tambah Lampu</button>
             <button id="btnDupFx" class="btn btn-sm">Duplikat</button>
+            <button id="btnCloneFx" class="btn btn-cyan btn-sm" title="Tambah lampu baru sambil meng-clone seluruh data Cue dari nomor lampu acuan">🧬 Clone Cue</button>
             <button id="btnDelFx" class="btn btn-danger btn-sm">Hapus</button>
             <span class="text-xs t-mute ml-auto font-mono" id="rigCountLabel">4 / 16</span>
           </div>
@@ -1276,23 +1308,35 @@ tailwind.config = {
             <div id="rigChips" class="flex flex-wrap gap-1.5"></div>
           </div>
 
-          <!-- Fixture Type, DMX Address & Optical Beam Angle -->
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-3 rounded-xl border t-panel-2">
-            <div>
-              <label for="fxTypeSelect" class="text-[11px] font-semibold t-mute block mb-1">Tipe Lampu</label>
-              <select id="fxTypeSelect" class="inp inp-sm w-full">
-                <option value="beam">Beam (Moving Head)</option>
-                <option value="par">Par LED (RGBW Wash)</option>
-                <option value="strobe">Strobe (Blinder Bar)</option>
-              </select>
+          <!-- Fixture Type, Per-Fixture Brand Profile, DMX Address & Optical Beam Angle -->
+          <div class="space-y-2.5 p-3 rounded-xl border t-panel-2">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label for="fxTypeSelect" class="text-[11px] font-semibold t-mute block mb-1">Tipe Lampu</label>
+                <select id="fxTypeSelect" class="inp inp-sm w-full">
+                  <option value="beam">Beam (Moving Head)</option>
+                  <option value="par">Par LED (RGBW Wash)</option>
+                  <option value="strobe">Strobe (Blinder Bar)</option>
+                </select>
+              </div>
+              <div>
+                <label for="fxProfileSelect" class="text-[11px] font-semibold t-mute block mb-1">Merek / Profil Lampu Ini</label>
+                <select id="fxProfileSelect" class="inp inp-sm w-full font-semibold"></select>
+              </div>
             </div>
-            <div>
-              <label for="posAddr" class="text-[11px] font-semibold t-mute block mb-1">Alamat DMX (<span id="addrFootprint">Ch 1–16</span>)</label>
-              <input id="posAddr" type="number" min="1" max="256" class="inp inp-sm w-full font-mono">
-            </div>
-            <div>
-              <label for="fxBeamAngle" class="text-[11px] font-semibold t-mute block mb-1">Sudut Lensa (°)</label>
-              <input id="fxBeamAngle" type="number" min="1" max="120" step="0.5" class="inp inp-sm w-full font-mono">
+            <label class="inline-flex items-center gap-1.5 text-[11px] t-mute cursor-pointer select-none">
+              <input type="checkbox" id="chkAutoConvertCue" checked class="accent-amber-400">
+              <span>Auto-Convert warna Cue &amp; Palette saat ganti merek/profil lampu</span>
+            </label>
+            <div class="grid grid-cols-2 gap-2.5 pt-1 border-t t-line">
+              <div>
+                <label for="posAddr" class="text-[11px] font-semibold t-mute block mb-1">Alamat DMX (<span id="addrFootprint">Ch 1–16</span>)</label>
+                <input id="posAddr" type="number" min="1" max="256" class="inp inp-sm w-full font-mono">
+              </div>
+              <div>
+                <label for="fxBeamAngle" class="text-[11px] font-semibold t-mute block mb-1">Sudut Lensa (°)</label>
+                <input id="fxBeamAngle" type="number" min="1" max="120" step="0.5" class="inp inp-sm w-full font-mono">
+              </div>
             </div>
           </div>
 
@@ -1567,7 +1611,7 @@ tailwind.config = {
                 <input type="file" id="impFile" accept=".json,.txt,application/json,text/plain" class="hidden">
               </label>
             </div>
-            <p id="expStatus" class="text-[11px] t-mute">Kompatibel dengan proyek JSON v1–v6.5 &amp; Zaskia3D (termasuk Memori AI).</p>
+            <p id="expStatus" class="text-[11px] t-mute">Kompatibel dengan proyek JSON v1–v7.0 &amp; Zaskia3D (termasuk Profil Multi-Merek, Grup &amp; Memori AI).</p>
           </div>
 
           <!-- Reset Universal Aplikasi (Setelan Pabrik · Wajib Tahan 5 Detik) -->

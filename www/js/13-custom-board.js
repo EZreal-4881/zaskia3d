@@ -103,6 +103,28 @@ function executeCustomPin(pinKey) {
     if (el) el.click();
     return;
   }
+  if (kind === "fxgrp") {
+    const grp = (state.customGroups || []).find((g) => g.id === arg);
+    if (!grp) { showToast("Grup lampu ini sudah dihapus.", "warn"); return; }
+    const valid = grp.indices.filter((idx) => state.fx[idx]);
+    if (!valid.length) return;
+    sel = new Set(valid);
+    renderedFaderMode = "";
+    renderColorSwatches();
+    syncSelectionUI();
+    syncFadersAndRig();
+    return;
+  }
+  if (kind === "profq") {
+    const idxs = state.fx.map((f, i) => (getFixtureProfile(f).id === arg ? i : -1)).filter((i) => i >= 0);
+    if (!idxs.length) { showToast("Tidak ada lampu dengan profil ini.", "warn"); return; }
+    sel = new Set(idxs);
+    renderedFaderMode = "";
+    renderColorSwatches();
+    syncSelectionUI();
+    syncFadersAndRig();
+    return;
+  }
   if (kind === "pospal") {
     const pal = state.palettes.pos[Number(arg)];
     if (pal) applyPosPalette(pal);
@@ -150,7 +172,7 @@ function isCustomPinToggleable(pinKey) {
   const idxColon = pinKey.indexOf(":");
   const kind = idxColon >= 0 ? pinKey.slice(0, idxColon) : "";
   const arg = idxColon >= 0 ? pinKey.slice(idxColon + 1) : "";
-  if (["aidna", "look", "pair", "split", "cuebtn"].includes(kind)) return true;
+  if (["aidna", "look", "pair", "split", "cuebtn", "fxgrp", "profq"].includes(kind)) return true;
   if (kind === "fxpad" && arg !== "stop") return true;
   if (kind === "id") {
     return ["btnLiveChaseQuick", "btnChaseToggle", "btnLiveMirrorQuick", "btnPatMirror", "btnLivePrismQuick",
@@ -172,6 +194,14 @@ function isCustomPinActive(pinKey) {
   if (kind === "split") return !!(liveOverride.color && liveOverride.color.kind === "split" && liveOverride.color.key === arg);
   if (kind === "cuebtn") return !!(cueRunner && cueRunner.btnId === arg);
   if (kind === "fxpad") return arg !== "stop" && !!(patTargets && patTargets.length && state.pp.type === arg);
+  if (kind === "fxgrp") {
+    const grp = (state.customGroups || []).find((g) => g.id === arg);
+    return !!(grp && grp.indices.length && grp.indices.every((idx) => sel.has(idx)) && sel.size === grp.indices.length);
+  }
+  if (kind === "profq") {
+    const idxs = state.fx.map((f, i) => (getFixtureProfile(f).id === arg ? i : -1)).filter((i) => i >= 0);
+    return !!(idxs.length && idxs.every((idx) => sel.has(idx)) && sel.size === idxs.length);
+  }
   if (kind === "id") {
     if (arg === "btnLiveChaseQuick" || arg === "btnChaseToggle") return chaseRunning;
     if (arg === "btnLiveMirrorQuick" || arg === "btnPatMirror") return !!state.pp.mirror;

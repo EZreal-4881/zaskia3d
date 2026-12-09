@@ -1,0 +1,69 @@
+ZASKIA3D — CHANGELOG v7.0.0 (Arsitektur Multi-Merek & Fitur Lanjutan)
+============================================================
+Versi UI       : v7.0.0
+Android Build  : 7.0.0 (70000)
+Tanggal        : 2026-12-10
+
+1. ARSITEKTUR MULTI-MEREK (PER-FIXTURE PROFILE)
+- Bank Profil & profileId per Unit Lampu:
+  Setiap lampu di Tab Rig kini memiliki pilihan Merek/Profil sendiri sehingga
+  bisa mencampur beda merek dalam 1 panggung (misal 2 Redsun Beam 271 16CH +
+  2 Lunar 260 V2 20CH). Tersedia preset bawaan baru "Lunar 260 V2 + Ring LED
+  (20CH)" dan Preset Rig Cepat "2 Redsun + 2 Lunar", tombol Duplikat Profil,
+  serta impor file .r20/.qxf/.json langsung ke bank profil.
+- Semantic Mapping Warna Lintas Merek:
+  Swatch warna, Split Warna, Pasangan Kontras, Look Instan, Auto-Busk,
+  Color Chase, dan AI Auto-Director otomatis menerjemahkan warna ke angka DMX
+  terdekat pada Color Wheel masing-masing profil lampu.
+- Proteksi Hardware per Profil (Bukan Global):
+  Kunci Dimmer 255, Auto-Nudge, Kalibrasi Shutter (Open/Closed/Slow/Fast/Invert),
+  dan Software Strobe kini berlaku per masing-masing profil (Redsun 271 tetap
+  terkunci aman sementara Lunar 260 V2 tetap linear halus 0-255).
+- Slot Channel Ekstra Opsional (Prisma 2 & Ring LED):
+  Menambahkan slot prism2, ringDim, ringCol, dan ringFx yang hanya muncul di
+  Tab Fader ketika profil lampu terpilih mengaktifkannya (> 0).
+- Penyelaras Motor & Home Position per Profil:
+  Menambahkan setelan PT Speed Default serta Home Pan/Tilt pada tiap profil Beam.
+- Filter Merek & Multi-Select Fader Cerdas:
+  Tombol filter per merek otomatis muncul di Tab Fader (dan bisa di-Pin ke
+  Tab Custom). Memilih campuran beda merek menampilkan gabungan channel aktif.
+- Integrasi Penuh (Tanpa Flash Ulang ESP32):
+  Failsafe ESP32, Auto-Patch Rapat/Blok, Denah Rig 2D, dan Tab Indikator kini
+  membaca profil & footprint masing-masing unit satu per satu.
+
+2. FITUR PENGEMBANGAN LANJUTAN
+- Nilai Awal (Locate) per Profil + Tombol Locate 1-Klik:
+  Setiap profil menyimpan nilai default bersih per channel (Strobo mulai dari
+  R/G/B/W=0, Macro=0 agar tidak memicu kanal Mode/Simbol) plus tombol Locate
+  di Tab Fader dan tombol "Ambil dari Lampu Aktif" di Editor Profil.
+- Auto-Convert Warna Cue & Fixture Cloning:
+  Mengganti profil Beam di Tab Rig otomatis mengonversi warna Cue/Palette ke
+  Color Wheel merek barunya. Tombol "Clone Cue" di Tab Rig menambah lampu baru
+  sekaligus menyalin seluruh data Cue dari lampu acuan.
+- Live Profile Mapper di Tab Test (Scan hingga 32CH):
+  Tersedia pilihan jumlah channel scan (8-32CH), dropdown penanda fungsi di
+  samping setiap fader Raw, dan tombol "Simpan Jadi Profil Baru" langsung dari
+  hasil scan lapangan.
+- Visual 3D Ring LED & Grup Lampu Bebas (Custom Groups):
+  Kepala Beam di preview 3D menampilkan cincin Ring LED jika profilnya
+  mengaktifkan channel Ring LED. Grup Lampu Bebas bisa dibuat di Tab Fader,
+  di-Pin ke Tab Custom, serta dipilih sebagai target Chase & Split Warna.
+- Dukungan Par LED & Strobo di Look Instan, Auto-Busk, Auto-Show & AI:
+  Look Instan (MC/Foto/Slow/Mid/Hype; Safe Park tetap khusus Beam), Auto-Busk,
+  Auto-Show MP3, Color Chase (kanal W otomatis dinolkan pada Strobo), dan AI
+  Auto-Director kini mendukung Par LED & Strobo dengan sakelar "Ikut Look & AI"
+  per profil.
+
+3. FILE YANG DIUBAH / DITAMBAHKAN
+- package.json (versi -> 7.0.0, versionCode -> 70000)
+- changelogs/v7.0.0.txt (catatan rilis ini)
+- www/index.html (UI Multi-Merek, Locate, Grup Bebas, Live Mapper, Preset Mix)
+- www/js/01-state.js s/d www/js/15-events-boot.js (15 modul JS v7.0.0)
+- Catatan: scripts/zaskia3d-stable.jks & build workflow TIDAK diubah agar
+  update menimpa v6.7.1 langsung tanpa uninstall.
+
+4. CATATAN INSTALASI & TES LAPANGAN
+- Update langsung timpa di atas v6.7.1 TANPA uninstall (seluruh data proyek,
+  Cue, Custom, dan kalibrasi otomatis termigrasi aman ke Profile Bank v7.0.0).
+- Cek Info Aplikasi Android -> pastikan berubah menjadi 7.0.0 (70000).
+- Cek GitHub Releases -> rilis v6.7.1 tetap tersimpan permanen di bawah v7.0.0.

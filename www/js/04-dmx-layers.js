@@ -6,42 +6,49 @@
 /* ============================================================================
    7. PER-TYPE DMX ENGINE (CALIBRATED SHUTTER + FULL 16CH + CONFLICT DETECTOR)
    ============================================================================ */
-function mapBeamDimmerDmx(rawDim) {
+function mapBeamDimmerDmx(rawDim, fxOrProf = null) {
   const v = clamp(Math.round(rawDim ?? 0), 0, 255);
-  if (state.profiles.beam && state.profiles.beam.lockDim255 !== false) {
+  const prof = fxOrProf ? getFixtureProfile(fxOrProf) : getProfileById(null, "beam");
+  if (prof && prof.lockDim255 === true) {
     return v >= 15 ? 255 : 0;
   }
   return v;
 }
 
 function getFixtureChannels(f, fxIdx, srcState, shutterOverrideMode = null) {
-  const prof = state.profiles[f.type] || state.profiles.beam;
+  const prof = getFixtureProfile(f);
   const offs = prof.offs;
   const st = srcState || f;
   const rows = [];
 
-  const dmxShutter = mapShutterDmx(f.type, st.strobe ?? 0, shutterOverrideMode);
+  const dmxShutter = mapShutterDmx(f, st.strobe ?? 0, shutterOverrideMode);
 
   if (f.type === "beam") {
     const lim = applyPanTiltLimiter(f, st.pan ?? f.pan, st.tilt ?? f.tilt);
     const pt = computePhysicalDmxPanTilt(f, lim.pan, lim.tilt);
+    const rawPtSpeed = Math.round(st.ptSpeed ?? 0);
+    const effPtSpeed = rawPtSpeed > 0 ? rawPtSpeed : Math.round(prof.ptSpeedDefault || 0);
     const mapVals = {
       pan: pt.panCoarse,
       panFine: pt.panFine,
       tilt: pt.tiltCoarse,
       tiltFine: pt.tiltFine,
       col: Math.round(st.col ?? f.col),
-      dim: mapBeamDimmerDmx(st.dim ?? f.dim),
+      dim: mapBeamDimmerDmx(st.dim ?? f.dim, prof),
       strobe: dmxShutter,
       gobo: Math.round(st.gobo ?? 0),
       prism: Math.round(st.prism ?? 0),
       prot: Math.round(st.prot ?? 0),
+      prism2: Math.round(st.prism2 ?? 0),
       fx: Math.round(st.fx ?? 0),
       zoom: Math.round(st.zoom ?? 0),
       focus: Math.round(st.focus ?? 128),
-      ptSpeed: Math.round(st.ptSpeed ?? 0),
+      ptSpeed: effPtSpeed,
       reset: Math.round(st.reset ?? 0),
-      lamp: Math.round(st.lamp ?? 0)
+      lamp: Math.round(st.lamp ?? 0),
+      ringDim: Math.round(st.ringDim ?? 0),
+      ringCol: Math.round(st.ringCol ?? 0),
+      ringFx: Math.round(st.ringFx ?? 0)
     };
     Object.keys(offs).forEach((k) => {
       const offVal = offs[k];
@@ -107,9 +114,9 @@ function getFixtureChannels(f, fxIdx, srcState, shutterOverrideMode = null) {
   return rows.sort((a, b) => a.ch - b.ch);
 }
 
-function getFixtureFootprint(type) {
-  const prof = state.profiles[type] || state.profiles.beam;
-  const maxOff = Math.max(1, ...Object.values(prof.offs).map((v) => Number(v) || 0));
+function getFixtureFootprint(typeOrFx) {
+  const prof = getFixtureProfile(typeOrFx);
+  const maxOff = Math.max(1, ...Object.values(prof.offs || {}).map((v) => Number(v) || 0));
   return Math.max(prof.footprint || 1, maxOff);
 }
 
@@ -142,11 +149,13 @@ function analyzeDmxChannels(srcArr) {
 function autoPatchDmx(mode = "block16") {
   if (guardLiveLocked("Auto-Patch DMX")) return;
   let cursor = 1;
-  state.fx.forEach((f, idx) => {
+  state.fx.forEach((f) => {
+    const fp = getFixtureFootprint(f);
     if (mode === "block16") {
-      f.addr = clamp(1 + idx * 16, 1, state.maxCh);
+      f.addr = clamp(cursor, 1, state.maxCh);
+      const step = Math.max(16, Math.ceil(fp / 16) * 16);
+      cursor = f.addr + step;
     } else {
-      const fp = getFixtureFootprint(f.type);
       f.addr = clamp(cursor, 1, state.maxCh);
       cursor = f.addr + fp;
     }
@@ -262,14 +271,55 @@ function renderDMX(force = false) {
    7B. UNIFIED NON-DESTRUCTIVE LIVE LAYER STACK (FADER -> CUE -> COLOR -> LOOK -> FLASH)
    ============================================================================ */
 
-function evalLookOverrideForBeam(fxIdx, f, lookKey, fxTime) {
+function evalLookOverrideForFixture(fxIdx, f, lookKey, fxTime) {
+  const prof = getFixtureProfile(f);
+
+  // Safe Park tetap khusus Beam sesuai kesepakatan (tidak mengubah Par/Strobe)
+  if (lookKey === "park") {
+    if (f.type !== "beam") return null;
+    return { pan: 127.5, tilt: 127.5, dim: 0, col: 0, strobe: 0, gobo: 0, prism: 0, prot: 0, prism2: 0, zoom: 0, fx: 0, ringDim: 0, ringCol: 0, ringFx: 0, dimMul: 1 };
+  }
+
+  // Hormati sakelar "Ikut Look & AI" per profil
+  if (prof && prof.followLookAi === false) return null;
+
+  if (f.type === "par") {
+    if (lookKey === "mc") return { dim: 215, r: 255, g: 225, b: 175, w: 200, strobe: 0, dimMul: 1 };
+    if (lookKey === "foto") return { dim: 255, r: 255, g: 245, b: 220, w: 255, strobe: 0, dimMul: 1 };
+    if (lookKey === "slow") return { dim: 175, r: 24, g: 95, b: 255, w: 0, strobe: 0, dimMul: 1 };
+    if (lookKey === "mid") {
+      const alt = (fxIdx % 2 === 0);
+      return { dim: 225, r: alt ? 255 : 0, g: alt ? 135 : 210, b: alt ? 20 : 255, w: 30, strobe: 0, dimMul: 1 };
+    }
+    if (lookKey === "hype") {
+      const ch = evalCustomChaseForFixture(fxIdx, fxTime, { target: "par", dimMode: "odd_even", colMode: "swap2", colA: "#ff1e3c", colB: "#00e5ff", period: 1.0, beats: 1 });
+      const rgbw = (ch && ch.rgbw) ? ch.rgbw : [255, 30, 60, 0];
+      return { dim: 255, r: rgbw[0], g: rgbw[1], b: rgbw[2], w: 0, strobe: 0, dimMul: ch ? (0.4 + 0.6 * ch.dimMul) : 1 };
+    }
+    return null;
+  }
+
+  if (f.type === "strobe") {
+    if (lookKey === "mc" || lookKey === "foto" || lookKey === "slow") {
+      return { dim: 0, r: 0, g: 0, b: 0, w: 0, strobe: 0, macro: 0, speed: 0, dimMul: 1 };
+    }
+    if (lookKey === "mid") {
+      return { dim: 150, r: 0, g: 200, b: 255, w: 0, strobe: 0, macro: 0, speed: 0, dimMul: 1 };
+    }
+    if (lookKey === "hype") {
+      const ch = evalCustomChaseForFixture(fxIdx, fxTime, { target: "strobe", dimMode: "sparkle", colMode: "none", period: 0.8, beats: 1 });
+      return { dim: 255, r: 255, g: 255, b: 255, w: 255, strobe: 160, macro: 0, speed: 0, dimMul: ch ? (0.35 + 0.65 * ch.dimMul) : 1 };
+    }
+    return null;
+  }
+
+  // Beam: Semantic color per-fixture profile!
   const beams = getBeamIndicesSorted();
   const r = beams.indexOf(fxIdx);
   if (r < 0) return null;
   const halfW = state.stage.width / 2;
   const halfD = state.stage.depth / 2;
-  const wheel = state.profiles.beam.wheel || DEFAULT_BEAM_WHEEL;
-  const findCol = (nm, fb) => (wheel.find((w) => w.name.toLowerCase() === nm) || { dmx: fb }).dmx;
+  const findCol = (nm, fb) => mapColorNameToFixtureDmx(nm, prof, fb);
   const norm = beams.length > 1 ? (r / (beams.length - 1)) * 2 - 1 : 0;
   const calcAim = (tx, ty, tz) => {
     const tmp = Object.assign({}, f);
@@ -277,16 +327,13 @@ function evalLookOverrideForBeam(fxIdx, f, lookKey, fxTime) {
     return { pan: tmp.pan, tilt: tmp.tilt };
   };
 
-  if (lookKey === "park") {
-    return { pan: 127.5, tilt: 127.5, dim: 0, col: 0, strobe: 0, gobo: 0, prism: 0, prot: 0, zoom: 0, fx: 0, dimMul: 1 };
-  }
   if (lookKey === "mc") {
     const pt = calcAim(0, state.aimY, halfD * 0.15);
-    return { ...pt, dim: 235, col: findCol("putih", 0), strobe: 0, gobo: 0, prism: 0, prot: 0, zoom: 60, fx: 0, dimMul: 1 };
+    return { ...pt, dim: 235, col: findCol("putih", 0), strobe: 0, gobo: 0, prism: 0, prot: 0, prism2: 0, zoom: 60, fx: 0, ringDim: 0, ringCol: 0, ringFx: 0, dimMul: 1 };
   }
   if (lookKey === "foto") {
     const pt = calcAim(norm * halfW * 0.45, state.aimY, halfD * 0.2);
-    return { ...pt, dim: 255, col: findCol("warm", 85), strobe: 0, gobo: 0, prism: 0, prot: 0, zoom: 90, fx: 0, dimMul: 1 };
+    return { ...pt, dim: 255, col: findCol("warm", 85), strobe: 0, gobo: 0, prism: 0, prot: 0, prism2: 0, zoom: 90, fx: 0, ringDim: 0, ringCol: 0, ringFx: 0, dimMul: 1 };
   }
   if (lookKey === "slow") {
     const pt = calcAim(norm * halfW * 0.65, state.aimY, halfD * 0.35);
@@ -294,7 +341,8 @@ function evalLookOverrideForBeam(fxIdx, f, lookKey, fxTime) {
     return {
       pan: clamp(pt.pan + ev.panOff, 0, 255), tilt: clamp(pt.tilt + ev.tiltOff, 0, 255),
       dim: 200, col: r % 2 === 0 ? findCol("biru", 75) : findCol("cyan", 35),
-      strobe: 0, gobo: 85, prism: 45, prot: 25, zoom: 0, fx: 0, dimMul: ev.dimMul
+      strobe: 0, gobo: 85, prism: 45, prot: 25, prism2: 0, zoom: 0, fx: 0,
+      ringDim: (prof.offs && prof.offs.ringDim > 0) ? 140 : 0, ringCol: 170, ringFx: 0, dimMul: ev.dimMul
     };
   }
   if (lookKey === "mid") {
@@ -303,7 +351,8 @@ function evalLookOverrideForBeam(fxIdx, f, lookKey, fxTime) {
     return {
       pan: clamp(pt.pan + ev.panOff, 0, 255), tilt: clamp(pt.tilt + ev.tiltOff, 0, 255),
       dim: 240, col: (r === 0 || r === beams.length - 1) ? findCol("putih", 0) : findCol("kuning", 55),
-      strobe: 0, gobo: 40, prism: 125, prot: 65, zoom: 0, fx: 0, dimMul: ev.dimMul
+      strobe: 0, gobo: 40, prism: 125, prot: 65, prism2: 0, zoom: 0, fx: 0,
+      ringDim: (prof.offs && prof.offs.ringDim > 0) ? 200 : 0, ringCol: 40, ringFx: 0, dimMul: ev.dimMul
     };
   }
   if (lookKey === "hype") {
@@ -313,10 +362,16 @@ function evalLookOverrideForBeam(fxIdx, f, lookKey, fxTime) {
     return {
       pan: clamp(pt.pan + ev.panOff, 0, 255), tilt: clamp(pt.tilt + ev.tiltOff, 0, 255),
       dim: 255, col: r % 2 === 0 ? findCol("putih", 0) : findCol("merah", 15),
-      strobe: 0, gobo: 130, prism: 210, prot: 140, zoom: 0, fx: 0, dimMul: ev.dimMul * (ch ? ch.dimMul : 1)
+      strobe: 0, gobo: 130, prism: 210, prot: 140, prism2: 0, zoom: 0, fx: 0,
+      ringDim: (prof.offs && prof.offs.ringDim > 0) ? 255 : 0, ringCol: 0, ringFx: (prof.offs && prof.offs.ringFx > 0) ? 140 : 0,
+      dimMul: ev.dimMul * (ch ? ch.dimMul : 1)
     };
   }
   return null;
+}
+
+function evalLookOverrideForBeam(fxIdx, f, lookKey, fxTime) {
+  return evalLookOverrideForFixture(fxIdx, f, lookKey, fxTime);
 }
 
 /**
@@ -324,16 +379,18 @@ function evalLookOverrideForBeam(fxIdx, f, lookKey, fxTime) {
  * NEVER mutates state.fx sliders!
  */
 function computeEffectiveFixtureOutput(i, f, fxTime) {
+  const prof = getFixtureProfile(f);
   const masterFactor = blackout ? 0 : (masterDim / 100);
-  const wheelWhiteDmx = (state.profiles.beam.wheel && state.profiles.beam.wheel[0]) ? state.profiles.beam.wheel[0].dmx : 0;
+  const wheelWhiteDmx = (prof && prof.wheel && prof.wheel[0]) ? prof.wheel[0].dmx : 0;
 
   // LAYER 1: Base Fader state
   let out = {
     dim: f.dim, pan: f.pan, tilt: f.tilt, col: f.col,
-    r: f.r ?? 255, g: f.g ?? 255, b: f.b ?? 255, w: f.w ?? 0,
-    strobe: f.strobe || 0, gobo: f.gobo || 0, prism: f.prism || 0, prot: f.prot || 0,
+    r: f.r ?? (f.type === "strobe" ? 0 : 255), g: f.g ?? (f.type === "strobe" ? 0 : 255), b: f.b ?? (f.type === "strobe" ? 0 : 255), w: f.w ?? 0,
+    strobe: f.strobe || 0, gobo: f.gobo || 0, prism: f.prism || 0, prot: f.prot || 0, prism2: f.prism2 || 0,
     fx: f.fx || 0, zoom: f.zoom || 0, focus: f.focus ?? 128,
     ptSpeed: f.ptSpeed || 0, reset: f.reset || 0, lamp: f.lamp || 0,
+    ringDim: f.ringDim || 0, ringCol: f.ringCol || 0, ringFx: f.ringFx || 0,
     macro: f.macro || 0, speed: f.speed || 0, aux1: f.aux1 || 0
   };
   let dimMul = 1;
@@ -363,14 +420,14 @@ function computeEffectiveFixtureOutput(i, f, fxTime) {
         if (f.type === "beam" && ch.beamCol !== null) out.col = ch.beamCol;
         else if (f.type !== "beam" && ch.rgbw) {
           out.r = ch.rgbw[0]; out.g = ch.rgbw[1]; out.b = ch.rgbw[2];
-          if (f.type === "par") out.w = ch.rgbw[3];
+          if (f.type === "par" || f.type === "strobe") out.w = ch.rgbw[3];
         }
       }
     }
   }
 
   // Apply AI Auto-Director Layer (underneath User Cue / Look Instan / Color Override / Flash!)
-  if (aiDir.active && !liveOverride.look && !cueRunner) {
+  if (aiDir.active && !liveOverride.look && !cueRunner && (!prof || prof.followLookAi !== false)) {
     const aiOut = evalAiDirectorForFixture(i, f, fxTime);
     if (aiOut) {
       const auth = state.aiDirector.auth;
@@ -382,6 +439,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime) {
         out.dim = aiOut.dim;
         out.strobe = aiOut.strobe;
         dimMul = aiOut.dimMul;
+        if (f.type === "strobe" && aiOut.macro !== undefined) out.macro = aiOut.macro;
       }
       if (auth.color) {
         if (f.type === "beam") out.col = aiOut.col;
@@ -392,6 +450,9 @@ function computeEffectiveFixtureOutput(i, f, fxTime) {
         out.prism = aiOut.prism;
         out.prot = aiOut.prot;
         out.zoom = aiOut.zoom;
+        if (aiOut.ringDim !== undefined) out.ringDim = aiOut.ringDim;
+        if (aiOut.ringCol !== undefined) out.ringCol = aiOut.ringCol;
+        if (aiOut.ringFx !== undefined) out.ringFx = aiOut.ringFx;
       }
     }
   }
@@ -407,8 +468,9 @@ function computeEffectiveFixtureOutput(i, f, fxTime) {
       else { out.r = cs.r; out.g = cs.g; out.b = cs.b; out.w = cs.w; }
     }
     if (mk.gobo && f.type === "beam") {
-      out.gobo = cs.gobo ?? 0; out.prism = cs.prism ?? 0; out.prot = cs.prot ?? 0;
+      out.gobo = cs.gobo ?? 0; out.prism = cs.prism ?? 0; out.prot = cs.prot ?? 0; out.prism2 = cs.prism2 ?? 0;
       out.zoom = cs.zoom ?? out.zoom; out.focus = cs.focus ?? out.focus; out.fx = cs.fx ?? 0;
+      out.ringDim = cs.ringDim ?? 0; out.ringCol = cs.ringCol ?? 0; out.ringFx = cs.ringFx ?? 0;
     }
     // Dynamic FX recipe embedded inside this Cue Button!
     if (cueReplacesFx) {
@@ -430,28 +492,50 @@ function computeEffectiveFixtureOutput(i, f, fxTime) {
           if (f.type === "beam" && ch.beamCol !== null) out.col = ch.beamCol;
           else if (f.type !== "beam" && ch.rgbw) {
             out.r = ch.rgbw[0]; out.g = ch.rgbw[1]; out.b = ch.rgbw[2];
-            if (f.type === "par") out.w = ch.rgbw[3];
+            if (f.type === "par" || f.type === "strobe") out.w = ch.rgbw[3];
           }
         }
       }
     }
   }
 
-  // LAYER 3: Look Instan Non-Destructive Override (MC / Foto / Slow / Mid / Hype / Safe Park)
-  if (liveOverride.look && f.type === "beam") {
-    const lk = evalLookOverrideForBeam(i, f, liveOverride.look, fxTime);
+  // LAYER 3: Look Instan Non-Destructive Override (Beam + Par + Strobe; Safe Park tetap khusus Beam)
+  if (liveOverride.look) {
+    const lk = evalLookOverrideForFixture(i, f, liveOverride.look, fxTime);
     if (lk) {
-      out.pan = lk.pan; out.tilt = lk.tilt; out.dim = lk.dim; out.col = lk.col;
-      out.strobe = lk.strobe; out.gobo = lk.gobo; out.prism = lk.prism;
-      out.prot = lk.prot; out.zoom = lk.zoom; out.fx = lk.fx;
+      if (f.type === "beam") {
+        out.pan = lk.pan; out.tilt = lk.tilt; out.dim = lk.dim; out.col = lk.col;
+        out.strobe = lk.strobe; out.gobo = lk.gobo; out.prism = lk.prism;
+        out.prot = lk.prot; out.prism2 = lk.prism2 || 0; out.zoom = lk.zoom; out.fx = lk.fx;
+        if (lk.ringDim !== undefined) out.ringDim = lk.ringDim;
+        if (lk.ringCol !== undefined) out.ringCol = lk.ringCol;
+        if (lk.ringFx !== undefined) out.ringFx = lk.ringFx;
+      } else {
+        out.dim = lk.dim; out.r = lk.r; out.g = lk.g; out.b = lk.b; out.w = lk.w;
+        out.strobe = lk.strobe;
+        if (lk.macro !== undefined) out.macro = lk.macro;
+        if (lk.speed !== undefined) out.speed = lk.speed;
+      }
       dimMul = lk.dimMul;
     }
   }
 
-  // LAYER 4: Color Override (Pasangan Warna Kontras / Split Warna 4 Beam — Toggle ON/OFF)
-  if (liveOverride.color && liveOverride.color.cols && liveOverride.color.cols[i] !== undefined && f.type === "beam") {
-    if (liveOverride.look !== "park") {
-      out.col = liveOverride.color.cols[i];
+  // LAYER 4: Semantic Color Override (Pasangan Warna Kontras / Split Warna lintas merek & grup)
+  if (liveOverride.color && liveOverride.color.cols && liveOverride.color.cols[i] !== undefined) {
+    if (!(liveOverride.look === "park" && f.type === "beam")) {
+      const entry = liveOverride.color.cols[i];
+      if (entry && typeof entry === "object") {
+        if (f.type === "beam") {
+          out.col = entry.name
+            ? mapColorNameToFixtureDmx(entry.name, prof, entry.dmx ?? 0)
+            : (Array.isArray(entry.rgb) ? rgbToNearestBeamWheelDmx(entry.rgb[0], entry.rgb[1], entry.rgb[2], prof) : (entry.dmx ?? 0));
+        } else if (Array.isArray(entry.rgb)) {
+          out.r = entry.rgb[0]; out.g = entry.rgb[1]; out.b = entry.rgb[2];
+          out.w = entry.w ?? 0;
+        }
+      } else if (f.type === "beam") {
+        out.col = entry;
+      }
     }
   }
 
@@ -495,12 +579,16 @@ function computeEffectiveFixtureOutput(i, f, fxTime) {
     gobo: forceWhite ? 0 : Math.round(out.gobo || 0),
     prism: forceWhite ? 0 : Math.round(out.prism || 0),
     prot: forceWhite ? 0 : Math.round(out.prot || 0),
+    prism2: forceWhite ? 0 : Math.round(out.prism2 || 0),
     fx: forceWhite ? 0 : Math.round(out.fx || 0),
     zoom: Math.round(out.zoom || 0),
     focus: Math.round(out.focus ?? 128),
     ptSpeed: Math.round(out.ptSpeed || 0),
     reset: Math.round(out.reset || 0),
     lamp: Math.round(out.lamp || 0),
+    ringDim: Math.round(out.ringDim || 0),
+    ringCol: Math.round(out.ringCol || 0),
+    ringFx: Math.round(out.ringFx || 0),
     macro: Math.round(out.macro || 0),
     speed: Math.round(out.speed || 0),
     aux1: Math.round(out.aux1 || 0),

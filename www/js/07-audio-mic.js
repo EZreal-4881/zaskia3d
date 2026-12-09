@@ -536,11 +536,12 @@ function tickMicBeat(nowMs) {
           if (!patTargets) { state.pp.type = "snap4"; patTargets = beams; syncPatternUI(); }
         }
       } else if (micBeat.action === "color") {
-        const wheel = state.profiles.beam.wheel || DEFAULT_BEAM_WHEEL;
+        const wheel = DEFAULT_BEAM_WHEEL;
         const nextSlot = wheel[(micBeat.manualChaseStep++) % wheel.length];
         state.fx.forEach((f) => {
-          if (f.type === "beam") f.col = nextSlot.dmx;
-          else { f.r = nextSlot.rgb[0]; f.g = nextSlot.rgb[1]; f.b = nextSlot.rgb[2]; }
+          const prof = getFixtureProfile(f);
+          if (f.type === "beam") f.col = mapColorNameToFixtureDmx(nextSlot.name, prof, nextSlot.dmx);
+          else { f.r = nextSlot.rgb[0]; f.g = nextSlot.rgb[1]; f.b = nextSlot.rgb[2]; f.w = nextSlot.name === "Putih" ? 220 : 0; }
         });
       }
     }
@@ -746,12 +747,27 @@ function applyAutoShowSegment(seg) {
   } else {
     patTargets = null;
   }
+  const refSlot = resolveBeamWheelSlot(seg.col ?? 0);
   state.fx.forEach((f) => {
-    f.dim = 240;
-    if (f.type === "beam") f.col = seg.col ?? 0;
-    f.strobe = seg.strobe ? 120 : 0;
+    const prof = getFixtureProfile(f);
+    if (prof && prof.followLookAi === false) return;
+    if (f.type === "beam") {
+      f.dim = 240;
+      f.col = mapColorNameToFixtureDmx(refSlot.name, prof, seg.col ?? 0);
+      f.strobe = seg.strobe ? 120 : 0;
+    } else if (f.type === "par") {
+      f.dim = 225;
+      f.r = refSlot.rgb[0]; f.g = refSlot.rgb[1]; f.b = refSlot.rgb[2];
+      f.w = refSlot.name === "Putih" ? 200 : (refSlot.name === "Warm" ? 150 : 0);
+      f.strobe = seg.strobe ? 110 : 0;
+    } else if (f.type === "strobe") {
+      f.macro = 0;
+      f.dim = seg.strobe || seg.chase ? 210 : 0;
+      f.r = refSlot.rgb[0]; f.g = refSlot.rgb[1]; f.b = refSlot.rgb[2]; f.w = 0;
+      f.strobe = seg.strobe ? 150 : 0;
+    }
   });
-  state.chase.target = "beam";
+  state.chase.target = state.fx.some((f) => f.type !== "beam") ? "all" : "beam";
   chaseRunning = !!seg.chase;
   syncPatternUI();
   syncChaseUI();

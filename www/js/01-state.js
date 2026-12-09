@@ -41,6 +41,34 @@ const GOBO_SLOTS = [
   { name: "Flower", dmx: 220 }
 ];
 
+function makeDefaultOffsForType(type) {
+  if (type === "par") {
+    return { dim: 1, r: 2, g: 3, b: 4, w: 5, strobe: 6, macro: 7, speed: 8 };
+  }
+  if (type === "strobe") {
+    return { dim: 1, strobe: 2, r: 3, g: 4, b: 5, w: 6, macro: 7, speed: 8, aux1: 0 };
+  }
+  return {
+    col: 1, strobe: 2, dim: 3, gobo: 4, prism: 5, prot: 6, prism2: 0, fx: 7,
+    zoom: 8, focus: 9, pan: 10, panFine: 11, tilt: 12, tiltFine: 13, ptSpeed: 14,
+    reset: 15, lamp: 16, ringDim: 0, ringCol: 0, ringFx: 0
+  };
+}
+
+function makeDefaultLocateForType(type) {
+  if (type === "par") {
+    return { dim: 255, r: 255, g: 255, b: 255, w: 180, strobe: 0, macro: 0, speed: 0 };
+  }
+  if (type === "strobe") {
+    // Aman: R/G/B/W & Macro mulai dari 0 agar tidak memicu kanal Mode/Simbol secara tak sengaja
+    return { dim: 255, strobe: 0, r: 0, g: 0, b: 0, w: 0, macro: 0, speed: 0, aux1: 0 };
+  }
+  return {
+    dim: 255, pan: 127.5, tilt: 108, col: 0, strobe: 0, gobo: 0, prism: 0, prot: 0,
+    prism2: 0, fx: 0, zoom: 0, focus: 128, ptSpeed: 0, ringDim: 0, ringCol: 0, ringFx: 0
+  };
+}
+
 const BUILTIN_PRESETS = [
   {
     id: "builtin_redsun_271",
@@ -48,9 +76,35 @@ const BUILTIN_PRESETS = [
     type: "beam",
     builtin: true,
     footprint: 16,
+    defaultAngle: 3.5,
     useColorWheel: true,
+    lockDim255: true,
+    antiResetNudge: true,
+    followLookAi: true,
+    ptSpeedDefault: 0,
+    homePan: 127.5,
+    homeTilt: 108,
     shutter: { open: 255, closed: 0, slow: 235, fast: 10, invert: true, rawMode: false, softStrobe: true },
-    offs: { col: 1, strobe: 2, dim: 3, gobo: 4, prism: 5, prot: 6, fx: 7, zoom: 8, focus: 9, pan: 10, panFine: 11, tilt: 12, tiltFine: 13, ptSpeed: 14, reset: 15, lamp: 16 }
+    offs: { col: 1, strobe: 2, dim: 3, gobo: 4, prism: 5, prot: 6, prism2: 0, fx: 7, zoom: 8, focus: 9, pan: 10, panFine: 11, tilt: 12, tiltFine: 13, ptSpeed: 14, reset: 15, lamp: 16, ringDim: 0, ringCol: 0, ringFx: 0 },
+    locate: makeDefaultLocateForType("beam")
+  },
+  {
+    id: "builtin_lunar_260_v2",
+    name: "Lunar 260 V2 + Ring LED (20CH)",
+    type: "beam",
+    builtin: true,
+    footprint: 20,
+    defaultAngle: 3.0,
+    useColorWheel: true,
+    lockDim255: false,
+    antiResetNudge: false,
+    followLookAi: true,
+    ptSpeedDefault: 0,
+    homePan: 127.5,
+    homeTilt: 108,
+    shutter: { open: 255, closed: 0, slow: 10, fast: 103, invert: false, rawMode: false, softStrobe: false },
+    offs: { col: 1, strobe: 2, dim: 3, gobo: 4, prism: 5, prot: 6, prism2: 7, fx: 8, zoom: 9, focus: 10, pan: 11, panFine: 12, tilt: 13, tiltFine: 14, ptSpeed: 15, reset: 16, lamp: 17, ringDim: 18, ringCol: 19, ringFx: 20 },
+    locate: makeDefaultLocateForType("beam")
   },
   {
     id: "builtin_beam_pan1",
@@ -58,9 +112,17 @@ const BUILTIN_PRESETS = [
     type: "beam",
     builtin: true,
     footprint: 16,
+    defaultAngle: 3.5,
     useColorWheel: true,
-    shutter: { open: 255, closed: 0, slow: 10, fast: 103, invert: false, rawMode: false, softStrobe: true },
-    offs: { pan: 1, panFine: 2, tilt: 3, tiltFine: 4, ptSpeed: 5, col: 6, strobe: 7, dim: 8, gobo: 9, prism: 10, prot: 11, zoom: 12, focus: 13, fx: 14, reset: 15, lamp: 16 }
+    lockDim255: false,
+    antiResetNudge: false,
+    followLookAi: true,
+    ptSpeedDefault: 0,
+    homePan: 127.5,
+    homeTilt: 108,
+    shutter: { open: 255, closed: 0, slow: 10, fast: 103, invert: false, rawMode: false, softStrobe: false },
+    offs: { pan: 1, panFine: 2, tilt: 3, tiltFine: 4, ptSpeed: 5, col: 6, strobe: 7, dim: 8, gobo: 9, prism: 10, prot: 11, prism2: 0, zoom: 12, focus: 13, fx: 14, reset: 15, lamp: 16, ringDim: 0, ringCol: 0, ringFx: 0 },
+    locate: makeDefaultLocateForType("beam")
   },
   {
     id: "builtin_par_rgbw8",
@@ -68,8 +130,11 @@ const BUILTIN_PRESETS = [
     type: "par",
     builtin: true,
     footprint: 8,
+    defaultAngle: 25.0,
+    followLookAi: true,
     shutter: { open: 0, closed: 0, slow: 10, fast: 255, invert: false, rawMode: false, softStrobe: false },
-    offs: { dim: 1, r: 2, g: 3, b: 4, w: 5, strobe: 6, macro: 7, speed: 8 }
+    offs: { dim: 1, r: 2, g: 3, b: 4, w: 5, strobe: 6, macro: 7, speed: 8 },
+    locate: makeDefaultLocateForType("par")
   },
   {
     id: "builtin_strobe_8ch",
@@ -77,10 +142,67 @@ const BUILTIN_PRESETS = [
     type: "strobe",
     builtin: true,
     footprint: 8,
+    defaultAngle: 85.0,
+    followLookAi: true,
     shutter: { open: 0, closed: 0, slow: 10, fast: 255, invert: false, rawMode: false, softStrobe: false },
-    offs: { dim: 1, strobe: 2, r: 3, g: 4, b: 5, w: 6, macro: 7, speed: 8, aux1: 0 }
+    offs: { dim: 1, strobe: 2, r: 3, g: 4, b: 5, w: 6, macro: 7, speed: 8, aux1: 0 },
+    locate: makeDefaultLocateForType("strobe")
   }
 ];
+
+function cloneProfileObj(src) {
+  const t = TYPE_META[src && src.type] ? src.type : "beam";
+  const defOffs = makeDefaultOffsForType(t);
+  const defLoc = makeDefaultLocateForType(t);
+  const defSh = t === "beam"
+    ? { open: 255, closed: 0, slow: 235, fast: 10, invert: true, rawMode: false, softStrobe: true }
+    : { open: 0, closed: 0, slow: 10, fast: 255, invert: false, rawMode: false, softStrobe: false };
+  const out = {
+    id: (src && src.id) || ("prof_" + t + "_" + Date.now()),
+    name: (src && (src.name || src.presetName)) || TYPE_META[t].label,
+    presetName: (src && (src.name || src.presetName)) || TYPE_META[t].label,
+    type: t,
+    builtin: !!(src && src.builtin),
+    footprint: Math.round(safeNum(src && src.footprint, 1, 32, t === "beam" ? 16 : 8)),
+    defaultAngle: safeNum(src && src.defaultAngle, 1, 120, TYPE_META[t].defaultAngle),
+    followLookAi: src && src.followLookAi !== undefined ? !!src.followLookAi : true,
+    shutter: sanitizeShutter(src && src.shutter, defSh),
+    offs: Object.assign({}, defOffs, (src && src.offs) || {}),
+    locate: Object.assign({}, defLoc, (src && src.locate) || {})
+  };
+  if (t === "beam") {
+    out.useColorWheel = src && src.useColorWheel !== undefined ? !!src.useColorWheel : true;
+    out.lockDim255 = src && src.lockDim255 !== undefined ? !!src.lockDim255 : (out.id === "builtin_redsun_271");
+    out.antiResetNudge = src && src.antiResetNudge !== undefined ? !!src.antiResetNudge : (out.id === "builtin_redsun_271");
+    out.ptSpeedDefault = Math.round(safeNum(src && src.ptSpeedDefault, 0, 255, 0));
+    out.homePan = safeNum(src && src.homePan, 0, 255, 127.5);
+    out.homeTilt = safeNum(src && src.homeTilt, 0, 255, 108);
+    out.wheel = (Array.isArray(src && src.wheel) && src.wheel.length >= 2)
+      ? src.wheel.slice(0, 14).map((slot, idx) => {
+          const fb = DEFAULT_BEAM_WHEEL[idx % DEFAULT_BEAM_WHEEL.length];
+          return {
+            name: (typeof slot.name === "string" && slot.name.trim()) ? slot.name.trim().slice(0, 16) : fb.name,
+            dmx: Math.round(safeNum(slot.dmx, 0, 255, fb.dmx)),
+            css: (typeof slot.css === "string" && slot.css.startsWith("#")) ? slot.css : fb.css,
+            rgb: (Array.isArray(slot.rgb) && slot.rgb.length === 3)
+              ? slot.rgb.map((c) => Math.round(safeNum(c, 0, 255, 255)))
+              : fb.rgb.slice()
+          };
+        })
+      : DEFAULT_BEAM_WHEEL.map((s) => Object.assign({}, s, { rgb: s.rgb.slice() }));
+  }
+  return out;
+}
+
+function makeDefaultProfileBank() {
+  return BUILTIN_PRESETS.map((p) => cloneProfileObj(p));
+}
+
+function defaultProfileIdForType(type) {
+  if (type === "par") return "builtin_par_rgbw8";
+  if (type === "strobe") return "builtin_strobe_8ch";
+  return "builtin_redsun_271";
+}
 
 function resolveBeamGoboIndex(goboVal) {
   const v = clamp(goboVal || 0, 0, 255);
@@ -95,30 +217,100 @@ function resolveBeamGoboIndex(goboVal) {
 
 // Default Profiles: Redsun Beam 271 (Sharpy 16CH) ready out of the box!
 function makeDefaultProfiles() {
+  const bank = makeDefaultProfileBank();
   return {
-    beam: {
-      presetName: "Redsun Beam 271 (Sharpy 16CH)",
-      footprint: 16,
-      useColorWheel: true,
-      lockDim255: true,
-      antiResetNudge: true,
-      shutter: { open: 255, closed: 0, slow: 235, fast: 10, invert: true, rawMode: false, softStrobe: true },
-      offs: { col: 1, strobe: 2, dim: 3, gobo: 4, prism: 5, prot: 6, fx: 7, zoom: 8, focus: 9, pan: 10, panFine: 11, tilt: 12, tiltFine: 13, ptSpeed: 14, reset: 15, lamp: 16 },
-      wheel: DEFAULT_BEAM_WHEEL.map((s) => Object.assign({}, s, { rgb: s.rgb.slice() }))
-    },
-    par: {
-      presetName: "Par LED RGBW 8CH",
-      footprint: 8,
-      shutter: { open: 0, closed: 0, slow: 10, fast: 255, invert: false, rawMode: false, softStrobe: false },
-      offs: { dim: 1, r: 2, g: 3, b: 4, w: 5, strobe: 6, macro: 7, speed: 8 }
-    },
-    strobe: {
-      presetName: "Strobe LED Bar 8CH",
-      footprint: 8,
-      shutter: { open: 0, closed: 0, slow: 10, fast: 255, invert: false, rawMode: false, softStrobe: false },
-      offs: { dim: 1, strobe: 2, r: 3, g: 4, b: 5, w: 6, macro: 7, speed: 8, aux1: 0 }
-    }
+    beam: bank.find((p) => p.id === "builtin_redsun_271"),
+    par: bank.find((p) => p.id === "builtin_par_rgbw8"),
+    strobe: bank.find((p) => p.id === "builtin_strobe_8ch")
   };
+}
+
+function getProfileById(id, fallbackType = "beam") {
+  const bank = (state && Array.isArray(state.profileBank) && state.profileBank.length) ? state.profileBank : null;
+  if (bank) {
+    if (id) {
+      const exact = bank.find((p) => p.id === id);
+      if (exact) return exact;
+    }
+    const byType = bank.find((p) => p.type === fallbackType);
+    if (byType) return byType;
+    return bank[0];
+  }
+  if (state && state.profiles && state.profiles[fallbackType]) return state.profiles[fallbackType];
+  return cloneProfileObj(BUILTIN_PRESETS.find((p) => p.type === fallbackType) || BUILTIN_PRESETS[0]);
+}
+
+function getFixtureProfile(f) {
+  if (!f) return getProfileById(null, "beam");
+  if (typeof f === "string") return getProfileById(null, TYPE_META[f] ? f : "beam");
+  if (f.offs && f.shutter) return f; // Already a profile object
+  return getProfileById(f.profileId, f.type || "beam");
+}
+
+function getProfileShortName(prof) {
+  if (!prof) return "Beam";
+  const raw = String(prof.name || prof.presetName || TYPE_META[prof.type]?.label || "Lamp");
+  return raw.replace(/\s*\([^)]*\)/g, "").replace(/\s*\+\s*Ring\s*LED/i, "+Ring").trim().slice(0, 14);
+}
+
+function ensureProfileBankIntegrity() {
+  if (!Array.isArray(state.profileBank) || !state.profileBank.length) {
+    state.profileBank = makeDefaultProfileBank();
+  }
+  // Pastikan 3 tipe dasar selalu punya minimal 1 profil
+  ["beam", "par", "strobe"].forEach((t) => {
+    if (!state.profileBank.some((p) => p.type === t)) {
+      const defP = BUILTIN_PRESETS.find((p) => p.type === t);
+      if (defP) state.profileBank.push(cloneProfileObj(defP));
+    }
+  });
+  // Pastikan semua lampu punya profileId valid yang sesuai tipenya
+  (state.fx || []).forEach((f) => {
+    const p = f.profileId ? state.profileBank.find((x) => x.id === f.profileId && x.type === f.type) : null;
+    if (!p) {
+      const fb = state.profileBank.find((x) => x.id === defaultProfileIdForType(f.type)) || state.profileBank.find((x) => x.type === f.type);
+      f.profileId = fb ? fb.id : defaultProfileIdForType(f.type);
+    }
+  });
+  // Sinkronkan alias legacy state.profiles[type] ke profil aktif/pertama tipe tsb
+  state.profiles = {
+    beam: getProfileById((state.fx.find((f) => f.type === "beam") || {}).profileId, "beam"),
+    par: getProfileById((state.fx.find((f) => f.type === "par") || {}).profileId, "par"),
+    strobe: getProfileById((state.fx.find((f) => f.type === "strobe") || {}).profileId, "strobe")
+  };
+}
+
+function applyLocateToFixture(f) {
+  if (!f) return;
+  const prof = getFixtureProfile(f);
+  const loc = Object.assign({}, makeDefaultLocateForType(f.type), (prof && prof.locate) || {});
+  f.dim = safeNum(loc.dim, 0, 255, 255);
+  f.strobe = safeNum(loc.strobe, 0, 255, 0);
+  if (f.type === "beam") {
+    f.pan = safeNum(prof.homePan ?? loc.pan, 0, 255, 127.5);
+    f.tilt = safeNum(prof.homeTilt ?? loc.tilt, 0, 255, 108);
+    f.col = safeNum(loc.col, 0, 255, 0);
+    f.gobo = safeNum(loc.gobo, 0, 255, 0);
+    f.prism = safeNum(loc.prism, 0, 255, 0);
+    f.prot = safeNum(loc.prot, 0, 255, 0);
+    f.prism2 = safeNum(loc.prism2, 0, 255, 0);
+    f.fx = safeNum(loc.fx, 0, 255, 0);
+    f.zoom = safeNum(loc.zoom, 0, 255, 0);
+    f.focus = safeNum(loc.focus, 0, 255, 128);
+    f.ptSpeed = safeNum(loc.ptSpeed, 0, 255, 0);
+    f.ringDim = safeNum(loc.ringDim, 0, 255, 0);
+    f.ringCol = safeNum(loc.ringCol, 0, 255, 0);
+    f.ringFx = safeNum(loc.ringFx, 0, 255, 0);
+    f.reset = 0; f.lamp = 0;
+  } else {
+    f.r = safeNum(loc.r, 0, 255, f.type === "strobe" ? 0 : 255);
+    f.g = safeNum(loc.g, 0, 255, f.type === "strobe" ? 0 : 255);
+    f.b = safeNum(loc.b, 0, 255, f.type === "strobe" ? 0 : 255);
+    f.w = safeNum(loc.w, 0, 255, f.type === "par" ? 180 : 0);
+    f.macro = safeNum(loc.macro, 0, 255, 0);
+    f.speed = safeNum(loc.speed, 0, 255, 0);
+    f.aux1 = safeNum(loc.aux1, 0, 255, 0);
+  }
 }
 
 const CHANNEL_LABELS = {
@@ -132,12 +324,16 @@ const CHANNEL_LABELS = {
   gobo: "Gobo Wheel",
   prism: "Prisma",
   prot: "Putar Prisma",
+  prism2: "Prisma 2",
   fx: "Effect/Rainbow",
   zoom: "Frost/Zoom",
   focus: "Focus",
   ptSpeed: "PT Speed",
   reset: "Reset/Macro",
   lamp: "Lamp Control",
+  ringDim: "Ring LED Dim",
+  ringCol: "Ring LED Warna",
+  ringFx: "Ring LED Efek",
   r: "Merah (R)",
   g: "Hijau (G)",
   b: "Biru (B)",
@@ -174,9 +370,10 @@ function evalSoftStrobeOpen(logicalVal, nowSec = activeNowSec) {
   return phase < 0.45;
 }
 
-function mapShutterDmx(type, logicalVal, modeOverride = null, nowSec = activeNowSec) {
-  const prof = state.profiles[type] || state.profiles.beam;
-  const sh = prof.shutter || { open: 255, closed: 0, slow: 235, fast: 10, invert: true, rawMode: false, softStrobe: type === "beam" };
+function mapShutterDmx(typeOrFx, logicalVal, modeOverride = null, nowSec = activeNowSec) {
+  const prof = getFixtureProfile(typeOrFx);
+  const fType = (prof && prof.type) || (typeof typeOrFx === "string" ? typeOrFx : "beam");
+  const sh = (prof && prof.shutter) || { open: 255, closed: 0, slow: 235, fast: 10, invert: true, rawMode: false, softStrobe: fType === "beam" };
   if (modeOverride === "open") return clamp(Math.round(sh.open), 0, 255);
   if (modeOverride === "closed") return clamp(Math.round(sh.closed ?? 0), 0, 255);
   if (modeOverride === "fast") return clamp(Math.round(sh.fast), 0, 255);
@@ -184,8 +381,8 @@ function mapShutterDmx(type, logicalVal, modeOverride = null, nowSec = activeNow
   if (sh.rawMode) return v;
   if (v <= 0) return clamp(Math.round(sh.open), 0, 255);
 
-  // Software Shutter Chopping khusus Beam: cacah Open <-> Closed tanpa menyentuh strobe hardware (Warna/Gobo/Prisma 100% hidup!)
-  if (type === "beam" && sh.softStrobe !== false) {
+  // Software Shutter Chopping khusus profil Beam yang mengaktifkannya
+  if (fType === "beam" && sh.softStrobe === true) {
     const isOpen = evalSoftStrobeOpen(v, nowSec);
     return isOpen ? clamp(Math.round(sh.open), 0, 255) : clamp(Math.round(sh.closed ?? 0), 0, 255);
   }
@@ -276,8 +473,9 @@ function legacyColToRgbw(colVal) {
   return [Math.round(r1 * 255), Math.round(g1 * 255), Math.round(b1 * 255), 0];
 }
 
-function resolveBeamWheelSlot(colVal) {
-  const wheel = state.profiles.beam.wheel || DEFAULT_BEAM_WHEEL;
+function resolveBeamWheelSlot(colVal, profOrFx = null) {
+  const prof = profOrFx ? getFixtureProfile(profOrFx) : getProfileById(null, "beam");
+  const wheel = (prof && Array.isArray(prof.wheel) && prof.wheel.length) ? prof.wheel : DEFAULT_BEAM_WHEEL;
   const v = clamp(colVal || 0, 0, 255);
   let best = wheel[0];
   let bestDist = Infinity;
@@ -288,8 +486,9 @@ function resolveBeamWheelSlot(colVal) {
   return best;
 }
 
-function rgbToNearestBeamWheelDmx(r, g, b) {
-  const wheel = state.profiles.beam.wheel || DEFAULT_BEAM_WHEEL;
+function rgbToNearestBeamWheelDmx(r, g, b, profOrFx = null) {
+  const prof = profOrFx ? getFixtureProfile(profOrFx) : getProfileById(null, "beam");
+  const wheel = (prof && Array.isArray(prof.wheel) && prof.wheel.length) ? prof.wheel : DEFAULT_BEAM_WHEEL;
   let best = wheel[0];
   let bestDist = Infinity;
   for (let i = 0; i < wheel.length; i++) {
@@ -300,10 +499,51 @@ function rgbToNearestBeamWheelDmx(r, g, b) {
   return best.dmx;
 }
 
+function mapColorNameToFixtureDmx(name, profOrFx = null, fallback = 0) {
+  const prof = profOrFx ? getFixtureProfile(profOrFx) : getProfileById(null, "beam");
+  const wheel = (prof && Array.isArray(prof.wheel) && prof.wheel.length) ? prof.wheel : DEFAULT_BEAM_WHEEL;
+  const k = String(name || "").toLowerCase().trim();
+  const alias = {
+    white: "putih", red: "merah", orange: "oranye", cyan: "cyan", green: "hijau",
+    yellow: "kuning", gold: "kuning", amber: "kuning", pink: "pink", magenta: "pink",
+    blue: "biru", warm: "warm", purple: "ungu", violet: "ungu"
+  };
+  const norm = alias[k] || k;
+  const exact = wheel.find((w) => w.name.toLowerCase() === norm);
+  if (exact) return exact.dmx;
+  const ref = DEFAULT_BEAM_WHEEL.find((w) => w.name.toLowerCase() === norm);
+  if (ref) return rgbToNearestBeamWheelDmx(ref.rgb[0], ref.rgb[1], ref.rgb[2], prof);
+  return fallback;
+}
+
+function mapColorNameToRgbw(name) {
+  const k = String(name || "").toLowerCase().trim();
+  const alias = {
+    white: "putih", red: "merah", orange: "oranye", cyan: "cyan", green: "hijau",
+    yellow: "kuning", gold: "kuning", amber: "kuning", pink: "pink", magenta: "pink",
+    blue: "biru", warm: "warm", purple: "ungu", violet: "ungu"
+  };
+  const norm = alias[k] || k;
+  const ref = DEFAULT_BEAM_WHEEL.find((w) => w.name.toLowerCase() === norm) || DEFAULT_BEAM_WHEEL[0];
+  const wVal = norm === "putih" ? 255 : (norm === "warm" ? 180 : 0);
+  return [ref.rgb[0], ref.rgb[1], ref.rgb[2], wVal];
+}
+
+function mapColorDmxBetweenProfiles(srcColDmx, srcProf, dstProf) {
+  if (!srcProf || !dstProf || srcProf.id === dstProf.id) return clamp(Math.round(srcColDmx || 0), 0, 255);
+  const srcSlot = resolveBeamWheelSlot(srcColDmx, srcProf);
+  if (!srcSlot) return clamp(Math.round(srcColDmx || 0), 0, 255);
+  const dstWheel = (dstProf.wheel && dstProf.wheel.length) ? dstProf.wheel : DEFAULT_BEAM_WHEEL;
+  const byName = dstWheel.find((w) => w.name.toLowerCase() === srcSlot.name.toLowerCase());
+  if (byName) return byName.dmx;
+  return rgbToNearestBeamWheelDmx(srcSlot.rgb[0], srcSlot.rgb[1], srcSlot.rgb[2], dstProf);
+}
+
 function applyFixtureColor(f, targetThreeColor, lightnessBoost = 0) {
+  const prof = getFixtureProfile(f);
   if (f.type === "beam") {
-    if (state.profiles.beam.useColorWheel) {
-      const slot = resolveBeamWheelSlot(f.col);
+    if (prof && prof.useColorWheel) {
+      const slot = resolveBeamWheelSlot(f.col, prof);
       const r = slot.rgb[0] / 255;
       const g = slot.rgb[1] / 255;
       const b = slot.rgb[2] / 255;
@@ -325,7 +565,7 @@ function applyFixtureColor(f, targetThreeColor, lightnessBoost = 0) {
   let r = clamp((f.r || 0) / 255 + wAdd, 0, 1);
   let g = clamp((f.g || 0) / 255 + wAdd * 0.96, 0, 1);
   let b = clamp((f.b || 0) / 255 + wAdd * 0.88, 0, 1);
-  if (f.type === "strobe" && state.profiles.strobe.offs.r === 0 && state.profiles.strobe.offs.g === 0 && state.profiles.strobe.offs.b === 0) {
+  if (f.type === "strobe" && prof && prof.offs && prof.offs.r === 0 && prof.offs.g === 0 && prof.offs.b === 0) {
     r = 1; g = 1; b = 1;
   }
   targetThreeColor.setRGB(
@@ -337,8 +577,9 @@ function applyFixtureColor(f, targetThreeColor, lightnessBoost = 0) {
 }
 
 function fixtureColorToCss(f) {
+  const prof = getFixtureProfile(f);
   if (f.type === "beam") {
-    if (state.profiles.beam.useColorWheel) return resolveBeamWheelSlot(f.col).css;
+    if (prof && prof.useColorWheel) return resolveBeamWheelSlot(f.col, prof).css;
     const v = clamp(f.col || 0, 0, 255);
     if (v <= 7) return "#ffffff";
     if (v <= 15) return "#ffe3a8";
@@ -376,8 +617,11 @@ function computePhysicalDmxPanTilt(f, panLogical, tiltLogical) {
 function makeDefaultFixture(i, overrides = {}) {
   const type = overrides.type && TYPE_META[overrides.type] ? overrides.type : "beam";
   const wheelDefaults = [0, 35, 55, 75];
+  const profId = overrides.profileId || defaultProfileIdForType(type);
+  const isStrobe = type === "strobe";
   const base = {
     type,
+    profileId: profId,
     x: clamp(-3 + (i % 4) * 2, -12, 12),
     y: 5.3,
     z: clamp(-3.2 + Math.floor(i / 4) * 2.2, -10, 10),
@@ -395,13 +639,14 @@ function makeDefaultFixture(i, overrides = {}) {
     pan: 127.5,
     tilt: 108,
     col: wheelDefaults[i % 4],
-    r: 255,
-    g: 255,
-    b: 255,
+    r: isStrobe ? 0 : 255,
+    g: isStrobe ? 0 : 255,
+    b: isStrobe ? 0 : 255,
     w: type === "par" ? 180 : 0,
     strobe: 0,
     prism: 0,
     prot: 0,
+    prism2: 0,
     fx: 0,
     zoom: 0,
     gobo: 0,
@@ -409,6 +654,9 @@ function makeDefaultFixture(i, overrides = {}) {
     ptSpeed: 0,
     reset: 0,
     lamp: 0,
+    ringDim: 0,
+    ringCol: 0,
+    ringFx: 0,
     macro: 0,
     speed: 0,
     aux1: 0
@@ -422,13 +670,14 @@ function makeFixtureState(f) {
     pan: f.pan,
     tilt: f.tilt,
     col: f.col,
-    r: f.r ?? 255,
-    g: f.g ?? 255,
-    b: f.b ?? 255,
+    r: f.r ?? (f.type === "strobe" ? 0 : 255),
+    g: f.g ?? (f.type === "strobe" ? 0 : 255),
+    b: f.b ?? (f.type === "strobe" ? 0 : 255),
     w: f.w ?? 0,
     strobe: f.strobe || 0,
     prism: f.prism || 0,
     prot: f.prot || 0,
+    prism2: f.prism2 || 0,
     fx: f.fx || 0,
     zoom: f.zoom ?? 0,
     gobo: f.gobo || 0,
@@ -436,6 +685,9 @@ function makeFixtureState(f) {
     ptSpeed: f.ptSpeed || 0,
     reset: f.reset || 0,
     lamp: f.lamp || 0,
+    ringDim: f.ringDim || 0,
+    ringCol: f.ringCol || 0,
+    ringFx: f.ringFx || 0,
     macro: f.macro || 0,
     speed: f.speed || 0,
     aux1: f.aux1 || 0
@@ -471,12 +723,19 @@ function makeDefaultPalettes() {
   };
 }
 
+const _initProfBank = makeDefaultProfileBank();
 let state = {
   stage: { width: 10, depth: 8, trussH: 5.5, showHuman: true },
   fx: [0, 1, 2, 3].map((i) => makeDefaultFixture(i)),
   cues: [],
-  profiles: makeDefaultProfiles(),
+  profileBank: _initProfBank,
+  profiles: {
+    beam: _initProfBank.find((p) => p.id === "builtin_redsun_271"),
+    par: _initProfBank.find((p) => p.id === "builtin_par_rgbw8"),
+    strobe: _initProfBank.find((p) => p.id === "builtin_strobe_8ch")
+  },
   customPresets: [],
+  customGroups: [],
   patterns: [],
   pp: { type: "ballyhoo", size: 42, period: 4, beats: 4, spread: 25, rev: false, mirror: true },
   chase: makeDefaultChase(),
@@ -525,6 +784,7 @@ let masterDim = 100;
 let aimMode = false;
 let activeTab = "live";
 let activeProfTab = "beam";
+let activeProfEditId = "builtin_redsun_271";
 let patTargets = null;
 let chaseRunning = false;
 let liveLocked = false;
@@ -538,6 +798,9 @@ let fxFrozenAtSec = 0;
 let testRaw = {
   active: false,
   targetMode: "0", // fixture index string or "all_beam" / "all_par" / "all_strobe"
+  scanFootprint: 0, // 0 = ikut profil lampu target, atau 8/12/16/20/24/32 untuk scan manual
+  mappedOffs: {},   // { [chNum]: "dim"|"pan"|... } Live Profile Mapper
+  mappedSampleSig: "",
   values: new Array(32).fill(0)
 };
 
@@ -746,7 +1009,7 @@ function snapAll(includeFx = false, sampleSec = activeNowSec, overrideBeamTarget
             s.r = ch.rgbw[0];
             s.g = ch.rgbw[1];
             s.b = ch.rgbw[2];
-            s.w = f.type === "par" ? ch.rgbw[3] : 0;
+            s.w = (f.type === "par" || f.type === "strobe") ? ch.rgbw[3] : 0;
           }
         }
       }
@@ -763,6 +1026,8 @@ function captureUndoSnapshot() {
     stage: state.stage,
     fx: state.fx,
     cues: state.cues,
+    profileBank: state.profileBank,
+    customGroups: state.customGroups,
     cueBanks: state.cueBanks,
     activeCueBankId: state.activeCueBankId,
     customPages: state.customPages,
@@ -795,6 +1060,7 @@ function restoreUndoSnapshot(jsonStr) {
 
   stopPlayback(false);
   Object.assign(state, data);
+  ensureProfileBankIntegrity();
   if (patTargets) {
     patTargets = patTargets.filter((i) => state.fx[i] && state.fx[i].type === "beam");
     if (!patTargets.length) patTargets = null;
@@ -860,6 +1126,7 @@ function sanitizeFixture(raw, i, maxCh, stage) {
 
   return {
     type,
+    profileId: (typeof f.profileId === "string" && f.profileId.trim()) ? f.profileId.trim().slice(0, 60) : defaultProfileIdForType(type),
     x: safeNum(f.x, -halfW, halfW, clamp(def.x, -halfW, halfW)),
     y: safeNum(f.y, 0.2, maxH, Math.min(stage.trussH - 0.15, def.y)),
     z: safeNum(f.z, -halfD, halfD, clamp(def.z, -halfD, halfD)),
@@ -884,6 +1151,7 @@ function sanitizeFixture(raw, i, maxCh, stage) {
     strobe: safeNum(f.strobe, 0, 255, 0),
     prism: safeNum(f.prism, 0, 255, 0),
     prot: safeNum(f.prot, 0, 255, 0),
+    prism2: safeNum(f.prism2, 0, 255, 0),
     fx: safeNum(f.fx, 0, 255, 0),
     zoom: safeNum(f.zoom, 0, 255, 0),
     gobo: safeNum(f.gobo, 0, 255, 0),
@@ -891,6 +1159,9 @@ function sanitizeFixture(raw, i, maxCh, stage) {
     ptSpeed: safeNum(f.ptSpeed, 0, 255, 0),
     reset: safeNum(f.reset, 0, 255, 0),
     lamp: safeNum(f.lamp, 0, 255, 0),
+    ringDim: safeNum(f.ringDim, 0, 255, 0),
+    ringCol: safeNum(f.ringCol, 0, 255, 0),
+    ringFx: safeNum(f.ringFx, 0, 255, 0),
     macro: safeNum(f.macro, 0, 255, 0),
     speed: safeNum(f.speed, 0, 255, 0),
     aux1: safeNum(f.aux1, 0, 255, 0)
@@ -976,7 +1247,53 @@ function sanitizeProjectData(d) {
   };
 
   const fx = d.fx.slice(0, MAX_FIXTURES).map((f, i) => sanitizeFixture(f, i, maxCh, stage));
-  const profiles = sanitizeProfiles(d.profiles, d.offs);
+  const legacyProfiles = sanitizeProfiles(d.profiles, d.offs);
+  let profileBank = [];
+  if (Array.isArray(d.profileBank) && d.profileBank.length) {
+    const seenIds = new Set();
+    d.profileBank.slice(0, 60).forEach((p) => {
+      if (!p || typeof p !== "object" || !TYPE_META[p.type]) return;
+      const cp = cloneProfileObj(p);
+      if (!seenIds.has(cp.id)) { seenIds.add(cp.id); profileBank.push(cp); }
+    });
+    // Pastikan semua preset bawaan baru (misal Lunar 260 V2) ikut tersedia jika belum ada
+    BUILTIN_PRESETS.forEach((bp) => {
+      if (!seenIds.has(bp.id)) { seenIds.add(bp.id); profileBank.push(cloneProfileObj(bp)); }
+    });
+  } else {
+    // Auto-migrasi aman dari proyek v1–v6.7.1 ke Per-Fixture Profile Bank
+    profileBank = makeDefaultProfileBank();
+    const applyLegacy = (id, leg) => {
+      const idx = profileBank.findIndex((p) => p.id === id);
+      if (idx >= 0 && leg) {
+        profileBank[idx] = cloneProfileObj(Object.assign({}, profileBank[idx], leg, { id, name: leg.presetName || profileBank[idx].name, builtin: true }));
+      }
+    };
+    applyLegacy("builtin_redsun_271", legacyProfiles.beam);
+    applyLegacy("builtin_par_rgbw8", legacyProfiles.par);
+    applyLegacy("builtin_strobe_8ch", legacyProfiles.strobe);
+    if (Array.isArray(d.customPresets)) {
+      d.customPresets.slice(0, 40).forEach((cp) => {
+        if (cp && typeof cp === "object" && TYPE_META[cp.type] && cp.offs) {
+          if (!profileBank.some((x) => x.id === cp.id)) {
+            profileBank.push(cloneProfileObj(Object.assign({}, cp, { builtin: false })));
+          }
+        }
+      });
+    }
+  }
+  fx.forEach((f) => {
+    const valid = profileBank.some((p) => p.id === f.profileId && p.type === f.type);
+    if (!valid) {
+      const fb = profileBank.find((p) => p.id === defaultProfileIdForType(f.type)) || profileBank.find((p) => p.type === f.type);
+      f.profileId = fb ? fb.id : defaultProfileIdForType(f.type);
+    }
+  });
+  const profiles = {
+    beam: profileBank.find((p) => p.id === ((fx.find((x) => x.type === "beam") || {}).profileId)) || profileBank.find((p) => p.type === "beam"),
+    par: profileBank.find((p) => p.id === ((fx.find((x) => x.type === "par") || {}).profileId)) || profileBank.find((p) => p.type === "par"),
+    strobe: profileBank.find((p) => p.id === ((fx.find((x) => x.type === "strobe") || {}).profileId)) || profileBank.find((p) => p.type === "strobe")
+  };
 
   const cues = (Array.isArray(d.cues) ? d.cues : []).slice(0, 120).map((q, j) => {
     const qObj = (q && typeof q === "object") ? q : {};
@@ -1001,6 +1318,7 @@ function sanitizeProjectData(d) {
         strobe: safeNum(s.strobe, 0, 255, 0),
         prism: safeNum(s.prism, 0, 255, 0),
         prot: safeNum(s.prot, 0, 255, 0),
+        prism2: safeNum(s.prism2, 0, 255, 0),
         fx: safeNum(s.fx, 0, 255, 0),
         zoom: safeNum(s.zoom, 0, 255, m.zoom),
         gobo: safeNum(s.gobo, 0, 255, m.gobo ?? 0),
@@ -1008,6 +1326,9 @@ function sanitizeProjectData(d) {
         ptSpeed: safeNum(s.ptSpeed, 0, 255, 0),
         reset: 0,
         lamp: 0,
+        ringDim: safeNum(s.ringDim, 0, 255, 0),
+        ringCol: safeNum(s.ringCol, 0, 255, 0),
+        ringFx: safeNum(s.ringFx, 0, 255, 0),
         macro: safeNum(s.macro, 0, 255, 0),
         speed: safeNum(s.speed, 0, 255, 0),
         aux1: safeNum(s.aux1, 0, 255, 0)
@@ -1049,7 +1370,7 @@ function sanitizeProjectData(d) {
   const rawCh = (d.chase && typeof d.chase === "object") ? d.chase : {};
   const defCh = makeDefaultChase();
   const chase = {
-    target: ["beam", "all", "both", "par", "strobe"].includes(rawCh.target) ? rawCh.target : defCh.target,
+    target: (["beam", "all", "both", "par", "strobe"].includes(rawCh.target) || (typeof rawCh.target === "string" && rawCh.target.startsWith("grp:"))) ? rawCh.target : defCh.target,
     dimMode: ["none", "chase_lr", "chase_rl", "wings_in", "wings_out", "odd_even", "sparkle"].includes(rawCh.dimMode) ? rawCh.dimMode : defCh.dimMode,
     colMode: ["none", "swap2", "rainbow"].includes(rawCh.colMode) ? rawCh.colMode : defCh.colMode,
     colA: (typeof rawCh.colA === "string" && /^#[0-9a-fA-F]{6}$/.test(rawCh.colA)) ? rawCh.colA : defCh.colA,
@@ -1104,6 +1425,7 @@ function sanitizeProjectData(d) {
       strobe: safeNum(s.strobe, 0, 255, 0),
       prism: safeNum(s.prism, 0, 255, 0),
       prot: safeNum(s.prot, 0, 255, 0),
+      prism2: safeNum(s.prism2, 0, 255, 0),
       fx: safeNum(s.fx, 0, 255, 0),
       zoom: safeNum(s.zoom, 0, 255, m.zoom),
       gobo: safeNum(s.gobo, 0, 255, m.gobo ?? 0),
@@ -1111,6 +1433,9 @@ function sanitizeProjectData(d) {
       ptSpeed: safeNum(s.ptSpeed, 0, 255, 0),
       reset: 0,
       lamp: 0,
+      ringDim: safeNum(s.ringDim, 0, 255, 0),
+      ringCol: safeNum(s.ringCol, 0, 255, 0),
+      ringFx: safeNum(s.ringFx, 0, 255, 0),
       macro: safeNum(s.macro, 0, 255, 0),
       speed: safeNum(s.speed, 0, 255, 0),
       aux1: safeNum(s.aux1, 0, 255, 0)
@@ -1270,6 +1595,15 @@ function sanitizeProjectData(d) {
     failsafeTimeoutSec: safeNum(rawAn.failsafeTimeoutSec, 0.5, 60, 2.5)
   };
 
+  const customGroups = (Array.isArray(d.customGroups) ? d.customGroups : []).slice(0, 24)
+    .filter((g) => g && typeof g === "object" && typeof g.name === "string" && Array.isArray(g.indices))
+    .map((g, gIdx) => ({
+      id: (typeof g.id === "string" && g.id.trim()) ? g.id.trim().slice(0, 36) : ("grp_" + (gIdx + 1)),
+      name: g.name.trim().slice(0, 24) || ("Grup " + (gIdx + 1)),
+      indices: Array.from(new Set(g.indices.map((n) => Math.round(Number(n))).filter((n) => Number.isInteger(n) && n >= 0 && n < fx.length)))
+    }))
+    .filter((g) => g.indices.length > 0);
+
   return {
     stage,
     fx,
@@ -1278,9 +1612,11 @@ function sanitizeProjectData(d) {
     activeCueBankId,
     customPages,
     activeCustomPageId,
+    customGroups,
     micConfig,
     aiDirector,
     aiGen,
+    profileBank,
     profiles,
     customPresets,
     patterns,
@@ -1318,7 +1654,7 @@ function persist(immediate = false) {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         app: "previs3d",
         brand: "Zaskia3D by Ipnu",
-        v: 6,
+        v: 7,
         ...state
       }));
     } catch (err) {}

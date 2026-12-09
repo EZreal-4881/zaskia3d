@@ -308,11 +308,16 @@ function tickPlayback(nowMs) {
       out.tilt  = a.tilt + (b.tilt - a.tilt) * ptEase;
       out.zoom  = a.zoom + ((b.zoom ?? a.zoom) - a.zoom) * ease;
       out.focus = (a.focus ?? 128) + ((b.focus ?? 128) - (a.focus ?? 128)) * ease;
-      out.gobo  = snapped ? (b.gobo ?? 0) : (a.gobo ?? 0);
-      out.prism = snapped ? (b.prism ?? 0) : (a.prism ?? 0);
-      out.prot  = snapped ? (b.prot ?? 0) : (a.prot ?? 0);
-      out.fx    = snapped ? (b.fx ?? 0) : (a.fx ?? 0);
-      if (state.profiles.beam.useColorWheel || a.col <= 15 || b.col <= 15) {
+      out.gobo    = snapped ? (b.gobo ?? 0) : (a.gobo ?? 0);
+      out.prism   = snapped ? (b.prism ?? 0) : (a.prism ?? 0);
+      out.prot    = snapped ? (b.prot ?? 0) : (a.prot ?? 0);
+      out.prism2  = snapped ? (b.prism2 ?? 0) : (a.prism2 ?? 0);
+      out.fx      = snapped ? (b.fx ?? 0) : (a.fx ?? 0);
+      out.ringDim = (a.ringDim ?? 0) + ((b.ringDim ?? 0) - (a.ringDim ?? 0)) * ease;
+      out.ringCol = snapped ? (b.ringCol ?? 0) : (a.ringCol ?? 0);
+      out.ringFx  = snapped ? (b.ringFx ?? 0) : (a.ringFx ?? 0);
+      const profF = getFixtureProfile(f);
+      if ((profF && profF.useColorWheel) || a.col <= 15 || b.col <= 15) {
         out.col = snapped ? b.col : a.col;
       } else {
         out.col = (a.col + (((b.col - a.col + 384) % 256) - 128) * ease + 256) % 256;

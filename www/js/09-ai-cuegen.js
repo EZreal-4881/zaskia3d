@@ -25,8 +25,10 @@ function buildStepStatesFromAiSpec(spec) {
 
   const pos = String(spec.pos || "fan").toLowerCase();
   const dimVal = clamp(Math.round(spec.dim ?? 235), 0, 255);
-  const colA = findCol(spec.colorA || "putih", 0);
-  const colB = findCol(spec.colorB || spec.colorA || "putih", colA);
+  const colNameA = spec.colorA || "putih";
+  const colNameB = spec.colorB || spec.colorA || "putih";
+  const colA = findCol(colNameA, 0);
+  const colB = findCol(colNameB, colA);
   const split = String(spec.split || "inout").toLowerCase();
   const goboVal = clamp(Math.round(spec.gobo ?? 0), 0, 255);
   const prismVal = clamp(Math.round(spec.prism ?? 0), 0, 255);
@@ -54,7 +56,7 @@ function buildStepStatesFromAiSpec(spec) {
       if (split === "inout") useA = (r === 0 || r === n - 1);
       else if (split === "lr") useA = (r < n / 2);
       else if (split === "oddeven") useA = (r % 2 === 0);
-      f.col = useA ? colA : colB;
+      f.col = mapColorNameToFixtureDmx(useA ? colNameA : colNameB, getFixtureProfile(origF), useA ? colA : colB);
       f.dim = dimVal;
       f.gobo = goboVal;
       f.prism = prismVal;

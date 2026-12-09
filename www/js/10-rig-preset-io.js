@@ -7,7 +7,41 @@
    9. PRESET LIBRARY & OFFLINE PARSER (.R20 AVOLITES / .QXF QLC+ / .JSON OFL)
    ============================================================================ */
 function getAllPresets() {
-  return [...BUILTIN_PRESETS, ...(state.customPresets || [])];
+  ensureProfileBankIntegrity();
+  return state.profileBank;
+}
+
+function addProfileToBank(rawProf) {
+  ensureProfileBankIntegrity();
+  const cp = cloneProfileObj(Object.assign({}, rawProf, { builtin: false }));
+  if (!cp.id || state.profileBank.some((p) => p.id === cp.id)) {
+    cp.id = "prof_" + cp.type + "_" + Date.now() + "_" + Math.floor(Math.random() * 999);
+  }
+  state.profileBank.push(cp);
+  ensureProfileBankIntegrity();
+  return cp;
+}
+
+function duplicateProfileById(id) {
+  if (guardLiveLocked("Duplikat Profil")) return null;
+  const src = getProfileById(id, activeProfTab);
+  if (!src) return null;
+  const nm = prompt("Nama Profil Duplikat Baru:", (src.name || "Profil") + " (Copy)");
+  if (!nm || !nm.trim()) return null;
+  const copy = addProfileToBank(Object.assign({}, JSON.parse(JSON.stringify(src)), {
+    id: "prof_" + src.type + "_" + Date.now(),
+    name: nm.trim().slice(0, 44),
+    presetName: nm.trim().slice(0, 44),
+    builtin: false
+  }));
+  activeProfTab = copy.type;
+  activeProfEditId = copy.id;
+  renderPresetLibraryUI();
+  renderProfileEditor();
+  syncFadersAndRig();
+  persist(true);
+  showToast(`Profil "${copy.name}" berhasil diduplikat!`, "ok");
+  return copy;
 }
 
 function guessChannelKey(rawName) {
@@ -18,6 +52,10 @@ function guessChannelKey(rawName) {
   if (/\bpan\b|x-axis/.test(s)) return "pan";
   if (/\btilt\b|y-axis/.test(s)) return "tilt";
   if (/p\/?t.*speed|pt\s*speed|motor.*speed|vector/.test(s)) return "ptSpeed";
+  if (/ring.*(dim|inten|bright)/.test(s)) return "ringDim";
+  if (/ring.*(fx|effect|macro|prog|chase)/.test(s)) return "ringFx";
+  if (/ring|halo|led\s*ring/.test(s)) return "ringCol";
+  if (/prism.*2|2nd\s*prism|honeycomb/.test(s)) return "prism2";
   if (/colou?r|wheel/.test(s)) return "col";
   if (/shutter|strobe|shut/.test(s)) return "strobe";
   if (/dimmer|inten|master/.test(s)) return "dim";
@@ -39,7 +77,7 @@ function guessChannelKey(rawName) {
 }
 
 function buildPresetFromChannelList(name, chNames) {
-  const offsBeam = { col: 0, strobe: 0, dim: 0, gobo: 0, prism: 0, prot: 0, fx: 0, zoom: 0, focus: 0, pan: 0, panFine: 0, tilt: 0, tiltFine: 0, ptSpeed: 0, reset: 0, lamp: 0 };
+  const offsBeam = { col: 0, strobe: 0, dim: 0, gobo: 0, prism: 0, prot: 0, prism2: 0, fx: 0, zoom: 0, focus: 0, pan: 0, panFine: 0, tilt: 0, tiltFine: 0, ptSpeed: 0, reset: 0, lamp: 0, ringDim: 0, ringCol: 0, ringFx: 0 };
   const offsPar  = { dim: 0, r: 0, g: 0, b: 0, w: 0, strobe: 0, macro: 0, speed: 0 };
   const offsStr  = { dim: 0, strobe: 0, r: 0, g: 0, b: 0, w: 0, macro: 0, speed: 0, aux1: 0 };
 
@@ -185,31 +223,80 @@ function renderPresetLibraryUI() {
   updateHeaderMeta();
 }
 
-function applyPresetById(id) {
-  if (guardLiveLocked("Terapkan Preset")) return;
-  const preset = getAllPresets().find((p) => p.id === id);
-  if (!preset) return;
-  const t = preset.type;
-  const prof = state.profiles[t];
-  prof.presetName = preset.name;
-  prof.footprint = preset.footprint;
-  if (t === "beam" && preset.useColorWheel !== undefined) prof.useColorWheel = !!preset.useColorWheel;
-  if (preset.shutter) prof.shutter = sanitizeShutter(preset.shutter, prof.shutter);
-  Object.keys(prof.offs).forEach((k) => {
-    prof.offs[k] = Number(preset.offs[k] || 0);
+function autoConvertFixtureCuesAndPalettes(fxIdx, oldProf, newProf) {
+  if (!oldProf || !newProf || oldProf.id === newProf.id) return 0;
+  if (oldProf.type !== "beam" || newProf.type !== "beam") return 0;
+  let count = 0;
+  const convState = (st) => {
+    if (!st) return;
+    const mapped = mapColorDmxBetweenProfiles(st.col, oldProf, newProf);
+    if (mapped !== st.col) { st.col = mapped; count++; }
+  };
+  (state.cueBanks || []).forEach((bk) => {
+    (bk.buttons || []).forEach((btn) => {
+      (btn.steps || []).forEach((step) => {
+        if (Array.isArray(step.state) && step.state[fxIdx]) convState(step.state[fxIdx]);
+      });
+    });
   });
-  if (t === "beam" && Array.isArray(preset.wheel) && preset.wheel.length >= 2) {
-    prof.wheel = preset.wheel.map((s) => Object.assign({}, s, { rgb: s.rgb.slice() }));
+  (state.cues || []).forEach((q) => {
+    if (Array.isArray(q.state) && q.state[fxIdx]) convState(q.state[fxIdx]);
+  });
+  if (state.palettes && Array.isArray(state.palettes.col)) {
+    state.palettes.col.forEach((pal) => {
+      if (Array.isArray(pal.perFx) && pal.perFx[fxIdx]) {
+        const mapped = mapColorDmxBetweenProfiles(pal.perFx[fxIdx].col, oldProf, newProf);
+        if (mapped !== pal.perFx[fxIdx].col) { pal.perFx[fxIdx].col = mapped; count++; }
+      }
+    });
   }
-  activeProfTab = t;
+  if (state.fx[fxIdx]) {
+    state.fx[fxIdx].col = mapColorDmxBetweenProfiles(state.fx[fxIdx].col, oldProf, newProf);
+  }
+  return count;
+}
+
+function assignProfileToSelectedFixtures(profileId, autoConvert = true) {
+  if (guardLiveLocked("Ganti Profil Lampu")) return;
+  const newProf = getProfileById(profileId);
+  if (!newProf) return;
+  pushUndo();
+  let applied = 0, converted = 0;
+  sel.forEach((idx) => {
+    const f = state.fx[idx];
+    if (!f) return;
+    const oldProf = getFixtureProfile(f);
+    if (f.type !== newProf.type) {
+      f.type = newProf.type;
+      applyLocateToFixture(f);
+    }
+    f.profileId = newProf.id;
+    if (newProf.defaultAngle) f.beamAngle = newProf.defaultAngle;
+    if (autoConvert && oldProf && oldProf.type === "beam" && newProf.type === "beam") {
+      converted += autoConvertFixtureCuesAndPalettes(idx, oldProf, newProf);
+    }
+    applied++;
+  });
+  ensureProfileBankIntegrity();
+  activeProfTab = newProf.type;
+  activeProfEditId = newProf.id;
   renderedFaderMode = "";
+  rebuild3D();
   renderColorSwatches();
+  renderPresetLibraryUI();
   renderProfileEditor();
+  syncSelectionUI();
   syncFadersAndRig();
   renderTestRawUI();
   renderDMX(true);
+  sendFailsafeConfigToEsp32();
   persist(true);
-  showToast(`Preset "${preset.name}" diterapkan ke profil ${TYPE_META[t].label}!`, "ok");
+  const convTxt = converted > 0 ? ` · ${converted} warna Cue/Palette otomatis dikonversi` : "";
+  showToast(`Profil "${newProf.name}" diterapkan ke ${applied} lampu terpilih${convTxt}!`, "ok");
+}
+
+function applyPresetById(id) {
+  assignProfileToSelectedFixtures(id, true);
 }
 
 /* ============================================================================
@@ -290,8 +377,7 @@ async function refreshZaskiaFolderList(subfolder, containerSel) {
             $("#expStatus").textContent = imp.msg;
             showToast(imp.msg, imp.ok ? "ok" : "bad");
           } else if (subfolder === "Preset") {
-            const p = parseImportedPresetFile(item.name, rf.content || "");
-            state.customPresets.push(p);
+            const p = addProfileToBank(parseImportedPresetFile(item.name, rf.content || ""));
             renderPresetLibraryUI();
             $("#presetSelect").value = p.id;
             applyPresetById(p.id);
@@ -368,13 +454,87 @@ function getTestTargetIndices() {
   return [idx];
 }
 
+function getTestScanFootprint(sampleFx) {
+  if (testRaw.scanFootprint && testRaw.scanFootprint > 0) return clamp(testRaw.scanFootprint, 1, 32);
+  return getFixtureFootprint(sampleFx);
+}
+
+function syncTestMapperFromSample(sampleFx, force = false) {
+  if (!sampleFx) return;
+  const prof = getFixtureProfile(sampleFx);
+  const sig = `${sampleFx.type}:${prof.id}`;
+  if (!force && testRaw.mappedSampleSig === sig) return;
+  testRaw.mappedSampleSig = sig;
+  testRaw.mappedOffs = {};
+  Object.keys(prof.offs || {}).forEach((k) => {
+    const ch = Number(prof.offs[k] || 0);
+    if (ch > 0 && ch <= 32) testRaw.mappedOffs[ch] = k;
+  });
+}
+
+function saveLiveMappedProfileFromTest() {
+  if (guardLiveLocked("Simpan Profil Test")) return;
+  const sample = getTestTargetFixtureSample();
+  if (!sample) return;
+  const profBase = getFixtureProfile(sample);
+  const fp = getTestScanFootprint(sample);
+  const defName = `${TYPE_META[sample.type].label} Scan ${fp}CH`;
+  const name = prompt("Nama Profil Baru hasil Scan Tab Test:", defName);
+  if (!name || !name.trim()) return;
+
+  const newOffs = {};
+  Object.keys(makeDefaultOffsForType(sample.type)).forEach((k) => { newOffs[k] = 0; });
+  for (let ch = 1; ch <= fp; ch++) {
+    const key = testRaw.mappedOffs[ch];
+    if (key && key !== "none") newOffs[key] = ch;
+  }
+
+  const created = addProfileToBank({
+    id: "prof_" + sample.type + "_" + Date.now(),
+    name: name.trim().slice(0, 44),
+    type: sample.type,
+    builtin: false,
+    footprint: fp,
+    defaultAngle: profBase.defaultAngle || TYPE_META[sample.type].defaultAngle,
+    useColorWheel: sample.type === "beam" ? true : false,
+    lockDim255: false,
+    antiResetNudge: false,
+    followLookAi: true,
+    shutter: Object.assign({}, profBase.shutter),
+    offs: newOffs,
+    locate: makeDefaultLocateForType(sample.type),
+    wheel: sample.type === "beam" && profBase.wheel ? profBase.wheel.map((s) => Object.assign({}, s, { rgb: s.rgb.slice() })) : undefined
+  });
+
+  // Terapkan langsung ke lampu target di Tab Test
+  const targets = getTestTargetIndices();
+  targets.forEach((idx) => {
+    if (state.fx[idx] && state.fx[idx].type === created.type) {
+      state.fx[idx].profileId = created.id;
+    }
+  });
+  ensureProfileBankIntegrity();
+  activeProfTab = created.type;
+  activeProfEditId = created.id;
+  renderedFaderMode = "";
+  renderPresetLibraryUI();
+  renderProfileEditor();
+  syncSelectionUI();
+  syncFadersAndRig();
+  renderTestRawUI();
+  renderDMX(true);
+  persist(true);
+  showToast(`✓ Profil "${created.name}" (${fp}CH) tersimpan & diterapkan ke target tes!`, "ok");
+}
+
 function renderTestRawUI() {
   const selEl = $("#testTargetFx");
   if (selEl) {
     const prev = testRaw.targetMode;
     selEl.innerHTML = "";
     state.fx.forEach((f, i) => {
-      selEl.add(new Option(`L${i + 1} · ${TYPE_META[f.type].label} (Ch ${f.addr})`, String(i)));
+      const pName = getProfileShortName(getFixtureProfile(f));
+      selEl.add(new Option(`L${i + 1} · ${pName} (Ch ${f.addr})`, String(i)));
     });
     selEl.add(new Option("Semua Beam", "all_beam"));
     selEl.add(new Option("Semua Par LED", "all_par"));
@@ -383,6 +543,9 @@ function renderTestRawUI() {
     testRaw.targetMode = exists ? prev : "0";
     selEl.value = testRaw.targetMode;
   }
+
+  const fpSel = $("#testScanFootprint");
+  if (fpSel) fpSel.value = String(testRaw.scanFootprint || 0);
 
   const btn = $("#btnTestRawToggle");
   if (btn) {
@@ -394,34 +557,29 @@ function renderTestRawUI() {
 
   const sample = getTestTargetFixtureSample();
   if (!sample) return;
-  const prof = state.profiles[sample.type] || state.profiles.beam;
-  const fp = getFixtureFootprint(sample.type);
+  const prof = getFixtureProfile(sample);
+  const fp = getTestScanFootprint(sample);
+  syncTestMapperFromSample(sample, false);
 
-  // Cari label fungsi dari offset profil untuk setiap channel 1..fp
-  const offToLabel = {};
-  Object.keys(prof.offs).forEach((k) => {
-    const o = prof.offs[k];
-    if (o > 0) offToLabel[o] = CHANNEL_LABELS[k] || k;
-  });
-
-  const shCh = prof.offs.strobe || 2;
+  const shCh = Object.entries(testRaw.mappedOffs).find(([, k]) => k === "strobe")?.[0] || prof.offs.strobe || 2;
   const ro = $("#testShutterReadout");
-  if (ro) ro.textContent = `Ch ${shCh} (Shutter) = ${testRaw.values[shCh - 1] || 0}`;
+  if (ro) ro.textContent = `Ch ${shCh} (Shutter) = ${testRaw.values[Number(shCh) - 1] || 0}`;
 
+  const mapperKeys = Object.keys(makeDefaultOffsForType(sample.type));
   const host = $("#testRawFaders");
   if (!host) return;
   host.innerHTML = "";
 
   for (let ch = 1; ch <= fp; ch++) {
     const row = document.createElement("div");
-    row.className = "grid grid-cols-[125px_1fr_42px] items-center gap-2 px-2 py-1 rounded-lg t-panel-2 border t-line";
+    row.className = "grid grid-cols-[108px_1fr_34px_92px] items-center gap-1.5 px-2 py-1 rounded-lg t-panel-2 border t-line";
 
-    const lbl = document.createElement("label");
-    lbl.className = "text-[11px] font-medium truncate";
     const dmxNum = sample.addr + ch - 1;
-    const fnName = offToLabel[ch] || "Kanal Bebas";
-    lbl.textContent = `Ch ${ch} (DMX ${dmxNum}) · ${fnName}`;
-    lbl.title = lbl.textContent;
+    const mappedKey = testRaw.mappedOffs[ch] || "";
+    const lbl = document.createElement("label");
+    lbl.className = "text-[10.5px] font-medium truncate";
+    lbl.textContent = `Ch${ch} (D${dmxNum})`;
+    lbl.title = `Channel ${ch} · DMX ${dmxNum}`;
 
     const inp = document.createElement("input");
     inp.type = "range";
@@ -429,20 +587,41 @@ function renderTestRawUI() {
     inp.max = "255";
     inp.step = "1";
     inp.value = String(testRaw.values[ch - 1] || 0);
-    inp.className = "fader" + (ch === shCh ? " fader-cyan" : "");
+    inp.className = "fader" + (ch === Number(shCh) ? " fader-cyan" : "");
 
     const out = document.createElement("output");
-    out.className = "text-xs font-mono text-right font-semibold";
+    out.className = "text-[11px] font-mono text-right font-semibold";
     out.textContent = inp.value;
+
+    const mapSel = document.createElement("select");
+    mapSel.className = "inp inp-sm font-mono text-[10px]";
+    mapSel.style.cssText = "min-height:24px;padding:1px 3px";
+    mapSel.title = "Tandai fungsi channel ini untuk Live Profile Mapper";
+    mapSel.add(new Option("— Bebas", ""));
+    mapperKeys.forEach((k) => mapSel.add(new Option(CHANNEL_LABELS[k] || k, k)));
+    mapSel.value = mappedKey;
+    mapSel.onchange = (e) => {
+      const nextK = e.target.value;
+      // Pastikan 1 fungsi tidak dobel di 2 channel
+      if (nextK) {
+        Object.keys(testRaw.mappedOffs).forEach((cKey) => {
+          if (testRaw.mappedOffs[cKey] === nextK) delete testRaw.mappedOffs[cKey];
+        });
+        testRaw.mappedOffs[ch] = nextK;
+      } else {
+        delete testRaw.mappedOffs[ch];
+      }
+      renderTestRawUI();
+    };
 
     inp.oninput = (e) => {
       const v = clamp(Math.round(Number(e.target.value)), 0, 255);
       testRaw.values[ch - 1] = v;
       out.textContent = String(v);
-      if (ch === shCh && ro) ro.textContent = `Ch ${shCh} (Shutter) = ${v}`;
+      if (ch === Number(shCh) && ro) ro.textContent = `Ch ${shCh} (Shutter) = ${v}`;
     };
 
-    row.append(lbl, inp, out);
+    row.append(lbl, inp, out, mapSel);
     host.appendChild(row);
   }
 }
@@ -451,16 +630,19 @@ function renderTestRawUI() {
 /* ============================================================================
    14. RIG OPERATIONS, PALETTES, CHASE, AUDIO, 2D PLOT & EXPORT/IMPORT
    ============================================================================ */
-function addFixture(cloneFromActive = false) {
+function addFixture(cloneFromActive = false, cloneCueFromIdx = -1) {
   if (guardLiveLocked("Tambah Lampu")) return;
   if (state.fx.length >= MAX_FIXTURES) { showToast(`Maksimal ${MAX_FIXTURES} lampu tercapai.`, "warn"); return; }
+  pushUndo();
   stopPlayback(false);
-  const nextAddr = clamp(1 + state.fx.length * 16, 1, state.maxCh);
+  const maxEnd = state.fx.reduce((m, fx) => Math.max(m, (fx.addr || 1) + getFixtureFootprint(fx) - 1), 0);
+  const nextAddr = clamp(maxEnd + 1, 1, state.maxCh);
+  const refIdx = cloneCueFromIdx >= 0 && state.fx[cloneCueFromIdx] ? cloneCueFromIdx : getActiveIdx();
+  const useClone = cloneFromActive || cloneCueFromIdx >= 0;
   let newFx;
-  const srcIdx = getActiveIdx();
-  if (cloneFromActive && state.fx[srcIdx]) {
-    newFx = Object.assign({}, state.fx[srcIdx], {
-      x: clamp(Number((state.fx[srcIdx].x + 0.8).toFixed(1)), -state.stage.width / 2, state.stage.width / 2),
+  if (useClone && state.fx[refIdx]) {
+    newFx = Object.assign({}, state.fx[refIdx], {
+      x: clamp(Number((state.fx[refIdx].x + 0.8).toFixed(1)), -state.stage.width / 2, state.stage.width / 2),
       addr: nextAddr
     });
   } else {
@@ -469,19 +651,26 @@ function addFixture(cloneFromActive = false) {
       z: Number((-(state.stage.depth / 2 - 0.5)).toFixed(1)),
       addr: nextAddr
     });
+    applyLocateToFixture(newFx);
   }
   state.fx.push(newFx);
   state.cues.forEach((q) => {
-    const inherited = (cloneFromActive && q.state[srcIdx]) ? Object.assign({}, q.state[srcIdx]) : makeFixtureState(newFx);
+    const inherited = (useClone && q.state[refIdx]) ? Object.assign({}, q.state[refIdx]) : makeFixtureState(newFx);
     q.state.push(inherited);
   });
   state.cueBanks.forEach((bk) => bk.buttons.forEach((btn) => btn.steps.forEach((st) => {
-    const inh = (cloneFromActive && st.state[srcIdx]) ? Object.assign({}, st.state[srcIdx]) : makeFixtureState(newFx);
+    const inh = (useClone && st.state[refIdx]) ? Object.assign({}, st.state[refIdx]) : makeFixtureState(newFx);
     st.state.push(inh);
   })));
   sel = new Set([state.fx.length - 1]);
-  rebuild3D(); syncSelectionUI(); syncFadersAndRig(); renderTestRawUI(); markDmxDirty(); persist();
-  showToast(cloneFromActive ? `Lampu ${state.fx.length} diduplikat.` : `Lampu ${state.fx.length} ditambahkan.`, "ok");
+  ensureProfileBankIntegrity();
+  rebuild3D(); syncSelectionUI(); syncFadersAndRig(); renderTestRawUI(); markDmxDirty(); sendFailsafeConfigToEsp32(); persist();
+  showToast(
+    cloneCueFromIdx >= 0
+      ? `Lampu ${state.fx.length} ditambahkan + Clone semua data Cue dari L${refIdx + 1}!`
+      : (cloneFromActive ? `Lampu ${state.fx.length} diduplikat (+ data Cue L${refIdx + 1}).` : `Lampu ${state.fx.length} ditambahkan.`),
+    "ok"
+  );
 }
 
 function deleteActiveFixture() {
@@ -490,6 +679,12 @@ function deleteActiveFixture() {
   stopPlayback(false); patTargets = null;
   const idx = getActiveIdx();
   state.fx.splice(idx, 1);
+  if (Array.isArray(state.customGroups)) {
+    state.customGroups.forEach((g) => {
+      g.indices = g.indices.filter((n) => n !== idx).map((n) => (n > idx ? n - 1 : n));
+    });
+    state.customGroups = state.customGroups.filter((g) => g.indices.length > 0);
+  }
   state.cues.forEach((q) => { if (Array.isArray(q.state)) q.state.splice(idx, 1); });
   state.cueBanks.forEach((bk) => bk.buttons.forEach((btn) => btn.steps.forEach((st) => { if (Array.isArray(st.state)) st.state.splice(idx, 1); })));
   sel = new Set([Math.min(idx, state.fx.length - 1)]);
@@ -528,6 +723,13 @@ function applyStagePreset(presetKey) {
     nextFx = [0, 1, 2, 3, 4, 5].map((i) => makeDefaultFixture(i, {
       type: "beam", x: Number(((-spanX / 2) + (i / 5) * spanX).toFixed(1)), y: yTruss, z: zBack, col: [15, 25, 45, 35, 75, 65][i]
     }));
+  } else if (presetKey === "mix_red_lun") {
+    nextFx = [
+      makeDefaultFixture(0, { type: "beam", profileId: "builtin_redsun_271",   x: Number((-spanX * 0.50).toFixed(1)), y: yTruss, z: zBack, col: 0  }),
+      makeDefaultFixture(1, { type: "beam", profileId: "builtin_lunar_260_v2", x: Number((-spanX * 0.17).toFixed(1)), y: yTruss, z: zBack, col: 35, beamAngle: 3.0 }),
+      makeDefaultFixture(2, { type: "beam", profileId: "builtin_lunar_260_v2", x: Number(( spanX * 0.17).toFixed(1)), y: yTruss, z: zBack, col: 35, beamAngle: 3.0 }),
+      makeDefaultFixture(3, { type: "beam", profileId: "builtin_redsun_271",   x: Number(( spanX * 0.50).toFixed(1)), y: yTruss, z: zBack, col: 0  })
+    ];
   } else if (presetKey === "sym8") {
     for (let i = 0; i < 4; i++) nextFx.push(makeDefaultFixture(i, { type: "beam", x: Number(((-spanX / 2) + (i / 3) * spanX).toFixed(1)), y: yTruss, z: zBack, col: [35, 95, 95, 35][i] }));
     for (let i = 0; i < 4; i++) nextFx.push(makeDefaultFixture(4 + i, { type: "beam", x: Number(((-spanX / 2) + (i / 3) * spanX).toFixed(1)), y: yTruss, z: zFront, col: [25, 85, 85, 25][i] }));
@@ -547,7 +749,7 @@ function applyStagePreset(presetKey) {
 
 function buildExportText(format) {
   if (format === "json") {
-    return JSON.stringify({ app: "previs3d", brand: "Zaskia3D by Ipnu", v: 6, ...state }, null, 2);
+    return JSON.stringify({ app: "previs3d", brand: "Zaskia3D by Ipnu", v: 7, ...state }, null, 2);
   }
   const bankSteps = [];
   state.cueBanks.forEach((bk) => bk.buttons.forEach((btn) => {
@@ -639,7 +841,11 @@ function applyColPalette(pal) {
     const f = state.fx[idx];
     if (!f) return;
     const perFx = Array.isArray(pal.perFx) ? pal.perFx[idx] : null;
-    if (f.type === "beam") f.col = safeNum(perFx ? perFx.col : pal.col, 0, 255, f.col);
+    if (f.type === "beam") {
+      if (perFx) f.col = safeNum(perFx.col, 0, 255, f.col);
+      else if (Array.isArray(pal.rgbw)) f.col = rgbToNearestBeamWheelDmx(pal.rgbw[0], pal.rgbw[1], pal.rgbw[2], getFixtureProfile(f));
+      else f.col = safeNum(pal.col, 0, 255, f.col);
+    }
     else {
       const rgbw = (perFx && perFx.rgbw) ? perFx.rgbw : (pal.rgbw || [255, 255, 255, 0]);
       f.r = safeNum(rgbw[0], 0, 255, 255); f.g = safeNum(rgbw[1], 0, 255, 255); f.b = safeNum(rgbw[2], 0, 255, 255);
@@ -769,10 +975,11 @@ function renderRigPlot2D() {
   let rowY = 140;
   const rowStep = state.fx.length > 12 ? 36 : 40;
   state.fx.forEach((f, i) => {
-    const fp = getFixtureFootprint(f.type);
+    const prof = getFixtureProfile(f);
+    const fp = getFixtureFootprint(f);
     const colHex = f.type === "beam" ? "#ffb347" : f.type === "par" ? "#38bdf8" : "#f472b6";
     ctx.fillStyle = colHex; ctx.font = "bold 12px JetBrains Mono, monospace";
-    ctx.fillText(`L${i + 1} ${TYPE_META[f.type].label}`, tabX + 14, rowY);
+    ctx.fillText(`L${i + 1} ${getProfileShortName(prof)}`, tabX + 14, rowY);
     ctx.fillStyle = "#f3effa"; ctx.textAlign = "right";
     ctx.fillText(`Ch ${f.addr}–${f.addr + fp - 1}`, tabX + tabW - 14, rowY);
     ctx.textAlign = "left"; ctx.fillStyle = "#9b92ad"; ctx.font = "10.5px JetBrains Mono, monospace";

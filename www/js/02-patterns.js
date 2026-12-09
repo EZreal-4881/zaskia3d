@@ -150,6 +150,14 @@ function evalBeamFxForFixture(fxIdx, rank, totalCount, tmSec) {
  */
 function getChaseTargetIndices() {
   const t = state.chase.target;
+  if (typeof t === "string" && t.startsWith("grp:")) {
+    const gid = t.slice(4);
+    const grp = (state.customGroups || []).find((g) => g.id === gid);
+    if (!grp) return [];
+    return grp.indices
+      .filter((i) => state.fx[i])
+      .sort((a, b) => state.fx[a].x - state.fx[b].x || a - b);
+  }
   return state.fx
     .map((f, i) => ({ f, i }))
     .filter(({ f }) => {
@@ -213,12 +221,12 @@ function evalChaseForFixture(fxIdx, tmSec, forceActive = false) {
     const useA = (rank % 2 === step);
     const [r, g, b] = hexToRgb(useA ? state.chase.colA : state.chase.colB);
     rgbw = [r, g, b, 0];
-    if (f.type === "beam") beamCol = rgbToNearestBeamWheelDmx(r, g, b);
+    if (f.type === "beam") beamCol = rgbToNearestBeamWheelDmx(r, g, b, f);
   } else if (cm === "rainbow") {
     const hue = (u + rank / Math.max(1, n)) % 1;
     const [r, g, b] = hslToRgb255(hue, 1, 0.5);
     rgbw = [r, g, b, 0];
-    if (f.type === "beam") beamCol = rgbToNearestBeamWheelDmx(r, g, b);
+    if (f.type === "beam") beamCol = rgbToNearestBeamWheelDmx(r, g, b, f);
   }
 
   return { dimMul, rgbw, beamCol };
@@ -321,11 +329,17 @@ function evalCustomChaseForFixture(fxIdx, tmSec, chCfg) {
   const f = state.fx[fxIdx];
   if (!f || !chCfg) return null;
   const t = chCfg.target || "beam";
-  const list = state.fx
-    .map((x, idx) => ({ f: x, i: idx }))
-    .filter(({ f: x }) => t === "all" ? true : (t === "both" ? (x.type === "par" || x.type === "strobe") : x.type === t))
-    .sort((a, b) => a.f.x - b.f.x || a.i - b.i)
-    .map((o) => o.i);
+  let list;
+  if (typeof t === "string" && t.startsWith("grp:")) {
+    const grp = (state.customGroups || []).find((g) => g.id === t.slice(4));
+    list = grp ? grp.indices.filter((idx) => state.fx[idx]).sort((a, b) => state.fx[a].x - state.fx[b].x || a - b) : [];
+  } else {
+    list = state.fx
+      .map((x, idx) => ({ f: x, i: idx }))
+      .filter(({ f: x }) => t === "all" ? true : (t === "both" ? (x.type === "par" || x.type === "strobe") : x.type === t))
+      .sort((a, b) => a.f.x - b.f.x || a.i - b.i)
+      .map((o) => o.i);
+  }
   const rank = list.indexOf(fxIdx);
   if (rank < 0) return null;
   const n = list.length;
@@ -352,11 +366,11 @@ function evalCustomChaseForFixture(fxIdx, tmSec, chCfg) {
     const useA = (rank % 2 === (Math.floor((u + 1e-6) * 2) % 2));
     const [r, g, b] = hexToRgb(useA ? (chCfg.colA || "#ffffff") : (chCfg.colB || "#00e5ff"));
     rgbw = [r, g, b, 0];
-    if (f.type === "beam") beamCol = rgbToNearestBeamWheelDmx(r, g, b);
+    if (f.type === "beam") beamCol = rgbToNearestBeamWheelDmx(r, g, b, f);
   } else if (cm === "rainbow") {
     const [r, g, b] = hslToRgb255((u + rank / Math.max(1, n)) % 1, 1, 0.5);
     rgbw = [r, g, b, 0];
-    if (f.type === "beam") beamCol = rgbToNearestBeamWheelDmx(r, g, b);
+    if (f.type === "beam") beamCol = rgbToNearestBeamWheelDmx(r, g, b, f);
   }
   return { dimMul, rgbw, beamCol };
 }

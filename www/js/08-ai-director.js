@@ -136,10 +136,8 @@ function isAiSlowBalladOverride() {
   return bpm < 100 && aiDir.longEnergy < 0.22;
 }
 
-function getAiWheelDmxByName(name, fallback = 0) {
-  const wheel = state.profiles.beam.wheel || DEFAULT_BEAM_WHEEL;
-  const hit = wheel.find((w) => w.name.toLowerCase() === String(name || "").toLowerCase());
-  return hit ? hit.dmx : fallback;
+function getAiWheelDmxByName(name, fallback = 0, profOrFx = null) {
+  return mapColorNameToFixtureDmx(name, profOrFx, fallback);
 }
 
 function getAiRlScore(profile, phase, key) {
@@ -378,6 +376,8 @@ function getActiveParDarkColorBias() {
 }
 
 function evalAiDirectorForFixture(i, f, fxTime) {
+  const prof = getFixtureProfile(f);
+  if (prof && prof.followLookAi === false) return null;
   const dna = getAiDna();
   const phase = aiDir.phase;
   const beams = getBeamIndicesSorted();
@@ -394,13 +394,13 @@ function evalAiDirectorForFixture(i, f, fxTime) {
   };
 
   const pal = dna.palettes[aiDir.currentPaletteIdx % dna.palettes.length] || dna.palettes[0];
-  let dmxA = getAiWheelDmxByName(pal.a, 0);
-  let dmxB = getAiWheelDmxByName(pal.b, 35);
+  let dmxA = getAiWheelDmxByName(pal.a, 0, prof);
+  let dmxB = getAiWheelDmxByName(pal.b, 35, prof);
 
   // Kontras otomatis antar-tipe lampu: jika Par LED menyala gelap (Biru/Ungu/Merah), sorotan utama Beam dikontraskan ke Putih/Kuning/Cyan
   if (f.type === "beam" && getActiveParDarkColorBias() && (phase === "drop" || phase === "build")) {
-    dmxA = getAiWheelDmxByName("Putih", 0);
-    dmxB = getAiWheelDmxByName("Kuning", getAiWheelDmxByName("Cyan", dmxB));
+    dmxA = getAiWheelDmxByName("Putih", 0, prof);
+    dmxB = getAiWheelDmxByName("Kuning", getAiWheelDmxByName("Cyan", dmxB, prof), prof);
   }
 
   let useA = true;
@@ -408,15 +408,18 @@ function evalAiDirectorForFixture(i, f, fxTime) {
     if (aiDir.currentSplit === "inout") useA = (r === 0 || r === beams.length - 1);
     else if (aiDir.currentSplit === "lr") useA = (r < beams.length / 2);
     else if (aiDir.currentSplit === "oddeven") useA = (r % 2 === 0);
+  } else {
+    useA = (i % 2 === 0);
   }
   const beamColDmx = useA ? dmxA : dmxB;
-  const wheelSlot = resolveBeamWheelSlot(beamColDmx);
-  const rgb = wheelSlot ? wheelSlot.rgb : [255, 255, 255];
+  const rgbwPal = mapColorNameToRgbw(useA ? pal.a : pal.b);
+  const rgb = rgbwPal.slice(0, 3);
 
   let out = {
     pan: f.pan, tilt: f.tilt, dim: 225, dimMul: 1,
-    col: beamColDmx, r: rgb[0], g: rgb[1], b: rgb[2], w: beamColDmx === 0 ? 220 : 0,
-    strobe: 0, gobo: 0, prism: 0, prot: 0, zoom: 0
+    col: beamColDmx, r: rgb[0], g: rgb[1], b: rgb[2], w: rgbwPal[3],
+    strobe: 0, gobo: 0, prism: 0, prot: 0, zoom: 0,
+    ringDim: 0, ringCol: 0, ringFx: 0, macro: 0
   };
 
   if (phase === "break") {
@@ -442,10 +445,12 @@ function evalAiDirectorForFixture(i, f, fxTime) {
       const pt = calcAim(norm * halfW * 0.55, state.stage.trussH + 1.4, halfD * 0.65);
       out.pan = pt.pan; out.tilt = pt.tilt;
       out.dim = 128;
-      out.col = getAiWheelDmxByName("Warm", 85);
+      out.col = getAiWheelDmxByName("Warm", 85, prof);
       out.zoom = 75;
-    } else {
-      out.dim = 128;
+    } else if (f.type === "par") {
+      out.dim = 175; out.r = 255; out.g = 225; out.b = 175; out.w = 180;
+    } else if (f.type === "strobe") {
+      out.dim = 0; out.r = 0; out.g = 0; out.b = 0; out.w = 0; out.macro = 0;
     }
     out.strobe = 0; out.prism = 0; out.prot = 0; out.gobo = 0;
   } else if (phase === "standby") {
@@ -454,9 +459,17 @@ function evalAiDirectorForFixture(i, f, fxTime) {
       const pt = calcAim(norm * halfW * 0.6, state.aimY + 0.5, halfD * 0.35);
       out.pan = pt.pan + Math.sin(fxTime * 0.35 + i) * 5;
       out.tilt = pt.tilt + Math.cos(fxTime * 0.35) * 4;
-      out.col = r % 2 === 0 ? getAiWheelDmxByName("Biru", 75) : getAiWheelDmxByName("Warm", 85);
+      out.col = r % 2 === 0 ? getAiWheelDmxByName("Biru", 75, prof) : getAiWheelDmxByName("Warm", 85, prof);
     }
-    out.dim = Math.round(255 * breath);
+    if (f.type === "strobe") {
+      out.dim = 0; out.r = 0; out.g = 0; out.b = 0; out.w = 0; out.macro = 0;
+    } else {
+      out.dim = Math.round(255 * breath);
+      if (f.type === "par") {
+        const isWarm = i % 2 === 1;
+        out.r = isWarm ? 255 : 35; out.g = isWarm ? 210 : 90; out.b = isWarm ? 145 : 255; out.w = isWarm ? 90 : 0;
+      }
+    }
     out.gobo = 85; out.prism = 0; out.strobe = 0;
   } else {
     const bar = aiDir.barInPhrase || 1;
@@ -556,6 +569,47 @@ function evalAiDirectorForFixture(i, f, fxTime) {
         out.gobo = bar >= 5 ? 85 : 0;
         if (!slowOverride && bar >= 9 && dna.prismChance >= 0.4) { out.prism = 45; out.prot = 25; }
         out.strobe = 0;
+      }
+      // Aksen Ring LED otomatis jika profil Beam memiliki channel Ring LED
+      if (prof && prof.offs && (prof.offs.ringDim > 0 || prof.offs.ringCol > 0 || prof.offs.ringFx > 0)) {
+        if (phase === "drop" && !slowOverride) {
+          out.ringDim = 255; out.ringCol = (bar % 2 === 0) ? 140 : 20; out.ringFx = bar >= 9 ? 130 : 0;
+        } else if (phase === "build" && !slowOverride) {
+          out.ringDim = 185; out.ringCol = 85; out.ringFx = 0;
+        } else {
+          out.ringDim = 110; out.ringCol = 175; out.ringFx = 0;
+        }
+      }
+    } else if (!usedTaggedCue && f.type === "par") {
+      // Par LED Wash & Chase sinkron fase AI
+      if (phase === "drop" && !slowOverride) {
+        out.dim = 255;
+        const ch = evalCustomChaseForFixture(i, fxTime, { target: "par", dimMode: bar >= 9 ? "odd_even" : "none", colMode: "none", period: 1.0, beats: 1 });
+        if (ch) out.dimMul *= (0.45 + 0.55 * ch.dimMul);
+      } else if (phase === "build" && !slowOverride) {
+        const buildProg = clamp((activeNowMs - aiDir.phaseEnteredMs) / 5000, 0, 1);
+        out.dim = Math.round(170 + buildProg * 85);
+        const ch = evalCustomChaseForFixture(i, fxTime, { target: "par", dimMode: "chase_lr", colMode: "none", period: 1.0, beats: 1 });
+        if (ch) out.dimMul *= (0.4 + 0.6 * ch.dimMul);
+      } else {
+        out.dim = 185;
+      }
+      out.strobe = 0;
+    } else if (!usedTaggedCue && f.type === "strobe") {
+      // Strobe terukur & aman (selalu Macro = 0 agar tidak terkunci animasi/simbol)
+      out.macro = 0;
+      if (phase === "drop" && !slowOverride) {
+        const ch = evalCustomChaseForFixture(i, fxTime, { target: "strobe", dimMode: "sparkle", colMode: "none", period: 0.9, beats: 1 });
+        out.dim = aiDir.fatigueScore > 0.75 ? 140 : 240;
+        out.dimMul = ch ? (0.25 + 0.75 * ch.dimMul) : 1;
+        out.strobe = (dna.allowStrobe && bar >= 9) ? 165 : (bar === 1 || bar === 9 ? 130 : 0);
+      } else if (phase === "build" && !slowOverride && bar >= 5) {
+        const ch = evalCustomChaseForFixture(i, fxTime, { target: "strobe", dimMode: "chase_lr", colMode: "none", period: 0.8, beats: 1 });
+        out.dim = 170;
+        out.dimMul = ch ? ch.dimMul : 0.4;
+        out.strobe = 0;
+      } else {
+        out.dim = 0; out.strobe = 0;
       }
     }
   }

@@ -51,7 +51,8 @@ function syncLiveOverrideUI() {
 
 function applyQuickLook(lookKey) {
   const beams = getBeamIndicesSorted();
-  if (!beams.length) { showToast("Tidak ada Beam di panggung.", "warn"); return; }
+  if (lookKey === "park" && !beams.length) { showToast("Tidak ada Beam di panggung.", "warn"); return; }
+  if (!state.fx.length) { showToast("Tidak ada lampu di panggung.", "warn"); return; }
   const nowMs = activeNowMs || performance.now();
 
   // KLIK 2 PADA TOMBOL YANG SAMA -> OFF & OTOMATIS BALIK KE CUE / FX / FADER SEBELUMNYA!
@@ -87,45 +88,62 @@ function applyContrastPair(pairKey) {
     syncLiveOverrideUI();
     return;
   }
-  const wheel = state.profiles.beam.wheel || DEFAULT_BEAM_WHEEL;
-  const col = (nm, fb) => (wheel.find((w) => w.name.toLowerCase() === nm) || { dmx: fb }).dmx;
-
-  let colA = col("putih", 0), colB = col("kuning", 55);
-  if (pairKey === "par_blue") { colA = col("putih", 0); colB = col("kuning", 55); }
-  else if (pairKey === "par_red") { colA = col("cyan", 35); colB = col("putih", 0); }
-  else if (pairKey === "par_purple") { colA = col("warm", 85); colB = col("putih", 0); }
-  else if (pairKey === "par_green") { colA = col("pink", 65); colB = col("putih", 0); }
-  else if (pairKey === "pure_white") { colA = col("putih", 0); colB = col("putih", 0); }
-  else if (pairKey === "warm_gold") { colA = col("warm", 85); colB = col("kuning", 55); }
+  let nameA = "putih", nameB = "kuning";
+  if (pairKey === "par_blue") { nameA = "putih"; nameB = "kuning"; }
+  else if (pairKey === "par_red") { nameA = "cyan"; nameB = "putih"; }
+  else if (pairKey === "par_purple") { nameA = "warm"; nameB = "putih"; }
+  else if (pairKey === "par_green") { nameA = "pink"; nameB = "putih"; }
+  else if (pairKey === "pure_white") { nameA = "putih"; nameB = "putih"; }
+  else if (pairKey === "warm_gold") { nameA = "warm"; nameB = "kuning"; }
 
   const cols = {};
   beams.forEach((idx, r) => {
     const isOuter = (r === 0 || r === beams.length - 1);
-    cols[idx] = isOuter ? colA : colB;
+    const nm = isOuter ? nameA : nameB;
+    const rgbw = mapColorNameToRgbw(nm);
+    cols[idx] = { name: nm, rgb: rgbw.slice(0, 3), w: rgbw[3] };
   });
   notifyAiOperatorOverride("pair:" + pairKey);
   liveOverride.color = { kind: "pair", key: pairKey, cols };
   syncLiveOverrideUI();
 }
 
+function getSplitTargetIndices() {
+  const selEl = $("#splitTargetSel");
+  const mode = selEl ? selEl.value : "beam";
+  if (mode && mode.startsWith("grp:")) {
+    const grp = (state.customGroups || []).find((g) => g.id === mode.slice(4));
+    if (grp) return grp.indices.filter((i) => state.fx[i]).sort((a, b) => state.fx[a].x - state.fx[b].x || a - b);
+  }
+  if (mode === "all") return state.fx.map((f, i) => ({ f, i })).sort((a, b) => a.f.x - b.f.x || a.i - b.i).map((o) => o.i);
+  if (mode === "par") return state.fx.map((f, i) => ({ f, i })).filter(({ f }) => f.type === "par").sort((a, b) => a.f.x - b.f.x || a.i - b.i).map((o) => o.i);
+  if (mode === "strobe") return state.fx.map((f, i) => ({ f, i })).filter(({ f }) => f.type === "strobe").sort((a, b) => a.f.x - b.f.x || a.i - b.i).map((o) => o.i);
+  return getBeamIndicesSorted();
+}
+
 function applyBeamColorSplit(splitMode) {
-  const beams = getBeamIndicesSorted();
-  if (!beams.length) return;
+  const targets = getSplitTargetIndices();
+  if (!targets.length) { showToast("Tidak ada lampu di target Split Warna.", "warn"); return; }
   if (liveOverride.color && liveOverride.color.kind === "split" && liveOverride.color.key === splitMode) {
     liveOverride.color = null;
     syncLiveOverrideUI();
     return;
   }
-  const cA = Number($("#splitColA").value || 0);
-  const cB = Number($("#splitColB").value || 35);
+  const sA = $("#splitColA"), sB = $("#splitColB");
+  const nameA = (sA && sA.value) || "Putih";
+  const nameB = (sB && sB.value) || "Cyan";
+  const rgbwA = mapColorNameToRgbw(nameA);
+  const rgbwB = mapColorNameToRgbw(nameB);
   const cols = {};
-  beams.forEach((idx, r) => {
+  targets.forEach((idx, r) => {
     let useA = true;
-    if (splitMode === "inout") useA = (r === 0 || r === beams.length - 1);
-    else if (splitMode === "lr") useA = (r < beams.length / 2);
+    if (splitMode === "inout") useA = (r === 0 || r === targets.length - 1);
+    else if (splitMode === "lr") useA = (r < targets.length / 2);
     else if (splitMode === "oddeven") useA = (r % 2 === 0);
     else useA = true;
-    cols[idx] = useA ? cA : cB;
+    const nm = useA ? nameA : nameB;
+    const rw = useA ? rgbwA : rgbwB;
+    cols[idx] = { name: nm, rgb: rw.slice(0, 3), w: rw[3] };
   });
   notifyAiOperatorOverride("split:" + splitMode);
   liveOverride.color = { kind: "split", key: splitMode, cols };
@@ -134,16 +152,28 @@ function applyBeamColorSplit(splitMode) {
 
 function renderSplitColorSelects() {
   const sA = $("#splitColA"), sB = $("#splitColB");
-  if (!sA || !sB) return;
-  const wheel = state.profiles.beam.wheel || DEFAULT_BEAM_WHEEL;
-  const pA = sA.value, pB = sB.value;
-  sA.innerHTML = ""; sB.innerHTML = "";
-  wheel.forEach((slot) => {
-    sA.add(new Option(slot.name, String(slot.dmx)));
-    sB.add(new Option(slot.name, String(slot.dmx)));
-  });
-  sA.value = pA && Array.from(sA.options).some((o) => o.value === pA) ? pA : String(wheel[0].dmx);
-  sB.value = pB && Array.from(sB.options).some((o) => o.value === pB) ? pB : String((wheel[3] || wheel[1] || wheel[0]).dmx);
+  if (sA && sB) {
+    const wheel = DEFAULT_BEAM_WHEEL;
+    const pA = sA.value, pB = sB.value;
+    sA.innerHTML = ""; sB.innerHTML = "";
+    wheel.forEach((slot) => {
+      sA.add(new Option(slot.name, slot.name));
+      sB.add(new Option(slot.name, slot.name));
+    });
+    sA.value = pA && Array.from(sA.options).some((o) => o.value === pA) ? pA : wheel[0].name;
+    sB.value = pB && Array.from(sB.options).some((o) => o.value === pB) ? pB : (wheel[3] || wheel[1] || wheel[0]).name;
+  }
+  const tSel = $("#splitTargetSel");
+  if (tSel) {
+    const prev = tSel.value || "beam";
+    tSel.innerHTML = "";
+    tSel.add(new Option("Beam", "beam"));
+    tSel.add(new Option("Semua", "all"));
+    tSel.add(new Option("Par LED", "par"));
+    tSel.add(new Option("Strobe", "strobe"));
+    (state.customGroups || []).forEach((g) => tSel.add(new Option("★ " + g.name, "grp:" + g.id)));
+    tSel.value = Array.from(tSel.options).some((o) => o.value === prev) ? prev : "beam";
+  }
 }
 
 // Auto-Busk Engine
@@ -166,9 +196,9 @@ function tickAutoBusk(nowMs) {
   autoBusk.lastStepMs = nowMs;
 
   const beams = getBeamIndicesSorted();
-  if (!beams.length) return;
-  const wheel = state.profiles.beam.wheel || DEFAULT_BEAM_WHEEL;
-  const c = (i) => wheel[i % wheel.length].dmx;
+  if (!state.fx.length) return;
+  const refWheel = DEFAULT_BEAM_WHEEL;
+  const slotOf = (i) => refWheel[i % refWheel.length];
 
   const pools = {
     pelan: { pats: ["tiltwave", "skysearch", "circle", "fansweep"], cols: [[7, 3], [8, 0], [9, 7]], prism: [0, 45], gobo: [0, 40, 85], size: 28, chase: false },
@@ -178,26 +208,55 @@ function tickAutoBusk(nowMs) {
   const pool = pools[autoBusk.mood] || pools.asik;
   const idx = autoBusk.stepIdx++;
 
-  state.pp.type = pool.pats[idx % pool.pats.length];
-  state.pp.size = pool.size;
-  state.pp.mirror = true;
-  state.pp.spread = (idx % 2 === 0) ? 25 : 40;
-  patTargets = beams;
+  if (beams.length) {
+    state.pp.type = pool.pats[idx % pool.pats.length];
+    state.pp.size = pool.size;
+    state.pp.mirror = true;
+    state.pp.spread = (idx % 2 === 0) ? 25 : 40;
+    patTargets = beams;
+  }
 
   const pair = pool.cols[idx % pool.cols.length];
+  const slotA = slotOf(pair[0]), slotB = slotOf(pair[1]);
   const prismVal = pool.prism[idx % pool.prism.length];
   const goboVal = pool.gobo[idx % pool.gobo.length];
   beams.forEach((bi, r) => {
     const f = state.fx[bi];
+    const prof = getFixtureProfile(f);
+    if (prof && prof.followLookAi === false) return;
+    const sl = (r === 0 || r === beams.length - 1) ? slotA : slotB;
     f.dim = 240;
-    f.col = (r === 0 || r === beams.length - 1) ? c(pair[0]) : c(pair[1]);
+    f.col = mapColorNameToFixtureDmx(sl.name, prof, sl.dmx);
     f.prism = prismVal;
     f.prot = prismVal > 0 ? 75 : 0;
     f.gobo = goboVal;
   });
 
+  // Ikut kendalikan Par LED & Strobe jika sakelar followLookAi aktif
+  state.fx.forEach((f, fi) => {
+    if (f.type === "beam") return;
+    const prof = getFixtureProfile(f);
+    if (prof && prof.followLookAi === false) return;
+    const sl = (fi % 2 === 0) ? slotA : slotB;
+    if (f.type === "par") {
+      f.dim = autoBusk.mood === "pelan" ? 175 : 235;
+      f.r = sl.rgb[0]; f.g = sl.rgb[1]; f.b = sl.rgb[2];
+      f.w = sl.name === "Putih" ? 200 : (sl.name === "Warm" ? 140 : 0);
+      f.strobe = 0;
+    } else if (f.type === "strobe") {
+      f.macro = 0;
+      if (autoBusk.mood === "hype") {
+        f.dim = 220; f.r = sl.rgb[0]; f.g = sl.rgb[1]; f.b = sl.rgb[2]; f.w = 0; f.strobe = 120;
+      } else if (autoBusk.mood === "asik") {
+        f.dim = 135; f.r = sl.rgb[0]; f.g = sl.rgb[1]; f.b = sl.rgb[2]; f.w = 0; f.strobe = 0;
+      } else {
+        f.dim = 0; f.strobe = 0;
+      }
+    }
+  });
+
   if (pool.chase) {
-    state.chase.target = "beam";
+    state.chase.target = state.fx.some((f) => f.type !== "beam") ? "all" : "beam";
     state.chase.dimMode = (idx % 2 === 0) ? "wings_out" : "odd_even";
     chaseRunning = true;
   } else {
@@ -219,8 +278,8 @@ function triggerSafeBeamCmd(cmd) {
   else if (cmd === "lamp_off") { key = "lamp"; val = 100; label = "Lamp OFF (DMX 100)"; }
   else { key = "reset"; val = 200; label = "Motor Reset (DMX 200)"; }
 
-  const prof = state.profiles.beam;
-  if (!prof.offs[key] || prof.offs[key] <= 0) {
+  const anyHas = state.fx.some((f) => f.type === "beam" && (getFixtureProfile(f).offs[key] || 0) > 0);
+  if (!anyHas) {
     showToast(`Channel ${CHANNEL_LABELS[key]} sedang nonaktif (0) di profil Beam.`, "warn");
     return;
   }

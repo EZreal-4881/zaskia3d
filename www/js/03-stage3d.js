@@ -351,6 +351,7 @@ function initThree() {
   sharedGeo = {
     beamBase:   new THREE.BoxGeometry(0.34, 0.12, 0.34),
     beamHead:   new THREE.CylinderGeometry(0.11, 0.13, 0.24, 14),
+    ringLed:    (() => { const rg = new THREE.TorusGeometry(0.142, 0.017, 8, 24); rg.rotateX(Math.PI / 2); return rg; })(),
     parBody:    new THREE.CylinderGeometry(0.17, 0.13, 0.24, 16),
     strobeBody: new THREE.BoxGeometry(0.68, 0.16, 0.18),
     strobeFace: new THREE.PlaneGeometry(0.60, 0.10),
@@ -447,6 +448,15 @@ function rebuild3D() {
       headMesh.position.y = -0.17;
       g.add(base, notch, headMesh);
     }
+    let ringLedMesh = null;
+    if (f.type === "beam") {
+      const rLedMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.95 });
+      mats.push(rLedMat);
+      ringLedMesh = new THREE.Mesh(sharedGeo.ringLed, rLedMat);
+      ringLedMesh.position.set(0, -0.285, 0);
+      ringLedMesh.visible = false;
+      g.add(ringLedMesh);
+    }
 
     const ring = new THREE.Mesh(sharedGeo.ring, ringMat);
     ring.position.y = 0.02;
@@ -507,7 +517,7 @@ function rebuild3D() {
     }
 
     scene.add(g, bg, spot);
-    return { g, bg, cone, spot, head: headMesh, ring, hit, ex, mats, type: f.type };
+    return { g, bg, cone, spot, head: headMesh, ring, ringLed: ringLedMesh, hit, ex, mats, type: f.type };
   });
 }
 
@@ -573,8 +583,9 @@ function update3D(tmSec, dtSec) {
     const p = pDeg * DEG2RAD;
     const t = tDeg * DEG2RAD;
 
+    const prof = getFixtureProfile(f);
     const effStrobe = eff.isStrobeFlash ? 85 : (eff.isBlinder || eff.isBeamHit ? 0 : (eff.strobe || 0));
-    const useBeamSoftStrobe = f.type === "beam" && !eff.isStrobeFlash && effStrobe > 0 && state.profiles.beam && state.profiles.beam.shutter && state.profiles.beam.shutter.softStrobe !== false && !state.profiles.beam.shutter.rawMode;
+    const useBeamSoftStrobe = f.type === "beam" && !eff.isStrobeFlash && effStrobe > 0 && prof && prof.shutter && prof.shutter.softStrobe === true && !prof.shutter.rawMode;
     const smVal = useBeamSoftStrobe ? (evalSoftStrobeOpen(effStrobe, tmSec) ? 1 : 0) : strobeMod(effStrobe, tmSec, i);
     const effDim = eff.dim / 255;
     const intensity = effDim * smVal;
@@ -631,7 +642,7 @@ function update3D(tmSec, dtSec) {
 
     const renderColorObj = (eff.isBlinder || eff.isStrobeFlash)
       ? { type: "par", r: 255, g: 255, b: 255, w: 255, col: 0 }
-      : { type: f.type, r: eff.r, g: eff.g, b: eff.b, w: eff.w, col: eff.col };
+      : { type: f.type, profileId: f.profileId, r: eff.r, g: eff.g, b: eff.b, w: eff.w, col: eff.col };
 
     o.cone.scale.set(width, len, width);
     o.cone.visible = intensity > 0.008;
@@ -643,6 +654,25 @@ function update3D(tmSec, dtSec) {
     applyFixtureColor(renderColorObj, _col, intensity * 0.85);
     if (intensity < 0.02) o.head.material.color.setHex(0x2d273b);
     else o.head.material.color.copy(_col);
+
+    // Visual 3D Ring LED (khusus Beam yang profilnya mengaktifkan channel Ring LED)
+    if (o.ringLed && prof && prof.offs) {
+      const hasRingCh = (prof.offs.ringDim > 0 || prof.offs.ringCol > 0 || prof.offs.ringFx > 0);
+      const rDimVal = prof.offs.ringDim > 0 ? (eff.ringDim || 0) : ((eff.ringCol > 0 || eff.ringFx > 0) ? 255 : 0);
+      const rBri = (rDimVal / 255) * masterFactor;
+      o.ringLed.visible = hasRingCh && rBri > 0.03;
+      if (o.ringLed.visible) {
+        if ((eff.ringFx || 0) > 10) {
+          const hue = ((tmSec * (0.4 + (eff.ringFx / 255) * 2.2) + i * 0.25) % 1 + 1) % 1;
+          o.ringLed.material.color.setHSL(hue, 1.0, 0.56);
+        } else if ((eff.ringCol || 0) <= 10) {
+          o.ringLed.material.color.setHex(0xffffff);
+        } else {
+          o.ringLed.material.color.setHSL(((eff.ringCol - 10) / 245) % 1, 1.0, 0.56);
+        }
+        o.ringLed.material.opacity = clamp(0.35 + rBri * 0.65, 0.2, 1);
+      }
+    }
 
     const isSel = sel.has(i);
     o.ring.visible = isSel;

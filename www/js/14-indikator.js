@@ -276,25 +276,29 @@ function renderIndikatorTab(force = false) {
     });
   }
 
-  // 4. Monitor 4x Redsun Beam 271
-  const bProf = state.profiles.beam || {};
-  const shCfg = bProf.shutter || {};
+  // 4. Monitor Kesehatan Beam Multi-Merek (Per-Fixture Profile)
+  const beamsAll = getBeamIndicesSorted();
+  const dimLockCnt = beamsAll.filter((idx) => getFixtureProfile(state.fx[idx]).lockDim255 === true).length;
+  const softCnt = beamsAll.filter((idx) => {
+    const sh = getFixtureProfile(state.fx[idx]).shutter || {};
+    return sh.softStrobe === true && !sh.rawMode;
+  }).length;
+  const nudgeCnt = beamsAll.filter((idx) => getFixtureProfile(state.fx[idx]).antiResetNudge === true).length;
+
   const dimLockEl = $("#indBeamDimLock");
   if (dimLockEl) {
-    const on = bProf.lockDim255 !== false;
-    dimLockEl.textContent = on ? "Dim 255-Lock: ON" : "Dim 255-Lock: OFF";
-    dimLockEl.className = "ind-status-pill" + (on ? " is-ok" : "");
+    dimLockEl.textContent = beamsAll.length ? `Dim 255-Lock: ${dimLockCnt}/${beamsAll.length}` : "Dim 255-Lock: 0";
+    dimLockEl.className = "ind-status-pill" + (dimLockCnt > 0 ? " is-ok" : "");
   }
   const softEl = $("#indBeamSoftStrobe");
   if (softEl) {
-    const on = shCfg.softStrobe !== false && !shCfg.rawMode;
-    softEl.textContent = on ? "Soft-Strobe: ON (1.5–11.5Hz)" : "Soft-Strobe: OFF (HW)";
-    softEl.className = "ind-status-pill" + (on ? " is-ok" : " is-warn");
+    softEl.textContent = beamsAll.length ? `Soft-Strobe: ${softCnt}/${beamsAll.length}` : "Soft-Strobe: 0";
+    softEl.className = "ind-status-pill" + (softCnt > 0 ? " is-ok" : " is-warn");
   }
   const nudgeEl = $("#indBeamNudge");
   if (nudgeEl) {
     const firing = (nowMs - lastBeamNudgeFireMs) < 500;
-    nudgeEl.textContent = firing ? "⚡ Auto-Nudge: TEMBAK!" : (bProf.antiResetNudge !== false ? "Auto-Nudge: Siaga" : "Auto-Nudge: OFF");
+    nudgeEl.textContent = firing ? "⚡ Auto-Nudge: TEMBAK!" : `Auto-Nudge: ${nudgeCnt}/${beamsAll.length}`;
     nudgeEl.className = "ind-status-pill" + (firing ? " is-warn" : "");
   }
   const limEl = $("#indBeamLimiter");
@@ -307,32 +311,35 @@ function renderIndikatorTab(force = false) {
   const bGrid = $("#indBeamGrid");
   if (bGrid) {
     const fxTime = getFxTimeSec(activeNowSec);
-    const beams = getBeamIndicesSorted();
     bGrid.innerHTML = "";
-    beams.slice(0, 8).forEach((fxIdx, rIdx) => {
+    beamsAll.slice(0, 8).forEach((fxIdx, rIdx) => {
       const f = state.fx[fxIdx];
+      const prof = getFixtureProfile(f);
+      const shCfg = prof.shutter || {};
       const eff = computeEffectiveFixtureOutput(fxIdx, f, fxTime);
-      const slot = resolveBeamWheelSlot(eff.col);
+      const slot = resolveBeamWheelSlot(eff.col, prof);
       const goboObj = GOBO_SLOTS[resolveBeamGoboIndex(eff.gobo)] || GOBO_SLOTS[0];
-      const actDim = mapBeamDimmerDmx(eff.dim);
+      const actDim = mapBeamDimmerDmx(eff.dim, prof);
       const prTxt = eff.prism < 10 ? "Off" : (eff.prism < 85 ? "3S" : (eff.prism < 170 ? "5S" : "8S"));
       let strTxt = "Open";
       if (eff.isStrobeFlash) strTxt = "FLASH";
       else if (eff.strobe > 0) {
-        strTxt = (shCfg.softStrobe !== false && !shCfg.rawMode)
+        strTxt = (shCfg.softStrobe === true && !shCfg.rawMode)
           ? `Soft ${getSoftStrobeHz(eff.strobe).toFixed(1)}Hz`
           : `HW ${eff.strobe}`;
       }
+      const modeTag = prof.lockDim255 ? "255L" : "Lin";
+      const ringTag = (prof.offs && prof.offs.ringDim > 0) ? ` · R:${eff.ringDim || 0}` : "";
       const card = document.createElement("div");
       card.className = "ind-beam-card space-y-1";
       card.innerHTML =
         `<div class="flex items-center justify-between gap-1 font-bold">` +
-        `<span>B${rIdx + 1} (L${fxIdx + 1})</span>` +
-        `<span class="inline-flex items-center gap-1 text-[10.5px] font-normal"><span style="width:9px;height:9px;border-radius:99px;background:${slot.css};border:1px solid rgba(255,255,255,0.4);display:inline-block"></span>${slot.name}</span>` +
+        `<span class="truncate">B${rIdx + 1} · ${getProfileShortName(prof)}</span>` +
+        `<span class="inline-flex items-center gap-1 text-[10.5px] font-normal shrink-0"><span style="width:9px;height:9px;border-radius:99px;background:${slot.css};border:1px solid rgba(255,255,255,0.4);display:inline-block"></span>${slot.name}</span>` +
         `</div>` +
-        `<div class="font-mono text-[10px] t-mute">Dim:${actDim} · ${strTxt}</div>` +
-        `<div class="font-mono text-[10px] t-mute">Gb:${goboObj.name} · Pr:${prTxt}</div>` +
-        `<div class="font-mono text-[10px] t-mute">P:${Math.round(eff.pan)} · T:${Math.round(eff.tilt)}</div>`;
+        `<div class="font-mono text-[10px] t-mute">Dim:${actDim} (${modeTag}) · ${strTxt}</div>` +
+        `<div class="font-mono text-[10px] t-mute">Gb:${goboObj.name} · Pr:${prTxt}${ringTag}</div>` +
+        `<div class="font-mono text-[10px] t-mute">P:${Math.round(eff.pan)} · T:${Math.round(eff.tilt)} · Ch ${f.addr}</div>`;
       bGrid.appendChild(card);
     });
   }

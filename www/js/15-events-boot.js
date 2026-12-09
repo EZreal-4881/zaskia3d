@@ -451,9 +451,32 @@ function bindEvents() {
         else if (q === "inner" && beams.length >= 3 && beams.includes(i) && i !== beams[0] && i !== beams[beams.length - 1]) next.add(i);
       });
       if (!next.size) { showToast("Tidak ada lampu yang cocok.", "warn"); return; }
-      sel = next; syncSelectionUI(); syncFadersAndRig();
+      sel = next; renderedFaderMode = ""; renderColorSwatches(); syncSelectionUI(); syncFadersAndRig();
     };
   });
+  if ($("#btnLocateSel")) $("#btnLocateSel").onclick = () => {
+    if (!sel.size) return;
+    pushUndo();
+    stopPlayback(false);
+    sel.forEach((idx) => { if (state.fx[idx]) applyLocateToFixture(state.fx[idx]); });
+    syncFadersAndRig(); markDmxDirty(); persist();
+    showToast(`🎯 Locate diterapkan ke ${sel.size} lampu terpilih!`, "ok");
+  };
+  if ($("#btnSaveFxGroup")) $("#btnSaveFxGroup").onclick = () => {
+    if (guardLiveLocked("Buat Grup Lampu")) return;
+    if (!sel.size) { showToast("Pilih minimal 1 lampu dulu.", "warn"); return; }
+    const nm = prompt("Nama Grup Lampu Bebas:", "Grup " + ((state.customGroups || []).length + 1));
+    if (!nm || !nm.trim()) return;
+    pushUndo();
+    if (!Array.isArray(state.customGroups)) state.customGroups = [];
+    state.customGroups.push({
+      id: "grp_" + Date.now(),
+      name: nm.trim().slice(0, 24),
+      indices: Array.from(sel).sort((a, b) => a - b)
+    });
+    syncSelectionUI(); syncChaseUI(); renderSplitColorSelects(); persist(true);
+    showToast(`★ Grup "${nm.trim()}" disimpan (bisa di-Pin ke Tab Custom & dipakai di Chase/Split)!`, "ok");
+  };
   $("#btnMirrorPan").onclick = () => { state.mirrorPan = !state.mirrorPan; syncMasterBarUI(); persist(); };
   $$(".aim-quick").forEach((btn) => {
     btn.onclick = () => applyPosPalette({ preset: btn.dataset.aim });
@@ -706,12 +729,14 @@ function bindEvents() {
     renderTestRawUI();
     showToast(testRaw.active ? "🧪 Output Test Raw AKTIF — Mesin Live di-bypass." : "Output Test Raw dimatikan — Kembali ke Mesin Live.", testRaw.active ? "warn" : "ok");
   };
-  $("#testTargetFx").onchange = (e) => { testRaw.targetMode = e.target.value; renderTestRawUI(); };
+  $("#testTargetFx").onchange = (e) => { testRaw.targetMode = e.target.value; testRaw.mappedSampleSig = ""; renderTestRawUI(); };
+  if ($("#testScanFootprint")) $("#testScanFootprint").onchange = (e) => { testRaw.scanFootprint = Number(e.target.value) || 0; renderTestRawUI(); };
+  if ($("#btnTestSaveProfile")) $("#btnTestSaveProfile").onclick = saveLiveMappedProfileFromTest;
   $("#btnTestResetZero").onclick = () => { testRaw.values.fill(0); renderTestRawUI(); };
   $("#btnTestQuickLight").onclick = () => {
     const sample = getTestTargetFixtureSample();
     if (!sample) return;
-    const prof = state.profiles[sample.type] || state.profiles.beam;
+    const prof = getFixtureProfile(sample);
     if (prof.offs.dim > 0) testRaw.values[prof.offs.dim - 1] = 255;
     if (prof.offs.strobe > 0) testRaw.values[prof.offs.strobe - 1] = prof.shutter ? prof.shutter.open : 255;
     if (prof.offs.pan > 0) testRaw.values[prof.offs.pan - 1] = 128;
@@ -721,16 +746,17 @@ function bindEvents() {
   const saveShutterFromTest = (field, labelTxt) => {
     const sample = getTestTargetFixtureSample();
     if (!sample) return;
-    const prof = state.profiles[sample.type] || state.profiles.beam;
-    const shCh = prof.offs.strobe || 2;
+    const prof = getFixtureProfile(sample);
+    const shCh = Number(Object.entries(testRaw.mappedOffs).find(([, k]) => k === "strobe")?.[0] || prof.offs.strobe || 2);
     const val = clamp(Math.round(testRaw.values[shCh - 1] || 0), 0, 255);
     prof.shutter[field] = val;
     if (field === "slow" || field === "fast") {
       prof.shutter.invert = prof.shutter.slow > prof.shutter.fast;
     }
     renderProfileEditor();
+    sendFailsafeConfigToEsp32();
     persist(true);
-    showToast(`✓ Kalibrasi ${TYPE_META[sample.type].label}: ${labelTxt} = ${val} tersimpan!`, "ok");
+    showToast(`✓ Kalibrasi ${prof.name}: ${labelTxt} = ${val} tersimpan!`, "ok");
   };
   $("#btnCalSaveOpen").onclick = () => saveShutterFromTest("open", "Open (Diam)");
   if ($("#btnCalSaveClosed")) $("#btnCalSaveClosed").onclick = () => saveShutterFromTest("closed", "Tutup (Closed)");
@@ -767,15 +793,40 @@ function bindEvents() {
   $$(".rig-preset").forEach((btn) => { btn.onclick = () => applyStagePreset(btn.dataset.preset); });
   $("#btnAddFx").onclick = () => addFixture(false);
   $("#btnDupFx").onclick = () => addFixture(true);
+  if ($("#btnCloneFx")) $("#btnCloneFx").onclick = () => {
+    if (guardLiveLocked("Clone Cue Lampu")) return;
+    const listTxt = state.fx.map((fx, idx) => `${idx + 1}: L${idx + 1} (${getProfileShortName(getFixtureProfile(fx))})`).join(", ");
+    const ans = prompt(`Clone semua data Cue & profil dari nomor lampu berapa?
+(${listTxt})`, String(getActiveIdx() + 1));
+    if (ans === null) return;
+    const refIdx = Math.round(Number(ans)) - 1;
+    if (!Number.isInteger(refIdx) || refIdx < 0 || refIdx >= state.fx.length) {
+      showToast("Nomor lampu acuan tidak valid.", "warn");
+      return;
+    }
+    addFixture(false, refIdx);
+  };
   $("#btnDelFx").onclick = () => deleteActiveFixture();
 
   $("#fxTypeSelect").onchange = (e) => {
     if (guardLiveLocked("Ganti Tipe Lampu")) { syncFadersAndRig(); return; }
     pushUndo();
     const newType = TYPE_META[e.target.value] ? e.target.value : "beam";
-    sel.forEach((i) => { state.fx[i].type = newType; state.fx[i].beamAngle = TYPE_META[newType].defaultAngle; });
+    const defProf = getProfileById(defaultProfileIdForType(newType), newType);
+    sel.forEach((i) => {
+      const fx = state.fx[i];
+      fx.type = newType;
+      fx.profileId = defProf.id;
+      fx.beamAngle = defProf.defaultAngle || TYPE_META[newType].defaultAngle;
+      applyLocateToFixture(fx);
+    });
+    ensureProfileBankIntegrity();
     if (patTargets) { patTargets = patTargets.filter((i) => state.fx[i] && state.fx[i].type === "beam"); if (!patTargets.length) patTargets = null; syncPatternUI(); }
-    renderedFaderMode = ""; rebuild3D(); syncSelectionUI(); syncFadersAndRig(); renderTestRawUI(); markDmxDirty(); persist();
+    renderedFaderMode = ""; rebuild3D(); renderColorSwatches(); syncSelectionUI(); syncFadersAndRig(); renderTestRawUI(); markDmxDirty(); sendFailsafeConfigToEsp32(); persist();
+  };
+  if ($("#fxProfileSelect")) $("#fxProfileSelect").onchange = (e) => {
+    const autoConv = $("#chkAutoConvertCue") ? $("#chkAutoConvertCue").checked : true;
+    assignProfileToSelectedFixtures(e.target.value, autoConv);
   };
   $("#fxBeamAngle").onchange = (e) => {
     const val = safeNum(e.target.value, 1, 120, TYPE_META[state.fx[getActiveIdx()].type].defaultAngle);
@@ -819,46 +870,21 @@ function bindEvents() {
   // TAB 7: DMX, PRESET LIBRARY & FOLDER ZASKIA3D
   $("#btnApplyPreset").onclick = () => applyPresetById($("#presetSelect").value);
   $("#btnDelPreset").onclick = () => {
+    if (guardLiveLocked("Hapus Profil")) return;
     const id = $("#presetSelect").value;
-    const idx = state.customPresets.findIndex((p) => p.id === id);
-    if (idx < 0) { showToast("Preset bawaan tidak bisa dihapus.", "warn"); return; }
-    state.customPresets.splice(idx, 1);
-    renderPresetLibraryUI(); persist(true); showToast("Preset custom dihapus.");
+    const idx = state.profileBank.findIndex((p) => p.id === id);
+    if (idx < 0 || state.profileBank[idx].builtin) { showToast("Profil bawaan tidak bisa dihapus.", "warn"); return; }
+    const delName = state.profileBank[idx].name;
+    state.profileBank.splice(idx, 1);
+    ensureProfileBankIntegrity();
+    renderPresetLibraryUI(); renderProfileEditor(); syncSelectionUI(); syncFadersAndRig(); persist(true);
+    showToast(`Profil custom "${delName}" dihapus.`);
   };
-  $("#btnSaveCurPreset").onclick = () => {
-    const prof = state.profiles[activeProfTab];
-    const name = prompt("Nama Preset Baru:", prof.presetName || `Custom ${TYPE_META[activeProfTab].label}`);
-    if (!name || !name.trim()) return;
-    const np = {
-      id: "custom_" + Date.now(),
-      name: name.trim().slice(0, 44),
-      type: activeProfTab,
-      builtin: false,
-      footprint: prof.footprint,
-      useColorWheel: activeProfTab === "beam" ? !!prof.useColorWheel : false,
-      shutter: Object.assign({}, prof.shutter),
-      offs: Object.assign({}, prof.offs),
-      wheel: activeProfTab === "beam" && prof.wheel ? prof.wheel.map((s) => Object.assign({}, s, { rgb: s.rgb.slice() })) : undefined
-    };
-    state.customPresets.push(np);
-    renderPresetLibraryUI();
-    $("#presetSelect").value = np.id;
-    persist(true);
-    showToast(`Preset "${np.name}" disimpan ke Library!`, "ok");
-  };
+  $("#btnSaveCurPreset").onclick = () => duplicateProfileById(activeProfEditId);
   $("#btnExportPreset").onclick = () => {
-    const prof = state.profiles[activeProfTab];
-    const obj = {
-      app: "zaskia3d_preset",
-      name: prof.presetName || `Preset_${TYPE_META[activeProfTab].label}`,
-      type: activeProfTab,
-      footprint: prof.footprint,
-      useColorWheel: activeProfTab === "beam" ? !!prof.useColorWheel : false,
-      shutter: prof.shutter,
-      offs: prof.offs,
-      wheel: activeProfTab === "beam" ? prof.wheel : undefined
-    };
-    const fname = (obj.name.replace(/[^a-zA-Z0-9_-]/g, "_") || "preset") + ".json";
+    const prof = getProfileById(activeProfEditId, activeProfTab);
+    const obj = Object.assign({ app: "zaskia3d_preset" }, prof);
+    const fname = ((prof.name || "preset").replace(/[^a-zA-Z0-9_-]/g, "_") || "preset") + ".json";
     saveToZaskiaFolder("Preset", fname, JSON.stringify(obj, null, 2), "application/json");
   };
   $("#btnBrowsePresetFolder").onclick = () => {
@@ -873,8 +899,7 @@ function bindEvents() {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = parseImportedPresetFile(file.name, String(reader.result || ""));
-        state.customPresets.push(parsed);
+        const parsed = addProfileToBank(parseImportedPresetFile(file.name, String(reader.result || "")));
         renderPresetLibraryUI();
         $("#presetSelect").value = parsed.id;
         applyPresetById(parsed.id);
@@ -894,7 +919,14 @@ function bindEvents() {
   $("#btnAutoPatch16").onclick = () => autoPatchDmx("block16");
   $("#btnAutoPatchTight").onclick = () => autoPatchDmx("tight");
   $("#dmxSource").onchange = () => renderDMX(true);
-  $$(".prof-tab").forEach((btn) => { btn.onclick = () => { activeProfTab = btn.dataset.ptype; renderProfileEditor(); }; });
+  $$(".prof-tab").forEach((btn) => {
+    btn.onclick = () => {
+      activeProfTab = btn.dataset.ptype;
+      const firstOfType = state.profileBank.find((p) => p.type === activeProfTab);
+      if (firstOfType) activeProfEditId = firstOfType.id;
+      renderProfileEditor();
+    };
+  });
   $("#btnCopyDmx").onclick = () => { renderDMX(true); const ok = copyToClipboard(dmxTxtCache); showToast(ok ? "Tabel DMX tersalin!" : "Gagal menyalin.", ok ? "ok" : "bad"); };
 
   // Dedicated Folder Documents/Zaskia3D Export & Import
@@ -1135,6 +1167,7 @@ function animateLoop(nowMs) {
 
 window.onload = function () {
   loadLocalStorage();
+  ensureProfileBankIntegrity();
   buildStaticUI();
   initThree();
   initAudioPlayer();
@@ -1168,7 +1201,7 @@ window.onload = function () {
   renderLiveDmxMonitor();
   initCollapsibleCards();
   initBatteryMonitor();
-  pushSystemLog("Zaskia3D v6.7.1 (Build System + Keystore Tetap) siap digunakan.");
+  pushSystemLog("Zaskia3D v7.0.0 (Multi-Merek Per-Fixture Profile + Live Mapper) siap digunakan.");
   fitCanvas();
 
   fpsLastTime = performance.now();

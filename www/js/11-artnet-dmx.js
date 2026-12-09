@@ -86,15 +86,12 @@ function buildStopResmiPayloadBase64() {
 
 function buildFailsafeConfigPayloadBase64() {
   const beams = getBeamIndicesSorted().slice(0, 16);
-  const prof = state.profiles.beam || makeDefaultProfiles().beam;
-  const offs = prof.offs || {};
-  const sh = prof.shutter || { open: 255, closed: 0 };
   const lim = state.ptLimit || { enabled: false, panMin: 20, panMax: 235, tiltMin: 25, tiltMax: 220 };
 
   const buf = new Uint8Array(16 + beams.length * 14);
   const magic = [0x5a, 0x33, 0x44, 0x46, 0x53, 0x43, 0x46, 0x47]; // "Z3DFSCFG"
   buf.set(magic, 0);
-  buf[8] = 0x01; // version 1
+  buf[8] = 0x01; // version 1 (100% kompatibel firmware ESP32 tanpa flash ulang)
   const fsOn = state.artnet.failsafeEnabled !== false;
   buf[9] = (fsOn ? 0x01 : 0x00) | (lim.enabled ? 0x02 : 0x00);
   buf[10] = clamp(Math.round((state.artnet.failsafeTimeoutSec || 2.5) * 2), 1, 120);
@@ -112,6 +109,9 @@ function buildFailsafeConfigPayloadBase64() {
 
   for (let i = 0; i < beams.length; i++) {
     const f = state.fx[beams[i]];
+    const prof = getFixtureProfile(f);
+    const offs = (prof && prof.offs) || {};
+    const sh = (prof && prof.shutter) || { open: 255, closed: 0 };
     const o = 16 + i * 14;
     const chOf = (k) => (offs[k] && offs[k] > 0) ? (f.addr + offs[k] - 1) : 0;
     putU16(o + 0,  chOf("pan"));
@@ -167,7 +167,7 @@ function computeLiveDmxUniverse(tmSec) {
     for (let t = 0; t < targets.length; t++) {
       const f = state.fx[targets[t]];
       if (!f) continue;
-      const fp = getFixtureFootprint(f.type);
+      const fp = getTestScanFootprint(f);
       for (let ch = 1; ch <= fp; ch++) {
         const dmxCh = f.addr + ch - 1;
         const v = clamp(Math.round(testRaw.values[ch - 1] || 0), 0, 255);
@@ -180,26 +180,26 @@ function computeLiveDmxUniverse(tmSec) {
     return activeChCount;
   }
 
-  // GATE B: LIVE SHOW ENGINE (Unified 6-Layer Non-Destructive Stack + Anti-Reset Beam Auto-Nudge)
+  // GATE B: LIVE SHOW ENGINE (Unified 6-Layer Non-Destructive Stack + Per-Profile Anti-Reset Auto-Nudge)
   const fxTime = getFxTimeSec(tmSec);
-  const useAntiReset = !!(state.profiles.beam && state.profiles.beam.antiResetNudge !== false);
   const nowMs = activeNowMs || performance.now();
 
   for (let i = 0; i < state.fx.length; i++) {
     const f = state.fx[i];
+    const prof = getFixtureProfile(f);
     const eff = computeEffectiveFixtureOutput(i, f, fxTime);
     let sendEff = eff;
 
-    if (f.type === "beam" && useAntiReset) {
-      const actualDim = mapBeamDimmerDmx(eff.dim);
+    if (f.type === "beam" && prof && prof.antiResetNudge === true) {
+      const actualDim = mapBeamDimmerDmx(eff.dim, prof);
       let ns = beamNudgeState[i];
       if (!ns) {
         ns = { lastDim: actualDim, anchorDim: actualDim, lastShutter: -1, pendingAtMs: 0, maxWaitMs: 0, activeUntilMs: 0, cooldownUntilMs: 0 };
         beamNudgeState[i] = ns;
       }
-      const shProf = (state.profiles.beam && state.profiles.beam.shutter) || {};
-      const usingSoftChop = (shProf.softStrobe !== false && !shProf.rawMode && !eff.shutterOverride && (eff.strobe || 0) > 0);
-      const curShutter = usingSoftChop ? (shProf.open ?? 255) : mapShutterDmx("beam", eff.strobe ?? 0, eff.shutterOverride, tmSec);
+      const shProf = prof.shutter || {};
+      const usingSoftChop = (shProf.softStrobe === true && !shProf.rawMode && !eff.shutterOverride && (eff.strobe || 0) > 0);
+      const curShutter = usingSoftChop ? (shProf.open ?? 255) : mapShutterDmx(f, eff.strobe ?? 0, eff.shutterOverride, tmSec);
       if (ns.lastShutter === -1) ns.lastShutter = curShutter;
 
       const dimTurnedOnOr255 = (ns.lastDim < 255 && actualDim === 255) || (ns.lastDim >= 255 && actualDim < 255 && actualDim > 0);
