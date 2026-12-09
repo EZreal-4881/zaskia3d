@@ -32,15 +32,16 @@ tailwind.config = {
        ========================================================================== -->
   <header class="app-header px-3 py-1.5 flex items-center justify-between gap-1.5">
     <div class="flex items-center gap-2 min-w-0">
-      <div class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0" style="background:linear-gradient(135deg,var(--acc),var(--cyan));color:#120d1b">
+      <button id="btnOpenEncy" type="button" class="ency-logo-btn w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style="background:linear-gradient(135deg,var(--acc),var(--cyan));color:#120d1b" title="Buka Ensiklopedia &amp; Tutorial Setup Zaskia3D" aria-label="Buka Ensiklopedia Zaskia3D">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 2v4"/><path d="M6.3 5.3l2.1 2.1"/><path d="M17.7 5.3l-2.1 2.1"/>
           <path d="M8 10h8l4 11H4l4-11z"/>
         </svg>
-      </div>
+        <span class="ency-logo-dot" aria-hidden="true">?</span>
+      </button>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub ml-0.5">v7.0.0 · by Ipnu</span>
+          Zaskia3D <span class="brand-sub ml-0.5">v7.1.0 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
@@ -1651,6 +1652,44 @@ tailwind.config = {
   </div>
 </div>
 
+<!-- Full-Screen 100% Slide-In Encyclopedia Flip Card Overlay (v7.1.0) -->
+<div id="encyOverlay" class="ency-overlay" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Ensiklopedia &amp; Tutorial Zaskia3D">
+  <!-- Header Ensiklopedia -->
+  <div class="px-3 py-2.5 border-b t-line t-elev flex items-center justify-between gap-2 shrink-0">
+    <div class="min-w-0">
+      <h2 class="text-sm font-bold truncate">📖 Ensiklopedia &amp; Tutorial Zaskia3D</h2>
+      <p class="text-[10.5px] t-mute truncate">Geser kiri/kanan · Ketuk kartu untuk balik · Art-Net tetap jalan</p>
+    </div>
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button id="btnEncyViewToggle" type="button" class="btn btn-xs" aria-pressed="false" title="Ganti tampilan Kartu Flip atau Daftar Cepat">☰ Daftar</button>
+      <button id="btnEncyClose" type="button" class="btn btn-xs btn-acc font-bold">✕ Tutup</button>
+    </div>
+  </div>
+
+  <!-- Kotak Cari Fleksibel + Prediksi Tiap Huruf & Chip Kategori -->
+  <div class="px-3 py-2 border-b t-line t-panel space-y-2 shrink-0">
+    <div class="ency-search-wrap">
+      <input id="encySearchInp" type="search" autocomplete="off" spellcheck="false" class="inp inp-sm w-full pr-8 text-xs" placeholder="🔍 Cari fitur, istilah, atau masalah (mis: mib, reset warna, lunar, strobo)..." aria-label="Cari di Ensiklopedia Zaskia3D">
+      <button id="btnEncySearchClear" type="button" class="ency-search-clear hidden" aria-label="Hapus pencarian">✕</button>
+      <div id="encySuggestBox" class="ency-suggest-box hidden" role="listbox" aria-label="Saran pencarian"></div>
+    </div>
+    <div id="encyCatBar" class="flex items-center gap-1.5 overflow-x-auto thin-scroll pb-0.5"></div>
+  </div>
+
+  <!-- Mode Kartu Flip Horizontal (Scroll-Snap) -->
+  <div id="encyCardView" class="ency-card-view">
+    <div id="encyCarousel" class="ency-carousel thin-scroll"></div>
+    <div class="px-3 py-2 border-t t-line t-elev flex items-center justify-between gap-2 shrink-0">
+      <button id="btnEncyPrev" type="button" class="btn btn-xs">‹ Sebelumnya</button>
+      <span id="encyCounterTxt" class="text-xs font-mono font-bold t-mute">1 / 82</span>
+      <button id="btnEncyNext" type="button" class="btn btn-xs">Berikutnya ›</button>
+    </div>
+  </div>
+
+  <!-- Mode Daftar Cepat Vertikal -->
+  <div id="encyListView" class="ency-list-view hidden thin-scroll"></div>
+</div>
+
 <!-- OFFLINE_THREE_START -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <!-- OFFLINE_THREE_END -->
@@ -1669,5 +1708,6 @@ tailwind.config = {
 <script src="js/13-custom-board.js"></script>
 <script src="js/14-indikator.js"></script>
 <script src="js/15-events-boot.js"></script>
+<script src="js/16-encyclopedia.js"></script>
 </body>
 </html>

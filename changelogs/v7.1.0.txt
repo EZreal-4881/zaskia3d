@@ -1,0 +1,59 @@
+ZASKIA3D — CHANGELOG v7.1.0 (Ensiklopedia Flip Card & Tutorial Setup)
+============================================================
+Versi UI       : v7.1.0
+Android Build  : 7.1.0 (70100)
+Tanggal        : 2026-12-10
+
+1. FITUR BARU: ENSIKLOPEDIA FLIP CARD INTERAKTIF (FULL LAYAR 100%)
+- Akses via Logo Kiri Atas Header:
+  Mengetuk logo Zaskia3D meluncurkan layar Ensiklopedia penuh 100% dari kiri ke
+  kanan (aman dari sentuhan tak sengaja ke Blackout/Flash saat membaca).
+  Art-Net, Cue, FX, dan AI tetap berjalan mulus di belakang, tetap bisa dibuka
+  meski Live Lock aktif, dan DOM kartu baru dirender saat dibuka (0% beban RAM
+  saat ditutup).
+- Kartu Flip 3D 2 Sisi (Scroll-Snap Horizontal):
+  - Sisi Depan (Ringkas): badge tab asal, tombol bintang favorit, nama fitur,
+    penjelasan singkat 1-2 kalimat ramah pemula, dan petunjuk balik kartu.
+  - Sisi Belakang (Praktis Lapangan): Kapan Dipakai, Efek ke Lampu Fisik
+    (Redsun 271 / Lunar 260 V2 / Par LED / Strobo), Catatan Aman, chip
+    Kartu Terkait (loncat antar-istilah 1 klik), dan tombol "Buka Tab Ini ->"
+    (tetap mematuhi Live Lock untuk Tab Test).
+  - Auto-reset ke sisi depan otomatis saat bergeser ke kartu lain.
+- 4 Blok Warna Penekanan Kata Penting (Adaptif Gelap & Terang):
+  Amber (tombol/mode), Cyan (angka DMX/channel/istilah), Hijau (kondisi aman),
+  dan Merah (peringatan/risiko) dengan kontras terpisah untuk tema Dark & Light.
+- Pencarian Fleksibel + Prediksi Tiap Huruf (Live Autocomplete):
+  Kebal huruf besar/kecil (mib/mIB) & simbol (auto-nudge/autonudge), toleransi
+  salah ketik 1 huruf (faisafe -> Failsafe), mendukung kata kunci masalah
+  sehari-hari (reset warna, huruf, campur merk, putus wifi), serta menampilkan
+  5 saran teratas mulai huruf pertama lengkap dengan penebalan kata cocok.
+- Filter Kategori Lengkap, Bookmark Favorit & Daftar Cepat:
+  Tersedia chip ★ Favorit (tersimpan lokal), Semua, 🚀 Tutorial Setup,
+  ⚡ Solusi Cepat, serta semua 11 area/tab aplikasi, plus sakelar tampilan
+  🃏 Kartu <-> ☰ Daftar Cepat.
+
+2. CAKUPAN MATERI LENGKAP (82 KARTU BAHASA SEHARI-HARI)
+- 🚀 Tutorial Setup Beam dari 0 sampai Siap Dipakai (6 Langkah Berurutan):
+  1) Kabel DMX & Wi-Fi ESP32/Art-Net, 2) Panggung, Merek & Alamat DMX,
+  3) Scan & Kalibrasi Tab Test, 4) Kalibrasi Arah Fisik & Limiter,
+  5) Cek Warna, Proteksi Hardware & Failsafe, 6) Cue, Custom, AI & Live Lock.
+- ⚡ Solusi Cepat (6 Skenario Lapangan):
+  Prioritas 6 Layer, Scan Tanpa Manual, Campur 2 Merek Beam, Checklist Sebelum
+  Live, Atasi Warna/Gobo Reset Beam 271, & Cegah Strobo Terkunci Huruf/Simbol.
+- Seluruh tombol & fitur aktif di Header, Bar Master, Tab Custom, AI, Live,
+  Indikator, Fader, FX & Chase, Cue, Test, Rig, dan DMX (termasuk semua fitur
+  baru v7.0.0).
+
+3. FILE YANG DIUBAH / DITAMBAHKAN
+- www/js/16-encyclopedia.js (baru — bank data 82 kartu & mesin flip/cari)
+- www/css/00-style.css (animasi slide-in 100%, 3D flip, highlight Dark/Light)
+- www/index.html (logo jadi tombol #btnOpenEncy, overlay #encyOverlay, v7.1.0)
+- www/js/14-indikator.js (ikut bersihkan favorit ensiklopedia saat Reset 5 dtk)
+- www/js/15-events-boot.js (binding ensiklopedia, tombol Escape, log boot v7.1.0)
+- package.json (versi -> 7.1.0, versionCode -> 70100)
+- changelogs/v7.1.0.txt (catatan rilis ini)
+
+4. CATATAN INSTALASI
+- Update langsung timpa di atas v7.0.0 TANPA uninstall (keystore & workflow
+  tidak diubah; seluruh data proyek, Cue, Profil Multi-Merek, & Custom aman).
+- Cek Info Aplikasi Android -> pastikan berubah menjadi 7.1.0 (70100).

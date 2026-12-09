@@ -506,7 +506,7 @@ async function performUniversalFactoryReset() {
     }
   } catch (e) {}
   try {
-    [STORAGE_KEY, THEME_KEY, GEMINI_KEY_STORAGE, CARD_COLLAPSE_KEY].forEach((k) => {
+    [STORAGE_KEY, THEME_KEY, GEMINI_KEY_STORAGE, CARD_COLLAPSE_KEY, typeof ENCY_FAV_KEY !== "undefined" ? ENCY_FAV_KEY : "zaskia3d_ency_favs"].forEach((k) => {
       try { localStorage.removeItem(k); } catch (e) {}
     });
   } catch (e) {}

@@ -1039,6 +1039,11 @@ function bindEvents() {
   $("#btnUndo").onclick = doUndo;
   $("#btnRedo").onclick = doRedo;
   window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && typeof encyOpen !== "undefined" && encyOpen && typeof closeEncyclopedia === "function") {
+      e.preventDefault();
+      closeEncyclopedia();
+      return;
+    }
     if (e.target && ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) doRedo(); else doUndo(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); doRedo(); }
@@ -1201,7 +1206,8 @@ window.onload = function () {
   renderLiveDmxMonitor();
   initCollapsibleCards();
   initBatteryMonitor();
-  pushSystemLog("Zaskia3D v7.0.0 (Multi-Merek Per-Fixture Profile + Live Mapper) siap digunakan.");
+  if (typeof bindEncyclopediaEvents === "function") bindEncyclopediaEvents();
+  pushSystemLog("Zaskia3D v7.1.0 (Ensiklopedia Flip Card & Tutorial Setup) siap digunakan.");
   fitCanvas();
 
   fpsLastTime = performance.now();
