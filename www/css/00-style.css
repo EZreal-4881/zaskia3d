@@ -1397,3 +1397,50 @@ textarea,
   color: #991b1b;
   border: 1px solid rgba(220, 38, 38, 0.34);
 }
+
+/* ============================================================================
+   Zaskia3D v7.2.0: Fix Bug Tampilan 50% Ensiklopedia + UI Tanya AI Ensiklopedia
+   ============================================================================ */
+.ency-card-view.hidden,
+.ency-list-view.hidden,
+.ency-ai-view.hidden,
+.ency-suggest-box.hidden {
+  display: none !important;
+}
+
+.ency-ai-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+.ency-ai-chat {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 10px 12px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ency-ai-msg {
+  max-width: 94%;
+  padding: 10px 12px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  align-self: flex-start;
+  word-break: break-word;
+}
+.ency-ai-msg.is-user {
+  align-self: flex-end;
+  background: color-mix(in srgb, var(--acc) 18%, var(--panel));
+  border-color: color-mix(in srgb, var(--acc) 55%, var(--line));
+}
+.ency-ai-msg.is-ai {
+  border-left: 3px solid var(--cyan);
+}

@@ -421,6 +421,7 @@ function setLiveLocked(locked) {
   renderCueList();
   syncAiDirectorUI();
   syncAiGenUI();
+  if (typeof syncEsp32ControlUI === "function") syncEsp32ControlUI();
 }
 
 function syncLiveLockUI() {

@@ -1,0 +1,68 @@
+ZASKIA3D — CHANGELOG v7.2.0 (ESP32 Pro + Indikator On/Off + Ensiklopedia Modular & AI)
+======================================================================================
+Versi UI       : v7.2.0
+Android Build  : 7.2.0 (70200)
+Tanggal        : 2026-12-10
+
+1. FIRMWARE ESP32 PRO (esp32_artnet_node.ino — Flash Kabel 1x Terakhir)
+- Tweak Sinyal Wi-Fi & 5 Mode Daya Pancar (TX Power):
+  Mengaktifkan WIFI_PS_NONE + WIFI_BW_HT20 untuk jangkauan fokus & ping stabil.
+  Tersedia 5 mode TX Power langsung dari HP: Default (Bawaan Chip), 19.5 dBm
+  (Maksimal), 17.0 dBm (Tinggi Stabil), 15.0 dBm (Anti-Brownout), & 11.0 dBm
+  (Dekat/Hemat) yang berlaku instan tanpa memutus Wi-Fi.
+- Pilihan Kanal Wi-Fi (Ch 1 / Ch 6 Default / Ch 11) + Simpan Permanen NVS:
+  Seluruh konfigurasi jaringan & DMX tersimpan permanen di memori internal
+  ESP32 (Preferences) walau sumber daya dicabut.
+- Deteksi & Pengaman Anti-Bootloop Brownout:
+  Jika terjadi restart karena tegangan 5V drop (ESP_RST_BROWNOUT), firmware
+  otomatis menurunkan TX Power 1 tingkat (19.5 -> 17.0 -> 15.0 -> Default) agar
+  tidak putus-nyambung terus, lalu melaporkannya ke HP.
+- Mode Dual Wi-Fi (AP Langsung vs Router STA + Auto-Fallback 8 Detik):
+  Default tetap Hotspot AP Zaskia lighting. Saat mode Router aktif, ESP32
+  mencoba konek selama 8 detik; bila gagal/router mati, otomatis kembali ke AP.
+- Ganti SSID/Sandi, Hidden SSID & Tombol Reset Fisik BOOT (5 Detik):
+  Bisa ganti nama/sandi & sembunyikan SSID dari HP. Tahan tombol fisik BOOT
+  (GPIO 0) selama 5 detik untuk reset pabrik Wi-Fi jika lupa sandi.
+- Mode Timing DMX Out:
+  Pilihan Standar (~40 Hz) vs Aman Lampu Rewel (~25 Hz, Break Panjang).
+- Update Firmware Wi-Fi (OTA):
+  Halaman http://<ip>/update bawaan untuk unggah .ino.bin via browser HP tanpa
+  bongkar box. Default OFF saat boot/live (0% beban CPU/RAM).
+- Balasan Status On-Demand Z3DSTAT1:
+  ESP32 hanya membalas saat diping (Z3DPING!) atau saat ubah setelan
+  (Z3DWIFIC), memuat RSSI asli klien, TX Power, Kanal, Brownout, Uptime, Mode
+  AP/Router, Timing DMX, & status OTA.
+
+2. PLUGIN NATIVE ANDROID (android-overlay/ArtNetPlugin.java)
+- Menambahkan queryEsp32 (UDP 2 arah pada soket probe terpisah yang terikat ke
+  Wi-Fi, timeout 450 ms, tidak mengganggu antrean DMX 35 Hz).
+- Menambahkan openExternalUrl untuk membuka halaman OTA di browser HP.
+
+3. KONTROL ESP32 & SAKELAR INDIKATOR ON/OFF
+- Sakelar "Pantau ESP32: OFF/ON" + tombol "Cek 1x" di Tab DMX & Tab Indikator:
+  Default OFF (0% beban ekstra saat live), dengan pengecualian data paket
+  terkirim (pkt/dtk, Ch Aktif, Paket Sukses Terakhir, & Error) yang selalu
+  tetap aktif 100%.
+- Seluruh kontrol ubah setelan ESP32 & OTA otomatis terkunci saat Live Lock.
+
+4. ENSIKLOPEDIA MODULAR (91 KARTU), FIX BUG 50% & ASISTEN AI ENSIKLOPEDIA
+- Fix Bug Tampilan 50%-50%: Mode Kartu Flip & Mode Daftar Cepat kini tampil
+  penuh 100% tanpa tumpang tindih, ditambah tombol lipat bar atas (Cari &
+  Kategori) untuk mode baca lega.
+- Pecah Modular per Grup: 16-encyclopedia.js khusus mesin inti; data 91 kartu
+  dipecah ke 13 file di www/js/ency/01-setup.js s/d 13-dmx.js (termasuk 9 kartu
+  baru untuk seluruh fitur v7.2.0).
+- Asisten AI Ensiklopedia (www/js/ency/14-ai-helper.js):
+  - Mini-RAG lokal (Top 5 kartu + kondisi rig/layer/DMX/ESP32 real-time).
+  - 7 lapis anti-timeout & anti-error (AbortController 12s/18s/22s, tombol
+    Batal, single-flight lock, maks 3 kandidat model, kompresi canvas foto, &
+    auto-fallback instan ke jawaban lokal saat offline).
+  - Audit Setup 1-Klik, Action Chips aman (buka kartu/tab, lepas Test Raw /
+    Look / Blackout), mode Ringkas/Detail, 5 Quick Chips & Latihan 3 Soal kru
+    baru, serta Foto Manual DMX -> pratinjau edit -> simpan ke Bank Profil.
+
+5. CATATAN INSTALASI
+- Update APK langsung timpa di atas v7.1.0 TANPA uninstall (keystore & build
+  workflow tidak diubah). Info Aplikasi berubah menjadi 7.2.0 (70200).
+- Flash esp32_artnet_node.ino lewat kabel USB 1 kali ini saja; update ESP32
+  berikutnya bisa langsung via Wi-Fi OTA dari Tab DMX.

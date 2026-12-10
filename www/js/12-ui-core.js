@@ -31,6 +31,7 @@ function switchTab(tabName) {
   } else if (tabName === "dmx") {
     renderDMX(true);
     renderLiveDmxMonitor();
+    if (typeof syncEsp32ControlUI === "function") syncEsp32ControlUI();
     refreshZaskiaFolderList("Proyek", "#folderProyekList");
   } else if (tabName === "test") {
     renderTestRawUI();

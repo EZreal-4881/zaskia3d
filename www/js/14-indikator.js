@@ -232,6 +232,7 @@ function renderIndikatorTab(force = false) {
     errLine.classList.toggle("hidden", !artNetLastErr);
     if (artNetLastErr) errLine.textContent = "Error terakhir: " + artNetLastErr;
   }
+  if (typeof renderEsp32StatusBlocks === "function") renderEsp32StatusBlocks();
 
   // 3. Radar Prioritas Layer
   const lHost = $("#indLayerList");
@@ -506,7 +507,7 @@ async function performUniversalFactoryReset() {
     }
   } catch (e) {}
   try {
-    [STORAGE_KEY, THEME_KEY, GEMINI_KEY_STORAGE, CARD_COLLAPSE_KEY, typeof ENCY_FAV_KEY !== "undefined" ? ENCY_FAV_KEY : "zaskia3d_ency_favs"].forEach((k) => {
+    [STORAGE_KEY, THEME_KEY, GEMINI_KEY_STORAGE, CARD_COLLAPSE_KEY, typeof ENCY_FAV_KEY !== "undefined" ? ENCY_FAV_KEY : "zaskia3d_ency_favs", typeof ENCY_COLLAPSE_KEY !== "undefined" ? ENCY_COLLAPSE_KEY : "zaskia3d_ency_collapsed"].forEach((k) => {
       try { localStorage.removeItem(k); } catch (e) {}
     });
   } catch (e) {}

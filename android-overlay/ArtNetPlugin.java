@@ -8,6 +8,9 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Debug;
@@ -33,6 +36,10 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -48,6 +55,7 @@ import java.util.concurrent.atomic.AtomicReference;
 )
 public class ArtNetPlugin extends Plugin {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService probeExecutor = Executors.newSingleThreadExecutor();
     private final AtomicReference<PendingFrame> latestFrame = new AtomicReference<>(null);
     private final AtomicBoolean drainingFrames = new AtomicBoolean(false);
     private volatile String lastSendError = "";
@@ -216,6 +224,122 @@ public class ArtNetPlugin extends Plugin {
             call.resolve(ret);
         } catch (Exception e) {
             call.reject(e.getMessage() != null ? e.getMessage() : "UDP raw error");
+        }
+    }
+
+    private Network findWifiNetwork(Context ctx) {
+        if (ctx == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null;
+        try {
+            ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return null;
+            Network[] nets = cm.getAllNetworks();
+            if (nets == null) return null;
+            for (Network n : nets) {
+                NetworkCapabilities caps = cm.getNetworkCapabilities(n);
+                if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    return n;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    @PluginMethod
+    public void queryEsp32(PluginCall call) {
+        final String ip = call.getString("ip", "192.168.4.1");
+        final int port = call.getInt("port", 6454);
+        final String b64 = call.getString("payload", "");
+        int rawTimeout = call.getInt("timeoutMs", 450);
+        final int timeoutMs = Math.max(120, Math.min(2000, rawTimeout));
+        if (b64 == null || b64.isEmpty()) {
+            call.reject("Payload kosong");
+            return;
+        }
+        final byte[] reqBytes;
+        try {
+            reqBytes = Base64.decode(b64, Base64.DEFAULT);
+        } catch (Exception e) {
+            call.reject("Payload base64 tidak valid");
+            return;
+        }
+
+        probeExecutor.execute(() -> {
+            DatagramSocket sock = null;
+            long t0 = System.currentTimeMillis();
+            try {
+                sock = new DatagramSocket();
+                sock.setReuseAddress(true);
+                sock.setSoTimeout(timeoutMs);
+                boolean boundWifi = false;
+                Network wifiNet = findWifiNetwork(getContext());
+                if (wifiNet != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    try {
+                        wifiNet.bindSocket(sock);
+                        boundWifi = true;
+                    } catch (Exception ignored) {
+                    }
+                }
+                InetAddress addr = InetAddress.getByName(ip);
+                DatagramPacket outPkt = new DatagramPacket(reqBytes, reqBytes.length, addr, port);
+                sock.send(outPkt);
+
+                byte[] rxBuf = new byte[256];
+                DatagramPacket inPkt = new DatagramPacket(rxBuf, rxBuf.length);
+                sock.receive(inPkt);
+                int rLen = inPkt.getLength();
+                byte[] reply = new byte[rLen];
+                System.arraycopy(rxBuf, 0, reply, 0, rLen);
+
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("replied", true);
+                ret.put("wifiBound", boundWifi);
+                ret.put("rttMs", Math.max(0L, System.currentTimeMillis() - t0));
+                ret.put("payload", Base64.encodeToString(reply, Base64.NO_WRAP));
+                ret.put("fromIp", inPkt.getAddress() != null ? inPkt.getAddress().getHostAddress() : ip);
+                call.resolve(ret);
+            } catch (SocketTimeoutException te) {
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("replied", false);
+                ret.put("error", "timeout");
+                call.resolve(ret);
+            } catch (Exception e) {
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("replied", false);
+                ret.put("error", e.getMessage() != null ? e.getMessage() : "UDP query error");
+                call.resolve(ret);
+            } finally {
+                if (sock != null) {
+                    try { sock.close(); } catch (Exception ignored) {}
+                }
+            }
+        });
+    }
+
+    @PluginMethod
+    public void openExternalUrl(PluginCall call) {
+        final String url = call.getString("url", "");
+        if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) {
+            call.reject("URL tidak valid");
+            return;
+        }
+        Context ctx = getContext();
+        if (ctx == null) {
+            call.reject("Context tidak tersedia");
+            return;
+        }
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(intent);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject(e.getMessage() != null ? e.getMessage() : "Gagal membuka browser");
         }
     }
 
@@ -566,6 +690,7 @@ public class ArtNetPlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         executor.shutdownNow();
+        probeExecutor.shutdownNow();
         // Jangan tutup socket jika ArtNetForegroundService masih aktif berjalan di background!
         if (!ArtNetForegroundService.isRunning()) {
             ArtNetForegroundService.closeSocketQuietly();

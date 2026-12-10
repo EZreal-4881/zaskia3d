@@ -558,3 +558,413 @@ function renderLiveDmxMonitor() {
   }
 }
 
+/* ============================================================================
+   15C. ZASKIA3D v7.2.0: ESP32 PRO CONTROL (TX POWER, KANAL, BROWNOUT, ROUTER,
+        SSID/HIDDEN, TIMING DMX, OTA) & INDIKATOR ON/OFF (PAKET TERKIRIM TETAP ON)
+   ============================================================================ */
+const ESP32_TX_LABELS = [
+  "Default (Bawaan)",
+  "19.5 dBm (Maks)",
+  "17.0 dBm (Stabil)",
+  "15.0 dBm (Anti-BO)",
+  "11.0 dBm (Dekat)"
+];
+
+function base64ToUint8(b64) {
+  const bin = atob(String(b64 || ""));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i) & 0xff;
+  return out;
+}
+
+function buildEsp32PingPayloadBase64() {
+  const buf = new Uint8Array([0x5a, 0x33, 0x44, 0x50, 0x49, 0x4e, 0x47, 0x21]); // "Z3DPING!"
+  return uint8ToBase64(buf);
+}
+
+function buildEsp32WifiCfgPayloadBase64(flags, opts = {}) {
+  const cfg = state.esp32Cfg || {};
+  const encStr = (s, maxLen = 32) => {
+    const clean = String(s || "").slice(0, maxLen);
+    const bytes = [];
+    for (let i = 0; i < clean.length; i++) {
+      const code = clean.charCodeAt(i);
+      if (code >= 32 && code <= 126) bytes.push(code);
+    }
+    return bytes.slice(0, maxLen);
+  };
+
+  const apSsidB  = encStr(opts.apSsid  !== undefined ? opts.apSsid  : cfg.apSsid,  32);
+  const apPassB  = encStr(opts.apPass  !== undefined ? opts.apPass  : cfg.apPass,  32);
+  const staSsidB = encStr(opts.staSsid !== undefined ? opts.staSsid : cfg.staSsid, 32);
+  const staPassB = encStr(opts.staPass !== undefined ? opts.staPass : cfg.staPass, 32);
+
+  const includeStrs = !!(flags & (0x10 | 0x20));
+  const totalLen = 16 + (includeStrs ? (4 + apSsidB.length + apPassB.length + staSsidB.length + staPassB.length) : 0);
+  const buf = new Uint8Array(totalLen);
+  const magic = [0x5a, 0x33, 0x44, 0x57, 0x49, 0x46, 0x49, 0x43]; // "Z3DWIFIC"
+  buf.set(magic, 0);
+  buf[8]  = 0x01;
+  buf[9]  = flags & 0xff;
+  buf[10] = clamp(Number(opts.txMode !== undefined ? opts.txMode : (cfg.txMode || 0)), 0, 4);
+  buf[11] = [1, 6, 11].includes(Number(opts.wifiChannel !== undefined ? opts.wifiChannel : cfg.wifiChannel))
+    ? Number(opts.wifiChannel !== undefined ? opts.wifiChannel : cfg.wifiChannel) : 6;
+  buf[12] = (opts.dmxTiming !== undefined ? opts.dmxTiming : cfg.dmxTiming) ? 1 : 0;
+  buf[13] = opts.otaEnabled ? 1 : 0;
+  buf[14] = (opts.wifiMode !== undefined ? opts.wifiMode : cfg.wifiMode) ? 1 : 0;
+  buf[15] = (opts.apHidden !== undefined ? opts.apHidden : cfg.apHidden) ? 1 : 0;
+
+  if (includeStrs) {
+    let pos = 16;
+    [apSsidB, apPassB, staSsidB, staPassB].forEach((arr) => {
+      buf[pos++] = arr.length;
+      for (let i = 0; i < arr.length; i++) buf[pos++] = arr[i];
+    });
+  }
+  return uint8ToBase64(buf);
+}
+
+function parseEsp32StatusPacket(bytes) {
+  if (!bytes || bytes.length < 32) return null;
+  const sig = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]);
+  if (sig !== "Z3DSTAT1") return null;
+
+  const s8 = (v) => (v > 127 ? v - 256 : v);
+  const txMode = clamp(bytes[9], 0, 4);
+  const actualTxQdbm = s8(bytes[10]);
+  const wifiChannel = bytes[11];
+  const rssi = s8(bytes[12]);
+  const activeWifiMode = bytes[13]; // 0=AP, 1=STA
+  const cfgWifiMode = bytes[14];
+  const dmxTiming = bytes[15];
+  const otaEnabled = bytes[16] !== 0;
+  const apHidden = bytes[17] !== 0;
+  const flags = bytes[18];
+  const resetReason = bytes[19];
+  const uptimeSec = (bytes[20] | (bytes[21] << 8) | (bytes[22] << 16) | (bytes[23] << 24)) >>> 0;
+  const activeIp = `${bytes[24]}.${bytes[25]}.${bytes[26]}.${bytes[27]}`;
+  const clients = bytes[28];
+  const ssidLen = Math.min(32, bytes[29] || 0);
+  let activeSsid = "";
+  for (let i = 0; i < ssidLen && (30 + i) < bytes.length; i++) {
+    const ch = bytes[30 + i];
+    if (ch >= 32 && ch <= 126) activeSsid += String.fromCharCode(ch);
+  }
+  const fwVer = (bytes.length >= 64) ? `v${bytes[62]}.${bytes[63]}` : "v7.2";
+
+  return {
+    txMode,
+    actualTxDbm: Number((actualTxQdbm * 0.25).toFixed(2)),
+    wifiChannel,
+    rssi,
+    activeWifiMode,
+    cfgWifiMode,
+    dmxTiming,
+    otaEnabled,
+    apHidden,
+    brownout: !!(flags & 0x01),
+    brownoutAutoStep: !!(flags & 0x02),
+    fallbackAp: !!(flags & 0x04),
+    physReset: !!(flags & 0x08),
+    failsafeActive: !!(flags & 0x10),
+    restartingWifiAck: !!(flags & 0x20),
+    ht20Active: !!(flags & 0x40),
+    resetReason,
+    uptimeSec,
+    activeIp,
+    clients,
+    activeSsid,
+    fwVer
+  };
+}
+
+function fmtEsp32Uptime(sec) {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  if (h > 0) return `${h}j ${m}m`;
+  if (m > 0) return `${m}m ${r}d`;
+  return `${r} dtk`;
+}
+
+function describeRssi(rssi) {
+  if (!rssi || rssi >= 0) return { label: "Belum terbaca", pct: 0, cls: "" };
+  if (rssi >= -60) return { label: "Kuat", pct: 95, cls: "is-ok" };
+  if (rssi >= -72) return { label: "Baik", pct: 72, cls: "is-ok" };
+  if (rssi >= -82) return { label: "Sedang", pct: 45, cls: "is-warn" };
+  return { label: "Lemah", pct: 18, cls: "is-bad" };
+}
+
+async function queryEsp32Once(payloadB64, timeoutMs = 480) {
+  const plugin = getNativeArtNetPlugin();
+  if (!plugin || typeof plugin.queryEsp32 !== "function") {
+    return { ok: false, unsupported: true, error: "Khusus APK Android" };
+  }
+  try {
+    const res = await plugin.queryEsp32({
+      ip: state.artnet.ip || "192.168.4.1",
+      port: state.artnet.port || 6454,
+      payload: payloadB64,
+      timeoutMs
+    });
+    if (res && res.replied && res.payload) {
+      const parsed = parseEsp32StatusPacket(base64ToUint8(res.payload));
+      if (parsed) {
+        const prevSt = esp32Monitor.status;
+        esp32Monitor.status = parsed;
+        esp32Monitor.lastReplyMs = performance.now();
+        esp32Monitor.rttMs = Number(res.rttMs || 0);
+        esp32Monitor.lastErr = "";
+
+        if (parsed.brownout && (!prevSt || !prevSt.brownout)) {
+          pushSystemLog(parsed.brownoutAutoStep
+            ? `⚠ ESP32 BROWNOUT terdeteksi! TX Power diturunkan otomatis ke ${ESP32_TX_LABELS[parsed.txMode]}.`
+            : "⚠ ESP32 melaporkan restart karena BROWNOUT (cek kabel/power bank 5V).");
+        }
+        if (parsed.fallbackAp && (!prevSt || !prevSt.fallbackAp)) {
+          pushSystemLog("⚠ ESP32 gagal konek Router (8 dtk) → Auto-Fallback ke AP Langsung.");
+        }
+        if (parsed.physReset && (!prevSt || !prevSt.physReset)) {
+          pushSystemLog("♻ ESP32 baru saja di-Reset Pabrik lewat tombol fisik BOOT (5 dtk).");
+        }
+        return { ok: true, replied: true, status: parsed, rttMs: esp32Monitor.rttMs };
+      }
+    }
+    esp32Monitor.lastErr = (res && res.error) ? String(res.error) : "ESP32 tidak merespons (cek firmware v7.2 / Wi-Fi)";
+    return { ok: true, replied: false, error: esp32Monitor.lastErr };
+  } catch (err) {
+    esp32Monitor.lastErr = (err && err.message) ? err.message : "Gagal query ESP32";
+    return { ok: false, replied: false, error: esp32Monitor.lastErr };
+  }
+}
+
+async function pollEsp32StatusNow(manual = false) {
+  if (esp32Monitor.busy) return;
+  esp32Monitor.busy = true;
+  esp32Monitor.lastPollMs = activeNowMs || performance.now();
+  if (manual) renderEsp32StatusBlocks();
+  try {
+    const res = await queryEsp32Once(buildEsp32PingPayloadBase64(), manual ? 650 : 420);
+    if (manual) {
+      if (res.unsupported) {
+        showToast("Pantau ESP32 2-arah aktif di APK Android (koneksi langsung ke ESP32).", "info");
+      } else if (res.replied && res.status) {
+        const st = res.status;
+        showToast(`✓ ESP32 ${st.fwVer}: ${ESP32_TX_LABELS[st.txMode]} · Ch ${st.wifiChannel} · RSSI ${st.rssi || "--"} dBm`, "ok");
+      } else {
+        showToast("ESP32 belum merespons (pastikan Wi-Fi tersambung & firmware ESP32 v7.2 terpasang).", "warn");
+      }
+    }
+  } finally {
+    esp32Monitor.busy = false;
+    renderEsp32StatusBlocks();
+  }
+}
+
+function toggleEsp32Monitor() {
+  esp32Monitor.enabled = !esp32Monitor.enabled;
+  esp32Monitor.lastPollMs = 0;
+  renderEsp32StatusBlocks();
+  if (esp32Monitor.enabled) {
+    pushSystemLog("Pantau Indikator ESP32 (RSSI/TX/Brownout) AKTIF.");
+    pollEsp32StatusNow(true);
+  } else {
+    pushSystemLog("Pantau Indikator ESP32 dimatikan (0% beban ekstra · paket terkirim tetap aktif).");
+  }
+}
+
+function tickEsp32Monitor(nowMs) {
+  if (!esp32Monitor.enabled) return;
+  if (activeTab !== "dmx" && activeTab !== "indikator") return;
+  if (esp32Monitor.busy) return;
+  if ((nowMs - esp32Monitor.lastPollMs) >= 1500) {
+    pollEsp32StatusNow(false);
+  }
+}
+
+async function sendEsp32Config(flags, opts = {}, desc = "Pengaturan ESP32") {
+  if (guardLiveLocked(desc)) return false;
+  const payload = buildEsp32WifiCfgPayloadBase64(flags, opts);
+  const pill = $("#esp32AckPill");
+  if (pill) {
+    pill.textContent = "⏳ Mengirim ke ESP32...";
+    pill.className = "ind-status-pill is-warn";
+  }
+
+  const res = await queryEsp32Once(payload, 750);
+  if (res.unsupported) {
+    showToast(`${desc} disimpan lokal (kirim langsung ke ESP32 aktif saat dijalankan di APK Android).`, "info");
+    syncEsp32ControlUI();
+    return true;
+  }
+  if (res.replied && res.status) {
+    const st = res.status;
+    if (st.restartingWifiAck) {
+      if (pill) {
+        pill.textContent = "↻ AP Restart (~1.5 dtk)...";
+        pill.className = "ind-status-pill is-warn";
+      }
+      pushSystemLog(`${desc} terkirim → ESP32 restart Wi-Fi (~1.5 dtk).`);
+      showToast(`✓ ${desc} diterima ESP32! Wi-Fi restart ~1.5 dtk, tunggu tersambung kembali.`, "ok");
+    } else {
+      pushSystemLog(`✓ ${desc} aktif di ESP32 (${ESP32_TX_LABELS[st.txMode]} · Ch ${st.wifiChannel}).`);
+      showToast(`✓ ${desc} aktif & tersimpan di ESP32!`, "ok");
+    }
+    syncEsp32ControlUI();
+    return true;
+  }
+
+  // Fallback kirim satu arah (sendRaw) bila ESP32 sempat sibuk
+  const plugin = getNativeArtNetPlugin();
+  if (plugin && typeof plugin.sendRaw === "function") {
+    try {
+      await plugin.sendRaw({
+        ip: state.artnet.ip || "192.168.4.1",
+        port: state.artnet.port || 6454,
+        payload
+      });
+    } catch (e) {}
+  }
+  showToast(`Perintah dikirim, tapi belum ada ACK dari ESP32 (${res.error || "timeout"}). Cek Wi-Fi / firmware v7.2.`, "warn");
+  syncEsp32ControlUI();
+  return false;
+}
+
+async function openEsp32OtaBrowser() {
+  if (guardLiveLocked("Buka OTA ESP32")) return;
+  const targetIp = (esp32Monitor.status && esp32Monitor.status.activeIp && esp32Monitor.status.activeIp !== "0.0.0.0")
+    ? esp32Monitor.status.activeIp
+    : (state.artnet.ip || "192.168.4.1");
+  const url = `http://${targetIp}/update`;
+  const plugin = getNativeArtNetPlugin();
+  if (plugin && typeof plugin.openExternalUrl === "function") {
+    try {
+      await plugin.openExternalUrl({ url });
+      showToast(`Membuka halaman OTA di browser: ${url}`, "ok");
+      return;
+    } catch (e) {}
+  }
+  try { window.open(url, "_blank"); } catch (e) {}
+  showToast(`Buka di browser HP: ${url}`, "info");
+}
+
+function syncEsp32ControlUI() {
+  const cfg = state.esp32Cfg || {};
+  if ($("#esp32TxMode"))      $("#esp32TxMode").value = String(cfg.txMode ?? 0);
+  if ($("#esp32WifiCh"))      $("#esp32WifiCh").value = String(cfg.wifiChannel ?? 6);
+  if ($("#esp32DmxTiming"))   $("#esp32DmxTiming").value = String(cfg.dmxTiming ?? 0);
+  if ($("#esp32WifiMode"))    $("#esp32WifiMode").value = String(cfg.wifiMode ?? 0);
+  if ($("#chkEsp32Hidden"))   $("#chkEsp32Hidden").checked = !!cfg.apHidden;
+  if ($("#esp32ApSsid"))      $("#esp32ApSsid").value = cfg.apSsid || "Zaskia lighting";
+  if ($("#esp32ApPass"))      $("#esp32ApPass").value = cfg.apPass || "zaskialighting";
+  if ($("#esp32StaSsid"))     $("#esp32StaSsid").value = cfg.staSsid || "";
+  if ($("#esp32StaPass"))     $("#esp32StaPass").value = cfg.staPass || "";
+
+  if ($("#esp32StaBox")) $("#esp32StaBox").classList.toggle("hidden", Number(cfg.wifiMode) !== 1);
+  if ($("#esp32TxWarn")) $("#esp32TxWarn").classList.toggle("hidden", Number(cfg.txMode) !== 1);
+
+  $$(".esp32-lock-ctrl").forEach((el) => {
+    if (el.tagName === "BUTTON" || el.tagName === "SELECT" || el.tagName === "INPUT") {
+      el.disabled = !!liveLocked;
+    }
+  });
+
+  renderEsp32StatusBlocks();
+}
+
+function renderEsp32StatusBlocks() {
+  const st = esp32Monitor.status;
+  const on = !!esp32Monitor.enabled;
+
+  // Toggle buttons (Tab DMX & Tab Indikator)
+  ["#btnEsp32MonToggle", "#btnIndEsp32MonToggle"].forEach((selId) => {
+    const b = $(selId);
+    if (b) {
+      b.textContent = on ? "📡 Pantau ESP32: ON" : "📡 Pantau ESP32: OFF";
+      b.setAttribute("aria-pressed", String(on));
+    }
+  });
+
+  // OTA Toggle button
+  const otaOn = !!(st && st.otaEnabled);
+  const otaBtn = $("#btnEsp32OtaToggle");
+  if (otaBtn) {
+    otaBtn.textContent = otaOn ? "🔥 OTA Wi-Fi: ON" : "📦 OTA Wi-Fi: OFF";
+    otaBtn.setAttribute("aria-pressed", String(otaOn));
+  }
+  if ($("#btnEsp32OtaOpen")) $("#btnEsp32OtaOpen").classList.toggle("hidden", !otaOn);
+
+  // ACK / Sync Pill in Tab DMX
+  const ackPill = $("#esp32AckPill");
+  if (ackPill) {
+    if (st) {
+      const txLbl = ESP32_TX_LABELS[st.txMode] || `${st.actualTxDbm} dBm`;
+      const modeLbl = st.activeWifiMode === 1 ? "Router" : (st.fallbackAp ? "Fallback AP" : "AP");
+      ackPill.textContent = `✓ ESP32: ${txLbl} · Ch ${st.wifiChannel} · ${modeLbl}`;
+      ackPill.className = "ind-status-pill " + (st.brownout || st.fallbackAp ? "is-warn" : "is-ok");
+    } else if (esp32Monitor.lastErr) {
+      ackPill.textContent = `⚠ ${esp32Monitor.lastErr}`;
+      ackPill.className = "ind-status-pill is-bad";
+    } else {
+      ackPill.textContent = on ? "Menunggu balasan ESP32..." : "Pantau OFF (0% beban · klik Cek 1× / Simpan)";
+      ackPill.className = "ind-status-pill";
+    }
+  }
+
+  // Telemetry Detail Boxes (Tab DMX & Tab Indikator)
+  const showDetail = on || !!st;
+  if ($("#esp32LiveBox")) $("#esp32LiveBox").classList.toggle("hidden", !showDetail);
+  if ($("#indEsp32Box"))  $("#indEsp32Box").classList.toggle("hidden", !showDetail);
+
+  const rInfo = st ? describeRssi(st.rssi) : { label: "Belum cek", pct: 0, cls: "" };
+  const rssiTxt = (st && st.rssi < 0) ? `${st.rssi} dBm (${rInfo.label})` : "Belum terbaca";
+  const txTxt = st ? `${ESP32_TX_LABELS[st.txMode]} (${st.actualTxDbm} dBm)` : "--";
+  const chTxt = st ? `Ch ${st.wifiChannel}${st.ht20Active ? " · HT20" : ""}` : "--";
+  const dmxTxt = st ? (st.dmxTiming === 1 ? "Aman 25Hz (Break+)" : "Standar 40Hz") : "--";
+  const netTxt = st
+    ? (st.activeWifiMode === 1 ? `Router (${st.activeIp})` : (st.fallbackAp ? `⚠ Fallback AP (${st.activeIp})` : `AP (${st.activeIp})`))
+    : "--";
+  const pwrTxt = st
+    ? (st.brownout ? (st.brownoutAutoStep ? "⚠ BROWNOUT · Auto-Turun" : "⚠ BROWNOUT") : `Normal · Up ${fmtEsp32Uptime(st.uptimeSec)}`)
+    : "--";
+  const ssidTxt = st ? `${st.activeSsid || "Zaskia lighting"}${st.apHidden ? " (Hidden)" : ""}` : "--";
+
+  // Fill Tab DMX telemetry
+  if ($("#e32RssiVal")) $("#e32RssiVal").textContent = rssiTxt;
+  if ($("#e32RssiBar")) {
+    $("#e32RssiBar").style.width = rInfo.pct + "%";
+    $("#e32RssiBar").style.background = rInfo.cls === "is-bad" ? "var(--bad)" : (rInfo.cls === "is-warn" ? "var(--acc)" : "var(--ok)");
+  }
+  if ($("#e32PowerVal")) {
+    $("#e32PowerVal").textContent = pwrTxt;
+    $("#e32PowerVal").style.color = (st && st.brownout) ? "var(--bad)" : "";
+  }
+  if ($("#e32NetVal")) $("#e32NetVal").textContent = `${netTxt} · ${ssidTxt}`;
+  if ($("#e32DmxVal")) $("#e32DmxVal").textContent = `${dmxTxt} · ${otaOn ? "⚠ OTA AKTIF" : "OTA OFF"}`;
+
+  // Alert Banner (Brownout / Fallback / OTA ON)
+  const alertBox = $("#esp32WarnBanner");
+  if (alertBox) {
+    const warns = [];
+    if (st && st.brownout) warns.push(st.brownoutAutoStep ? "⚠ BROWNOUT terdeteksi! ESP32 otomatis menurunkan TX Power 1 tingkat agar stabil." : "⚠ ESP32 baru restart karena BROWNOUT (cek kabel/adaptor 5V atau turunkan TX ke 15/17 dBm).");
+    if (st && st.fallbackAp) warns.push("⚠ Mode Router gagal konek (8 dtk) → ESP32 otomatis kembali ke AP Zaskia lighting.");
+    if (st && st.physReset) warns.push("♻ ESP32 baru saja di-reset lewat tombol fisik BOOT (5 dtk).");
+    if (otaOn) warns.push("⚠ OTA Wi-Fi sedang AKTIF — matikan kembali sebelum mulai acara live!");
+    alertBox.classList.toggle("hidden", warns.length === 0);
+    if ($("#esp32WarnText")) $("#esp32WarnText").textContent = warns.join(" ");
+  }
+
+  // Fill Tab Indikator compact ESP32 status
+  if ($("#indE32TxCh"))  $("#indE32TxCh").textContent = st ? `${txTxt} · ${chTxt}` : "Belum cek";
+  if ($("#indE32Rssi"))  $("#indE32Rssi").textContent = rssiTxt;
+  if ($("#indE32Power")) {
+    $("#indE32Power").textContent = pwrTxt;
+    $("#indE32Power").style.color = (st && st.brownout) ? "var(--bad)" : "";
+  }
+  if ($("#indE32Mode"))  $("#indE32Mode").textContent = `${netTxt} · ${dmxTxt}`;
+  const otaPill = $("#indAnOtaPill");
+  if (otaPill) {
+    otaPill.classList.toggle("hidden", !otaOn);
+  }
+}

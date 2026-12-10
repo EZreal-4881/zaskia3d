@@ -767,6 +767,7 @@ let state = {
   },
   autoShow: { trackName: "", bpm: 120, segments: [] },
   artnet: { enabled: false, ip: "192.168.4.1", port: 6454, universe: 0, hz: 35, wakeLock: true, failsafeEnabled: true, failsafeTimeoutSec: 2.5 },
+  esp32Cfg: { txMode: 0, wifiChannel: 6, dmxTiming: 0, wifiMode: 0, apHidden: false, apSsid: "Zaskia lighting", apPass: "zaskialighting", staSsid: "", staPass: "" },
   maxCh: 256,
   bpm: 120,
   bpmSync: false,
@@ -1595,6 +1596,19 @@ function sanitizeProjectData(d) {
     failsafeTimeoutSec: safeNum(rawAn.failsafeTimeoutSec, 0.5, 60, 2.5)
   };
 
+  const rawE32 = (d.esp32Cfg && typeof d.esp32Cfg === "object") ? d.esp32Cfg : {};
+  const esp32Cfg = {
+    txMode: [0, 1, 2, 3, 4].includes(Number(rawE32.txMode)) ? Number(rawE32.txMode) : 0,
+    wifiChannel: [1, 6, 11].includes(Number(rawE32.wifiChannel)) ? Number(rawE32.wifiChannel) : 6,
+    dmxTiming: Number(rawE32.dmxTiming) === 1 ? 1 : 0,
+    wifiMode: Number(rawE32.wifiMode) === 1 ? 1 : 0,
+    apHidden: !!rawE32.apHidden,
+    apSsid: (typeof rawE32.apSsid === "string" && rawE32.apSsid.trim()) ? rawE32.apSsid.trim().slice(0, 32) : "Zaskia lighting",
+    apPass: (typeof rawE32.apPass === "string" && rawE32.apPass.length >= 8) ? rawE32.apPass.slice(0, 32) : "zaskialighting",
+    staSsid: (typeof rawE32.staSsid === "string") ? rawE32.staSsid.trim().slice(0, 32) : "",
+    staPass: (typeof rawE32.staPass === "string") ? rawE32.staPass.slice(0, 32) : ""
+  };
+
   const customGroups = (Array.isArray(d.customGroups) ? d.customGroups : []).slice(0, 24)
     .filter((g) => g && typeof g === "object" && typeof g.name === "string" && Array.isArray(g.indices))
     .map((g, gIdx) => ({
@@ -1626,6 +1640,7 @@ function sanitizeProjectData(d) {
     ptLimit,
     autoShow,
     artnet,
+    esp32Cfg,
     maxCh,
     bpm: Math.round(safeNum(d.bpm, 40, 240, 120)),
     bpmSync: !!d.bpmSync,
@@ -1690,3 +1705,12 @@ function pushSystemLog(msg) {
   if (activeTab === "indikator") renderIndikatorLogs();
 }
 
+const esp32Monitor = {
+  enabled: false, // Default OFF (0% beban ekstra saat Live; paket terkirim tetap aktif!)
+  busy: false,
+  lastPollMs: 0,
+  lastReplyMs: 0,
+  lastErr: "",
+  rttMs: 0,
+  status: null
+};

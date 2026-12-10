@@ -421,7 +421,10 @@ async function fetchAvailableGeminiModels(apiKey, showMsg = false) {
   const infoEl = $("#aiGeminiModelInfo");
   if (showMsg && infoEl) infoEl.textContent = "Mengecek model aktif dari Google AI Studio...";
   try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+    const ctrlM = new AbortController();
+    const tM = setTimeout(() => ctrlM.abort(), 10000);
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`, { signal: ctrlM.signal });
+    clearTimeout(tM);
     if (!res.ok) {
       const errTxt = await res.text().catch(() => "");
       throw new Error(`HTTP ${res.status} ${errTxt.slice(0, 90)}`);
@@ -453,15 +456,26 @@ async function callSingleGeminiModel(apiKey, modelId, promptText, useJsonMime = 
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const genCfg = { temperature: 0.4 };
   if (useJsonMime) genCfg.responseMimeType = "application/json";
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
+  const ctrlG = new AbortController();
+  const tG = setTimeout(() => ctrlG.abort(), 14000);
+  let res;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      signal: ctrlG.signal,
+      headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: buildLlmCueSystemPrompt() }] },
       contents: [{ role: "user", parts: [{ text: promptText }] }],
       generationConfig: genCfg
     })
-  });
+    });
+  } catch (err) {
+    if (err && err.name === "AbortError") throw new Error(`Timeout >14 dtk (${modelId})`);
+    throw err;
+  } finally {
+    clearTimeout(tG);
+  }
   if (!res.ok) {
     const errTxt = await res.text().catch(() => "");
     const e = new Error(`Gemini API HTTP ${res.status} (${modelId}). ${errTxt.slice(0, 140)}`);
@@ -533,18 +547,29 @@ async function generateCueSpecsGemini(promptText) {
 async function generateCueSpecsTermux(promptText) {
   const url = (state.aiGen.termuxUrl || "http://127.0.0.1:8080/v1/chat/completions").trim();
   const model = (state.aiGen.termuxModel || "local-model").trim();
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model,
-      temperature: 0.35,
-      messages: [
-        { role: "system", content: buildLlmCueSystemPrompt() },
-        { role: "user", content: promptText }
-      ]
-    })
-  });
+  const ctrlT = new AbortController();
+  const tT = setTimeout(() => ctrlT.abort(), 18000);
+  let res;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      signal: ctrlT.signal,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model,
+        temperature: 0.35,
+        messages: [
+          { role: "system", content: buildLlmCueSystemPrompt() },
+          { role: "user", content: promptText }
+        ]
+      })
+    });
+  } catch (err) {
+    if (err && err.name === "AbortError") throw new Error("Timeout >18 dtk ke server Termux LLM.");
+    throw err;
+  } finally {
+    clearTimeout(tT);
+  }
   if (!res.ok) throw new Error(`Server Termux HTTP ${res.status}. Pastikan llama-server aktif.`);
   const data = await res.json();
   const txt = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;

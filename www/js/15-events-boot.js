@@ -1035,6 +1035,87 @@ function bindEvents() {
   if ($("#artnetFsTimeout")) $("#artnetFsTimeout").onchange = (e) => { state.artnet.failsafeTimeoutSec = safeNum(e.target.value, 0.5, 60, 2.5); initArtNetHeader(false); sendFailsafeConfigToEsp32(); syncArtNetUI(); persist(); };
   $("#dmxMonRange").onchange = () => renderLiveDmxMonitor();
 
+  // ESP32 Pro Control Events (TX Power, Kanal, Timing DMX, Dual Wi-Fi, SSID/Hidden, OTA & Monitor On/Off)
+  if ($("#btnEsp32MonToggle")) $("#btnEsp32MonToggle").onclick = toggleEsp32Monitor;
+  if ($("#btnIndEsp32MonToggle")) $("#btnIndEsp32MonToggle").onclick = toggleEsp32Monitor;
+  if ($("#btnEsp32PingOnce")) $("#btnEsp32PingOnce").onclick = () => pollEsp32StatusNow(true);
+  if ($("#btnIndEsp32PingOnce")) $("#btnIndEsp32PingOnce").onclick = () => pollEsp32StatusNow(true);
+
+  if ($("#esp32TxMode")) {
+    $("#esp32TxMode").onchange = (e) => {
+      if (guardLiveLocked("Ubah TX Power ESP32")) { syncEsp32ControlUI(); return; }
+      state.esp32Cfg.txMode = clamp(Number(e.target.value) || 0, 0, 4);
+      persist(); syncEsp32ControlUI();
+      sendEsp32Config(0x01, { txMode: state.esp32Cfg.txMode }, "TX Power " + ESP32_TX_LABELS[state.esp32Cfg.txMode]);
+    };
+  }
+  if ($("#esp32WifiCh")) {
+    $("#esp32WifiCh").onchange = (e) => {
+      if (guardLiveLocked("Ubah Kanal Wi-Fi ESP32")) { syncEsp32ControlUI(); return; }
+      const ch = [1, 6, 11].includes(Number(e.target.value)) ? Number(e.target.value) : 6;
+      state.esp32Cfg.wifiChannel = ch;
+      persist(); syncEsp32ControlUI();
+      sendEsp32Config(0x02, { wifiChannel: ch }, "Kanal Wi-Fi Ch " + ch);
+    };
+  }
+  if ($("#esp32DmxTiming")) {
+    $("#esp32DmxTiming").onchange = (e) => {
+      if (guardLiveLocked("Ubah Timing DMX ESP32")) { syncEsp32ControlUI(); return; }
+      state.esp32Cfg.dmxTiming = Number(e.target.value) === 1 ? 1 : 0;
+      persist(); syncEsp32ControlUI();
+      sendEsp32Config(0x04, { dmxTiming: state.esp32Cfg.dmxTiming }, state.esp32Cfg.dmxTiming === 1 ? "DMX Out Aman (25Hz)" : "DMX Out Standar (40Hz)");
+    };
+  }
+  if ($("#esp32WifiMode")) {
+    $("#esp32WifiMode").onchange = (e) => {
+      if (guardLiveLocked("Ubah Mode Wi-Fi ESP32")) { syncEsp32ControlUI(); return; }
+      state.esp32Cfg.wifiMode = Number(e.target.value) === 1 ? 1 : 0;
+      persist(); syncEsp32ControlUI();
+    };
+  }
+  if ($("#btnEsp32SaveNet")) {
+    $("#btnEsp32SaveNet").onclick = () => {
+      if (guardLiveLocked("Simpan Jaringan ESP32")) return;
+      const apSsid = ($("#esp32ApSsid") && $("#esp32ApSsid").value || "").trim().slice(0, 32);
+      const apPass = ($("#esp32ApPass") && $("#esp32ApPass").value || "").slice(0, 32);
+      const staSsid = ($("#esp32StaSsid") && $("#esp32StaSsid").value || "").trim().slice(0, 32);
+      const staPass = ($("#esp32StaPass") && $("#esp32StaPass").value || "").slice(0, 32);
+      const apHidden = !!($("#chkEsp32Hidden") && $("#chkEsp32Hidden").checked);
+      const wifiMode = ($("#esp32WifiMode") && Number($("#esp32WifiMode").value) === 1) ? 1 : 0;
+
+      if (apSsid.length < 1) { showToast("Nama SSID AP tidak boleh kosong.", "warn"); return; }
+      if (apPass.length < 8) { showToast("Sandi Wi-Fi AP minimal 8 karakter.", "warn"); return; }
+      if (wifiMode === 1 && staSsid.length < 1) { showToast("Isi nama SSID Router dulu untuk mode Router.", "warn"); return; }
+
+      Object.assign(state.esp32Cfg, { apSsid, apPass, staSsid, staPass, apHidden, wifiMode });
+      persist(true); syncEsp32ControlUI();
+      sendEsp32Config(0x10 | 0x20, state.esp32Cfg, wifiMode === 1 ? "Mode Router STA (+Fallback AP)" : "Setelan SSID/Hidden AP");
+    };
+  }
+  if ($("#btnEsp32ResetWifi")) {
+    $("#btnEsp32ResetWifi").onclick = () => {
+      if (guardLiveLocked("Reset Wi-Fi ESP32")) return;
+      if (!confirm("Kembalikan setelan Wi-Fi ESP32 ke pabrik (Zaskia lighting / zaskialighting / Ch 6 / TX Default)?")) return;
+      state.esp32Cfg = { txMode: 0, wifiChannel: 6, dmxTiming: 0, wifiMode: 0, apHidden: false, apSsid: "Zaskia lighting", apPass: "zaskialighting", staSsid: "", staPass: "" };
+      persist(true); syncEsp32ControlUI();
+      sendEsp32Config(0x80, state.esp32Cfg, "Reset Pabrik Wi-Fi ESP32");
+    };
+  }
+  if ($("#btnEsp32OtaToggle")) {
+    $("#btnEsp32OtaToggle").onclick = () => {
+      if (guardLiveLocked("OTA Wi-Fi ESP32")) return;
+      const nextOta = !(esp32Monitor.status && esp32Monitor.status.otaEnabled);
+      sendEsp32Config(0x08, { otaEnabled: nextOta }, nextOta ? "OTA Wi-Fi ON" : "OTA Wi-Fi OFF");
+    };
+  }
+  if ($("#btnEsp32OtaOpen")) $("#btnEsp32OtaOpen").onclick = openEsp32OtaBrowser;
+  if ($("#btnEsp32ClearWarn")) {
+    $("#btnEsp32ClearWarn").onclick = () => {
+      if (guardLiveLocked("Bersihkan Peringatan ESP32")) return;
+      sendEsp32Config(0x40, {}, "Bersihkan Tanda Brownout/Fallback");
+    };
+  }
+
   // Undo/Redo & Keyboard Shortcuts
   $("#btnUndo").onclick = doUndo;
   $("#btnRedo").onclick = doRedo;
@@ -1148,6 +1229,9 @@ function animateLoop(nowMs) {
   if (activeTab === "indikator") {
     renderIndikatorTab(false);
   }
+  if (typeof tickEsp32Monitor === "function") {
+    tickEsp32Monitor(nowMs);
+  }
 
   if (nowMs - telemetryTick > 160) {
     telemetryTick = nowMs;
@@ -1206,8 +1290,9 @@ window.onload = function () {
   renderLiveDmxMonitor();
   initCollapsibleCards();
   initBatteryMonitor();
+  if (typeof syncEsp32ControlUI === "function") syncEsp32ControlUI();
   if (typeof bindEncyclopediaEvents === "function") bindEncyclopediaEvents();
-  pushSystemLog("Zaskia3D v7.1.0 (Ensiklopedia Flip Card & Tutorial Setup) siap digunakan.");
+  pushSystemLog("Zaskia3D v7.2.0 (ESP32 Pro + Indikator On/Off + Ensiklopedia Modular & AI) siap digunakan.");
   fitCanvas();
 
   fpsLastTime = performance.now();

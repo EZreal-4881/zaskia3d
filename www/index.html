@@ -41,7 +41,7 @@ tailwind.config = {
       </button>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub ml-0.5">v7.1.0 · by Ipnu</span>
+          Zaskia3D <span class="brand-sub ml-0.5">v7.2.0 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
@@ -679,6 +679,7 @@ tailwind.config = {
                 <span id="indAnStatePill" class="ind-status-pill">● STOP</span>
                 <span id="indAnWifiPill" class="ind-status-pill">Wi-Fi: Cek...</span>
                 <span id="indAnBgPill" class="ind-status-pill">BG Service: OFF</span>
+                <span id="indAnOtaPill" class="ind-status-pill is-bad hidden">⚠ OTA AKTIF</span>
               </div>
               <div class="flex items-center gap-1.5">
                 <button id="btnIndAnRefresh" class="btn btn-xs no-pin" title="Cek ulang ikatan Wi-Fi &amp; status native">↻ Cek Wi-Fi</button>
@@ -704,6 +705,34 @@ tailwind.config = {
               </div>
             </div>
             <div id="indAnErrLine" class="hidden text-[11px] font-mono px-2 py-1 rounded-lg" style="background:var(--bad-bg);color:var(--bad)"></div>
+            <!-- Pantau ESP32 Pro On/Off (Pengecualian: Data Paket Terkirim di atas tetap aktif 100%) -->
+            <div class="pt-2 border-t t-line space-y-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-1.5">
+                <div class="flex items-center gap-1.5">
+                  <button id="btnIndEsp32MonToggle" type="button" class="btn btn-xs btn-led font-semibold no-pin" aria-pressed="false" title="Nyalakan hanya saat cek sinyal/RSSI/Brownout ESP32 (0% beban saat OFF)">📡 Pantau ESP32: OFF</button>
+                  <button id="btnIndEsp32PingOnce" type="button" class="btn btn-xs no-pin" title="Cek status ESP32 1 kali tanpa menyalakan pemantauan terus-menerus">↻ Cek 1×</button>
+                </div>
+                <span class="text-[10px] t-mute">Paket terkirim tetap aktif saat OFF</span>
+              </div>
+              <div id="indEsp32Box" class="hidden grid grid-cols-2 gap-1.5 text-[10.5px] font-mono">
+                <div class="p-1.5 rounded border t-line t-bg">
+                  <div class="text-[9.5px] t-mute">TX &amp; Kanal ESP32</div>
+                  <div id="indE32TxCh" class="font-bold truncate">Belum cek</div>
+                </div>
+                <div class="p-1.5 rounded border t-line t-bg">
+                  <div class="text-[9.5px] t-mute">Sinyal RSSI</div>
+                  <div id="indE32Rssi" class="font-bold truncate">Belum terbaca</div>
+                </div>
+                <div class="p-1.5 rounded border t-line t-bg">
+                  <div class="text-[9.5px] t-mute">Daya &amp; Uptime</div>
+                  <div id="indE32Power" class="font-bold truncate">--</div>
+                </div>
+                <div class="p-1.5 rounded border t-line t-bg">
+                  <div class="text-[9.5px] t-mute">Mode &amp; DMX Out</div>
+                  <div id="indE32Mode" class="font-bold truncate">--</div>
+                </div>
+              </div>
+            </div>
           </div>
 
           <!-- 3. Radar Prioritas Layer -->
@@ -1504,6 +1533,131 @@ tailwind.config = {
             </div>
           </div>
 
+          <!-- ESP32 PRO CONTROL: TX POWER, KANAL WI-FI, BROWNOUT, DUAL WI-FI, TIMING DMX & OTA -->
+          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="dmx_esp32" data-card-title="📶 Kontrol ESP32 Pro (TX Power · Kanal · Router · OTA)">
+            <div class="flex flex-wrap items-center justify-between gap-1.5">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button id="btnEsp32MonToggle" type="button" class="btn btn-xs btn-led font-semibold no-pin" aria-pressed="false" title="Nyalakan pemantauan real-time RSSI/TX/Brownout ESP32 (Default OFF agar 0% beban saat Live)">📡 Pantau ESP32: OFF</button>
+                <button id="btnEsp32PingOnce" type="button" class="btn btn-xs btn-cyan no-pin" title="Cek status ESP32 1 kali">↻ Cek 1×</button>
+              </div>
+              <span id="esp32AckPill" class="ind-status-pill">Pantau OFF (0% beban · klik Cek 1× / Simpan)</span>
+            </div>
+
+            <!-- Alert Banner (Brownout / Fallback AP / OTA Aktif) -->
+            <div id="esp32WarnBanner" class="hidden p-2 rounded-lg text-[11px] flex flex-wrap items-center justify-between gap-2" style="background:var(--bad-bg);color:var(--bad);border:1px solid var(--bad)">
+              <span id="esp32WarnText" class="flex-1"></span>
+              <button id="btnEsp32ClearWarn" type="button" class="btn btn-xs no-pin esp32-lock-ctrl">✓ Bersihkan</button>
+            </div>
+
+            <!-- Indikator Real-Time ESP32 (Tampil saat Pantau ON atau setelah ACK) -->
+            <div id="esp32LiveBox" class="hidden p-2 rounded-lg t-bg border t-line space-y-1.5 text-[11px] font-mono">
+              <div class="space-y-1">
+                <div class="flex justify-between">
+                  <span class="t-mute">Sinyal Wi-Fi (RSSI Asli)</span>
+                  <span id="e32RssiVal" class="font-bold">Belum terbaca</span>
+                </div>
+                <div class="ai-band-track"><div id="e32RssiBar" class="ai-band-fill" style="width:0%;background:var(--ok)"></div></div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[10.5px]">
+                <div class="p-1.5 rounded border t-line t-panel-2">
+                  <div class="text-[9.5px] t-mute">Daya &amp; Uptime</div>
+                  <div id="e32PowerVal" class="font-bold truncate">--</div>
+                </div>
+                <div class="p-1.5 rounded border t-line t-panel-2">
+                  <div class="text-[9.5px] t-mute">Jaringan Aktif</div>
+                  <div id="e32NetVal" class="font-bold truncate">--</div>
+                </div>
+                <div class="p-1.5 rounded border t-line t-panel-2">
+                  <div class="text-[9.5px] t-mute">Timing DMX &amp; OTA</div>
+                  <div id="e32DmxVal" class="font-bold truncate">--</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Baris 1: TX Power (5 Mode), Kanal Wi-Fi (1/6/11) & Timing DMX -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <label class="flex flex-col gap-1 text-[11px] t-mute">
+                <span>Daya Pancar (TX Power)</span>
+                <select id="esp32TxMode" class="inp inp-sm w-full esp32-lock-ctrl">
+                  <option value="0" selected>Default (Bawaan)</option>
+                  <option value="1">19.5 dBm (Maksimal)</option>
+                  <option value="2">17.0 dBm (Tinggi Stabil)</option>
+                  <option value="3">15.0 dBm (Anti-Brownout)</option>
+                  <option value="4">11.0 dBm (Dekat/Hemat)</option>
+                </select>
+              </label>
+              <label class="flex flex-col gap-1 text-[11px] t-mute">
+                <span>Kanal Wi-Fi (HT20)</span>
+                <select id="esp32WifiCh" class="inp inp-sm w-full font-mono esp32-lock-ctrl">
+                  <option value="1">Ch 1</option>
+                  <option value="6" selected>Ch 6 (Default)</option>
+                  <option value="11">Ch 11</option>
+                </select>
+              </label>
+              <label class="flex flex-col gap-1 text-[11px] t-mute">
+                <span>Timing DMX Out</span>
+                <select id="esp32DmxTiming" class="inp inp-sm w-full esp32-lock-ctrl">
+                  <option value="0" selected>Standar (~40 Hz)</option>
+                  <option value="1">Aman Lampu Rewel (25 Hz)</option>
+                </select>
+              </label>
+            </div>
+            <p id="esp32TxWarn" class="hidden text-[10.5px] px-2 py-1 rounded-lg" style="background:rgba(245,158,11,0.14);color:var(--acc)">
+              Catatan 19.5 dBm: jika sinyal malah tidak stabil atau muncul BROWNOUT, turunkan ke 17.0 dBm / 15.0 dBm atau Default (pasang elco 470–1000µF di 5V–GND ESP32).
+            </p>
+
+            <!-- Baris 2: Mode Dual Wi-Fi (AP / Router + Auto-Fallback), SSID/Sandi & Hidden -->
+            <div class="p-2 rounded-lg t-bg border t-line space-y-2 text-[11px]">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label class="inline-flex items-center gap-1.5 t-mute">
+                  <span class="font-semibold t-ink">Mode Wi-Fi:</span>
+                  <select id="esp32WifiMode" class="inp inp-sm esp32-lock-ctrl" style="min-height:25px">
+                    <option value="0" selected>AP Langsung (Hotspot)</option>
+                    <option value="1">Gabung Router (STA + Fallback AP)</option>
+                  </select>
+                </label>
+                <label class="inline-flex items-center gap-1.5 cursor-pointer select-none t-mute">
+                  <input type="checkbox" id="chkEsp32Hidden" class="accent-amber-400 esp32-lock-ctrl">
+                  <span>Hidden SSID</span>
+                </label>
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <label class="flex flex-col gap-0.5 t-mute">
+                  <span>SSID AP ESP32</span>
+                  <input id="esp32ApSsid" type="text" maxlength="32" value="Zaskia lighting" class="inp inp-sm font-mono w-full esp32-lock-ctrl">
+                </label>
+                <label class="flex flex-col gap-0.5 t-mute">
+                  <span>Sandi AP (min 8)</span>
+                  <input id="esp32ApPass" type="text" maxlength="32" value="zaskialighting" class="inp inp-sm font-mono w-full esp32-lock-ctrl">
+                </label>
+              </div>
+              <div id="esp32StaBox" class="hidden grid grid-cols-2 gap-1.5 pt-1 border-t t-line">
+                <label class="flex flex-col gap-0.5 t-mute">
+                  <span>SSID Router Panggung</span>
+                  <input id="esp32StaSsid" type="text" maxlength="32" placeholder="Nama Wi-Fi Router" class="inp inp-sm font-mono w-full esp32-lock-ctrl">
+                </label>
+                <label class="flex flex-col gap-0.5 t-mute">
+                  <span>Sandi Router</span>
+                  <input id="esp32StaPass" type="password" maxlength="32" placeholder="Sandi Router" class="inp inp-sm font-mono w-full esp32-lock-ctrl">
+                </label>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t t-line">
+                <button id="btnEsp32SaveNet" type="button" class="btn btn-xs btn-acc font-semibold no-pin esp32-lock-ctrl">💾 Simpan Jaringan ke ESP32</button>
+                <button id="btnEsp32ResetWifi" type="button" class="btn btn-xs btn-danger no-pin esp32-lock-ctrl">♻ Reset Wi-Fi ESP32</button>
+              </div>
+              <p class="text-[10px] t-mute">Lupa sandi? Tahan tombol fisik <strong>BOOT (GPIO 0)</strong> di board ESP32 selama <strong>5 detik</strong> untuk reset pabrik.</p>
+            </div>
+
+            <!-- Baris 3: OTA Update via Wi-Fi (Default OFF saat live!) -->
+            <div class="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t t-line">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button id="btnEsp32OtaToggle" type="button" class="btn btn-xs btn-led font-semibold no-pin esp32-lock-ctrl" aria-pressed="false">📦 OTA Wi-Fi: OFF</button>
+                <button id="btnEsp32OtaOpen" type="button" class="btn btn-xs btn-cyan font-semibold hidden no-pin esp32-lock-ctrl">🌐 Buka Halaman OTA</button>
+              </div>
+              <span class="text-[10px] t-mute">Update .ino.bin via Wi-Fi tanpa bongkar box</span>
+            </div>
+          </div>
+
           <!-- LIVE 512-CHANNEL DMX BUFFER MONITOR -->
           <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="dmx_mon" data-card-title="📊 Monitor Live DMX Buffer">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1612,7 +1766,7 @@ tailwind.config = {
                 <input type="file" id="impFile" accept=".json,.txt,application/json,text/plain" class="hidden">
               </label>
             </div>
-            <p id="expStatus" class="text-[11px] t-mute">Kompatibel dengan proyek JSON v1–v7.0 &amp; Zaskia3D (termasuk Profil Multi-Merek, Grup &amp; Memori AI).</p>
+            <p id="expStatus" class="text-[11px] t-mute">Kompatibel dengan proyek JSON v1–v7.2 &amp; Zaskia3D (termasuk Profil Multi-Merek, Grup &amp; Memori AI).</p>
           </div>
 
           <!-- Reset Universal Aplikasi (Setelan Pabrik · Wajib Tahan 5 Detik) -->
@@ -1652,42 +1806,77 @@ tailwind.config = {
   </div>
 </div>
 
-<!-- Full-Screen 100% Slide-In Encyclopedia Flip Card Overlay (v7.1.0) -->
-<div id="encyOverlay" class="ency-overlay" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Ensiklopedia &amp; Tutorial Zaskia3D">
+<!-- Full-Screen 100% Slide-In Encyclopedia Flip Card & AI Helper Overlay (v7.2.0) -->
+<div id="encyOverlay" class="ency-overlay" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Ensiklopedia, Tutorial &amp; AI Zaskia3D">
   <!-- Header Ensiklopedia -->
-  <div class="px-3 py-2.5 border-b t-line t-elev flex items-center justify-between gap-2 shrink-0">
+  <div class="px-3 py-2 border-b t-line t-elev flex items-center justify-between gap-1.5 shrink-0">
     <div class="min-w-0">
-      <h2 class="text-sm font-bold truncate">📖 Ensiklopedia &amp; Tutorial Zaskia3D</h2>
-      <p class="text-[10.5px] t-mute truncate">Geser kiri/kanan · Ketuk kartu untuk balik · Art-Net tetap jalan</p>
+      <h2 class="text-sm font-bold truncate">📖 Ensiklopedia &amp; AI Zaskia3D</h2>
+      <p id="encyHeaderSub" class="text-[10.5px] t-mute truncate">Geser kiri/kanan · Ketuk kartu untuk balik · Art-Net tetap jalan</p>
     </div>
-    <div class="flex items-center gap-1.5 shrink-0">
+    <div class="flex items-center gap-1 shrink-0">
+      <button id="btnEncyFoldTop" type="button" class="btn btn-xs" aria-pressed="false" title="Lipat Bar Cari &amp; Kategori agar kartu lebih lega">↑</button>
+      <button id="btnEncyAiToggle" type="button" class="btn btn-xs btn-cyan font-semibold" aria-pressed="false" title="Buka Asisten AI Ensiklopedia (Diagnosa, Audit &amp; Foto Manual DMX)">🤖 Tanya AI</button>
       <button id="btnEncyViewToggle" type="button" class="btn btn-xs" aria-pressed="false" title="Ganti tampilan Kartu Flip atau Daftar Cepat">☰ Daftar</button>
-      <button id="btnEncyClose" type="button" class="btn btn-xs btn-acc font-bold">✕ Tutup</button>
+      <button id="btnEncyClose" type="button" class="btn btn-xs btn-acc font-bold">✕</button>
     </div>
   </div>
 
-  <!-- Kotak Cari Fleksibel + Prediksi Tiap Huruf & Chip Kategori -->
-  <div class="px-3 py-2 border-b t-line t-panel space-y-2 shrink-0">
+  <!-- Kotak Cari Fleksibel + Prediksi Tiap Huruf & Chip Kategori (Bisa Dilipat!) -->
+  <div id="encyTopBar" class="px-3 py-2 border-b t-line t-panel space-y-2 shrink-0">
     <div class="ency-search-wrap">
-      <input id="encySearchInp" type="search" autocomplete="off" spellcheck="false" class="inp inp-sm w-full pr-8 text-xs" placeholder="🔍 Cari fitur, istilah, atau masalah (mis: mib, reset warna, lunar, strobo)..." aria-label="Cari di Ensiklopedia Zaskia3D">
+      <input id="encySearchInp" type="search" autocomplete="off" spellcheck="false" class="inp inp-sm w-full pr-8 text-xs" placeholder="🔍 Cari fitur, istilah, atau masalah (mis: mib, tx power, brownout, lunar)..." aria-label="Cari di Ensiklopedia Zaskia3D">
       <button id="btnEncySearchClear" type="button" class="ency-search-clear hidden" aria-label="Hapus pencarian">✕</button>
       <div id="encySuggestBox" class="ency-suggest-box hidden" role="listbox" aria-label="Saran pencarian"></div>
     </div>
     <div id="encyCatBar" class="flex items-center gap-1.5 overflow-x-auto thin-scroll pb-0.5"></div>
   </div>
 
-  <!-- Mode Kartu Flip Horizontal (Scroll-Snap) -->
+  <!-- Mode 1: Kartu Flip Horizontal 100% Penuh -->
   <div id="encyCardView" class="ency-card-view">
     <div id="encyCarousel" class="ency-carousel thin-scroll"></div>
     <div class="px-3 py-2 border-t t-line t-elev flex items-center justify-between gap-2 shrink-0">
       <button id="btnEncyPrev" type="button" class="btn btn-xs">‹ Sebelumnya</button>
-      <span id="encyCounterTxt" class="text-xs font-mono font-bold t-mute">1 / 82</span>
+      <span id="encyCounterTxt" class="text-xs font-mono font-bold t-mute">1 / 91</span>
       <button id="btnEncyNext" type="button" class="btn btn-xs">Berikutnya ›</button>
     </div>
   </div>
 
-  <!-- Mode Daftar Cepat Vertikal -->
+  <!-- Mode 2: Daftar Cepat Vertikal 100% Penuh -->
   <div id="encyListView" class="ency-list-view hidden thin-scroll"></div>
+
+  <!-- Mode 3: Asisten AI Ensiklopedia (Diagnosa Real-Time, Audit 1-Klik, Latihan Kru & Foto Manual DMX) -->
+  <div id="encyAiView" class="ency-ai-view hidden">
+    <div class="px-3 py-2 border-b t-line t-panel flex flex-wrap items-center justify-between gap-1.5 shrink-0">
+      <div class="flex flex-wrap items-center gap-1">
+        <button id="btnEncyAiAudit" type="button" class="btn btn-xs btn-acc font-semibold">🩺 Audit Setup</button>
+        <button id="btnEncyAiQuiz" type="button" class="btn btn-xs">🎯 Latihan 3 Soal</button>
+        <button id="btnEncyAiStyle" type="button" class="btn btn-xs" aria-pressed="false" title="Pilih gaya jawaban Ringkas (Live) atau Detail (Belajar)">⚡ Ringkas</button>
+        <button id="btnEncyAiClear" type="button" class="btn btn-xs">Bersihkan</button>
+      </div>
+      <span id="encyAiEnginePill" class="ind-status-pill">⚡ Offline Lokal (Siap)</span>
+    </div>
+
+    <div id="encyAiChatList" class="ency-ai-chat thin-scroll"></div>
+
+    <div id="encyAiEmpty" class="px-3 pb-3 space-y-2 shrink-0">
+      <div class="p-3 rounded-xl border border-dashed t-line t-panel space-y-2">
+        <p class="text-xs font-bold t-ink">Tanya apa saja tentang Zaskia3D</p>
+        <p class="text-[11px] t-mute">AI membaca kartu fitur &amp; kondisi aktif rig/DMX/ESP32 saat ini. Otomatis jalan lokal jika sedang offline (Wi-Fi ESP32).</p>
+        <div id="encyAiQuickChips" class="flex flex-wrap gap-1.5"></div>
+      </div>
+    </div>
+
+    <div class="px-3 py-2 border-t t-line t-elev flex items-center gap-1.5 shrink-0">
+      <label id="lblEncyAiPhoto" class="btn btn-xs cursor-pointer shrink-0" title="Foto kertas tabel DMX lampu baru (khusus Online Gemini)">
+        📷
+        <input id="encyAiPhotoInp" type="file" accept="image/*" class="hidden">
+      </label>
+      <input id="encyAiInp" type="text" autocomplete="off" class="inp inp-sm flex-1 min-w-0 text-xs" placeholder="Tanya fitur atau masalah panggungmu...">
+      <button id="btnEncyAiSend" type="button" class="btn btn-xs btn-cyan font-bold shrink-0">Kirim</button>
+      <button id="btnEncyAiCancel" type="button" class="btn btn-xs btn-danger font-bold hidden shrink-0">■ Batal</button>
+    </div>
+  </div>
 </div>
 
 <!-- OFFLINE_THREE_START -->
@@ -1709,5 +1898,19 @@ tailwind.config = {
 <script src="js/14-indikator.js"></script>
 <script src="js/15-events-boot.js"></script>
 <script src="js/16-encyclopedia.js"></script>
+<script src="js/ency/01-setup.js"></script>
+<script src="js/ency/02-solusi.js"></script>
+<script src="js/ency/03-master.js"></script>
+<script src="js/ency/04-custom.js"></script>
+<script src="js/ency/05-ai.js"></script>
+<script src="js/ency/06-live.js"></script>
+<script src="js/ency/07-indikator.js"></script>
+<script src="js/ency/08-fader.js"></script>
+<script src="js/ency/09-fx.js"></script>
+<script src="js/ency/10-cue.js"></script>
+<script src="js/ency/11-test.js"></script>
+<script src="js/ency/12-rig.js"></script>
+<script src="js/ency/13-dmx.js"></script>
+<script src="js/ency/14-ai-helper.js"></script>
 </body>
 </html>
