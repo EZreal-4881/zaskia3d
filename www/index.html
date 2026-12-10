@@ -41,7 +41,7 @@ tailwind.config = {
       </button>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub ml-0.5">v7.2.1 · by Ipnu</span>
+          Zaskia3D <span class="brand-sub ml-0.5">v7.2.2 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
@@ -290,6 +290,23 @@ tailwind.config = {
               </div>
             </div>
 
+            <!-- Kunci Fase Manual (Klik 1x Kunci Terus · Klik Ulang / AUTO = Lepas · Bisa di-Pin ke Custom!) -->
+            <div class="space-y-1">
+              <div class="flex items-center justify-between text-[10.5px] t-mute">
+                <span class="font-semibold">🔒 Kunci Fase Manual (Anti-Lompat):</span>
+                <span>Klik ulang / AUTO = lepas</span>
+              </div>
+              <div class="grid grid-cols-4 sm:grid-cols-7 gap-1">
+                <button type="button" class="btn btn-xs ai-phase-lock-btn" data-phase="auto" aria-pressed="true" data-pin-key="aiphase:auto" data-pin-label="🤖 AI: AUTO">🤖 AUTO</button>
+                <button type="button" class="btn btn-xs ai-phase-lock-btn" data-phase="intro" aria-pressed="false" data-pin-key="aiphase:intro" data-pin-label="🔒 AI: Intro">Intro</button>
+                <button type="button" class="btn btn-xs ai-phase-lock-btn" data-phase="build" aria-pressed="false" data-pin-key="aiphase:build" data-pin-label="🔒 AI: Build">Build</button>
+                <button type="button" class="btn btn-xs ai-phase-lock-btn" data-phase="drop" aria-pressed="false" data-pin-key="aiphase:drop" data-pin-label="🔒 AI: Reff/Drop">🔥 Reff</button>
+                <button type="button" class="btn btn-xs ai-phase-lock-btn" data-phase="break" aria-pressed="false" data-pin-key="aiphase:break" data-pin-label="🔒 AI: Break">❄ Break</button>
+                <button type="button" class="btn btn-xs ai-phase-lock-btn" data-phase="mc" aria-pressed="false" data-pin-key="aiphase:mc" data-pin-label="🔒 AI: MC">🎤 MC</button>
+                <button type="button" class="btn btn-xs ai-phase-lock-btn" data-phase="standby" aria-pressed="false" data-pin-key="aiphase:standby" data-pin-label="🔒 AI: Standby">Standby</button>
+              </div>
+            </div>
+
             <!-- Quick Live Buttons (Pinnable to Custom!) -->
             <div class="grid grid-cols-3 gap-1.5">
               <button id="btnAiLike" class="btn btn-xs" title="Beri +2 poin agar AI lebih sering memakai kombinasi ini di fase sekarang" data-pin-key="id:btnAiLike" data-pin-label="👍 AI Cocok">👍 Cocok (+2)</button>
@@ -308,7 +325,7 @@ tailwind.config = {
               </div>
             </div>
 
-            <!-- Mode Co-Pilot: 4 Sakelar Izin Bagian + Auto-Flash Drop (default OFF) -->
+            <!-- Mode Co-Pilot: 4 Izin Bagian + 3 Pengaman Otomatis (Auto-Freeze OFF, Auto-Standby, Auto-BPM) -->
             <div class="p-2 rounded-lg t-bg border t-line space-y-1.5 text-[11px] t-mute">
               <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span class="font-semibold t-ink">Izin Co-Pilot:</span>
@@ -317,10 +334,15 @@ tailwind.config = {
                 <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="chkAiAuthDim" checked class="accent-amber-400"><span>Dimmer/Chase</span></label>
                 <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="chkAiAuthGobo" checked class="accent-amber-400"><span>Gobo/Prisma</span></label>
               </div>
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 border-t t-line">
+                <label class="inline-flex items-center gap-1 cursor-pointer select-none" title="Default OFF agar AI tidak freeze mendadak seenaknya (tombol manual ❄ Break tetap aktif)"><input type="checkbox" id="chkAiAutoFreeze" class="accent-amber-400"><span>Auto-Freeze (Break)</span></label>
+                <label class="inline-flex items-center gap-1 cursor-pointer select-none" title="Matikan bila tidak ingin AI meredup sendiri ke Standby saat lagu pelan"><input type="checkbox" id="chkAiAutoStandby" checked class="accent-amber-400"><span>Auto-Standby</span></label>
+                <label class="inline-flex items-center gap-1 cursor-pointer select-none" title="Matikan agar AI patuh mengikuti Tap BPM manualmu"><input type="checkbox" id="chkAiAutoBpm" checked class="accent-amber-400"><span>Auto-BPM AI</span></label>
+              </div>
               <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t t-line">
                 <label class="inline-flex items-center gap-1 cursor-pointer select-none">
                   <input type="checkbox" id="chkAiDropFlash" class="accent-amber-400">
-                  <span>Auto-Flash di Drop ketukan 1 (opsional)</span>
+                  <span>Auto-Flash Drop (opsional)</span>
                 </label>
                 <label class="inline-flex items-center gap-1">
                   <span>Peka (<span id="aiSensOut">65%</span>)</span>
@@ -328,6 +350,100 @@ tailwind.config = {
                 </label>
               </div>
             </div>
+
+            <!-- Panel Lipat: Tuning Parameter Manual AI Director + 3 Preset Cepat + Gain Full-Spectrum -->
+            <details id="aiTuningDetails" class="ai-tuning-box">
+              <summary class="ai-tuning-summary">
+                <span>⚙ Tuning Parameter AI (Deteksi · Gerak · Gain · Preset)</span>
+              </summary>
+              <div class="p-2.5 space-y-2.5 text-[11px] border-t t-line">
+                <!-- Readout DSP Mentah Real-Time -->
+                <div id="aiDspRawReadout" class="px-2 py-1 rounded-lg t-bg border t-line font-mono text-[10px] t-mute truncate">
+                  Bass 0% · Ratio 1.00× · LongE 0% · Noise 4% · Onset 0 · Gain 1.0×
+                </div>
+
+                <!-- 3 Preset Cepat Lokasi + Reset -->
+                <div class="flex flex-wrap items-center gap-1">
+                  <button type="button" class="btn btn-xs ai-tun-preset no-pin" data-preset="indoor">🏠 Indoor</button>
+                  <button type="button" class="btn btn-xs ai-tun-preset no-pin" data-preset="lapangan">🏟 Lapangan</button>
+                  <button type="button" class="btn btn-xs ai-tun-preset no-pin" data-preset="mp3">🎵 MP3</button>
+                  <button type="button" id="btnAiTuningReset" class="btn btn-xs btn-danger ml-auto no-pin ai-lock-ctrl" title="Kembalikan semua parameter tuning ke standar">↺ Reset</button>
+                </div>
+
+                <!-- Gain Input Digital Full-Spectrum (0.3x - 3.0x) -->
+                <div class="p-1.5 rounded-lg t-bg border t-line">
+                  <div class="grid grid-cols-[120px_1fr_44px] items-center gap-2">
+                    <label for="aiAudioGain" class="font-semibold t-ink">🎚 Gain Audio (All)</label>
+                    <input id="aiAudioGain" type="range" min="0.3" max="3.0" step="0.1" value="1.0" class="fader fader-cyan" style="height:20px">
+                    <output id="aiAudioGainOut" class="font-mono text-right font-bold" style="color:var(--cyan)">1.0×</output>
+                  </div>
+                </div>
+
+                <!-- Parameter Deteksi Fase -->
+                <div class="space-y-1.5">
+                  <div class="text-[10px] font-bold uppercase tracking-wider t-mute">Deteksi Fase Otomatis</div>
+                  <div class="grid grid-cols-[120px_1fr_44px] items-center gap-2">
+                    <label for="aiTunDropBass" class="t-mute">Ambang Bass Drop</label>
+                    <input id="aiTunDropBass" type="range" min="0.15" max="0.65" step="0.01" value="0.36" class="fader" style="height:18px">
+                    <output id="aiTunDropBassOut" class="font-mono text-right">36%</output>
+                  </div>
+                  <div class="grid grid-cols-[120px_1fr_44px] items-center gap-2">
+                    <label for="aiTunDropRatio" class="t-mute">Lonjakan Drop</label>
+                    <input id="aiTunDropRatio" type="range" min="1.10" max="1.80" step="0.02" value="1.35" class="fader" style="height:18px">
+                    <output id="aiTunDropRatioOut" class="font-mono text-right">1.35×</output>
+                  </div>
+                  <div class="grid grid-cols-[120px_1fr_44px] items-center gap-2">
+                    <label for="aiTunCalmRel" class="t-mute">Turun Drop (Calm)</label>
+                    <input id="aiTunCalmRel" type="range" min="0.60" max="1.05" step="0.01" value="0.85" class="fader fader-cyan" style="height:18px">
+                    <output id="aiTunCalmRelOut" class="font-mono text-right">0.85×</output>
+                  </div>
+                  <div class="grid grid-cols-[120px_1fr_44px] items-center gap-2">
+                    <label for="aiTunPhaseLock" class="t-mute">Kunci Fase (dtk)</label>
+                    <input id="aiTunPhaseLock" type="range" min="2" max="12" step="1" value="7" class="fader" style="height:18px">
+                    <output id="aiTunPhaseLockOut" class="font-mono text-right">7s</output>
+                  </div>
+                  <div class="grid grid-cols-[120px_1fr_44px] items-center gap-2">
+                    <label for="aiTunPatLock" class="t-mute">Kunci Pola (dtk)</label>
+                    <input id="aiTunPatLock" type="range" min="4" max="16" step="1" value="8" class="fader" style="height:18px">
+                    <output id="aiTunPatLockOut" class="font-mono text-right">8s</output>
+                  </div>
+                  <div class="grid grid-cols-[120px_1fr_44px] items-center gap-2">
+                    <label for="aiTunStandbySec" class="t-mute">Jeda Standby</label>
+                    <input id="aiTunStandbySec" type="range" min="3" max="12" step="1" value="5" class="fader" style="height:18px">
+                    <output id="aiTunStandbySecOut" class="font-mono text-right">5s</output>
+                  </div>
+                  <div class="grid grid-cols-[120px_1fr_44px] items-center gap-2">
+                    <label for="aiTunMcHold" class="t-mute">Tahan Deteksi MC</label>
+                    <input id="aiTunMcHold" type="range" min="1.5" max="6.0" step="0.5" value="3.5" class="fader" style="height:18px">
+                    <output id="aiTunMcHoldOut" class="font-mono text-right">3.5s</output>
+                  </div>
+                </div>
+
+                <!-- Parameter Gerak & Karakter -->
+                <div class="space-y-1.5 pt-1.5 border-t t-line">
+                  <div class="text-[10px] font-bold uppercase tracking-wider t-mute">Gerak, Motor &amp; Karakter</div>
+                  <div class="grid grid-cols-[120px_1fr_44px] items-center gap-2">
+                    <label for="aiTunSpeedScale" class="t-mute">Skala Kecepatan</label>
+                    <input id="aiTunSpeedScale" type="range" min="0.5" max="1.8" step="0.05" value="1.0" class="fader fader-cyan" style="height:18px">
+                    <output id="aiTunSpeedScaleOut" class="font-mono text-right">1.00×</output>
+                  </div>
+                  <div class="grid grid-cols-[120px_1fr_44px] items-center gap-2">
+                    <label for="aiTunSizeScale" class="t-mute">Skala Lebar Ayun</label>
+                    <input id="aiTunSizeScale" type="range" min="0.5" max="1.5" step="0.05" value="1.0" class="fader fader-cyan" style="height:18px">
+                    <output id="aiTunSizeScaleOut" class="font-mono text-right">1.00×</output>
+                  </div>
+                  <div class="grid grid-cols-[120px_1fr_44px] items-center gap-2">
+                    <label for="aiTunCrossfade" class="t-mute">Crossfade Motor</label>
+                    <input id="aiTunCrossfade" type="range" min="0" max="1200" step="50" value="500" class="fader" style="height:18px">
+                    <output id="aiTunCrossfadeOut" class="font-mono text-right">500ms</output>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[11px] t-mute">
+                    <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="chkAiSlowBallad" checked class="accent-amber-400"><span>Slow Ballad Override</span></label>
+                    <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="chkAiFatigueRest" checked class="accent-amber-400"><span>Auto-Istirahat (Fatigue)</span></label>
+                  </div>
+                </div>
+              </div>
+            </details>
 
             <!-- Input Audio (Mic HP / USB OTG / Pemutar Lagu Aplikasi) + Kalibrasi Ruangan 3 dtk + Memori RL -->
             <div class="space-y-1.5 pt-1 border-t t-line">
@@ -337,7 +453,7 @@ tailwind.config = {
                   <option value="__app_player__">🎵 Pemutar Lagu Aplikasi (MP3/WAV)</option>
                 </select>
                 <button id="btnAiRefreshDev" class="btn btn-xs no-pin" title="Cek ulang perangkat Mic / USB OTG">↻</button>
-                <button id="btnAiCalibrate" class="btn btn-xs btn-cyan no-pin" title="Dengarkan kebisingan ruangan 3 detik untuk kalibrasi Silent &amp; MC">🎚 Kalibrasi 3 dtk</button>
+                <button id="btnAiCalibrate" class="btn btn-xs btn-cyan no-pin" aria-pressed="false" title="Kalibrasi ruangan fleksibel maks 30 detik (klik lagi kapan saja untuk simpan cepat + buang lonjakan kaget)">🎚 Kalibrasi (≤30 dtk)</button>
               </div>
               <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] t-mute">
                 <span id="aiRlStats" class="font-mono">Memori AI: 0 data · Noise: 4%</span>
@@ -353,6 +469,10 @@ tailwind.config = {
                   <select id="aiHybridTrigger" class="inp inp-sm text-[10.5px]" aria-label="Pemicu AI Hybrid">
                     <option value="song">Ganti Lagu Saja (Irit)</option>
                     <option value="periodic">Ganti Lagu + 60 dtk</option>
+                  </select>
+                  <select id="aiHybridApplyMode" class="inp inp-sm text-[10.5px]" aria-label="Pengaruh AI Hybrid">
+                    <option value="mood" selected>Mood Warna Saja</option>
+                    <option value="profile">Mood + Gaya Profil</option>
                   </select>
                   <button id="btnAiHybridNow" class="btn btn-xs btn-cyan no-pin" title="Kirim cuplikan audio 4.5 detik sekarang untuk cek suasana">🔍 Cek Suasana</button>
                 </div>
@@ -653,7 +773,7 @@ tailwind.config = {
         <div id="panel-indikator" class="tab-panel hidden space-y-3">
 
           <!-- 1. Indikator Mic & Bar Suara Live -->
-          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="ind_mic" data-card-title="🎙 Indikator Mic &amp; Bar Suara Live">
+          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="ind_mic" data-card-title="🎚 Equalizer 16-Band &amp; Indikator Mic Live">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-1.5">
                 <span id="indMicStatePill" class="ind-status-pill">● MIC MATI</span>
@@ -669,29 +789,22 @@ tailwind.config = {
 
             <div class="text-[11px] font-mono t-mute truncate" id="indMicDeviceTxt">Perangkat: Belum aktif (tekan Tes Mic / AI / Mic Beat)</div>
 
-            <div class="p-2.5 rounded-lg t-bg border t-line space-y-2">
-              <div class="space-y-1">
-                <div class="flex justify-between text-[11px] font-mono">
-                  <span class="font-semibold">Volume Total (Gerak Mic)</span>
-                  <span id="indMicVolPct">0%</span>
-                </div>
-                <div class="ind-bar-track"><div id="indMicVolBar" class="ind-bar-fill" style="background:linear-gradient(90deg,#34d399,#ffb347,#f43f5e)"></div></div>
+            <div class="p-2 rounded-lg t-bg border t-line space-y-2">
+              <!-- Spectrum Equalizer 16-Band + Peak-Hold (0% beban saat pindah tab) -->
+              <canvas id="indMicEqCanvas" class="ind-eq-canvas" height="96" aria-label="Spectrum Equalizer 16-Band Real-Time"></canvas>
+              <div class="grid grid-cols-4 gap-1 text-[10px] font-mono text-center">
+                <div class="px-1 py-0.5 rounded t-panel-2 border t-line"><span class="t-mute">Vol </span><strong id="indMicVolPct">0%</strong></div>
+                <div class="px-1 py-0.5 rounded t-panel-2 border t-line"><span style="color:#fb7185">Bass </span><strong id="indMicBassPct">0%</strong></div>
+                <div class="px-1 py-0.5 rounded t-panel-2 border t-line"><span style="color:#34d399">Vokal </span><strong id="indMicMidPct">0%</strong></div>
+                <div class="px-1 py-0.5 rounded t-panel-2 border t-line"><span style="color:#38bdf8">High </span><strong id="indMicHighPct">0%</strong></div>
               </div>
-              <div class="grid grid-cols-3 gap-2 text-[10.5px] font-mono t-mute">
-                <div class="space-y-1">
-                  <div class="flex justify-between"><span>Bass 40–150Hz</span><span id="indMicBassPct">0%</span></div>
-                  <div class="ind-bar-track"><div id="indMicBassBar" class="ind-bar-fill" style="background:#f43f5e"></div></div>
-                </div>
-                <div class="space-y-1">
-                  <div class="flex justify-between"><span>Vokal / Mid</span><span id="indMicMidPct">0%</span></div>
-                  <div class="ind-bar-track"><div id="indMicMidBar" class="ind-bar-fill" style="background:#34d399"></div></div>
-                </div>
-                <div class="space-y-1">
-                  <div class="flex justify-between"><span>High</span><span id="indMicHighPct">0%</span></div>
-                  <div class="ind-bar-track"><div id="indMicHighBar" class="ind-bar-fill" style="background:#38bdf8"></div></div>
-                </div>
+              <!-- Slider Gain Cepat 2-Arah (sinkron penuh dengan Panel Tuning Tab AI) -->
+              <div class="grid grid-cols-[100px_1fr_42px] items-center gap-2 pt-1 border-t t-line text-[11px]">
+                <label for="indMicGain" class="font-semibold t-mute">🎚 Gain Input</label>
+                <input id="indMicGain" type="range" min="0.3" max="3.0" step="0.1" value="1.0" class="fader fader-cyan" style="height:20px">
+                <output id="indMicGainOut" class="font-mono text-right font-bold" style="color:var(--cyan)">1.0×</output>
               </div>
-              <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t t-line text-[11px] font-mono">
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t t-line text-[11px] font-mono">
                 <span class="inline-flex items-center gap-1.5">
                   <span id="indMicBeatDot" class="mic-beat-dot"></span>
                   <span id="indMicBpm">BPM: 120</span>
@@ -1918,7 +2031,7 @@ tailwind.config = {
       <div id="encyCarousel" class="ency-carousel thin-scroll"></div>
       <div class="px-3 py-1.5 border-t t-line t-elev flex items-center justify-between gap-2 shrink-0">
         <button id="btnEncyPrev" type="button" class="btn btn-xs">‹ Sebelumnya</button>
-        <span id="encyCounterTxt" class="text-xs font-mono font-bold t-mute">1 / 93</span>
+        <span id="encyCounterTxt" class="text-xs font-mono font-bold t-mute">1 / 97</span>
         <button id="btnEncyNext" type="button" class="btn btn-xs">Berikutnya ›</button>
       </div>
     </div>
@@ -1926,7 +2039,7 @@ tailwind.config = {
     <!-- Panel Bawah: Daftar Fitur dengan Bar Kontrol ▼ Sembunyikan / Split / ▲ Penuh -->
     <div id="encyListWrap" class="ency-list-wrap">
       <div id="encyListHeader" class="ency-list-header px-3 py-1.5 border-t border-b t-line t-elev flex items-center justify-between gap-1.5 shrink-0">
-        <span id="encyListBarTitle" class="text-[11px] font-bold t-ink truncate cursor-pointer">☰ Daftar Fitur (93)</span>
+        <span id="encyListBarTitle" class="text-[11px] font-bold t-ink truncate cursor-pointer">☰ Daftar Fitur (97)</span>
         <div class="flex items-center gap-1 shrink-0">
           <button id="btnEncyListHide" type="button" class="btn btn-xs" style="min-height:23px;padding:1px 6px;font-size:10px" aria-pressed="false" title="Sembunyikan daftar bawah agar kartu flip lega">▼ Sembunyikan</button>
           <button id="btnEncyListSplit" type="button" class="btn btn-xs" style="min-height:23px;padding:1px 6px;font-size:10px" aria-pressed="true" title="Tampilan Split 50/50 (Kartu + Daftar)">◫ Split</button>

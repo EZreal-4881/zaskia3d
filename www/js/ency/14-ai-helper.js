@@ -1,6 +1,6 @@
 "use strict";
 /* ============================================================================
-   Zaskia3D — ency/14-ai-helper.js: Asisten AI Ensiklopedia (v7.2.1)
+   Zaskia3D — ency/14-ai-helper.js: Asisten AI Ensiklopedia (v7.2.2)
    - Terintegrasi 1 Pintu ke Universal AI Hub (Gemini Native / OpenRouter.ai / Termux / Offline)
    - Animasi Proses Berpikir Ringan (Pure CSS Dots + Shimmer + Live Stepper & Timer)
    - Kotak Lipat "🧠 Proses Berpikir AI" (Reasoning asli / Konteks Rig & Kartu yang dibaca)
@@ -20,7 +20,7 @@ const ENCY_AI_QUICK_CHIPS = [
   "Urutan setup Beam dari 0 sampai siap pakai?",
   "Kenapa fader warna atau posisi tidak mau berubah?",
   "Cara pakai OpenRouter.ai & pilih model manual?",
-  "Cara campur 2 Redsun 271 dan 2 Lunar 260 V2?",
+  "Cara pakai Kunci Fase Manual & Tuning Parameter AI Director?",
   "Sinyal Wi-Fi ESP32 lemah atau putus, cek apa dulu?"
 ];
 
@@ -164,7 +164,7 @@ function buildEncyLiveSnapshot() {
   if (liveOverride && liveOverride.color) activeLayers.push(`Warna Override (${liveOverride.color.key})`);
   if (liveOverride && liveOverride.look) activeLayers.push(`Look Instan (${LOOK_LABELS[liveOverride.look] || liveOverride.look})`);
   if (cueRunner && cueRunner.curBtn) activeLayers.push(`Cue Aktif (${cueRunner.curBtn.name})`);
-  if (aiDir && aiDir.active) activeLayers.push(`AI Auto-Director (${aiDir.phase})`);
+  if (aiDir && aiDir.active) activeLayers.push(`AI Auto-Director (${aiDir.manualPhase ? "LOCK " : ""}${aiDir.phase}, Gain=${Number((state.aiDirector && state.aiDirector.audioGain) ?? 1).toFixed(1)}x, AutoFreeze=${state.aiDirector.autoFreeze ? "ON" : "OFF"})`);
   if (patTargets && patTargets.length) activeLayers.push(`FX Pola (${state.pp.type})`);
   if (chaseRunning) activeLayers.push("Chase AKTIF");
 
@@ -370,7 +370,7 @@ function buildEncyAiSystemInstruction(topCards, liveSnap) {
   ).join("\n");
 
   return (
-    "Kamu adalah Asisten Ensiklopedia di dalam aplikasi Zaskia3D v7.2.1 (kontroler lighting panggung Android + ESP32 Art-Net DMX512). " +
+    "Kamu adalah Asisten Ensiklopedia di dalam aplikasi Zaskia3D v7.2.2 (kontroler lighting panggung Android + ESP32 Art-Net DMX512). " +
     "Jawab dalam Bahasa Indonesia yang santai, jelas, dan akurat. HANYA rujuk nama tab/tombol yang benar-benar ada di Zaskia3D. " +
     styleRule + "\n\n" +
     "KONDISI APLIKASI SAAT INI:\n" + liveSnap.summaryText + "\n\n" +

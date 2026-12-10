@@ -1,11 +1,68 @@
 "use strict";
 /* ============================================================================
-   Zaskia3D — 08-ai-director.js: AI Auto-Director (Offline DSP, Flywheel Beat, Markov, RL) & AI Hybrid Online
+   Zaskia3D — 08-ai-director.js: AI Auto-Director Pro (v7.2.2)
+   - Kunci Fase Manual (AUTO / Intro / Build / Reff-Drop / Break / MC / Standby)
+   - 3 Pengaman Co-Pilot Baru (Auto-Freeze default OFF, Auto-Standby, Auto-BPM)
+   - Panel Tuning Parameter Lengkap + 3 Preset Cepat (Indoor / Lapangan / MP3)
+   - Kalibrasi Ruangan Fleksibel (<= 30 dtk, klik selesai kapan saja + anti-lonjakan)
+   - Optimasi Tanpa Throttle FFT (60 FPS penuh): Cache Per-Frame, Smooth Start, &
+     Dukungan Penuh Cue Tag AI (Beam + RGBW Par/Strobe + Dynamic FX)
+   - Fix AI Hybrid Online (genre->profil, Mood vs Mood+Profil, TTL 120s, patuh kunci fase)
    ============================================================================ */
 
-/* ============================================================================
-   13C. AI AUTO-DIRECTOR (100% OFFLINE DSP + MARKOV + RL) & AI CUE GENERATOR
-   ============================================================================ */
+const HYBRID_HINT_TTL_MS = 120000;
+
+const AI_TUNING_PRESETS = {
+  indoor: {
+    label: "Indoor / Mic Dekat",
+    audioGain: 0.85,
+    dropBassMin: 0.40,
+    dropRatio: 1.40,
+    calmRelease: 0.86,
+    phaseLockSec: 7,
+    patternLockSec: 8,
+    standbySec: 5,
+    mcHoldSec: 3.2,
+    speedScale: 0.95,
+    sizeScale: 0.95,
+    crossfadeMs: 550,
+    slowBalladOverride: true,
+    fatigueAutoRest: true
+  },
+  lapangan: {
+    label: "Lapangan / Sound Keras",
+    audioGain: 0.70,
+    dropBassMin: 0.44,
+    dropRatio: 1.32,
+    calmRelease: 0.88,
+    phaseLockSec: 6,
+    patternLockSec: 8,
+    standbySec: 6,
+    mcHoldSec: 3.8,
+    speedScale: 1.05,
+    sizeScale: 1.05,
+    crossfadeMs: 450,
+    slowBalladOverride: false,
+    fatigueAutoRest: true
+  },
+  mp3: {
+    label: "Lagu Internal MP3",
+    audioGain: 1.15,
+    dropBassMin: 0.30,
+    dropRatio: 1.24,
+    calmRelease: 0.84,
+    phaseLockSec: 6,
+    patternLockSec: 8,
+    standbySec: 4,
+    mcHoldSec: 3.5,
+    speedScale: 1.0,
+    sizeScale: 1.0,
+    crossfadeMs: 500,
+    slowBalladOverride: true,
+    fatigueAutoRest: true
+  }
+};
+
 const AI_DNA_PROFILES = {
   formal: {
     label: "Formal",
@@ -118,10 +175,40 @@ const AI_MARKOV_MAP = {
   crowdscan: { ballyhoo: 0.40, fig8tilt: 0.35, vwing: 0.25 }
 };
 
+function getAiTuning() {
+  if (!state.aiDirector.tuning || typeof state.aiDirector.tuning !== "object") {
+    state.aiDirector.tuning = makeDefaultAiTuning();
+  }
+  return state.aiDirector.tuning;
+}
+
+function getActiveHybridHint(nowMs = activeNowMs || performance.now()) {
+  const h = aiDir.hybridHint;
+  if (!h) return null;
+  if (h.atMs && (nowMs - h.atMs) > HYBRID_HINT_TTL_MS) {
+    aiDir.hybridHint = null;
+    return null;
+  }
+  return h;
+}
+
+function mapHybridGenreToProfile(genreRaw) {
+  const g = String(genreRaw || "").toLowerCase().trim();
+  if (g === "koplo" || g === "dangdut") return "koplo";
+  if (g === "dj" || g === "edm" || g === "party" || g === "remix") return "party";
+  if (g === "akustik" || g === "acoustic" || g === "band") return "akustik";
+  if (g === "formal" || g === "pop" || g === "ballad" || g === "slow") return "formal";
+  return "";
+}
+
 function getAiDna() {
-  const hybProf = (aiDir.hybridHint && aiDir.hybridHint.profile && AI_DNA_PROFILES[aiDir.hybridHint.profile]) ? aiDir.hybridHint.profile : null;
-  const key = (state.aiDirector && state.aiDirector.profile) || "koplo";
-  return AI_DNA_PROFILES[key] || (hybProf ? AI_DNA_PROFILES[hybProf] : AI_DNA_PROFILES.koplo);
+  const cfg = state.aiDirector || {};
+  const hint = getActiveHybridHint();
+  if (cfg.hybridEnabled && cfg.hybridApplyProfile && hint && hint.profile && AI_DNA_PROFILES[hint.profile]) {
+    return AI_DNA_PROFILES[hint.profile];
+  }
+  const key = cfg.profile || "koplo";
+  return AI_DNA_PROFILES[key] || AI_DNA_PROFILES.koplo;
 }
 
 function getAiTempoZone() {
@@ -130,6 +217,9 @@ function getAiTempoZone() {
 }
 
 function isAiSlowBalladOverride() {
+  const tun = getAiTuning();
+  if (tun.slowBalladOverride === false) return false;
+  if (aiDir.manualPhase) return false; // Kunci fase manual tidak pernah diturunkan oleh Slow Ballad Override
   const prof = (state.aiDirector && state.aiDirector.profile) || "koplo";
   if (prof !== "koplo" && prof !== "party") return false;
   const bpm = aiDir.estBpm || state.bpm || 120;
@@ -220,12 +310,11 @@ function getPaletteMoodBonus(pal) {
   const isWarm = /(warm|biru|ungu|oranye|orange|amber)/.test(names);
   const isBright = /(putih|cyan|merah|pink|kuning|hijau)/.test(names);
   let mul = 1.0;
-  // Spectral Centroid color temperature bias
   if (aiDir.spectralCentroidHz < 950 && isWarm) mul *= 1.32;
   else if (aiDir.spectralCentroidHz > 1450 && isBright) mul *= 1.32;
-  // Hybrid online mood hint bias
-  if (aiDir.hybridHint && aiDir.hybridHint.mood) {
-    const hm = aiDir.hybridHint.mood;
+  const hint = getActiveHybridHint();
+  if (hint && hint.mood) {
+    const hm = hint.mood;
     if ((hm === "warm" || hm === "chill") && isWarm) mul *= 1.45;
     if ((hm === "bright" || hm === "hype") && isBright) mul *= 1.45;
   }
@@ -253,7 +342,7 @@ function pickWeightedCandidate(candidates, profile, phase, prevKey) {
 }
 
 function snapshotAiCrossfadeFrom(nowMs, durMs) {
-  if (durMs <= 30 || !aiDir.lastOutputCache.length) {
+  if (durMs <= 20 || !aiDir.lastOutputCache.length) {
     aiDir.crossfadeFrom = null;
     return;
   }
@@ -263,7 +352,8 @@ function snapshotAiCrossfadeFrom(nowMs, durMs) {
 }
 
 function applyAiDirectorChoice(phase, nowMs, instant = false, forceBypassLock = false) {
-  // Pattern Lock: tahan minimal 8 detik kecuali paksa ganti (👎 / Drop / stop)
+  const tun = getAiTuning();
+  const patLockMs = clamp(Number(tun.patternLockSec) || 8, 4, 16) * 1000;
   if (!forceBypassLock && !instant && nowMs < aiDir.patternLockedUntilMs && aiDir.currentItemKey) {
     return;
   }
@@ -278,7 +368,11 @@ function applyAiDirectorChoice(phase, nowMs, instant = false, forceBypassLock = 
   taggedCues.forEach((btn) => candidates.push({ kind: "cue", val: btn.id, key: "cuebtn:" + btn.id, name: btn.name }));
 
   const picked = pickWeightedCandidate(candidates, profKey, effectivePhase, aiDir.currentItemKey);
-  snapshotAiCrossfadeFrom(nowMs, instant ? 0 : (effectivePhase === "drop" ? 0 : 540));
+  const cfgFadeMs = clamp(Number(tun.crossfadeMs ?? 500), 0, 1200);
+  const fadeDur = instant
+    ? Math.min(cfgFadeMs, 260)
+    : (effectivePhase === "drop" ? Math.round(cfgFadeMs * 0.5) : cfgFadeMs);
+  snapshotAiCrossfadeFrom(nowMs, fadeDur);
 
   if (picked && picked.kind === "cue") {
     aiDir.currentCueBtnId = picked.val;
@@ -289,7 +383,6 @@ function applyAiDirectorChoice(phase, nowMs, instant = false, forceBypassLock = 
     aiDir.currentItemKey = "pat:" + aiDir.currentPattern;
   }
 
-  // Cooldown Color Wheel: ganti palet warna minimal setiap 4 bar pada fase stabil, atau langsung saat Drop/MC
   const barGap = aiDir.totalBars - aiDir.lastColorChangeBar;
   if (instant || forceBypassLock || effectivePhase === "drop" || effectivePhase === "mc" || effectivePhase === "break" || barGap >= 4) {
     const palList = dna.palettes;
@@ -304,15 +397,19 @@ function applyAiDirectorChoice(phase, nowMs, instant = false, forceBypassLock = 
     aiDir.lastColorChangeBar = aiDir.totalBars;
   }
 
-  aiDir.patternLockedUntilMs = nowMs + 8000;
+  aiDir.patternLockedUntilMs = nowMs + patLockMs;
   aiDir.choiceStartedMs = nowMs;
   aiDir.rewardedCurrent = false;
 }
 
 function enterAiPhase(newPhase, nowMs, instant = false) {
   if (aiDir.phase === newPhase && !instant) return;
+  const tun = getAiTuning();
+  const phaseLockMs = clamp(Number(tun.phaseLockSec) || 7, 2, 12) * 1000;
+  const cfgFadeMs = clamp(Number(tun.crossfadeMs ?? 500), 0, 1200);
   const prevPhase = aiDir.phase;
   const prevEnteredMs = aiDir.phaseEnteredMs;
+
   aiDir.phase = newPhase;
   aiDir.phaseEnteredMs = nowMs;
   aiDir.pendingSwitch = null;
@@ -330,32 +427,31 @@ function enterAiPhase(newPhase, nowMs, instant = false) {
   if (newPhase === "drop") {
     aiDir.barInPhrase = 1;
     aiDir.beatInBar = 1;
-    aiDir.phaseLockedUntilMs = nowMs + 9000;
+    aiDir.phaseLockedUntilMs = nowMs + phaseLockMs + 1500;
     const dna = getAiDna();
     if (state.aiDirector.autoDropFlash && dna.allowDropFlash && prevPhase !== "drop" && !isAiSlowBalladOverride()) {
       aiDir.dropFlashUntilMs = nowMs + 180;
     }
     applyAiDirectorChoice("drop", nowMs, true, true);
   } else if (newPhase === "intro" || newPhase === "build") {
-    aiDir.phaseLockedUntilMs = nowMs + 8000;
-    // Jika baru pulih dari break/standby singkat (< 3 dtk) dan pola lama masih terkunci, lanjutkan pola lama dengan mulus
-    const briefRecover = (prevPhase === "break" || prevPhase === "standby") && (nowMs - prevEnteredMs) < 3000 && aiDir.currentItemKey && nowMs < aiDir.patternLockedUntilMs;
+    aiDir.phaseLockedUntilMs = nowMs + phaseLockMs;
+    const briefRecover = !aiDir.manualPhase && (prevPhase === "break" || prevPhase === "standby") && (nowMs - prevEnteredMs) < 3000 && aiDir.currentItemKey && nowMs < aiDir.patternLockedUntilMs;
     if (!briefRecover) {
-      applyAiDirectorChoice(newPhase, nowMs, instant, false);
+      applyAiDirectorChoice(newPhase, nowMs, instant, !!aiDir.manualPhase);
     }
     if ((prevPhase === "standby" || prevPhase === "mc") && state.aiDirector.hybridEnabled) {
       maybeTriggerAiHybrid("song", nowMs);
     }
   } else if (newPhase === "mc") {
-    aiDir.phaseLockedUntilMs = nowMs + 4000;
-    snapshotAiCrossfadeFrom(nowMs, 700);
+    aiDir.phaseLockedUntilMs = nowMs + Math.min(phaseLockMs, 4000);
+    snapshotAiCrossfadeFrom(nowMs, Math.max(cfgFadeMs, 350));
     const mcCues = getTaggedCueButtonsForPhase("mc");
     aiDir.currentCueBtnId = mcCues.length ? mcCues[0].id : null;
     aiDir.currentItemKey = aiDir.currentCueBtnId ? ("cuebtn:" + aiDir.currentCueBtnId) : "phase:mc";
     aiDir.choiceStartedMs = nowMs;
   } else if (newPhase === "standby") {
     aiDir.phaseLockedUntilMs = nowMs + 1500;
-    snapshotAiCrossfadeFrom(nowMs, 800);
+    snapshotAiCrossfadeFrom(nowMs, Math.max(cfgFadeMs, 400));
     aiDir.currentCueBtnId = null;
     aiDir.currentItemKey = "phase:standby";
   }
@@ -363,8 +459,69 @@ function enterAiPhase(newPhase, nowMs, instant = false) {
   syncAiPhaseBadges();
 }
 
+function setAiManualPhase(targetPhase) {
+  const valid = ["intro", "build", "drop", "break", "mc", "standby"];
+  const nowMs = activeNowMs || performance.now();
+  const lblMap = { intro: "Intro/Verse", build: "Build-Up", drop: "🔥 Reff/Drop", break: "❄ Break Freeze", mc: "🎤 Mode MC", standby: "Standby" };
+
+  // Lepas kunci manual jika klik AUTO atau klik ulang tombol fase yang sedang terkunci
+  if (!targetPhase || targetPhase === "auto" || aiDir.manualPhase === targetPhase) {
+    const wasLocked = aiDir.manualPhase;
+    aiDir.manualPhase = null;
+    syncAiPhaseBadges();
+    syncCustomBoardActiveStates();
+    if (wasLocked) {
+      showToast("🤖 Kunci fase dilepas — kembali ke deteksi otomatis (AUTO).", "ok");
+      pushSystemLog("AI Director: Kunci fase dilepas (mode AUTO).");
+    }
+    return;
+  }
+
+  if (!valid.includes(targetPhase)) return;
+  aiDir.manualPhase = targetPhase;
+  if (aiDir.active) {
+    enterAiPhase(targetPhase, nowMs, true);
+    showToast(`🔒 Fase AI dikunci: ${lblMap[targetPhase]} (klik lagi / AUTO untuk lepas).`, "ok");
+  } else {
+    syncAiPhaseBadges();
+    showToast(`🔒 Kunci fase disiapkan: ${lblMap[targetPhase]} — aktifkan AI untuk menjalankan.`, "info");
+  }
+  pushSystemLog(`AI Director: Kunci fase manual → ${lblMap[targetPhase]}`);
+  syncCustomBoardActiveStates();
+}
+
+function applyAiTuningPreset(presetKey) {
+  const p = AI_TUNING_PRESETS[presetKey];
+  if (!p) return;
+  const tun = getAiTuning();
+  tun.dropBassMin = p.dropBassMin;
+  tun.dropRatio = p.dropRatio;
+  tun.calmRelease = p.calmRelease;
+  tun.phaseLockSec = p.phaseLockSec;
+  tun.patternLockSec = p.patternLockSec;
+  tun.standbySec = p.standbySec;
+  tun.mcHoldSec = p.mcHoldSec;
+  tun.speedScale = p.speedScale;
+  tun.sizeScale = p.sizeScale;
+  tun.crossfadeMs = p.crossfadeMs;
+  tun.slowBalladOverride = p.slowBalladOverride;
+  tun.fatigueAutoRest = p.fatigueAutoRest;
+  if (typeof applyAudioInputGainRealtime === "function") applyAudioInputGainRealtime(p.audioGain);
+  persist();
+  syncAiDirectorUI();
+  showToast(`✓ Preset Tuning "${p.label}" diterapkan!`, "ok");
+}
+
+function resetAiTuningToDefault() {
+  if (guardLiveLocked("Reset Parameter AI")) return;
+  state.aiDirector.tuning = makeDefaultAiTuning();
+  if (typeof applyAudioInputGainRealtime === "function") applyAudioInputGainRealtime(1.0);
+  persist(true);
+  syncAiDirectorUI();
+  showToast("↺ Semua parameter tuning AI dikembalikan ke standar.", "ok");
+}
+
 function getActiveParDarkColorBias() {
-  // Cek apakah di rig ada Par LED yang sedang menyala warna gelap (Biru/Ungu/Merah dominan)
   for (let idx = 0; idx < state.fx.length; idx++) {
     const fxItem = state.fx[idx];
     if (!fxItem || fxItem.type !== "par") continue;
@@ -378,14 +535,24 @@ function getActiveParDarkColorBias() {
 function evalAiDirectorForFixture(i, f, fxTime) {
   const prof = getFixtureProfile(f);
   if (prof && prof.followLookAi === false) return null;
+
+  // Optimasi Cache Per-Frame: hitung urutan Beam & status Par Gelap 1x saja per frame (bukan berulang per unit lampu)
+  if (aiDir.frameCacheMs !== activeNowMs) {
+    aiDir.frameCacheMs = activeNowMs;
+    aiDir.frameBeams = getBeamIndicesSorted();
+    aiDir.frameParDark = getActiveParDarkColorBias();
+  }
+
   const dna = getAiDna();
+  const tun = getAiTuning();
   const phase = aiDir.phase;
-  const beams = getBeamIndicesSorted();
+  const beams = aiDir.frameBeams;
   const r = beams.indexOf(i);
   const halfW = state.stage.width / 2;
   const halfD = state.stage.depth / 2;
   const norm = beams.length > 1 ? (r / Math.max(1, beams.length - 1)) * 2 - 1 : 0;
   const slowOverride = isAiSlowBalladOverride();
+  const allowFatigueRest = (tun.fatigueAutoRest !== false) && !aiDir.manualPhase;
 
   const calcAim = (tx, ty, tz) => {
     const tmp = Object.assign({}, f);
@@ -397,8 +564,7 @@ function evalAiDirectorForFixture(i, f, fxTime) {
   let dmxA = getAiWheelDmxByName(pal.a, 0, prof);
   let dmxB = getAiWheelDmxByName(pal.b, 35, prof);
 
-  // Kontras otomatis antar-tipe lampu: jika Par LED menyala gelap (Biru/Ungu/Merah), sorotan utama Beam dikontraskan ke Putih/Kuning/Cyan
-  if (f.type === "beam" && getActiveParDarkColorBias() && (phase === "drop" || phase === "build")) {
+  if (f.type === "beam" && aiDir.frameParDark && (phase === "drop" || phase === "build")) {
     dmxA = getAiWheelDmxByName("Putih", 0, prof);
     dmxB = getAiWheelDmxByName("Kuning", getAiWheelDmxByName("Cyan", dmxB, prof), prof);
   }
@@ -439,7 +605,10 @@ function evalAiDirectorForFixture(i, f, fxTime) {
       const fCue = findCueButtonAnywhere(aiDir.currentCueBtnId);
       if (fCue && fCue.btn.steps && fCue.btn.steps[0] && fCue.btn.steps[0].state[i]) {
         const st = fCue.btn.steps[0].state[i];
-        out.pan = st.pan; out.tilt = st.tilt; out.dim = Math.min(165, st.dim); out.col = st.col;
+        out.pan = st.pan; out.tilt = st.tilt; out.dim = Math.min(185, st.dim); out.col = st.col;
+        if (f.type !== "beam") {
+          out.r = st.r ?? out.r; out.g = st.g ?? out.g; out.b = st.b ?? out.b; out.w = st.w ?? out.w;
+        }
       }
     } else if (f.type === "beam") {
       const pt = calcAim(norm * halfW * 0.55, state.stage.trussH + 1.4, halfD * 0.65);
@@ -476,6 +645,7 @@ function evalAiDirectorForFixture(i, f, fxTime) {
     const beat = aiDir.beatInBar || 1;
     let usedTaggedCue = false;
 
+    // Optimasi Cue Bertag AI: salin penuh Beam + RGBW Par/Strobe + jalankan Dynamic FX di dalamnya!
     if (aiDir.currentCueBtnId) {
       const fCue = findCueButtonAnywhere(aiDir.currentCueBtnId);
       if (fCue && fCue.btn.steps && fCue.btn.steps.length) {
@@ -483,15 +653,43 @@ function evalAiDirectorForFixture(i, f, fxTime) {
         const stIdx = steps.length > 1 ? ((aiDir.beatInBar - 1 + aiDir.barInPhrase) % steps.length) : 0;
         const cs = steps[stIdx].state[i];
         if (cs) {
-          out.pan = cs.pan; out.tilt = cs.tilt; out.dim = cs.dim; out.col = cs.col;
-          out.gobo = cs.gobo || 0; out.prism = cs.prism || 0; out.prot = cs.prot || 0; out.zoom = cs.zoom || 0;
+          out.dim = cs.dim;
+          out.strobe = cs.strobe || 0;
+          if (f.type === "beam") {
+            out.pan = cs.pan; out.tilt = cs.tilt; out.col = cs.col;
+            out.gobo = cs.gobo || 0; out.prism = cs.prism || 0; out.prot = cs.prot || 0; out.zoom = cs.zoom || 0;
+            out.ringDim = cs.ringDim || 0; out.ringCol = cs.ringCol || 0; out.ringFx = cs.ringFx || 0;
+          } else {
+            out.r = cs.r ?? out.r; out.g = cs.g ?? out.g; out.b = cs.b ?? out.b; out.w = cs.w ?? 0;
+            out.macro = cs.macro || 0;
+          }
+          const dfx = fCue.btn.dynamicFx;
+          if (dfx && fCue.btn.mask && fCue.btn.mask.fx !== false) {
+            if (dfx.patActive && dfx.pp && f.type === "beam" && r >= 0) {
+              const evC = evalCustomPatternForFixture(i, r, beams.length, fxTime, dfx.pp);
+              out.pan = clamp(out.pan + evC.panOff, 0, 255);
+              out.tilt = clamp(out.tilt + evC.tiltOff, 0, 255);
+              out.dimMul *= evC.dimMul;
+            }
+            if (dfx.chaseActive && dfx.chase) {
+              const chC = evalCustomChaseForFixture(i, fxTime, dfx.chase);
+              if (chC) {
+                out.dimMul *= chC.dimMul;
+                if (f.type === "beam" && chC.beamCol !== null) out.col = chC.beamCol;
+                else if (f.type !== "beam" && chC.rgbw) {
+                  out.r = chC.rgbw[0]; out.g = chC.rgbw[1]; out.b = chC.rgbw[2];
+                  if (f.type === "par") out.w = chC.rgbw[3];
+                  else if (f.type === "strobe") out.w = 0;
+                }
+              }
+            }
+          }
           usedTaggedCue = true;
         }
       }
     }
 
     if (!usedTaggedCue && f.type === "beam" && r >= 0) {
-      // Scene Arc: arah dasar mengalir bertahap dari Intro (sempit langit) -> Build (kipas naik) -> Drop (sapuan penonton lebar)
       let basePt;
       if (phase === "drop" && !slowOverride) {
         basePt = calcAim(f.x * 0.52, Math.max(1.15, state.aimY - 0.1), halfD + 1.0);
@@ -503,16 +701,18 @@ function evalAiDirectorForFixture(i, f, fxTime) {
 
       const slowSpdMul = slowOverride ? 0.65 : 1.0;
       const slowSizeMul = slowOverride ? 0.62 : 1.0;
-      const fatigueTrim = aiDir.fatigueScore > 0.72 ? 0.80 : 1.0;
+      const fatigueTrim = (allowFatigueRest && aiDir.fatigueScore > 0.72) ? 0.80 : 1.0;
+      const userSpd = clamp(Number(tun.speedScale) || 1.0, 0.5, 1.8);
+      const userSz = clamp(Number(tun.sizeScale) || 1.0, 0.5, 1.5);
 
-      const phaseSpd = (phase === "drop" ? 1.32 : (phase === "build" ? 1.05 : 0.60)) * slowSpdMul;
+      const phaseSpd = (phase === "drop" ? 1.32 : (phase === "build" ? 1.05 : 0.60)) * slowSpdMul * userSpd;
       const effBeats = clamp(Math.round(4 / (dna.speedMul * phaseSpd)), 1, 16);
-      const effSize = clamp(Math.round((phase === "drop" ? 54 : (phase === "build" ? 36 : 26)) * dna.sizeScale * slowSizeMul * fatigueTrim), 12, 82);
+      const effSize = clamp(Math.round((phase === "drop" ? 54 : (phase === "build" ? 36 : 26)) * dna.sizeScale * userSz * slowSizeMul * fatigueTrim), 10, 95);
 
       const ev = evalCustomPatternForFixture(i, r, beams.length, fxTime, {
         type: aiDir.currentPattern || "ballyhoo",
         size: effSize,
-        period: clamp(4 / (dna.speedMul * phaseSpd), 1.2, 10),
+        period: clamp(4 / (dna.speedMul * phaseSpd), 0.9, 12),
         beats: effBeats,
         spread: phase === "drop" ? 25 : 35,
         rev: bar >= 9 && bar <= 12,
@@ -533,17 +733,13 @@ function evalAiDirectorForFixture(i, f, fxTime) {
         out.dim = 195;
       }
 
-      // Fatigue Meter & Kontras Bertahap (8 bar pertama bersih tajam, 8 bar berikut prisma/gobo, plus Micro-Accent gerak/chase tanpa strobe!)
       if (phase === "drop" && !slowOverride) {
-        if (aiDir.fatigueScore > 0.75 && bar >= 13) {
-          // Visual breather 4 bar agar mata tidak jenuh
+        if (allowFatigueRest && aiDir.fatigueScore > 0.75 && bar >= 13) {
           out.prism = 0; out.prot = 0; out.gobo = 0;
         } else if (bar <= 8) {
-          // 8 bar pertama Drop: beam tajam bersih tanpa prisma agar kontras kuat
           out.prism = 0; out.prot = 0;
           out.gobo = bar >= 5 ? 40 : 0;
         } else {
-          // 8 bar kedua Drop: buka prisma + putar
           out.prism = 195;
           out.prot = 120;
           out.gobo = bar >= 13 ? 130 : 40;
@@ -553,7 +749,6 @@ function evalAiDirectorForFixture(i, f, fxTime) {
           const ch = evalCustomChaseForFixture(i, fxTime, { target: "beam", dimMode: "wings_out", colMode: "none", period: 1.2, beats: 2 });
           if (ch) out.dimMul *= ch.dimMul;
         }
-        // Micro-Accent gerak di ujung frasa (bar 8 / 16 ketukan 4) — TANPA auto-strobe demi keawetan shutter stepper!
         if ((bar === 8 || bar === 16) && beat === 4) {
           out.tilt = clamp(out.tilt - 20, 0, 255);
         }
@@ -570,7 +765,6 @@ function evalAiDirectorForFixture(i, f, fxTime) {
         if (!slowOverride && bar >= 9 && dna.prismChance >= 0.4) { out.prism = 45; out.prot = 25; }
         out.strobe = 0;
       }
-      // Aksen Ring LED otomatis jika profil Beam memiliki channel Ring LED
       if (prof && prof.offs && (prof.offs.ringDim > 0 || prof.offs.ringCol > 0 || prof.offs.ringFx > 0)) {
         if (phase === "drop" && !slowOverride) {
           out.ringDim = 255; out.ringCol = (bar % 2 === 0) ? 140 : 20; out.ringFx = bar >= 9 ? 130 : 0;
@@ -581,7 +775,6 @@ function evalAiDirectorForFixture(i, f, fxTime) {
         }
       }
     } else if (!usedTaggedCue && f.type === "par") {
-      // Par LED Wash & Chase sinkron fase AI
       if (phase === "drop" && !slowOverride) {
         out.dim = 255;
         const ch = evalCustomChaseForFixture(i, fxTime, { target: "par", dimMode: bar >= 9 ? "odd_even" : "none", colMode: "none", period: 1.0, beats: 1 });
@@ -596,11 +789,10 @@ function evalAiDirectorForFixture(i, f, fxTime) {
       }
       out.strobe = 0;
     } else if (!usedTaggedCue && f.type === "strobe") {
-      // Strobe terukur & aman (selalu Macro = 0 agar tidak terkunci animasi/simbol)
       out.macro = 0;
       if (phase === "drop" && !slowOverride) {
         const ch = evalCustomChaseForFixture(i, fxTime, { target: "strobe", dimMode: "sparkle", colMode: "none", period: 0.9, beats: 1 });
-        out.dim = aiDir.fatigueScore > 0.75 ? 140 : 240;
+        out.dim = (allowFatigueRest && aiDir.fatigueScore > 0.75) ? 140 : 240;
         out.dimMul = ch ? (0.25 + 0.75 * ch.dimMul) : 1;
         out.strobe = (dna.allowStrobe && bar >= 9) ? 165 : (bar === 1 || bar === 9 ? 130 : 0);
       } else if (phase === "build" && !slowOverride && bar >= 5) {
@@ -614,7 +806,7 @@ function evalAiDirectorForFixture(i, f, fxTime) {
     }
   }
 
-  // Smooth Pan/Tilt Crossfade (Proteksi sabuk motor Redsun Beam 271)
+  // Smooth Pan/Tilt Crossfade (Durasi dapat diatur di Panel Tuning 0-1200ms)
   if (f.type === "beam" && aiDir.crossfadeFrom && aiDir.crossfadeFrom[i] && aiDir.crossfadeDurMs > 0) {
     const p = clamp((activeNowMs - aiDir.crossfadeT0Ms) / aiDir.crossfadeDurMs, 0, 1);
     if (p < 1) {
@@ -652,6 +844,68 @@ async function refreshAiAudioDevices() {
   }
 }
 
+function finalizeAiCalibration(manualFinish = false) {
+  const eArr = (aiDir.calEnergySamples || []).slice();
+  const vArr = (aiDir.calVocalSamples || []).slice();
+  const durSec = aiDir.calStartMs ? Math.max(0.1, ((activeNowMs || performance.now()) - aiDir.calStartMs) / 1000) : 0;
+
+  aiDir.calibratingUntilMs = 0;
+  aiDir.calStartMs = 0;
+  aiDir.calEnergySamples = [];
+  aiDir.calVocalSamples = [];
+  if ($("#btnAiCalibrate")) {
+    $("#btnAiCalibrate").textContent = "🎚 Kalibrasi (≤30 dtk)";
+    $("#btnAiCalibrate").setAttribute("aria-pressed", "false");
+  }
+
+  if (eArr.length < 3) {
+    if (manualFinish) showToast("Kalibrasi dibatalkan (tunggu minimal 1 detik agar sampel terbaca).", "warn");
+    return;
+  }
+
+  // Filter Anti-Lonjakan Kaget: buang 15% sampel tertinggi (batuk/geser kursi/suara kaget) sebelum merata-ratakan
+  eArr.sort((a, b) => a - b);
+  vArr.sort((a, b) => a - b);
+  const keepE = Math.max(1, Math.floor(eArr.length * 0.85));
+  const keepV = Math.max(1, Math.floor(vArr.length * 0.85));
+  let sumE = 0, sumV = 0;
+  for (let i = 0; i < keepE; i++) sumE += eArr[i];
+  for (let i = 0; i < keepV; i++) sumV += vArr[i];
+  const avgE = sumE / keepE;
+  const avgV = sumV / keepV;
+
+  state.aiDirector.noiseFloor = clamp(avgE * 1.45, 0.02, 0.28);
+  state.aiDirector.vocalBaseRatio = clamp(avgV * 1.15, 1.0, 3.2);
+  persist();
+  updateAiRlStatsUI();
+  const nfPct = Math.round(state.aiDirector.noiseFloor * 100);
+  pushSystemLog(`Kalibrasi Mic AI selesai (${durSec.toFixed(1)} dtk · Noise ${nfPct}%)`);
+  showToast(`✓ Kalibrasi tersimpan (${durSec.toFixed(1)} dtk)! Noise floor: ${nfPct}%.`, "ok");
+}
+
+async function toggleAiCalibration() {
+  if ((state.aiDirector && state.aiDirector.deviceId) === "__app_player__") {
+    showToast("Kalibrasi ruangan khusus Mic/USB OTG (Pemutar Lagu internal sudah bersih otomatis).", "info");
+    return;
+  }
+  // Jika sedang berjalan, klik kedua langsung menyelesaikan & menyimpan sampel yang sudah terkumpul!
+  if (aiDir.calibratingUntilMs > 0) {
+    finalizeAiCalibration(true);
+    return;
+  }
+  if (!aiDir.active) {
+    await toggleAiDirector();
+    if (!aiDir.active) return;
+  }
+  const nowMs = activeNowMs || performance.now();
+  aiDir.calStartMs = nowMs;
+  aiDir.calLastSampleMs = 0;
+  aiDir.calEnergySamples = [];
+  aiDir.calVocalSamples = [];
+  aiDir.calibratingUntilMs = nowMs + 30000; // Fleksibel maksimal 30 detik
+  if ($("#btnAiCalibrate")) $("#btnAiCalibrate").setAttribute("aria-pressed", "true");
+  showToast("🎚 Kalibrasi berjalan (maks 30 dtk) — klik tombol lagi kapan saja untuk simpan cepat!", "info");
+}
 
 async function toggleAiDirector() {
   if (aiDir.active) {
@@ -664,17 +918,19 @@ async function toggleAiDirector() {
   try {
     const devId = (state.aiDirector && state.aiDirector.deviceId) || "";
     const isAppPlayer = (devId === "__app_player__");
-    let ctx, stream = null, analyser, devLabel;
+    let ctx, stream = null, gainNode = null, analyser, devLabel;
 
     if (isAppPlayer) {
       const bridge = ensureAppPlayerAudioGraph();
       ctx = bridge.ctx;
+      gainNode = bridge.gainNode;
       analyser = bridge.analyser;
       devLabel = "Pemutar Lagu Aplikasi (MP3/WAV)";
     } else {
       const opened = await openWebViewMicAudio(devId);
       ctx = opened.ctx;
       stream = opened.stream;
+      gainNode = opened.gainNode;
       devLabel = opened.devLabel;
       analyser = ctx.createAnalyser();
       analyser.fftSize = 1024;
@@ -684,9 +940,16 @@ async function toggleAiDirector() {
     }
 
     const nowMs = activeNowMs || performance.now();
+    const tun = getAiTuning();
+    const phaseLockMs = clamp(Number(tun.phaseLockSec) || 7, 2, 12) * 1000;
+
+    // Optimasi Smooth Start: seed cache dari posisi fader saat ini agar Beam meluncur halus tanpa sentak awal!
+    aiDir.lastOutputCache = state.fx.map((f) => ({ pan: f.pan, tilt: f.tilt, dim: f.dim, col: f.col }));
+
     aiDir.isAppPlayer = isAppPlayer;
     aiDir.stream = stream;
     aiDir.ctx = ctx;
+    aiDir.gainNode = gainNode;
     aiDir.analyser = analyser;
     aiDir.freqBuf = new Uint8Array(analyser.frequencyBinCount);
     aiDir.timeBuf = new Uint8Array(analyser.fftSize);
@@ -694,7 +957,7 @@ async function toggleAiDirector() {
     aiDir.active = true;
     aiDir.lastAudioMs = nowMs;
     aiDir.phaseEnteredMs = nowMs;
-    aiDir.phaseLockedUntilMs = nowMs + 8000;
+    aiDir.phaseLockedUntilMs = nowMs + phaseLockMs;
     aiDir.patternLockedUntilMs = 0;
     aiDir.dropCandSinceMs = 0;
     aiDir.dropBeatHits = 0;
@@ -710,18 +973,22 @@ async function toggleAiDirector() {
     aiDir.totalBars = 0;
     aiDir.onsetTimes = [];
     aiDir.beatIntervals = [];
-    aiDir.beatPeriodMs = clamp(60000 / (state.bpm || 120), 320, 950);
+    aiDir.estBpm = state.bpm || 120;
+    aiDir.beatPeriodMs = clamp(60000 / aiDir.estBpm, 320, 950);
     aiDir.nextBeatPredMs = nowMs + aiDir.beatPeriodMs;
     aiDir.shortEnergy = 0.05;
     aiDir.longEnergy = 0.08;
     aiDir.rollingBassAvg = 0.08;
     aiDir.rollingBassPeak = 0.25;
 
-    if (isAppPlayer && (!audioEl || !audioEl.src || audioEl.paused || audioEl.ended)) {
-      enterAiPhase("standby", nowMs, true);
+    if (aiDir.manualPhase) {
+      enterAiPhase(aiDir.manualPhase, nowMs, false);
+      showToast(`🤖 AI Auto-Director AKTIF (🔒 Terkunci di ${aiDir.manualPhase.toUpperCase()})!`, "ok");
+    } else if (isAppPlayer && (!audioEl || !audioEl.src || audioEl.paused || audioEl.ended) && state.aiDirector.autoStandby !== false) {
+      enterAiPhase("standby", nowMs, false);
       showToast("🎵 AI siap menyadap Pemutar Lagu — pilih MP3/WAV di atas lalu tekan Putar.", "info");
     } else {
-      enterAiPhase("intro", nowMs, true);
+      enterAiPhase("intro", nowMs, false);
       showToast(`🤖 AI Auto-Director AKTIF (${getAiDna().label})!`, "ok");
     }
 
@@ -744,16 +1011,21 @@ function stopAiDirector(silent = false) {
   aiDir.active = false;
   aiDir.isAppPlayer = false;
   aiDir.calibratingUntilMs = 0;
+  aiDir.calStartMs = 0;
+  aiDir.calEnergySamples = [];
+  aiDir.calVocalSamples = [];
   aiDir.frozenOutput = null;
   aiDir.crossfadeFrom = null;
   try { if (aiDir.stream) aiDir.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
-  // JANGAN tutup appPlayerAudioBridge.ctx agar pemutar lagu MP3/WAV tetap normal saat AI di-ON/OFF ulang!
   if (!wasAppPlayer) {
     try { if (aiDir.ctx) aiDir.ctx.close(); } catch (e) {}
   }
-  aiDir.stream = null; aiDir.ctx = null; aiDir.analyser = null;
+  aiDir.stream = null; aiDir.ctx = null; aiDir.gainNode = null; aiDir.analyser = null;
   aiDir.phase = "standby";
-  if ($("#btnAiCalibrate")) $("#btnAiCalibrate").textContent = "🎚 Kalibrasi 3 dtk";
+  if ($("#btnAiCalibrate")) {
+    $("#btnAiCalibrate").textContent = "🎚 Kalibrasi (≤30 dtk)";
+    $("#btnAiCalibrate").setAttribute("aria-pressed", "false");
+  }
   ["#aiBassBar", "#aiMidBar", "#aiHighBar", "#aiFluxBar"].forEach((s) => { if ($(s)) $(s).style.width = "0%"; });
   resetMicLiveStatsIfIdle();
   syncAiDirectorUI();
@@ -761,18 +1033,25 @@ function stopAiDirector(silent = false) {
 }
 
 function syncAiPhaseBadges() {
-  const ph = aiDir.active ? aiDir.phase : "standby";
+  const ph = aiDir.active ? aiDir.phase : (aiDir.manualPhase || "standby");
+  const isLocked = !!aiDir.manualPhase;
   const lblMap = { intro: "INTRO / VERSE", build: "BUILD-UP", drop: "🔥 DROP / REFF", break: "❄ BREAK FREEZE", mc: "🎤 MODE MC", standby: "STANDBY" };
   const pill = $("#aiPhasePill");
   if (pill) {
-    pill.textContent = lblMap[ph] || "STANDBY";
-    pill.className = "ai-phase-pill ai-phase-" + ph;
+    pill.textContent = (isLocked ? "🔒 " : "") + (lblMap[ph] || "STANDBY");
+    pill.className = "ai-phase-pill ai-phase-" + ph + (isLocked ? " is-manual-lock" : "");
   }
   const hud = $("#aiDirBadge");
   if (hud) {
     hud.classList.toggle("hidden", !aiDir.active);
-    if (aiDir.active) hud.textContent = "🤖 AI: " + (lblMap[ph] || ph.toUpperCase());
+    if (aiDir.active) hud.textContent = (isLocked ? "🔒 AI: " : "🤖 AI: ") + (lblMap[ph] || ph.toUpperCase());
   }
+  // Sinkronkan 7 tombol Kunci Fase Manual di Tab AI
+  $$(".ai-phase-lock-btn").forEach((b) => {
+    const pKey = b.dataset.phase;
+    const isAct = pKey === "auto" ? !aiDir.manualPhase : (aiDir.manualPhase === pKey);
+    b.setAttribute("aria-pressed", String(isAct));
+  });
 }
 
 function syncAiHybridUI() {
@@ -785,7 +1064,34 @@ function syncAiHybridUI() {
   }
   if ($("#aiHybridCtrls")) $("#aiHybridCtrls").classList.toggle("hidden", !on);
   if ($("#aiHybridTrigger")) $("#aiHybridTrigger").value = cfg.hybridTrigger || "song";
+  if ($("#aiHybridApplyMode")) $("#aiHybridApplyMode").value = cfg.hybridApplyProfile ? "profile" : "mood";
   syncCustomBoardActiveStates();
+}
+
+function syncAiTuningUI() {
+  const cfg = state.aiDirector || {};
+  const tun = getAiTuning();
+  const gainVal = clamp(Number(cfg.audioGain ?? 1.0), 0.3, 3.0);
+
+  const setSl = (id, outId, val, fmt) => {
+    if ($(id)) $(id).value = String(val);
+    if ($(outId)) $(outId).textContent = fmt(val);
+  };
+  setSl("#aiAudioGain",      "#aiAudioGainOut",     gainVal,              (v) => v.toFixed(1) + "×");
+  setSl("#indMicGain",       "#indMicGainOut",      gainVal,              (v) => v.toFixed(1) + "×");
+  setSl("#aiTunDropBass",    "#aiTunDropBassOut",   tun.dropBassMin,      (v) => Math.round(v * 100) + "%");
+  setSl("#aiTunDropRatio",   "#aiTunDropRatioOut",  tun.dropRatio,        (v) => v.toFixed(2) + "×");
+  setSl("#aiTunCalmRel",     "#aiTunCalmRelOut",    tun.calmRelease,      (v) => v.toFixed(2) + "×");
+  setSl("#aiTunPhaseLock",   "#aiTunPhaseLockOut",  tun.phaseLockSec,     (v) => v + "s");
+  setSl("#aiTunPatLock",     "#aiTunPatLockOut",    tun.patternLockSec,   (v) => v + "s");
+  setSl("#aiTunStandbySec",  "#aiTunStandbySecOut", tun.standbySec,       (v) => v + "s");
+  setSl("#aiTunMcHold",      "#aiTunMcHoldOut",     tun.mcHoldSec,        (v) => v.toFixed(1) + "s");
+  setSl("#aiTunSpeedScale",  "#aiTunSpeedScaleOut", tun.speedScale,       (v) => v.toFixed(2) + "×");
+  setSl("#aiTunSizeScale",   "#aiTunSizeScaleOut",  tun.sizeScale,        (v) => v.toFixed(2) + "×");
+  setSl("#aiTunCrossfade",   "#aiTunCrossfadeOut",  tun.crossfadeMs,      (v) => v + "ms");
+
+  if ($("#chkAiSlowBallad")) $("#chkAiSlowBallad").checked = tun.slowBalladOverride !== false;
+  if ($("#chkAiFatigueRest")) $("#chkAiFatigueRest").checked = tun.fatigueAutoRest !== false;
 }
 
 function syncAiDirectorUI() {
@@ -802,6 +1108,9 @@ function syncAiDirectorUI() {
   if ($("#chkAiAuthColor")) $("#chkAiAuthColor").checked = !!cfg.auth.color;
   if ($("#chkAiAuthDim")) $("#chkAiAuthDim").checked = !!cfg.auth.dim;
   if ($("#chkAiAuthGobo")) $("#chkAiAuthGobo").checked = !!cfg.auth.gobo;
+  if ($("#chkAiAutoFreeze")) $("#chkAiAutoFreeze").checked = !!cfg.autoFreeze;
+  if ($("#chkAiAutoStandby")) $("#chkAiAutoStandby").checked = cfg.autoStandby !== false;
+  if ($("#chkAiAutoBpm")) $("#chkAiAutoBpm").checked = cfg.autoBpm !== false;
   if ($("#chkAiDropFlash")) $("#chkAiDropFlash").checked = !!cfg.autoDropFlash;
   if ($("#aiSensSlider")) $("#aiSensSlider").value = String(cfg.sens);
   if ($("#aiSensOut")) $("#aiSensOut").textContent = cfg.sens + "%";
@@ -809,6 +1118,7 @@ function syncAiDirectorUI() {
 
   syncAiPhaseBadges();
   syncAiHybridUI();
+  syncAiTuningUI();
   updateAiRlStatsUI();
   syncCustomBoardActiveStates();
 }
@@ -823,7 +1133,8 @@ function setAiDirectorProfile(dnaKey) {
 }
 
 function advanceAiBeatGrid(nowMs, isRealHit) {
-  aiDir.beatPeriodMs = clamp(60000 / (aiDir.estBpm || state.bpm || 120), 320, 950);
+  const effBpm = (state.aiDirector.autoBpm !== false ? aiDir.estBpm : state.bpm) || state.bpm || 120;
+  aiDir.beatPeriodMs = clamp(60000 / effBpm, 320, 950);
   aiDir.nextBeatPredMs = nowMs + aiDir.beatPeriodMs;
   if (isRealHit) {
     aiDir.missedBeats = 0;
@@ -835,19 +1146,17 @@ function advanceAiBeatGrid(nowMs, isRealHit) {
     aiDir.totalBars++;
     aiDir.barInPhrase = (aiDir.barInPhrase % 16) + 1;
 
-    // Fatigue Meter update
     if (aiDir.phase === "drop" && !isAiSlowBalladOverride()) {
       aiDir.fatigueScore = clamp(aiDir.fatigueScore + 0.055, 0, 1);
     } else {
       aiDir.fatigueScore = clamp(aiDir.fatigueScore - 0.08, 0, 1);
     }
 
-    if (aiDir.pendingSwitch) {
+    if (aiDir.pendingSwitch && !aiDir.manualPhase) {
       const nextPh = aiDir.pendingSwitch;
       aiDir.pendingSwitch = null;
       enterAiPhase(nextPh, nowMs, false);
-    } else if ((aiDir.phase === "intro" || aiDir.phase === "drop") && (aiDir.barInPhrase === 1 || aiDir.barInPhrase === 9)) {
-      // Hanya ganti variasi otomatis jika Pattern Lock 8 detik sudah terlewati
+    } else if ((aiDir.phase === "intro" || aiDir.phase === "build" || aiDir.phase === "drop") && (aiDir.barInPhrase === 1 || aiDir.barInPhrase === 9)) {
       if (nowMs >= aiDir.patternLockedUntilMs) {
         applyAiDirectorChoice(aiDir.phase, nowMs, false, false);
       }
@@ -861,11 +1170,14 @@ function tickAiDirector(nowMs) {
     try { aiDir.ctx.resume(); } catch (e) {}
   }
 
-  // Jika sumber dari Pemutar Lagu Aplikasi dan lagu sedang pause / selesai, langsung STANDBY!
+  // Jika sumber dari Pemutar Lagu Aplikasi dan lagu sedang pause / selesai
   if (aiDir.isAppPlayer && (!audioEl || !audioEl.src || audioEl.paused || audioEl.ended)) {
     aiDir.bass = 0; aiDir.mid = 0; aiDir.high = 0; aiDir.flux = 0;
     micLiveStats.volume = 0; micLiveStats.bass = 0; micLiveStats.mid = 0; micLiveStats.high = 0;
-    if (aiDir.phase !== "standby") enterAiPhase("standby", nowMs, false);
+    if (micLiveStats.eqBands) micLiveStats.eqBands.fill(0);
+    if (!aiDir.manualPhase && state.aiDirector.autoStandby !== false && aiDir.phase !== "standby") {
+      enterAiPhase("standby", nowMs, false);
+    }
     updateAiDirectorHud(nowMs, getAiDna(), 0, 0, 0, 0);
     return;
   }
@@ -902,7 +1214,6 @@ function tickAiDirector(nowMs) {
     aiDir.prevMag[k] = m;
   }
 
-  // Spectral Flatness (bedakan spektrum harmonik musik vs bising datar/batuk) & Spectral Centroid (suhu warna)
   const sfStart = Math.max(1, Math.floor(140 / binHz));
   const sfEnd = Math.min(aiDir.freqBuf.length - 1, Math.ceil(4200 / binHz));
   let logSum = 0, arithSum = 0, weightedFreqSum = 0, sfCount = 0;
@@ -928,13 +1239,12 @@ function tickAiDirector(nowMs) {
 
   aiDir.bass = bass; aiDir.mid = mid; aiDir.high = high; aiDir.flux = normFlux;
 
-  // Catat riwayat amplop vokal 1.6 detik untuk mengukur jeda napas MC vs nyanyian/akustik
   aiDir.midEnvHistory.push({ t: nowMs, m: mid, b: bass });
   while (aiDir.midEnvHistory.length && (nowMs - aiDir.midEnvHistory[0].t) > 1600) {
     aiDir.midEnvHistory.shift();
   }
 
-  // Sinkronkan ke monitor Tab Indikator
+  // Sinkronkan ke monitor Equalizer 16-Band di Tab Indikator (tanpa throttle FFT)
   micLiveStats.owner = "ai";
   micLiveStats.active = true;
   micLiveStats.ctxState = aiDir.ctx ? aiDir.ctx.state : "running";
@@ -942,31 +1252,27 @@ function tickAiDirector(nowMs) {
   micLiveStats.bass = bass;
   micLiveStats.mid = mid;
   micLiveStats.high = high;
+  if (typeof extractEq16Bands === "function") {
+    extractEq16Bands(aiDir.freqBuf, sr, aiDir.analyser.fftSize, micLiveStats.eqBands);
+  }
   micLiveStats.clipping = nowMs < aiDir.clippingUntilMs;
-  micLiveStats.bpm = aiDir.estBpm || state.bpm;
+  micLiveStats.bpm = (state.aiDirector.autoBpm !== false ? aiDir.estBpm : state.bpm) || state.bpm;
 
-  // Kalibrasi 3 Detik (khusus mode Mic / USB OTG)
+  // Kalibrasi Ruangan Fleksibel (maks 30 dtk, klik selesai kapan saja, sampel tiap 100ms + buang lonjakan 15%)
   if (aiDir.calibratingUntilMs > 0) {
     if (nowMs < aiDir.calibratingUntilMs) {
-      aiDir.calNoiseSum += totalEnergy;
-      aiDir.calVocalRatioSum += (mid / Math.max(0.02, bass));
-      aiDir.calSamples++;
-      const remS = Math.max(0.1, (aiDir.calibratingUntilMs - nowMs) / 1000);
-      if ($("#btnAiCalibrate")) $("#btnAiCalibrate").textContent = `🎚 Kalibrasi ${remS.toFixed(1)}s...`;
+      if ((nowMs - aiDir.calLastSampleMs) >= 100) {
+        aiDir.calLastSampleMs = nowMs;
+        aiDir.calEnergySamples.push(totalEnergy);
+        aiDir.calVocalSamples.push(mid / Math.max(0.02, bass));
+      }
+      const elapS = Math.max(0.1, (nowMs - aiDir.calStartMs) / 1000);
+      if ($("#btnAiCalibrate")) $("#btnAiCalibrate").textContent = `✓ Selesai (${elapS.toFixed(1)}s/30s)`;
     } else {
-      const samples = Math.max(1, aiDir.calSamples);
-      state.aiDirector.noiseFloor = clamp((aiDir.calNoiseSum / samples) * 1.45, 0.02, 0.28);
-      state.aiDirector.vocalBaseRatio = clamp((aiDir.calVocalRatioSum / samples) * 1.15, 1.0, 3.2);
-      aiDir.calibratingUntilMs = 0;
-      if ($("#btnAiCalibrate")) $("#btnAiCalibrate").textContent = "🎚 Kalibrasi 3 dtk";
-      persist();
-      updateAiRlStatsUI();
-      pushSystemLog(`Kalibrasi Mic AI selesai (Noise ${Math.round(state.aiDirector.noiseFloor * 100)}%)`);
-      showToast(`✓ Kalibrasi selesai! Noise floor: ${Math.round(state.aiDirector.noiseFloor * 100)}%.`, "ok");
+      finalizeAiCalibration(false);
     }
   }
 
-  // Perata energi frasa lebih tenang agar tidak melompat-lompat tiap 1 pukulan kendang
   aiDir.shortEnergy = aiDir.shortEnergy * 0.93 + totalEnergy * 0.07;
   aiDir.longEnergy  = aiDir.longEnergy  * 0.994 + totalEnergy * 0.006;
   aiDir.rollingBassAvg = aiDir.rollingBassAvg * 0.965 + bass * 0.035;
@@ -978,13 +1284,15 @@ function tickAiDirector(nowMs) {
   }
   while (aiDir.onsetTimes.length && (nowMs - aiDir.onsetTimes[0]) > 1500) aiDir.onsetTimes.shift();
   const onsetDensity = aiDir.onsetTimes.length;
+  aiDir.lastOnsetDensity = onsetDensity;
+  aiDir.lastEnergyRatio = aiDir.shortEnergy / Math.max(0.04, aiDir.longEnergy);
 
   const sens = clamp(state.aiDirector.sens || 65, 20, 95);
   const bassThresh = 1.0 - (sens / 100) * 0.78;
   const normBass = clamp(bass / Math.max(0.15, aiDir.rollingBassPeak), 0, 1);
   const noiseFloor = aiDir.isAppPlayer ? 0.015 : (state.aiDirector.noiseFloor || 0.04);
 
-  // Deteksi Beat + Flywheel Phase-Locked Clock
+  // Deteksi Beat + Flywheel Phase-Locked Clock (tetap jalan meski fase dikunci manual!)
   const isBassBeat = totalEnergy > noiseFloor && normBass >= bassThresh && bass > aiDir.rollingBassAvg * 1.18 && (nowMs - aiDir.lastBeatMs) > 280;
   if (isBassBeat) {
     const dtBeat = aiDir.lastBeatMs > 0 ? (nowMs - aiDir.lastBeatMs) : 0;
@@ -995,10 +1303,15 @@ function tickAiDirector(nowMs) {
       if (aiDir.beatIntervals.length > 8) aiDir.beatIntervals.shift();
       if (aiDir.beatIntervals.length >= 4) {
         const srt = aiDir.beatIntervals.slice().sort((a, b) => a - b);
-        aiDir.estBpm = Math.round(clamp(60000 / srt[Math.floor(srt.length / 2)], 65, 185));
-        if (Math.abs(state.bpm - aiDir.estBpm) >= 2) {
-          state.bpm = aiDir.estBpm;
-          if ($("#bpmInput")) $("#bpmInput").value = String(state.bpm);
+        const calcBpm = Math.round(clamp(60000 / srt[Math.floor(srt.length / 2)], 65, 185));
+        if (state.aiDirector.autoBpm !== false) {
+          aiDir.estBpm = calcBpm;
+          if (Math.abs(state.bpm - aiDir.estBpm) >= 2) {
+            state.bpm = aiDir.estBpm;
+            if ($("#bpmInput")) $("#bpmInput").value = String(state.bpm);
+          }
+        } else {
+          aiDir.estBpm = state.bpm || 120;
         }
       }
     }
@@ -1012,8 +1325,7 @@ function tickAiDirector(nowMs) {
     }
 
     advanceAiBeatGrid(nowMs, true);
-  } else if (aiDir.phase !== "standby" && aiDir.phase !== "break" && totalEnergy > noiseFloor && nowMs >= aiDir.nextBeatPredMs && aiDir.missedBeats < 2) {
-    // Flywheel prediksi: tetap jaga ketukan bar jika bass berhenti 1-2 ketukan
+  } else if (aiDir.phase !== "standby" && aiDir.phase !== "break" && (totalEnergy > noiseFloor || aiDir.manualPhase) && nowMs >= aiDir.nextBeatPredMs && (aiDir.missedBeats < 2 || aiDir.manualPhase)) {
     aiDir.missedBeats++;
     advanceAiBeatGrid(nowMs, false);
   }
@@ -1027,9 +1339,31 @@ function tickAiDirector(nowMs) {
   }
 
   const dna = getAiDna();
-  const inPhaseMs = nowMs - aiDir.phaseEnteredMs;
+  const tun = getAiTuning();
 
-  // Klasifikasi sinyal: Hening/Bising Datar vs Musik Harmonik
+  // JIKA FASE DIKUNCI MANUAL -> PATUH TOTAL, TIDAK PERNAH LOMPAT FASE SENDIRI!
+  if (aiDir.manualPhase) {
+    if (aiDir.phase !== aiDir.manualPhase) {
+      enterAiPhase(aiDir.manualPhase, nowMs, true);
+    }
+    if (state.aiDirector.hybridEnabled && state.aiDirector.hybridTrigger === "periodic") {
+      maybeTriggerAiHybrid("periodic", nowMs);
+    }
+    updateAiDirectorHud(nowMs, dna, bass, mid, high, normFlux);
+    return;
+  }
+
+  // === DETEKSI FASE OTOMATIS (MENGIKUTI PARAMETER PANEL TUNING & IZIN CO-PILOT) ===
+  const inPhaseMs = nowMs - aiDir.phaseEnteredMs;
+  const standbyMs = clamp(Number(tun.standbySec) || 5, 3, 12) * 1000;
+  const mcHoldMs = clamp(Number(tun.mcHoldSec) || 3.5, 1.5, 6.0) * 1000;
+  const phaseLockMs = clamp(Number(tun.phaseLockSec) || 7, 2, 12) * 1000;
+  const dropBassMin = clamp(Number(tun.dropBassMin) || 0.36, 0.15, 0.65);
+  const dropRatio = clamp(Number(tun.dropRatio) || 1.35, 1.10, 1.80);
+  const calmRelease = clamp(Number(tun.calmRelease) || 0.85, 0.60, 1.05);
+  const allowAutoFreeze = !!state.aiDirector.autoFreeze;
+  const allowAutoStandby = state.aiDirector.autoStandby !== false;
+
   const isBroadbandNoise = !aiDir.isAppPlayer && aiDir.spectralFlatness > 0.62 && bass < 0.20;
   const isSilentOrNoise = totalEnergy < noiseFloor || (totalEnergy < noiseFloor * 1.35 && isBroadbandNoise);
 
@@ -1041,17 +1375,14 @@ function tickAiDirector(nowMs) {
     aiDir.buildCandSinceMs = 0;
     aiDir.musicConfirmSinceMs = 0;
 
-    // 1. Freeze (Break) diperketat: HANYA aktif jika sebelumnya dari fase DROP, hening >= 1.2 dtk di bawah noiseFloor*0.72, dan maks 4 detik!
-    if (aiDir.phase === "drop" && totalEnergy < noiseFloor * 0.72 && silentDur >= 1200 && silentDur < 4000) {
+    if (allowAutoFreeze && aiDir.phase === "drop" && totalEnergy < noiseFloor * 0.72 && silentDur >= 1200 && silentDur < 4000) {
       enterAiPhase("break", nowMs, true);
-    } else if (aiDir.phase === "break" && (inPhaseMs >= 4000 || silentDur >= 5000)) {
-      enterAiPhase("standby", nowMs, false);
-    } else if (silentDur >= 5000 && aiDir.phase !== "standby") {
-      // 2. Auto-Standby dipercepat ke 5 detik saat musik selesai
+    } else if (aiDir.phase === "break" && (inPhaseMs >= 4000 || silentDur >= standbyMs)) {
+      enterAiPhase(allowAutoStandby ? "standby" : "intro", nowMs, false);
+    } else if (allowAutoStandby && silentDur >= standbyMs && aiDir.phase !== "standby") {
       enterAiPhase("standby", nowMs, false);
     }
   } else {
-    // Wake Gate saat STANDBY / MC: kebal batuk, deham, atau ngomong singkat!
     if (aiDir.phase === "standby" || aiDir.phase === "mc") {
       const isHarmonicMusic = aiDir.spectralFlatness < 0.54 && (bass > noiseFloor * 1.3 || mid > noiseFloor * 1.5);
       if (isHarmonicMusic) {
@@ -1064,8 +1395,7 @@ function tickAiDirector(nowMs) {
       const confirmedMusicWake = aiDir.isAppPlayer ? (totalEnergy > noiseFloor) : (sustainedMusicMs >= 1800 || aiDir.wakeBeatCount >= 2);
 
       if (!confirmedMusicWake) {
-        // Suara sesaat (batuk/tepuk/ngomong < 1.8 dtk) diabaikan tanpa mereset timer standby!
-        if (aiDir.silentSinceMs && (nowMs - aiDir.silentSinceMs) >= 5000 && aiDir.phase !== "standby") {
+        if (allowAutoStandby && aiDir.silentSinceMs && (nowMs - aiDir.silentSinceMs) >= standbyMs && aiDir.phase !== "standby") {
           enterAiPhase("standby", nowMs, false);
         }
         updateAiDirectorHud(nowMs, dna, bass, mid, high, normFlux);
@@ -1076,7 +1406,6 @@ function tickAiDirector(nowMs) {
     aiDir.silentSinceMs = 0;
     aiDir.lastAudioMs = nowMs;
 
-    // Deteksi Mode MC berbasis kestabilan ritme & jeda napas (membedakan obrolan MC dari vokal bernyanyi/akustik)
     let pauseFrames = 0;
     for (let k = 0; k < aiDir.midEnvHistory.length; k++) {
       if (aiDir.midEnvHistory[k].m < noiseFloor * 1.15) pauseFrames++;
@@ -1088,25 +1417,24 @@ function tickAiDirector(nowMs) {
 
     if (isVocalOnly) {
       if (!aiDir.mcDominantSinceMs) aiDir.mcDominantSinceMs = nowMs;
-      if ((nowMs - aiDir.mcDominantSinceMs) >= dna.mcHoldMs && aiDir.phase !== "mc") {
+      if ((nowMs - aiDir.mcDominantSinceMs) >= mcHoldMs && aiDir.phase !== "mc") {
         enterAiPhase("mc", nowMs, false);
       }
     } else {
       aiDir.mcDominantSinceMs = 0;
-      const energyRatio = aiDir.shortEnergy / Math.max(0.04, aiDir.longEnergy);
+      const energyRatio = aiDir.lastEnergyRatio;
 
-      // Debounce & Histeresis Fase:
-      const isDropRaw = bass > 0.40 && (bass > aiDir.rollingBassAvg * 1.44 || energyRatio > 1.35);
+      const isDropRaw = bass > dropBassMin && (bass > aiDir.rollingBassAvg * (dropRatio + 0.08) || energyRatio > dropRatio);
       if (isDropRaw) {
         if (!aiDir.dropCandSinceMs) aiDir.dropCandSinceMs = nowMs;
-        aiDir.highEnergyUntilMs = nowMs + 8000;
+        aiDir.highEnergyUntilMs = nowMs + phaseLockMs + 1000;
       } else {
         aiDir.dropCandSinceMs = 0;
         aiDir.dropBeatHits = 0;
       }
       const dropConfirmed = aiDir.dropCandSinceMs > 0 && ((nowMs - aiDir.dropCandSinceMs) >= 600 || aiDir.dropBeatHits >= 2);
 
-      const isBuildRaw = (energyRatio > 1.16 && onsetDensity >= 6) || (normFlux > 0.52 && onsetDensity >= 7);
+      const isBuildRaw = (energyRatio > Math.max(1.08, dropRatio - 0.18) && onsetDensity >= 6) || (normFlux > 0.52 && onsetDensity >= 7);
       if (isBuildRaw && !dropConfirmed) {
         if (!aiDir.buildCandSinceMs) aiDir.buildCandSinceMs = nowMs;
       } else {
@@ -1122,27 +1450,25 @@ function tickAiDirector(nowMs) {
         }
       } else if (buildConfirmed) {
         aiDir.dropCalmSinceMs = 0;
-        const canEnterBuild = (aiDir.phase === "intro" && nowMs >= aiDir.phaseLockedUntilMs) || (aiDir.phase === "drop" && inPhaseMs >= 9500);
+        const canEnterBuild = (aiDir.phase === "intro" && nowMs >= aiDir.phaseLockedUntilMs) || (aiDir.phase === "drop" && inPhaseMs >= phaseLockMs + 1500);
         if (aiDir.phase !== "build" && canEnterBuild) {
           enterAiPhase("build", nowMs, false);
         }
       } else {
         if (aiDir.phase === "standby" || aiDir.phase === "mc" || aiDir.phase === "break") {
           enterAiPhase("intro", nowMs, false);
-        } else if (aiDir.phase === "drop" && inPhaseMs >= 9000 && energyRatio < 0.84) {
-          // Histeresis turun Drop -> Intro: harus benar-benar tenang selama >= 3 detik
+        } else if (aiDir.phase === "drop" && inPhaseMs >= phaseLockMs && energyRatio < calmRelease) {
           if (!aiDir.dropCalmSinceMs) aiDir.dropCalmSinceMs = nowMs;
-          if ((nowMs - aiDir.dropCalmSinceMs) >= 3000) {
+          if ((nowMs - aiDir.dropCalmSinceMs) >= 2800) {
             aiDir.pendingSwitch = "intro";
           }
-        } else if (aiDir.phase === "build" && inPhaseMs >= 8000 && onsetDensity < 4) {
+        } else if (aiDir.phase === "build" && inPhaseMs >= phaseLockMs && onsetDensity < 4) {
           aiDir.pendingSwitch = "intro";
         } else {
           aiDir.dropCalmSinceMs = 0;
         }
       }
 
-      // Pemicu periodik AI Hybrid Online (tiap 60 detik jika mode periodic dipilih)
       if (state.aiDirector.hybridEnabled && state.aiDirector.hybridTrigger === "periodic") {
         maybeTriggerAiHybrid("periodic", nowMs);
       }
@@ -1166,7 +1492,17 @@ function updateAiDirectorHud(nowMs, dna, bass, mid, high, normFlux) {
     if ($("#aiFluxPct")) $("#aiFluxPct").textContent = pF + "%";
     if ($("#aiClipBadge")) $("#aiClipBadge").classList.toggle("hidden", nowMs >= aiDir.clippingUntilMs);
     const slowTag = isAiSlowBalladOverride() ? " · Slow" : "";
-    if ($("#aiBarReadout")) $("#aiBarReadout").textContent = `Bar ${aiDir.barInPhrase}/16 · Beat ${aiDir.beatInBar}/4 · ${aiDir.estBpm || state.bpm} BPM${slowTag}`;
+    const bpmShown = (state.aiDirector.autoBpm !== false ? aiDir.estBpm : state.bpm) || state.bpm;
+    const lockTag = aiDir.manualPhase ? " · 🔒" : "";
+    if ($("#aiBarReadout")) $("#aiBarReadout").textContent = `Bar ${aiDir.barInPhrase}/16 · Beat ${aiDir.beatInBar}/4 · ${bpmShown} BPM${slowTag}${lockTag}`;
+
+    // Readout DSP mentah di Panel Tuning (memudahkan pencocokan angka slider saat cek sound)
+    const rawEl = $("#aiDspRawReadout");
+    if (rawEl) {
+      const nfPct = Math.round((aiDir.isAppPlayer ? 0.015 : (state.aiDirector.noiseFloor || 0.04)) * 100);
+      const gainVal = Number((state.aiDirector && state.aiDirector.audioGain) ?? 1.0).toFixed(1);
+      rawEl.textContent = `Bass ${pB}% · Ratio ${(aiDir.lastEnergyRatio || 1).toFixed(2)}× · LongE ${Math.round((aiDir.longEnergy || 0) * 100)}% · Noise ${nfPct}% · Onset ${aiDir.lastOnsetDensity || 0} · Gain ${gainVal}×`;
+    }
 
     const patDef = PATTERNS_DEF[aiDir.currentPattern];
     const palObj = dna.palettes[aiDir.currentPaletteIdx % dna.palettes.length];
@@ -1183,7 +1519,7 @@ function updateAiDirectorHud(nowMs, dna, bass, mid, high, normFlux) {
 }
 
 // ============================================================================
-// AI HYBRID ONLINE ENGINE (UNIVERSAL AI HUB · MANUAL TIMEOUT · AUTO-FALLBACK)
+// AI HYBRID ONLINE ENGINE (UNIVERSAL AI HUB · GENRE->PROFILE · TTL 120s · MANUAL LOCK SAFE)
 // ============================================================================
 function toggleAiHybridMode() {
   state.aiDirector.hybridEnabled = !state.aiDirector.hybridEnabled;
@@ -1200,7 +1536,7 @@ function toggleAiHybridMode() {
       if ($("#aiHybridStatus")) $("#aiHybridStatus").textContent = `⚠ Model OpenRouter aktif (${caps.modelId}) tidak mendukung input audio WAV — pilih model bertanda 🎙 atau Gemini.`;
       showToast("Model OpenRouter aktif belum mendukung audio — pilih model bertanda 🎙.", "warn");
     } else {
-      if ($("#aiHybridStatus")) $("#aiHybridStatus").textContent = `✓ AI Hybrid Siaga (${getAiProviderLabel(prov)} · timeout ${Math.round(getAiTimeoutMs() / 1000)} dtk) — fallback otomatis ke offline.`;
+      if ($("#aiHybridStatus")) $("#aiHybridStatus").textContent = `✓ AI Hybrid Siaga (${getAiProviderLabel(prov)} · timeout ${Math.round(getAiTimeoutMs() / 1000)} dtk · TTL 120 dtk) — fallback otomatis ke offline.`;
       showToast(`🌐 AI Hybrid Online AKTIF (${getAiProviderLabel(prov)}).`, "ok");
       if (aiDir.active && aiDir.phase !== "standby") {
         runAiHybridCheck("manual");
@@ -1220,6 +1556,7 @@ function maybeTriggerAiHybrid(reason, nowMs) {
   if (reason === "song" && aiDir.isAppPlayer && audioEl && audioEl.src) {
     if (audioEl.src === aiDir.hybridLastTrack && (nowMs - aiDir.hybridLastCallMs) < 45000) return;
     aiDir.hybridLastTrack = audioEl.src;
+    aiDir.hybridHint = null;
   }
   runAiHybridCheck(reason);
 }
@@ -1332,7 +1669,7 @@ async function runAiHybridCheck(reason = "manual") {
     const wavB64 = await captureAiClipWavBase64(4500);
     const prompt =
       "Kamu asisten operator lampu panggung Zaskia3D. Dengarkan klip audio 4.5 detik ini dan balas HANYA 1 objek JSON valid tanpa markdown: " +
-      '{"kind":"music|mc|silent","mood":"warm|bright|hype|chill","genre":"koplo|pop|dj|akustik|mc","note":"maks 4 kata"}';
+      '{"kind":"music|mc|silent","mood":"warm|bright|hype|chill","genre":"koplo|pop|dj|akustik|formal|mc","note":"maks 4 kata"}';
 
     const out = await callUniversalAiChat({
       provider: prov,
@@ -1352,13 +1689,27 @@ async function runAiHybridCheck(reason = "manual") {
     const parsed = JSON.parse(s >= 0 && e > s ? clean.slice(s, e + 1) : clean);
     const mood = ["warm", "bright", "hype", "chill"].includes(parsed.mood) ? parsed.mood : "hype";
     const kind = ["music", "mc", "silent"].includes(parsed.kind) ? parsed.kind : "music";
-    const note = String(parsed.note || parsed.genre || mood).slice(0, 36);
+    const genre = String(parsed.genre || "").toLowerCase().trim().slice(0, 20);
+    const mappedProfile = mapHybridGenreToProfile(genre);
+    const note = String(parsed.note || genre || mood).slice(0, 36);
 
-    aiDir.hybridHint = { kind, mood, note, atMs: activeNowMs || performance.now(), model: out.model };
-    if (kind === "mc" && !state.aiDirector.bypassMc && aiDir.active && aiDir.phase !== "mc") {
+    aiDir.hybridHint = {
+      kind,
+      mood,
+      genre,
+      profile: mappedProfile,
+      note,
+      atMs: activeNowMs || performance.now(),
+      model: out.model
+    };
+
+    // Patuh penuh pada Kunci Fase Manual: jangan menyerobot ke MC jika fase sedang dikunci!
+    if (kind === "mc" && !aiDir.manualPhase && !state.aiDirector.bypassMc && aiDir.active && aiDir.phase !== "mc") {
       enterAiPhase("mc", activeNowMs || performance.now(), false);
     }
-    const msg = `✓ Hybrid (${out.model} · ${(out.latencyMs / 1000).toFixed(1)}s): ${note} · Mood ${mood.toUpperCase()}`;
+
+    const profTag = (state.aiDirector.hybridApplyProfile && mappedProfile) ? ` · Gaya ${AI_DNA_PROFILES[mappedProfile].label}` : "";
+    const msg = `✓ Hybrid (${out.model} · ${(out.latencyMs / 1000).toFixed(1)}s): ${note} · Mood ${mood.toUpperCase()}${profTag}`;
     if ($("#aiHybridStatus")) $("#aiHybridStatus").textContent = msg;
     pushSystemLog("AI Hybrid: " + msg);
   } catch (err) {

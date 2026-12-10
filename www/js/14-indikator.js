@@ -133,7 +133,7 @@ let lastIndikatorTickMs = 0;
 function renderIndikatorTab(force = false) {
   if (activeTab !== "indikator") return;
   const nowMs = activeNowMs || performance.now();
-  if (!force && (nowMs - lastIndikatorTickMs) < 95) return;
+  if (!force && (nowMs - lastIndikatorTickMs) < 55) return;
   lastIndikatorTickMs = nowMs;
 
   // 1. Mic & Bar Suara Live
@@ -164,17 +164,20 @@ function renderIndikatorTab(force = false) {
   const pB = Math.round(micLiveStats.bass * 100);
   const pM = Math.round(micLiveStats.mid * 100);
   const pH = Math.round(micLiveStats.high * 100);
-  if ($("#indMicVolBar"))  $("#indMicVolBar").style.width  = pV + "%";
-  if ($("#indMicBassBar")) $("#indMicBassBar").style.width = pB + "%";
-  if ($("#indMicMidBar"))  $("#indMicMidBar").style.width  = pM + "%";
-  if ($("#indMicHighBar")) $("#indMicHighBar").style.width = pH + "%";
   if ($("#indMicVolPct"))  $("#indMicVolPct").textContent  = pV + "%";
   if ($("#indMicBassPct")) $("#indMicBassPct").textContent = pB + "%";
   if ($("#indMicMidPct"))  $("#indMicMidPct").textContent  = pM + "%";
   if ($("#indMicHighPct")) $("#indMicHighPct").textContent = pH + "%";
   if ($("#indMicBeatDot")) $("#indMicBeatDot").classList.toggle("is-hit", nowMs < micLiveStats.beatHitUntilMs);
   if ($("#indMicBpm")) $("#indMicBpm").textContent = `BPM: ${micLiveStats.bpm || state.bpm}`;
-  if ($("#indMicPhase")) $("#indMicPhase").textContent = `Fase AI: ${aiDir.active ? aiDir.phase.toUpperCase() : "Standby"}`;
+  if ($("#indMicPhase")) {
+    const phTxt = aiDir.active ? aiDir.phase.toUpperCase() : (aiDir.manualPhase ? aiDir.manualPhase.toUpperCase() : "Standby");
+    $("#indMicPhase").textContent = `Fase AI: ${aiDir.manualPhase ? "🔒 " : ""}${phTxt}`;
+  }
+  const gCur = clamp(Number((state.aiDirector && state.aiDirector.audioGain) ?? 1.0), 0.3, 3.0);
+  if ($("#indMicGain") && document.activeElement !== $("#indMicGain")) $("#indMicGain").value = String(gCur);
+  if ($("#indMicGainOut")) $("#indMicGainOut").textContent = gCur.toFixed(1) + "×";
+  drawIndikatorEq16(nowMs);
   syncIndikatorMicButtons();
 
   // 2. Art-Net, Wi-Fi & Status Failsafe
@@ -579,10 +582,12 @@ function renderAiDiagnosticCard() {
   // Auto-Director Summary
   if ($("#indAiDirVal")) {
     const ph = aiDir.active ? aiDir.phase.toUpperCase() : "OFF";
+    const lk = aiDir.manualPhase ? "🔒" : "";
     const fat = Math.round((aiDir.fatigueScore || 0) * 100);
     const rl = typeof countAiRlEntries === "function" ? countAiRlEntries() : 0;
-    const hint = (aiDir.hybridHint && aiDir.hybridHint.note) ? ` · Hyb:${aiDir.hybridHint.note}` : "";
-    $("#indAiDirVal").textContent = `${ph} · Fat ${fat}% · RL ${rl}${hint}`;
+    const activeHint = (typeof getActiveHybridHint === "function") ? getActiveHybridHint() : aiDir.hybridHint;
+    const hint = (activeHint && activeHint.note) ? ` · Hyb:${activeHint.note}` : "";
+    $("#indAiDirVal").textContent = `${lk}${ph} · Fat ${fat}% · RL ${rl}${hint}`;
   }
 
   // Baris Error HTTP Asli Terakhir
@@ -614,4 +619,108 @@ function resetAiTelemetryStats() {
   });
   renderAiDiagnosticCard();
   showToast("Statistik & error AI sesi direset.", "ok");
+}
+
+const indEqPeaks = new Float32Array(16);
+
+function drawIndikatorEq16(nowMs) {
+  if (activeTab !== "indikator") return;
+  const cv = $("#indMicEqCanvas");
+  if (!cv) return;
+  const ctx = cv.getContext("2d");
+  if (!ctx) return;
+
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cssW = Math.max(200, Math.round(cv.clientWidth || 300));
+  const cssH = Math.max(76, Math.round(cv.clientHeight || 96));
+  const targetW = Math.round(cssW * dpr);
+  const targetH = Math.round(cssH * dpr);
+  if (cv.width !== targetW || cv.height !== targetH) {
+    cv.width = targetW;
+    cv.height = targetH;
+  }
+
+  ctx.save();
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, cssW, cssH);
+
+  const isLight = document.documentElement.getAttribute("data-theme") === "light";
+  const padX = 6, padT = 8, padB = 8;
+  const plotW = cssW - padX * 2;
+  const plotH = cssH - padT - padB;
+
+  // Garis grid latar halus (25%, 50%, 75%)
+  ctx.strokeStyle = isLight ? "rgba(100,90,120,0.14)" : "rgba(255,255,255,0.07)";
+  ctx.lineWidth = 1;
+  for (let g = 1; g <= 3; g++) {
+    const gy = padT + plotH * (g / 4);
+    ctx.beginPath();
+    ctx.moveTo(padX, gy);
+    ctx.lineTo(cssW - padX, gy);
+    ctx.stroke();
+  }
+
+  // Batas zona warna (Bass 0..4 | Vokal/Mid 5..11 | High 12..15)
+  const gap = 3;
+  const barW = Math.max(4, (plotW - gap * 15) / 16);
+  const bands = (micLiveStats && micLiveStats.eqBands) ? micLiveStats.eqBands : null;
+  const clipping = !!(micLiveStats && micLiveStats.clipping);
+
+  for (let i = 0; i < 16; i++) {
+    const v = (bands && micLiveStats.active) ? clamp(bands[i], 0, 1) : 0;
+    if (v >= indEqPeaks[i]) indEqPeaks[i] = v;
+    else indEqPeaks[i] = Math.max(0, indEqPeaks[i] - 0.028);
+
+    const x = padX + i * (barW + gap);
+    const barH = Math.max(2, Math.round(v * plotH));
+    const y = padT + plotH - barH;
+
+    // Latar track batang
+    ctx.fillStyle = isLight ? "rgba(15,23,42,0.06)" : "rgba(255,255,255,0.045)";
+    ctx.fillRect(x, padT, barW, plotH);
+
+    // Warna batang per zona frekuensi
+    let cBot, cTop;
+    if (i <= 4) {
+      cBot = "#e11d48"; cTop = "#fb923c"; // Bass (40-150Hz): Merah -> Oranye
+    } else if (i <= 11) {
+      cBot = "#059669"; cTop = "#34d399"; // Vokal/Mid (300Hz-3kHz): Hijau
+    } else {
+      cBot = "#0284c7"; cTop = "#38bdf8"; // High (3-8kHz): Cyan
+    }
+    const grad = ctx.createLinearGradient(0, padT + plotH, 0, padT);
+    grad.addColorStop(0, cBot);
+    grad.addColorStop(1, clipping && v > 0.85 ? "#ef4444" : cTop);
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, y, barW, barH);
+
+    // Garis Peak-Hold
+    if (indEqPeaks[i] > 0.02) {
+      const py = padT + plotH - Math.round(indEqPeaks[i] * plotH);
+      ctx.fillStyle = clipping && indEqPeaks[i] > 0.85 ? "#ef4444" : (isLight ? "#1a1523" : "#f8fafc");
+      ctx.fillRect(x, Math.max(padT, py - 2), barW, 2);
+    }
+  }
+
+  // Garis tipis patokan Noise Floor
+  const nf = clamp(Number((state.aiDirector && state.aiDirector.noiseFloor) || 0.04), 0.01, 0.40);
+  const nfY = padT + plotH - Math.round(nf * plotH);
+  ctx.save();
+  ctx.setLineDash([4, 3]);
+  ctx.strokeStyle = isLight ? "rgba(217,119,6,0.75)" : "rgba(255,179,71,0.70)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(padX, nfY);
+  ctx.lineTo(cssW - padX, nfY);
+  ctx.stroke();
+  ctx.restore();
+
+  // Kilatan pinggir merah halus saat CLIP!
+  if (clipping) {
+    ctx.strokeStyle = "rgba(239,68,68,0.85)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, cssW - 2, cssH - 2);
+  }
+
+  ctx.restore();
 }

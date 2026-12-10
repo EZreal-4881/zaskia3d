@@ -1,0 +1,56 @@
+ZASKIA3D — CHANGELOG v7.2.2 (AI Director Pro: Kunci Fase Manual + Tuning + Equalizer 16-Band + 97 Kartu)
+========================================================================================================
+Versi UI       : v7.2.2
+Android Build  : 7.2.2 (70202)
+Tanggal        : 2026-12-11
+
+1. KUNCI FASE MANUAL AI AUTO-DIRECTOR (TAB AI & PIN KE TAB CUSTOM)
+- 7 tombol fase cepat: AUTO, Intro, Build, Reff/Drop, Break, MC, dan Standby.
+- Klik 1x mengunci fase terus-menerus tanpa pernah lompat sendiri (AI tetap
+  memutar variasi pola, warna, prisma, & bar secara otomatis di dalam fase
+  tersebut). Klik ulang tombol yang sama atau tekan AUTO untuk melepas kunci.
+- Ikon kunci ditampilkan pada badge fase Tab AI, HUD 3D, dan Tab Indikator,
+  serta seluruh 7 tombol dapat disematkan ke Tab Custom (lengkap LED hijau).
+
+2. 3 PENGAMAN BARU DI IZIN CO-PILOT
+- Auto-Freeze (Break) — Default OFF: mencegah AI berhenti mendadak seenaknya;
+  tombol manual Break tetap dapat ditekan kapan saja.
+- Auto-Standby — Default ON (bisa di-OFF): mencegah AI meredup sendiri ke
+  Standby saat lagu pelan atau mic jauh.
+- Auto-BPM AI — Default ON (bisa di-OFF): membuat AI patuh penuh pada Tap BPM
+  manual tanpa menimpa angka BPM dari tebakan audio.
+
+3. PANEL TUNING PARAMETER AI + 3 PRESET CEPAT + GAIN FULL-SPECTRUM
+- Readout DSP mentah real-time (Bass, Ratio, LongE, Noise, Onset, Gain).
+- 3 Preset 1-Klik: Indoor / Mic Dekat, Lapangan / Sound Keras, & Lagu MP3.
+- Gain Input Audio Digital Full-Spectrum (0.3x - 3.0x via GainNode) berlaku
+  menyeluruh di Mic HP, USB OTG, AI Director, Live Mic Beat, Tes Mic Indikator,
+  dan sadap Pemutar Lagu MP3 (volume speaker tetap murni 1x).
+- 10 slider parameter manual (Ambang Bass Drop, Lonjakan Drop, Calm Release,
+  Phase Lock, Pattern Lock, Jeda Standby, MC Hold, Skala Kecepatan, Skala Lebar
+  Ayun, & Crossfade Motor 0-1200ms) + sakelar Slow Ballad Override &
+  Auto-Istirahat (Fatigue) + tombol Reset Parameter.
+
+4. KALIBRASI RUANGAN FLEKSIBEL (<= 30 DTK) & ANTI-LONJAKAN
+- Kalibrasi kini berjalan fleksibel hingga 30 detik dan bisa diklik selesai
+  kapan saja untuk langsung menyimpan sampel yang sudah terkumpul, dilengkapi
+  filter trimmed-mean yang membuang 15% lonjakan puncak kaget.
+
+5. FIX AI HYBRID ONLINE & 3 OPTIMASI DI BALIK LAYAR (FFT TETAP 60 FPS PENUH)
+- Mengaktifkan mapping genre -> profil DNA dengan pilihan "Mood Warna Saja"
+  vs "Mood + Gaya Profil", batas masa berlaku hint (TTL 120 dtk + reset ganti
+  lagu), dan patuh penuh pada Kunci Fase Manual.
+- Analisis DSP FFT tetap 60 FPS penuh tanpa throttle, dilengkapi Cache
+  Per-Frame, Smooth Start AI (anti-sentak awal), dan dukungan penuh Cue Tag AI
+  (menyalin RGBW Par/Strobe & menjalankan Dynamic FX di dalamnya).
+
+6. EQUALIZER 16-BAND REAL-TIME (TAB INDIKATOR) & ENSIKLOPEDIA 97 KARTU
+- Kartu Indikator Mic ditingkatkan menjadi Spectrum Equalizer 16-Band dengan
+  Peak-Hold, 3 zona warna (Bass / Vokal / High), garis patokan Noise Floor,
+  serta slider Gain Cepat 2-arah (0% beban saat pindah tab).
+- Ensiklopedia bertambah dari 93 menjadi 97 kartu modular (4 kartu AI Director
+  baru + pembaruan detail 5 kartu lama).
+
+7. CATATAN INSTALASI
+- Update APK web saja — langsung timpa di atas v7.2.1 TANPA uninstall dan
+  TANPA perlu flash ulang firmware ESP32. Info Aplikasi berubah ke 7.2.2 (70202).

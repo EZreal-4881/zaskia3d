@@ -16,6 +16,10 @@ function loadAudioFile(file) {
   audioObjectUrl = URL.createObjectURL(file);
   audioEl.src = audioObjectUrl;
   audioEl.load();
+  if (typeof aiDir !== "undefined") {
+    aiDir.hybridHint = null;
+    aiDir.hybridLastTrack = "";
+  }
   $("#audioTrackName").textContent = file.name;
   $("#btnAudioPlay").textContent = "▶ Putar";
   $("#btnAudioPlay").setAttribute("aria-pressed", "false");
@@ -44,7 +48,7 @@ function initAudioPlayer() {
     $("#audioTime").textContent = `${fmtAudioSec(audioEl.currentTime)} / ${fmtAudioSec(audioEl.duration)}`;
   });
   audioEl.addEventListener("pause", () => {
-    if (aiDir.active && aiDir.isAppPlayer && aiDir.phase !== "standby") {
+    if (aiDir.active && aiDir.isAppPlayer && !aiDir.manualPhase && state.aiDirector.autoStandby !== false && aiDir.phase !== "standby") {
       enterAiPhase("standby", activeNowMs || performance.now(), false);
     }
   });
@@ -53,7 +57,7 @@ function initAudioPlayer() {
     autoShowActiveSegIdx = -1;
     $("#btnAudioPlay").textContent = "▶ Putar";
     $("#btnAudioPlay").setAttribute("aria-pressed", "false");
-    if (aiDir.active && aiDir.isAppPlayer && aiDir.phase !== "standby") {
+    if (aiDir.active && aiDir.isAppPlayer && !aiDir.manualPhase && state.aiDirector.autoStandby !== false && aiDir.phase !== "standby") {
       enterAiPhase("standby", activeNowMs || performance.now(), false);
     }
     renderAutoShowTimeline();
@@ -76,15 +80,21 @@ function ensureAppPlayerAudioGraph() {
   }
   if (!appPlayerAudioBridge.connected) {
     const src = ctx.createMediaElementSource(audioEl);
+    const gainNode = ctx.createGain();
+    gainNode.gain.value = clamp(Number((state.aiDirector && state.aiDirector.audioGain) ?? 1.0), 0.3, 3.0);
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 1024;
     analyser.smoothingTimeConstant = 0.25;
-    // Sadap digital ke Analyser AI sekaligus teruskan suara lagu ke speaker/earphone!
-    src.connect(analyser);
+    // Sadap digital via GainNode ke Analyser AI (volume speaker/earphone tetap murni 1x!)
+    src.connect(gainNode);
+    gainNode.connect(analyser);
     src.connect(ctx.destination);
     appPlayerAudioBridge.src = src;
+    appPlayerAudioBridge.gainNode = gainNode;
     appPlayerAudioBridge.analyser = analyser;
     appPlayerAudioBridge.connected = true;
+  } else if (appPlayerAudioBridge.gainNode) {
+    appPlayerAudioBridge.gainNode.gain.value = clamp(Number((state.aiDirector && state.aiDirector.audioGain) ?? 1.0), 0.3, 3.0);
   }
   return appPlayerAudioBridge;
 }
@@ -133,15 +143,59 @@ const micLiveStats = {
   bass: 0,
   mid: 0,
   high: 0,
+  eqBands: new Float32Array(16),
   clipping: false,
   beatHitUntilMs: 0,
   bpm: 0
 };
 
+const EQ16_EDGES_HZ = [
+  36, 55, 78, 105, 138, 175,
+  280, 420, 620, 900, 1300, 1950, 2900,
+  3900, 5200, 6700, 8600
+];
+
+function extractEq16Bands(freqBuf, sr, fftSize, outArr) {
+  if (!freqBuf || !outArr) return;
+  const binHz = (sr || 44100) / (fftSize || 1024);
+  const maxIdx = freqBuf.length - 1;
+  for (let b = 0; b < 16; b++) {
+    const fLo = EQ16_EDGES_HZ[b];
+    const fHi = EQ16_EDGES_HZ[b + 1];
+    let i0 = clamp(Math.floor(fLo / binHz), 1, maxIdx);
+    let i1 = clamp(Math.ceil(fHi / binHz), i0, maxIdx);
+    let sum = 0;
+    let peak = 0;
+    for (let k = i0; k <= i1; k++) {
+      const v = freqBuf[k];
+      sum += v;
+      if (v > peak) peak = v;
+    }
+    const avg = sum / Math.max(1, i1 - i0 + 1);
+    const val = clamp((avg * 0.6 + peak * 0.4) / 255, 0, 1);
+    outArr[b] = outArr[b] * 0.35 + val * 0.65;
+  }
+}
+
+function applyAudioInputGainRealtime(rawVal) {
+  const g = Number(clamp(Number(rawVal) || 1.0, 0.3, 3.0).toFixed(2));
+  if (state.aiDirector) state.aiDirector.audioGain = g;
+  try { if (appPlayerAudioBridge.gainNode) appPlayerAudioBridge.gainNode.gain.value = g; } catch (e) {}
+  try { if (typeof aiDir !== "undefined" && aiDir.gainNode) aiDir.gainNode.gain.value = g; } catch (e) {}
+  try { if (typeof micBeat !== "undefined" && micBeat.gainNode) micBeat.gainNode.gain.value = g; } catch (e) {}
+  try { if (typeof micMonitor !== "undefined" && micMonitor.gainNode) micMonitor.gainNode.gain.value = g; } catch (e) {}
+  if ($("#aiAudioGain")) $("#aiAudioGain").value = String(g);
+  if ($("#aiAudioGainOut")) $("#aiAudioGainOut").textContent = g.toFixed(1) + "×";
+  if ($("#indMicGain")) $("#indMicGain").value = String(g);
+  if ($("#indMicGainOut")) $("#indMicGainOut").textContent = g.toFixed(1) + "×";
+  return g;
+}
+
 const micMonitor = {
   active: false,
   ctx: null,
   stream: null,
+  gainNode: null,
   analyser: null,
   silentGain: null,
   freqBuf: null,
@@ -158,6 +212,7 @@ function resetMicLiveStatsIfIdle() {
   micLiveStats.bass = 0;
   micLiveStats.mid = 0;
   micLiveStats.high = 0;
+  if (micLiveStats.eqBands) micLiveStats.eqBands.fill(0);
   micLiveStats.clipping = false;
   micLiveStats.bpm = 0;
 }
@@ -218,7 +273,11 @@ async function openWebViewMicAudio(deviceId = "") {
   }
 
   try { if (ctx.state === "suspended") await ctx.resume(); } catch (e) {}
-  const src = ctx.createMediaStreamSource(stream);
+  const rawSrc = ctx.createMediaStreamSource(stream);
+  // Full-spectrum digital input gain (0.3x - 3.0x) berlaku menyeluruh untuk AI, Mic Beat & Tes Mic!
+  const gainNode = ctx.createGain();
+  gainNode.gain.value = clamp(Number((state.aiDirector && state.aiDirector.audioGain) ?? 1.0), 0.3, 3.0);
+  rawSrc.connect(gainNode);
   // Jalur output hening (gain = 0) wajib agar Chromium/WebView Android aktif menarik sampel audio dari mic!
   const silentGain = ctx.createGain();
   silentGain.gain.value = 0;
@@ -226,7 +285,7 @@ async function openWebViewMicAudio(deviceId = "") {
 
   const track = stream.getAudioTracks && stream.getAudioTracks()[0];
   const devLabel = (track && track.label) ? track.label : "Mikrofon Perangkat";
-  return { ctx, stream, src, silentGain, devLabel };
+  return { ctx, stream, rawSrc, src: gainNode, gainNode, silentGain, devLabel };
 }
 
 function updateSpectrumToMicStats(analyser, freqBuf, timeBuf, ctx, owner, nowMs, bpmVal = 0) {
@@ -270,6 +329,7 @@ function updateSpectrumToMicStats(analyser, freqBuf, timeBuf, ctx, owner, nowMs,
   micLiveStats.bass = bass;
   micLiveStats.mid = mid;
   micLiveStats.high = high;
+  extractEq16Bands(freqBuf, sr, analyser.fftSize, micLiveStats.eqBands);
   micLiveStats.clipping = clipping;
   if (bpmVal > 0) micLiveStats.bpm = bpmVal;
   return { bass, mid, high, vol, clipping };
@@ -283,7 +343,7 @@ async function toggleMicMonitor() {
   acquireMicOwner("monitor");
   try {
     const devId = (state.aiDirector && state.aiDirector.deviceId) || "";
-    const { ctx, stream, src, silentGain, devLabel } = await openWebViewMicAudio(devId);
+    const { ctx, stream, src, gainNode, silentGain, devLabel } = await openWebViewMicAudio(devId);
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 1024;
     analyser.smoothingTimeConstant = 0.25;
@@ -292,6 +352,7 @@ async function toggleMicMonitor() {
 
     micMonitor.ctx = ctx;
     micMonitor.stream = stream;
+    micMonitor.gainNode = gainNode;
     micMonitor.analyser = analyser;
     micMonitor.silentGain = silentGain;
     micMonitor.freqBuf = new Uint8Array(analyser.frequencyBinCount);
@@ -314,7 +375,7 @@ function stopMicMonitor(silent = false) {
   micMonitor.active = false;
   try { if (micMonitor.stream) micMonitor.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
   try { if (micMonitor.ctx) micMonitor.ctx.close(); } catch (e) {}
-  micMonitor.stream = null; micMonitor.ctx = null; micMonitor.analyser = null; micMonitor.silentGain = null;
+  micMonitor.stream = null; micMonitor.ctx = null; micMonitor.gainNode = null; micMonitor.analyser = null; micMonitor.silentGain = null;
   resetMicLiveStatsIfIdle();
   syncIndikatorMicButtons();
   if (wasActive && !silent) pushSystemLog("Tes Mic Indikator dimatikan.");
@@ -342,7 +403,7 @@ async function toggleMicBeat() {
   acquireMicOwner("beat");
   try {
     const devId = (state.aiDirector && state.aiDirector.deviceId) || "";
-    const { ctx, stream, src, silentGain, devLabel } = await openWebViewMicAudio(devId);
+    const { ctx, stream, src, gainNode, silentGain, devLabel } = await openWebViewMicAudio(devId);
 
     // Filter Bandpass Bass 38-155 Hz untuk mengisolasi hentakan Kick/Sub-Bass dan menolak suara MC!
     const hp = ctx.createBiquadFilter();
@@ -374,6 +435,7 @@ async function toggleMicBeat() {
 
     micBeat.stream = stream;
     micBeat.ctx = ctx;
+    micBeat.gainNode = gainNode;
     micBeat.hpFilter = hp;
     micBeat.lpFilter = lp;
     micBeat.analyser = analyser;
@@ -409,7 +471,7 @@ function stopMicBeat(silent = false) {
   micBeat.isSilent = false;
   try { if (micBeat.stream) micBeat.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
   try { if (micBeat.ctx) micBeat.ctx.close(); } catch (e) {}
-  micBeat.stream = null; micBeat.ctx = null; micBeat.analyser = null; micBeat.rawAnalyser = null; micBeat.hpFilter = null; micBeat.lpFilter = null;
+  micBeat.stream = null; micBeat.ctx = null; micBeat.gainNode = null; micBeat.analyser = null; micBeat.rawAnalyser = null; micBeat.hpFilter = null; micBeat.lpFilter = null;
   const fill = $("#micMeterFill");
   if (fill) fill.style.width = "0%";
   const dot = $("#micBeatDot");

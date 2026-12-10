@@ -83,6 +83,7 @@ function executeCustomPin(pinKey) {
   const arg = idxColon >= 0 ? pinKey.slice(idxColon + 1) : "";
 
   if (kind === "aidna") { setAiDirectorProfile(arg); return; }
+  if (kind === "aiphase") { setAiManualPhase(arg); return; }
   if (kind === "look") { applyQuickLook(arg); return; }
   if (kind === "pair") { applyContrastPair(arg); return; }
   if (kind === "split") { applyBeamColorSplit(arg); return; }
@@ -172,7 +173,7 @@ function isCustomPinToggleable(pinKey) {
   const idxColon = pinKey.indexOf(":");
   const kind = idxColon >= 0 ? pinKey.slice(0, idxColon) : "";
   const arg = idxColon >= 0 ? pinKey.slice(idxColon + 1) : "";
-  if (["aidna", "look", "pair", "split", "cuebtn", "fxgrp", "profq"].includes(kind)) return true;
+  if (["aidna", "aiphase", "look", "pair", "split", "cuebtn", "fxgrp", "profq"].includes(kind)) return true;
   if (kind === "fxpad" && arg !== "stop") return true;
   if (kind === "id") {
     return ["btnLiveChaseQuick", "btnChaseToggle", "btnLiveMirrorQuick", "btnPatMirror", "btnLivePrismQuick",
@@ -189,6 +190,7 @@ function isCustomPinActive(pinKey) {
   const arg = idxColon >= 0 ? pinKey.slice(idxColon + 1) : "";
 
   if (kind === "aidna") return state.aiDirector && state.aiDirector.profile === arg;
+  if (kind === "aiphase") return arg === "auto" ? !aiDir.manualPhase : (aiDir.manualPhase === arg);
   if (kind === "look") return liveOverride.look === arg;
   if (kind === "pair") return !!(liveOverride.color && liveOverride.color.kind === "pair" && liveOverride.color.key === arg);
   if (kind === "split") return !!(liveOverride.color && liveOverride.color.kind === "split" && liveOverride.color.key === arg);

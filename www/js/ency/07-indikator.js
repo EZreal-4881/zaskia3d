@@ -3,13 +3,13 @@
 registerEncyGroup([
   {
     id: "ind_mic", cat: "indikator", tab: "indikator", badge: "TAB INDIKATOR",
-    title: "Indikator Mic, Bar Suara & Tes Mic Anti-Bentrok",
-    aliases: "tab indikator mic bar suara volume bass mid high tes mic stop mic pemilik ctx clip",
-    front: "Memantau secara langsung apakah mikrofon benar-benar masuk (bar Volume, Bass, Vokal, High) dan fitur mana yang sedang memegang mikrofon.",
-    when: "Saat AI Auto-Director atau Mic Beat terasa tidak merespons suara dan kamu ingin memastikan sinyal mic masuk.",
-    effect: "Tekan [[a:🎙 Tes Mic]] untuk mengetes tangkapan suara tanpa menggerakkan lampu sedikit pun. Lencana [[r:CLIP!]] muncul jika suara terlalu keras/pecah.",
-    safety: "Kunci [[g:Anti-Bentrok Mic]] memastikan hanya 1 pemilik (AI / Mic Beat / Tes Mic) yang aktif. Tekan [[r:■ Stop Mic]] untuk mematikan semua jalur mic sekaligus.",
-    related: ["ai_audio_cal", "lv_micbeat", "ind_artnet"]
+    title: "🎚 Equalizer 16-Band, Peak-Hold, Gain Cepat & Tes Mic",
+    aliases: "tab indikator mic equalizer 16 band spektrum peak hold zona warna bass vokal high noise floor gain cepat tes mic stop mic pemilik ctx clip",
+    front: "Tampilan [[a:Spectrum Equalizer 16-Band]] dengan garis [[c:Peak-Hold]], 3 zona warna ([[r:Bass]], [[g:Vokal]], [[c:High]]), patokan [[a:Noise Floor]], dan [[a:Gain Cepat (0.3×–3.0×)]].",
+    when: "Saat cek sound untuk memastikan suara mic/OTG masuk ideal, mendeteksi apakah yang masuk itu sub-bass, vokal MC, atau dengungan, lalu menyetel Gain tanpa pindah tab.",
+    effect: "Tekan [[a:🎙 Tes Mic]] untuk melihat batang Equalizer 16-Band bergerak tanpa menggerakkan lampu. Zona kiri ([[r:40–150Hz]]) adalah Bass pemicu Beat/Drop, tengah ([[g:300Hz–3kHz]]) Vokal/Mid, kanan ([[c:3–8kHz]]) High/Flux. Geser [[a:Gain Input]] tepat di bawah EQ (tersinkron 2 arah ke Panel Tuning Tab AI) sampai puncak musik di ~65–85% tanpa menyentuh [[r:CLIP!]].",
+    safety: "Equalizer berhenti menggambar total saat kamu pindah dari Tab Indikator ([[g:0% beban saat live]]). Kunci [[g:Anti-Bentrok Mic]] memastikan hanya 1 pemilik mic aktif; tekan [[r:■ Stop Mic]] untuk mematikan semua jalur mic.",
+    related: ["ai_tuning_motion", "ai_audio_cal", "lv_micbeat"]
   },
   {
     id: "ind_artnet", cat: "indikator", tab: "indikator", badge: "TAB INDIKATOR",

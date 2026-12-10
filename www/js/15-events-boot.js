@@ -259,12 +259,13 @@ function bindEvents() {
   $("#chkMicAutoBpm").onchange = (e) => { micBeat.autoBpm = e.target.checked; saveMicConfigFromRuntime(); };
 
 
-  // TAB AI: AUTO-DIRECTOR & CUE GENERATOR EVENTS
+  // TAB AI: AUTO-DIRECTOR PRO (KUNCI FASE MANUAL, 7 CO-PILOT, PANEL TUNING, GAIN & KALIBRASI FLEKSIBEL)
   $("#btnAiDirToggle").onclick = toggleAiDirector;
   $$(".ai-dna-btn").forEach((b) => { b.onclick = () => setAiDirectorProfile(b.dataset.dna); });
+  $$(".ai-phase-lock-btn").forEach((b) => { b.onclick = () => setAiManualPhase(b.dataset.phase); });
   $("#btnAiBypassMc").onclick = () => {
     state.aiDirector.bypassMc = !state.aiDirector.bypassMc;
-    if (state.aiDirector.bypassMc && aiDir.active && aiDir.phase === "mc") {
+    if (state.aiDirector.bypassMc && aiDir.active && aiDir.phase === "mc" && !aiDir.manualPhase) {
       enterAiPhase("intro", activeNowMs || performance.now(), false);
     }
     persist(); syncAiDirectorUI();
@@ -283,35 +284,67 @@ function bindEvents() {
   };
   if ($("#btnAiHybridToggle")) $("#btnAiHybridToggle").onclick = toggleAiHybridMode;
   if ($("#aiHybridTrigger")) $("#aiHybridTrigger").onchange = (e) => { state.aiDirector.hybridTrigger = e.target.value; persist(); };
+  if ($("#aiHybridApplyMode")) $("#aiHybridApplyMode").onchange = (e) => {
+    state.aiDirector.hybridApplyProfile = (e.target.value === "profile");
+    persist();
+    showToast(state.aiDirector.hybridApplyProfile ? "AI Hybrid: Mood Warna + Gaya Profil aktif." : "AI Hybrid: Mood Warna Saja (profil tetap terkunci).");
+  };
   if ($("#btnAiHybridNow")) $("#btnAiHybridNow").onclick = () => runAiHybridCheck("manual");
   $("#chkAiAuthMotion").onchange = (e) => { state.aiDirector.auth.motion = e.target.checked; persist(); };
   $("#chkAiAuthColor").onchange = (e) => { state.aiDirector.auth.color = e.target.checked; persist(); };
   $("#chkAiAuthDim").onchange = (e) => { state.aiDirector.auth.dim = e.target.checked; persist(); };
   $("#chkAiAuthGobo").onchange = (e) => { state.aiDirector.auth.gobo = e.target.checked; persist(); };
+  if ($("#chkAiAutoFreeze")) $("#chkAiAutoFreeze").onchange = (e) => { state.aiDirector.autoFreeze = e.target.checked; persist(); };
+  if ($("#chkAiAutoStandby")) $("#chkAiAutoStandby").onchange = (e) => { state.aiDirector.autoStandby = e.target.checked; persist(); };
+  if ($("#chkAiAutoBpm")) $("#chkAiAutoBpm").onchange = (e) => {
+    state.aiDirector.autoBpm = e.target.checked;
+    if (!state.aiDirector.autoBpm) aiDir.estBpm = state.bpm || 120;
+    persist();
+  };
   $("#chkAiDropFlash").onchange = (e) => { state.aiDirector.autoDropFlash = e.target.checked; persist(); };
   $("#aiSensSlider").oninput = (e) => { state.aiDirector.sens = Number(e.target.value); $("#aiSensOut").textContent = state.aiDirector.sens + "%"; persist(); };
+
+  // Panel Tuning Parameter AI + 3 Preset Cepat + Gain Full-Spectrum 2-Arah
+  $$(".ai-tun-preset").forEach((b) => { b.onclick = () => applyAiTuningPreset(b.dataset.preset); });
+  if ($("#btnAiTuningReset")) $("#btnAiTuningReset").onclick = resetAiTuningToDefault;
+  const onGainInput = (e) => {
+    applyAudioInputGainRealtime(Number(e.target.value));
+    persist();
+  };
+  if ($("#aiAudioGain")) $("#aiAudioGain").oninput = onGainInput;
+  if ($("#indMicGain")) $("#indMicGain").oninput = onGainInput;
+
+  const bindTunSlider = (id, key, parseFn) => {
+    const el = $(id);
+    if (!el) return;
+    el.oninput = (e) => {
+      const tun = getAiTuning();
+      tun[key] = parseFn(e.target.value);
+      syncAiTuningUI();
+      persist();
+    };
+  };
+  bindTunSlider("#aiTunDropBass",   "dropBassMin",    (v) => Number(safeNum(v, 0.15, 0.65, 0.36).toFixed(2)));
+  bindTunSlider("#aiTunDropRatio",  "dropRatio",      (v) => Number(safeNum(v, 1.10, 1.80, 1.35).toFixed(2)));
+  bindTunSlider("#aiTunCalmRel",    "calmRelease",    (v) => Number(safeNum(v, 0.60, 1.05, 0.85).toFixed(2)));
+  bindTunSlider("#aiTunPhaseLock",  "phaseLockSec",   (v) => Math.round(safeNum(v, 2, 12, 7)));
+  bindTunSlider("#aiTunPatLock",    "patternLockSec", (v) => Math.round(safeNum(v, 4, 16, 8)));
+  bindTunSlider("#aiTunStandbySec", "standbySec",     (v) => Math.round(safeNum(v, 3, 12, 5)));
+  bindTunSlider("#aiTunMcHold",     "mcHoldSec",      (v) => Number(safeNum(v, 1.5, 6.0, 3.5).toFixed(1)));
+  bindTunSlider("#aiTunSpeedScale", "speedScale",     (v) => Number(safeNum(v, 0.5, 1.8, 1.0).toFixed(2)));
+  bindTunSlider("#aiTunSizeScale",  "sizeScale",      (v) => Number(safeNum(v, 0.5, 1.5, 1.0).toFixed(2)));
+  bindTunSlider("#aiTunCrossfade",  "crossfadeMs",    (v) => Math.round(safeNum(v, 0, 1200, 500)));
+
+  if ($("#chkAiSlowBallad")) $("#chkAiSlowBallad").onchange = (e) => { getAiTuning().slowBalladOverride = e.target.checked; persist(); };
+  if ($("#chkAiFatigueRest")) $("#chkAiFatigueRest").onchange = (e) => { getAiTuning().fatigueAutoRest = e.target.checked; persist(); };
+
   $("#aiAudioDeviceSel").onchange = (e) => {
     state.aiDirector.deviceId = e.target.value;
     persist();
     if (aiDir.active) { stopAiDirector(); toggleAiDirector(); }
   };
   $("#btnAiRefreshDev").onclick = () => { refreshAiAudioDevices(); showToast("Daftar perangkat audio diperbarui."); };
-  $("#btnAiCalibrate").onclick = async () => {
-    if ((state.aiDirector && state.aiDirector.deviceId) === "__app_player__") {
-      showToast("Kalibrasi 3 dtk khusus Mic/USB OTG (Pemutar Lagu internal sudah bersih otomatis).", "info");
-      return;
-    }
-    if (!aiDir.active) {
-      await toggleAiDirector();
-      if (!aiDir.active) return;
-    }
-    const nowMs = activeNowMs || performance.now();
-    aiDir.calNoiseSum = 0;
-    aiDir.calVocalRatioSum = 0;
-    aiDir.calSamples = 0;
-    aiDir.calibratingUntilMs = nowMs + 3000;
-    showToast("🎚 Kalibrasi ruangan 3 detik... biarkan suara latar apa adanya.", "info");
-  };
+  $("#btnAiCalibrate").onclick = toggleAiCalibration;
   $("#btnAiResetRl").onclick = () => {
     if (guardLiveLocked("Reset Memori AI")) return;
     state.aiDirector.rlScores = {};
@@ -1349,7 +1382,7 @@ window.onload = function () {
   initBatteryMonitor();
   if (typeof syncEsp32ControlUI === "function") syncEsp32ControlUI();
   if (typeof bindEncyclopediaEvents === "function") bindEncyclopediaEvents();
-  pushSystemLog("Zaskia3D v7.2.1 (Universal AI Hub OpenRouter + Diagnostik AI + Ensiklopedia Split) siap digunakan.");
+  pushSystemLog("Zaskia3D v7.2.2 (AI Director Pro: Kunci Fase Manual + Tuning + EQ 16-Band + 97 Kartu) siap digunakan.");
   fitCanvas();
 
   fpsLastTime = performance.now();

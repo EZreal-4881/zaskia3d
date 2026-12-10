@@ -1667,3 +1667,74 @@ textarea,
   max-height: 165px;
   overflow-y: auto;
 }
+
+/* ============================================================================
+   Zaskia3D v7.2.2: Kunci Fase Manual AI, Panel Tuning Lipat & Equalizer 16-Band
+   ============================================================================ */
+.ai-phase-pill.is-manual-lock {
+  box-shadow: 0 0 0 1.5px var(--acc), 0 0 10px color-mix(in srgb, var(--acc) 40%, transparent);
+}
+.ai-phase-lock-btn {
+  min-height: 28px !important;
+  padding: 2px 5px !important;
+  font-size: 10.5px !important;
+}
+.ai-phase-lock-btn[aria-pressed="true"] {
+  background: var(--cyan);
+  color: var(--cyan-ink);
+  border-color: var(--cyan);
+  font-weight: 700;
+}
+.ai-phase-lock-btn[data-phase="drop"][aria-pressed="true"] {
+  background: #f43f5e;
+  color: #ffffff;
+  border-color: #f43f5e;
+}
+.ai-phase-lock-btn[data-phase="break"][aria-pressed="true"] {
+  background: #a855f7;
+  color: #ffffff;
+  border-color: #a855f7;
+}
+.ai-phase-lock-btn[data-phase="mc"][aria-pressed="true"] {
+  background: #10b981;
+  color: #032217;
+  border-color: #10b981;
+}
+
+.ai-tuning-box {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  overflow: hidden;
+}
+.ai-tuning-summary {
+  padding: 7px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--bg);
+}
+.ai-tuning-summary::-webkit-details-marker { display: none; }
+.ai-tuning-summary::after {
+  content: "▾";
+  color: var(--acc);
+  font-size: 12px;
+  transition: transform 0.16s ease;
+}
+.ai-tuning-box[open] .ai-tuning-summary::after {
+  transform: rotate(180deg);
+}
+
+.ind-eq-canvas {
+  display: block;
+  width: 100%;
+  height: 96px;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}

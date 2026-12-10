@@ -723,6 +723,23 @@ function makeDefaultPalettes() {
   };
 }
 
+function makeDefaultAiTuning() {
+  return {
+    dropBassMin: 0.36,
+    dropRatio: 1.35,
+    calmRelease: 0.85,
+    phaseLockSec: 7,
+    patternLockSec: 8,
+    standbySec: 5,
+    mcHoldSec: 3.5,
+    speedScale: 1.0,
+    sizeScale: 1.0,
+    crossfadeMs: 500,
+    slowBalladOverride: true,
+    fatigueAutoRest: true
+  };
+}
+
 const _initProfBank = makeDefaultProfileBank();
 let state = {
   stage: { width: 10, depth: 8, trussH: 5.5, showHuman: true },
@@ -749,14 +766,20 @@ let state = {
   aiDirector: {
     profile: "koplo",
     auth: { motion: true, color: true, dim: true, gobo: true },
+    autoFreeze: false,
+    autoStandby: true,
+    autoBpm: true,
     autoDropFlash: false,
     bypassMc: false,
     sens: 65,
+    audioGain: 1.0,
     noiseFloor: 0.04,
     vocalBaseRatio: 1.45,
     deviceId: "",
     hybridEnabled: false,
     hybridTrigger: "song",
+    hybridApplyProfile: false,
+    tuning: makeDefaultAiTuning(),
     rlScores: {}
   },
   aiGen: {
@@ -846,6 +869,7 @@ const OPENROUTER_MODELS_CACHE_KEY = "zaskia3d_openrouter_models_cache";
 const appPlayerAudioBridge = {
   ctx: null,
   src: null,
+  gainNode: null,
   analyser: null,
   connected: false
 };
@@ -856,11 +880,22 @@ let aiDir = {
   isAppPlayer: false,
   ctx: null,
   stream: null,
+  gainNode: null,
   analyser: null,
   freqBuf: null,
   timeBuf: null,
   prevMag: null,
   phase: "standby",
+  manualPhase: null, // null = AUTO | "intro"|"build"|"drop"|"break"|"mc"|"standby"
+  calStartMs: 0,
+  calLastSampleMs: 0,
+  calEnergySamples: [],
+  calVocalSamples: [],
+  lastEnergyRatio: 1.0,
+  lastOnsetDensity: 0,
+  frameCacheMs: -1,
+  frameBeams: [],
+  frameParDark: false,
   phaseEnteredMs: 0,
   phaseLockedUntilMs: 0,
   patternLockedUntilMs: 0,
@@ -1563,6 +1598,8 @@ function sanitizeProjectData(d) {
 
   const rawAi = (d.aiDirector && typeof d.aiDirector === "object") ? d.aiDirector : {};
   const rawAuth = (rawAi.auth && typeof rawAi.auth === "object") ? rawAi.auth : {};
+  const rawTun = (rawAi.tuning && typeof rawAi.tuning === "object") ? rawAi.tuning : {};
+  const defTun = makeDefaultAiTuning();
   const aiDirector = {
     profile: ["formal", "akustik", "koplo", "party"].includes(rawAi.profile) ? rawAi.profile : "koplo",
     auth: {
@@ -1571,14 +1608,33 @@ function sanitizeProjectData(d) {
       dim: rawAuth.dim !== undefined ? !!rawAuth.dim : true,
       gobo: rawAuth.gobo !== undefined ? !!rawAuth.gobo : true
     },
+    autoFreeze: rawAi.autoFreeze !== undefined ? !!rawAi.autoFreeze : false,
+    autoStandby: rawAi.autoStandby !== undefined ? !!rawAi.autoStandby : true,
+    autoBpm: rawAi.autoBpm !== undefined ? !!rawAi.autoBpm : true,
     autoDropFlash: !!rawAi.autoDropFlash,
     bypassMc: !!rawAi.bypassMc,
     sens: Math.round(safeNum(rawAi.sens, 20, 95, 65)),
+    audioGain: Number(safeNum(rawAi.audioGain, 0.3, 3.0, 1.0).toFixed(2)),
     noiseFloor: safeNum(rawAi.noiseFloor, 0.01, 0.35, 0.04),
     vocalBaseRatio: safeNum(rawAi.vocalBaseRatio, 0.8, 4.0, 1.45),
     deviceId: typeof rawAi.deviceId === "string" ? rawAi.deviceId.slice(0, 120) : "",
     hybridEnabled: !!rawAi.hybridEnabled,
     hybridTrigger: ["song", "periodic"].includes(rawAi.hybridTrigger) ? rawAi.hybridTrigger : "song",
+    hybridApplyProfile: !!rawAi.hybridApplyProfile,
+    tuning: {
+      dropBassMin: Number(safeNum(rawTun.dropBassMin, 0.15, 0.65, defTun.dropBassMin).toFixed(2)),
+      dropRatio: Number(safeNum(rawTun.dropRatio, 1.10, 1.80, defTun.dropRatio).toFixed(2)),
+      calmRelease: Number(safeNum(rawTun.calmRelease, 0.60, 1.05, defTun.calmRelease).toFixed(2)),
+      phaseLockSec: Math.round(safeNum(rawTun.phaseLockSec, 2, 12, defTun.phaseLockSec)),
+      patternLockSec: Math.round(safeNum(rawTun.patternLockSec, 4, 16, defTun.patternLockSec)),
+      standbySec: Math.round(safeNum(rawTun.standbySec, 3, 12, defTun.standbySec)),
+      mcHoldSec: Number(safeNum(rawTun.mcHoldSec, 1.5, 6.0, defTun.mcHoldSec).toFixed(1)),
+      speedScale: Number(safeNum(rawTun.speedScale, 0.5, 1.8, defTun.speedScale).toFixed(2)),
+      sizeScale: Number(safeNum(rawTun.sizeScale, 0.5, 1.5, defTun.sizeScale).toFixed(2)),
+      crossfadeMs: Math.round(safeNum(rawTun.crossfadeMs, 0, 1200, defTun.crossfadeMs)),
+      slowBalladOverride: rawTun.slowBalladOverride !== undefined ? !!rawTun.slowBalladOverride : defTun.slowBalladOverride,
+      fatigueAutoRest: rawTun.fatigueAutoRest !== undefined ? !!rawTun.fatigueAutoRest : defTun.fatigueAutoRest
+    },
     rlScores: (rawAi.rlScores && typeof rawAi.rlScores === "object") ? rawAi.rlScores : {}
   };
 
