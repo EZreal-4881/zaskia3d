@@ -388,7 +388,7 @@ void startApMode() {
   WiFi.softAP(cfgApSsid.c_str(), cfgApPass.c_str(), cfgWifiChannel, cfgApHidden ? 1 : 0, 4);
   WiFi.setSleep(false);
   esp_wifi_set_ps(WIFI_PS_NONE);
-  esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW_HT20);
+  esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW20);
   applyTxPowerNow();
   activeWifiMode = 0;
 }
@@ -402,7 +402,7 @@ void startNetworkStack() {
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false);
     esp_wifi_set_ps(WIFI_PS_NONE);
-    esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT20);
+    esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW20);
     WiFi.begin(cfgStaSsid.c_str(), cfgStaPass.c_str());
 
     unsigned long t0 = millis();
