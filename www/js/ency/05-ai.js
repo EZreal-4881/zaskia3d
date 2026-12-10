@@ -1,5 +1,5 @@
 "use strict";
-/* Zaskia3D — ency/05-ai.js: Grup Tab AI Auto-Director, Cue Generator & AI Ensiklopedia (9 kartu) */
+/* Zaskia3D — ency/05-ai.js: Grup Tab AI Auto-Director, Cue Generator & AI Ensiklopedia (10 kartu) */
 registerEncyGroup([
   {
     id: "ai_director", cat: "ai", tab: "ai", badge: "TAB AI",
@@ -90,5 +90,15 @@ registerEncyGroup([
     effect: "Ketuk [[a:🤖 Tanya AI]] di kanan atas Ensiklopedia (atau di sisi belakang kartu mana saja). AI membaca 5 kartu teratas + status aktif aplikasi (layer, rig, DMX, ESP32), lalu memberi jawaban [[a:Ringkas/Detail]] lengkap dengan tombol pintas langsung ke tab atau kartu terkait.",
     safety: "[[g:100% anti-macet saat offline]]: jika HP tersambung Wi-Fi ESP32 tanpa internet atau timeout, mesin diagnosa lokal langsung menjawab otomatis. Fitur [[a:📷 Foto Manual DMX]] mengecilkan foto otomatis agar hemat RAM dan selalu menampilkan pratinjau sebelum disimpan.",
     related: ["sol_layers", "tst_live_mapper", "ind_esp32_pro"]
+  },
+  {
+    id: "ai_universal_hub", cat: "ai", tab: "ai", badge: "TAB AI · HUB",
+    title: "🔀 Universal AI Hub (OpenRouter · Gemini · Scan Model & Timeout)",
+    aliases: "tab ai universal hub openrouter gemini native termux scan model manual filter gratis free vision audio timeout 15 30 45 60 tes model kecepatan",
+    front: "Satu pintu pengaturan untuk memilih mesin AI ([[a:Gemini Native]], [[a:OpenRouter.ai]], [[a:Termux]], atau [[a:Offline]]), [[a:Scan & Pilih Model Manual]], dan atur [[c:Timeout 15–60 dtk]].",
+    when: "Saat ingin memakai banyak model AI dari OpenRouter.ai, mengganti model yang kena limit kuota, atau menaikkan batas timeout agar AI Hybrid & Foto Manual DMX tidak terputus.",
+    effect: "API Key Gemini & OpenRouter disimpan terpisah lokal di HP. Tekan [[a:↻ Scan Model]] untuk memuat daftar model asli, saring cepat dengan kotak cari atau chip [[c:Gratis (:free)]], [[c:👁 Vision]], [[c:🎙 Audio]], pilih manual di dropdown, lalu tekan [[a:⚡ Tes Model]] untuk cek latensi asli.",
+    safety: "Semua fitur AI (AI Cue, Tanya AI Ensiklopedia, Foto Manual DMX, dan AI Hybrid Online) otomatis mengikuti provider, model manual, dan batas timeout yang sama. API Key ikut terkunci saat [[r:Live Lock]] aktif.",
+    related: ["ind_ai_diag", "ai_ency_helper", "ai_cuegen"]
   }
 ]);

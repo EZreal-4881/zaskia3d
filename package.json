@@ -1,6 +1,6 @@
 {
   "name": "zaskia3d",
-  "version": "7.2.0",
+  "version": "7.2.1",
   "description": "Zaskia3D by Ipnu - Stage Lighting Controller & Art-Net DMX512 APK",
   "private": true,
   "scripts": {

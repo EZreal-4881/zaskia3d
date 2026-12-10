@@ -233,6 +233,7 @@ function renderIndikatorTab(force = false) {
     if (artNetLastErr) errLine.textContent = "Error terakhir: " + artNetLastErr;
   }
   if (typeof renderEsp32StatusBlocks === "function") renderEsp32StatusBlocks();
+  if (typeof renderAiDiagnosticCard === "function") renderAiDiagnosticCard();
 
   // 3. Radar Prioritas Layer
   const lHost = $("#indLayerList");
@@ -507,7 +508,7 @@ async function performUniversalFactoryReset() {
     }
   } catch (e) {}
   try {
-    [STORAGE_KEY, THEME_KEY, GEMINI_KEY_STORAGE, CARD_COLLAPSE_KEY, typeof ENCY_FAV_KEY !== "undefined" ? ENCY_FAV_KEY : "zaskia3d_ency_favs", typeof ENCY_COLLAPSE_KEY !== "undefined" ? ENCY_COLLAPSE_KEY : "zaskia3d_ency_collapsed"].forEach((k) => {
+    [STORAGE_KEY, THEME_KEY, GEMINI_KEY_STORAGE, OPENROUTER_KEY_STORAGE, GEMINI_MODELS_CACHE_KEY, OPENROUTER_MODELS_CACHE_KEY, CARD_COLLAPSE_KEY, typeof ENCY_FAV_KEY !== "undefined" ? ENCY_FAV_KEY : "zaskia3d_ency_favs", typeof ENCY_COLLAPSE_KEY !== "undefined" ? ENCY_COLLAPSE_KEY : "zaskia3d_ency_collapsed", typeof ENCY_SPLIT_KEY !== "undefined" ? ENCY_SPLIT_KEY : "zaskia3d_ency_list_mode"].forEach((k) => {
       try { localStorage.removeItem(k); } catch (e) {}
     });
   } catch (e) {}
@@ -517,3 +518,100 @@ async function performUniversalFactoryReset() {
   }, 380);
 }
 
+function renderAiDiagnosticCard() {
+  if (typeof getActiveAiCapabilities !== "function") return;
+  const caps = getActiveAiCapabilities();
+  const tel = (typeof aiTelemetry !== "undefined") ? aiTelemetry : {};
+  const tSec = Math.round((typeof getAiTimeoutMs === "function" ? getAiTimeoutMs() : 30000) / 1000);
+
+  const pProv = $("#indAiProvPill");
+  if (pProv) {
+    pProv.textContent = getAiProviderLabel(caps.provider);
+    pProv.className = "ind-status-pill" + (caps.provider === "offline" ? "" : (caps.hasKey ? " is-ok" : " is-warn"));
+  }
+  const pTo = $("#indAiTimeoutPill");
+  if (pTo) pTo.textContent = `Timeout: ${tSec} dtk`;
+
+  const pStat = $("#indAiStatePill");
+  if (pStat) {
+    const st = tel.lastStatus || "idle";
+    if (st === "ok") {
+      pStat.textContent = `● OK · ${(tel.lastLatencyMs / 1000).toFixed(1)}s`;
+      pStat.className = "ind-status-pill is-ok";
+    } else if (st === "timeout") {
+      pStat.textContent = "● TIMEOUT";
+      pStat.className = "ind-status-pill is-bad";
+    } else if (st === "error" || st === "fallback") {
+      pStat.textContent = tel.lastHttpCode ? `● HTTP ${tel.lastHttpCode}` : "● FALLBACK";
+      pStat.className = "ind-status-pill " + (st === "error" ? "is-bad" : "is-warn");
+    } else {
+      pStat.textContent = "● SIAGA (0% Beban)";
+      pStat.className = "ind-status-pill";
+    }
+  }
+
+  if ($("#indAiModelTxt")) {
+    $("#indAiModelTxt").textContent = caps.provider === "offline"
+      ? "Mesin Offline Instan (Tanpa Internet)"
+      : `${caps.modelId}${caps.free ? " · [FREE]" : ""}${!caps.hasKey ? " · ⚠ API Key kosong" : ""}`;
+  }
+
+  // Lampu kesiapan 4 fitur AI
+  const setCapBadge = (id, ok, okTxt, warnTxt, isBad = false) => {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = ok ? okTxt : warnTxt;
+    el.className = "ind-status-pill " + (ok ? "is-ok" : (isBad ? "is-bad" : "is-warn"));
+  };
+  setCapBadge("#indAiCapCue", true, "Cue: ✓ Siap", "Cue: Offline");
+  setCapBadge("#indAiCapChat", true, "Tanya AI: ✓ Siap", "Tanya AI: Lokal");
+  setCapBadge("#indAiCapVis", caps.vision, "Foto DMX: ✓ Vision", caps.provider === "offline" ? "Foto DMX: Offline" : "Foto DMX: ⚠ Teks Saja");
+  setCapBadge("#indAiCapAud", caps.audio, "Hybrid: ✓ Audio", caps.provider === "offline" ? "Hybrid: DSP Offline" : "Hybrid: ⚠ Non-Audio");
+
+  // Statistik Latensi, Sukses/Fallback, Token
+  const avgSec = tel.latencyCount > 0 ? ((tel.totalLatencyMs / tel.latencyCount) / 1000).toFixed(1) + "s" : "--";
+  const lastSec = tel.lastLatencyMs > 0 ? (tel.lastLatencyMs / 1000).toFixed(1) + "s" : "--";
+  if ($("#indAiLatVal")) $("#indAiLatVal").textContent = `${lastSec} (Avg ${avgSec})`;
+  if ($("#indAiRatioVal")) $("#indAiRatioVal").textContent = `${tel.okCount || 0} OK / ${(tel.failCount || 0) + (tel.fallbackCount || 0)} Err`;
+  const totTok = (tel.estTokensIn || 0) + (tel.estTokensOut || 0);
+  if ($("#indAiTokVal")) $("#indAiTokVal").textContent = totTok > 0 ? `~${totTok.toLocaleString()} tok` : "0 tok";
+
+  // Auto-Director Summary
+  if ($("#indAiDirVal")) {
+    const ph = aiDir.active ? aiDir.phase.toUpperCase() : "OFF";
+    const fat = Math.round((aiDir.fatigueScore || 0) * 100);
+    const rl = typeof countAiRlEntries === "function" ? countAiRlEntries() : 0;
+    const hint = (aiDir.hybridHint && aiDir.hybridHint.note) ? ` · Hyb:${aiDir.hybridHint.note}` : "";
+    $("#indAiDirVal").textContent = `${ph} · Fat ${fat}% · RL ${rl}${hint}`;
+  }
+
+  // Baris Error HTTP Asli Terakhir
+  const errBox = $("#indAiErrBox");
+  if (errBox) {
+    const hasErr = !!(tel.lastErrorMsg);
+    errBox.classList.toggle("hidden", !hasErr);
+    if (hasErr) {
+      errBox.textContent = `${tel.lastFeature ? "[" + tel.lastFeature + "] " : ""}${tel.lastErrorMsg}`;
+    }
+  }
+}
+
+function resetAiTelemetryStats() {
+  if (typeof aiTelemetry === "undefined") return;
+  Object.assign(aiTelemetry, {
+    lastStatus: "idle",
+    lastLatencyMs: 0,
+    totalLatencyMs: 0,
+    latencyCount: 0,
+    okCount: 0,
+    failCount: 0,
+    fallbackCount: 0,
+    estTokensIn: 0,
+    estTokensOut: 0,
+    lastHttpCode: 0,
+    lastErrorMsg: "",
+    lastUpdatedAt: 0
+  });
+  renderAiDiagnosticCard();
+  showToast("Statistik & error AI sesi direset.", "ok");
+}

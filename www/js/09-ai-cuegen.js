@@ -379,8 +379,212 @@ function extractJsonArrayFromLlmText(txt) {
   return Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.cues) ? parsed.cues : [parsed]);
 }
 
-let geminiDiscoveredModels = [];
+/* ============================================================================
+   UNIVERSAL AI HUB (GEMINI NATIVE + OPENROUTER.AI + TERMUX + OFFLINE)
+   - 1 pintu untuk AI Cue, Tanya AI Ensiklopedia, Foto Manual DMX, & AI Hybrid
+   - Scan Model API Asli + Cache Lokal + Filter (Semua / Gratis / Vision / Audio)
+   - Pilih Model Manual + Setting Timeout Manual (15/30/45/60 dtk) + Tes Model
+   - Tangkap Proses Berpikir (OpenRouter reasoning / Gemini thought) + Telemetry
+   ============================================================================ */
+let geminiDiscoveredModels = [];     // array of { id, name, free, vision, audio }
+let openrouterDiscoveredModels = []; // array of { id, name, free, vision, audio, ctx }
 let geminiLastWorkingModel = "";
+let openrouterLastWorkingModel = "";
+let aiModelSearchQuery = "";
+let aiHubTesting = false;
+
+function getAiTimeoutMs(minFloorMs = 0) {
+  const sec = Number((state.aiGen && state.aiGen.timeoutSec) || 30);
+  const clamped = [15, 30, 45, 60].includes(sec) ? sec : 30;
+  return Math.max(minFloorMs, clamped * 1000);
+}
+
+function getAiProviderKey(provider) {
+  if (provider === "openrouter") {
+    let k = ($("#aiOpenRouterKey") && $("#aiOpenRouterKey").value || "").trim();
+    if (!k) { try { k = (localStorage.getItem(OPENROUTER_KEY_STORAGE) || "").trim(); } catch (e) {} }
+    return k;
+  }
+  if (provider === "gemini") {
+    let k = ($("#aiGeminiKey") && $("#aiGeminiKey").value || "").trim();
+    if (!k) { try { k = (localStorage.getItem(GEMINI_KEY_STORAGE) || "").trim(); } catch (e) {} }
+    return k;
+  }
+  return "";
+}
+
+function getAiProviderLabel(provider) {
+  if (provider === "openrouter") return "OpenRouter.ai";
+  if (provider === "gemini") return "Gemini Native";
+  if (provider === "termux") return "Termux Lokal";
+  return "Offline Instan";
+}
+
+function loadCachedAiModels() {
+  try {
+    const rawG = localStorage.getItem(GEMINI_MODELS_CACHE_KEY);
+    if (rawG) {
+      const arr = JSON.parse(rawG);
+      if (Array.isArray(arr) && arr.length) {
+        geminiDiscoveredModels = arr.map((x) => typeof x === "string"
+          ? { id: x, name: x, free: true, vision: true, audio: true }
+          : { id: String(x.id || ""), name: String(x.name || x.id || ""), free: true, vision: x.vision !== false, audio: x.audio !== false }
+        ).filter((x) => x.id);
+      }
+    }
+  } catch (e) {}
+  try {
+    const rawO = localStorage.getItem(OPENROUTER_MODELS_CACHE_KEY);
+    if (rawO) {
+      const arr = JSON.parse(rawO);
+      if (Array.isArray(arr) && arr.length) {
+        openrouterDiscoveredModels = arr.filter((x) => x && x.id);
+      }
+    }
+  } catch (e) {}
+}
+
+function saveCachedAiModels(provider, list) {
+  try {
+    const key = provider === "openrouter" ? OPENROUTER_MODELS_CACHE_KEY : GEMINI_MODELS_CACHE_KEY;
+    localStorage.setItem(key, JSON.stringify((list || []).slice(0, 450)));
+  } catch (e) {}
+}
+
+function getDefaultModelMetaList(provider) {
+  if (provider === "openrouter") {
+    return [
+      { id: "google/gemini-2.5-flash",      name: "Google: Gemini 2.5 Flash",      free: false, vision: true,  audio: true  },
+      { id: "google/gemini-2.5-flash-lite", name: "Google: Gemini 2.5 Flash Lite", free: false, vision: true,  audio: true  },
+      { id: "openai/gpt-4o-mini",           name: "OpenAI: GPT-4o mini",           free: false, vision: true,  audio: false },
+      { id: "deepseek/deepseek-chat",       name: "DeepSeek: Chat",                free: false, vision: false, audio: false },
+      { id: "deepseek/deepseek-r1:free",    name: "DeepSeek: R1 (free)",           free: true,  vision: false, audio: false }
+    ];
+  }
+  return [
+    { id: "gemini-flash-latest",      name: "gemini-flash-latest",      free: true, vision: true, audio: true },
+    { id: "gemini-flash-lite-latest", name: "gemini-flash-lite-latest", free: true, vision: true, audio: true },
+    { id: "gemini-2.5-flash-lite",    name: "gemini-2.5-flash-lite",    free: true, vision: true, audio: true }
+  ];
+}
+
+function getScannedModelsForProvider(provider) {
+  const list = provider === "openrouter" ? openrouterDiscoveredModels : geminiDiscoveredModels;
+  return list.length ? list : getDefaultModelMetaList(provider);
+}
+
+function getActiveOnlineProvider() {
+  const eng = (state.aiGen && state.aiGen.engine) || "offline";
+  if (eng === "openrouter" || eng === "gemini" || eng === "termux") return eng;
+  // Jika mesin di Tab AI masih "offline", cek apakah ada API Key tersimpan (OpenRouter / Gemini) untuk Tanya AI / Hybrid
+  if (getAiProviderKey("openrouter")) return "openrouter";
+  if (getAiProviderKey("gemini")) return "gemini";
+  return "offline";
+}
+
+function getSelectedModelIdForProvider(provider) {
+  if (provider === "openrouter") return ((state.aiGen && state.aiGen.openrouterModel) || "auto").trim();
+  if (provider === "gemini") return ((state.aiGen && state.aiGen.geminiModel) || "auto").trim();
+  if (provider === "termux") return ((state.aiGen && state.aiGen.termuxModel) || "local-model").trim();
+  return "offline";
+}
+
+function findModelMeta(provider, modelId) {
+  if (!modelId || modelId === "auto") return null;
+  const list = getScannedModelsForProvider(provider);
+  return list.find((m) => m.id === modelId) || null;
+}
+
+function getActiveAiCapabilities() {
+  const eng = (state.aiGen && state.aiGen.engine) || "offline";
+  if (eng === "offline") {
+    return { provider: "offline", modelId: "Offline", hasKey: false, cue: true, chat: true, vision: false, audio: false, note: "Mode Offline Instan" };
+  }
+  if (eng === "termux") {
+    const m = getSelectedModelIdForProvider("termux");
+    return { provider: "termux", modelId: m, hasKey: true, cue: true, chat: true, vision: false, audio: false, note: "Termux Lokal (Teks)" };
+  }
+  const hasKey = !!getAiProviderKey(eng);
+  const chosen = getSelectedModelIdForProvider(eng);
+  if (eng === "gemini") {
+    const effId = chosen !== "auto" ? chosen : (geminiLastWorkingModel || (geminiDiscoveredModels[0] && geminiDiscoveredModels[0].id) || "gemini-flash-latest");
+    const meta = findModelMeta("gemini", effId);
+    return {
+      provider: "gemini",
+      modelId: chosen === "auto" ? `Auto (${effId})` : effId,
+      rawModelId: effId,
+      hasKey,
+      cue: hasKey,
+      chat: hasKey,
+      vision: hasKey && (meta ? meta.vision !== false : true),
+      audio: hasKey && (meta ? meta.audio !== false : true),
+      free: true
+    };
+  }
+  // OpenRouter.ai
+  const list = getScannedModelsForProvider("openrouter");
+  const effId = chosen !== "auto" ? chosen : (openrouterLastWorkingModel || (list[0] && list[0].id) || "google/gemini-2.5-flash");
+  const meta = findModelMeta("openrouter", effId);
+  const idLow = effId.toLowerCase();
+  const inferredVision = meta ? !!meta.vision : /(gemini|gpt-4o|gpt-4\.1|claude-3|claude-4|vl|vision|pixtral|llava|qwen.*vl)/i.test(idLow);
+  const inferredAudio = meta ? !!meta.audio : /(gemini-2|gemini-1\.5|gemini-flash|gpt-4o-audio)/i.test(idLow);
+  return {
+    provider: "openrouter",
+    modelId: chosen === "auto" ? `Auto (${effId})` : effId,
+    rawModelId: effId,
+    hasKey,
+    cue: hasKey,
+    chat: hasKey,
+    vision: hasKey && inferredVision,
+    audio: hasKey && inferredAudio,
+    free: meta ? !!meta.free : idLow.endsWith(":free")
+  };
+}
+
+function recordAiTelemetry(ev) {
+  if (typeof aiTelemetry === "undefined") return;
+  aiTelemetry.lastStatus = ev.status || "idle";
+  if (ev.provider) aiTelemetry.lastProvider = ev.provider;
+  if (ev.model) aiTelemetry.lastModel = ev.model;
+  if (ev.feature) aiTelemetry.lastFeature = ev.feature;
+  aiTelemetry.lastUpdatedAt = Date.now();
+  if (Number.isFinite(ev.latencyMs) && ev.latencyMs > 0) {
+    aiTelemetry.lastLatencyMs = Math.round(ev.latencyMs);
+    if (ev.status === "ok") {
+      aiTelemetry.totalLatencyMs += ev.latencyMs;
+      aiTelemetry.latencyCount++;
+    }
+  }
+  if (ev.status === "ok") {
+    aiTelemetry.okCount++;
+    aiTelemetry.lastHttpCode = 200;
+    aiTelemetry.lastErrorMsg = "";
+  } else if (ev.status === "fallback") {
+    aiTelemetry.fallbackCount++;
+    aiTelemetry.lastHttpCode = ev.httpStatus || 0;
+    aiTelemetry.lastErrorMsg = String(ev.error || "").slice(0, 160);
+  } else if (ev.status === "timeout" || ev.status === "error") {
+    aiTelemetry.failCount++;
+    aiTelemetry.lastHttpCode = ev.httpStatus || 0;
+    aiTelemetry.lastErrorMsg = String(ev.error || "").slice(0, 160);
+  }
+  if (ev.tokensIn) aiTelemetry.estTokensIn += Math.round(ev.tokensIn);
+  if (ev.tokensOut) aiTelemetry.estTokensOut += Math.round(ev.tokensOut);
+
+  if (typeof renderAiDiagnosticCard === "function" && activeTab === "indikator") {
+    renderAiDiagnosticCard();
+  }
+}
+
+function formatHttpErrorHuman(status, provider, modelId, rawBody = "") {
+  const b = String(rawBody || "").replace(/\s+/g, " ").trim().slice(0, 110);
+  if (status === 400) return `HTTP 400 (${modelId}): Request/format (Vision/Audio/JSON) ditolak model.${b ? " " + b : ""}`;
+  if (status === 401 || status === 403) return `HTTP ${status}: API Key ${getAiProviderLabel(provider)} salah atau tidak punya izin.`;
+  if (status === 402) return `HTTP 402 (${getAiProviderLabel(provider)}): Saldo/kredit habis — pilih model :free atau isi kredit.`;
+  if (status === 404) return `HTTP 404 (${modelId}): Model tidak ditemukan / sudah pensiun. Tekan ↻ Scan Model.`;
+  if (status === 429) return `HTTP 429 (${modelId}): Kena batas kuota/rate limit — coba ganti model lain dari hasil scan.`;
+  return `HTTP ${status} (${modelId})${b ? ": " + b : ""}`;
+}
 
 function scoreGeminiModelName(id) {
   const s = String(id || "").toLowerCase();
@@ -396,21 +600,76 @@ function scoreGeminiModelName(id) {
   return sc;
 }
 
-function populateGeminiModelSelect(modelsList) {
-  const sel = $("#aiGeminiModel");
+function scoreOpenRouterModel(m) {
+  const id = String(m.id || "").toLowerCase();
+  let sc = 0;
+  if (m.free) sc += 250;
+  if (id.includes("gemini-2.5-flash") || id.includes("gemini-2.0-flash")) sc += 180;
+  if (id.includes("gpt-4o-mini") || id.includes("gpt-4.1-mini")) sc += 150;
+  if (id.includes("deepseek")) sc += 130;
+  if (id.includes("qwen")) sc += 110;
+  if (id.includes("llama")) sc += 95;
+  if (m.vision) sc += 35;
+  if (m.audio) sc += 30;
+  if (id.includes("flash") || id.includes("mini") || id.includes("lite")) sc += 40;
+  return sc;
+}
+
+function populateUniversalModelSelect() {
+  const sel = $("#aiModelSelect");
   if (!sel) return;
-  const want = state.aiGen.geminiModel || "auto";
+  const eng = (state.aiGen && state.aiGen.engine) || "offline";
+  if (eng !== "gemini" && eng !== "openrouter") return;
+
+  const filterMode = (state.aiGen && state.aiGen.modelFilter) || "all";
+  const q = String(aiModelSearchQuery || "").trim().toLowerCase();
+  const want = getSelectedModelIdForProvider(eng);
+  const fullList = getScannedModelsForProvider(eng);
+
+  const filtered = fullList.filter((m) => {
+    if (filterMode === "free" && !m.free) return false;
+    if (filterMode === "vision" && !m.vision) return false;
+    if (filterMode === "audio" && !m.audio) return false;
+    if (q) {
+      const hay = `${m.id} ${m.name || ""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
   sel.innerHTML = "";
-  sel.add(new Option("⚡ Otomatis (Aktif)", "auto"));
-  const merged = Array.from(new Set([
-    ...modelsList,
-    "gemini-flash-latest",
-    "gemini-flash-lite-latest",
-    "gemini-2.5-flash-lite"
-  ].filter(Boolean)));
-  merged.forEach((id) => sel.add(new Option(id, id)));
-  if (want !== "auto" && !merged.includes(want)) sel.add(new Option(want, want));
+  sel.add(new Option(`⚡ Otomatis (${eng === "openrouter" ? "Cepat/Gratis" : "Flash Aktif"})`, "auto"));
+  filtered.forEach((m) => {
+    const tags = [
+      m.free ? "FREE" : "",
+      m.vision ? "👁" : "",
+      m.audio ? "🎙" : ""
+    ].filter(Boolean).join(" ");
+    const label = tags ? `${m.id}  [${tags}]` : m.id;
+    sel.add(new Option(label, m.id));
+  });
+
+  if (want !== "auto" && !filtered.some((m) => m.id === want)) {
+    const orig = fullList.find((m) => m.id === want);
+    sel.add(new Option((orig ? `${orig.id} (Tersimpan)` : `${want} (Manual)`), want));
+  }
   sel.value = want;
+
+  const cntEl = $("#aiModelCountTxt");
+  if (cntEl) {
+    const scannedCnt = eng === "openrouter" ? openrouterDiscoveredModels.length : geminiDiscoveredModels.length;
+    cntEl.textContent = scannedCnt > 0
+      ? `Menampilkan ${filtered.length} dari ${scannedCnt} model hasil scan`
+      : `Daftar bawaan (${filtered.length}) · tekan ↻ Scan Model`;
+  }
+}
+
+async function scanModelsForActiveProvider(showMsg = true) {
+  const eng = (state.aiGen && state.aiGen.engine) || "offline";
+  if (eng === "openrouter") return fetchAvailableOpenRouterModels(showMsg);
+  if (eng === "gemini") return fetchAvailableGeminiModels(getAiProviderKey("gemini"), showMsg);
+  if (showMsg) showToast("Pilih mesin Gemini Native atau OpenRouter.ai dulu untuk scan model.", "warn");
+  return [];
 }
 
 async function fetchAvailableGeminiModels(apiKey, showMsg = false) {
@@ -418,178 +677,533 @@ async function fetchAvailableGeminiModels(apiKey, showMsg = false) {
     if (showMsg) showToast("Tempel API Key Gemini dulu.", "warn");
     return [];
   }
-  const infoEl = $("#aiGeminiModelInfo");
-  if (showMsg && infoEl) infoEl.textContent = "Mengecek model aktif dari Google AI Studio...";
+  const infoEl = $("#aiHubQuickStatus");
+  if (showMsg && infoEl) infoEl.textContent = "⏳ Memindai daftar model Gemini dari Google AI Studio...";
   try {
     const ctrlM = new AbortController();
-    const tM = setTimeout(() => ctrlM.abort(), 10000);
+    const tM = setTimeout(() => ctrlM.abort(), Math.min(20000, getAiTimeoutMs()));
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`, { signal: ctrlM.signal });
     clearTimeout(tM);
     if (!res.ok) {
       const errTxt = await res.text().catch(() => "");
-      throw new Error(`HTTP ${res.status} ${errTxt.slice(0, 90)}`);
+      throw new Error(formatHttpErrorHuman(res.status, "gemini", "models", errTxt));
     }
     const data = await res.json();
-    const badRe = /(embedding|imagen|veo|tts|audio|robotics|computer-use|deep-research|aqa|gemma|learnlm|image)/i;
+    const badRe = /(embedding|imagen|veo|tts|robotics|computer-use|deep-research|aqa|gemma|learnlm|image-generation)/i;
     const list = (Array.isArray(data.models) ? data.models : [])
       .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
       .map((m) => String(m.name || "").replace(/^models\//, ""))
       .filter((id) => /^gemini-/i.test(id) && !badRe.test(id));
     list.sort((a, b) => scoreGeminiModelName(b) - scoreGeminiModelName(a));
-    geminiDiscoveredModels = Array.from(new Set(list));
-    populateGeminiModelSelect(geminiDiscoveredModels);
+    const uniq = Array.from(new Set(list));
+    geminiDiscoveredModels = uniq.map((id) => ({
+      id,
+      name: id,
+      free: true,
+      vision: true,
+      audio: !/1\.0/.test(id)
+    }));
+    saveCachedAiModels("gemini", geminiDiscoveredModels);
+    populateUniversalModelSelect();
     if (infoEl) {
       infoEl.textContent = geminiDiscoveredModels.length
-        ? `✓ Ditemukan ${geminiDiscoveredModels.length} model aktif (teratas: ${geminiDiscoveredModels[0]}).`
+        ? `✓ Scan Gemini: ${geminiDiscoveredModels.length} model aktif (teratas: ${geminiDiscoveredModels[0].id}). Silakan pilih manual.`
         : "Tidak ada model generateContent ditemukan pada API Key ini.";
     }
-    if (showMsg) showToast(`✓ ${geminiDiscoveredModels.length} model Gemini aktif dimuat.`, "ok");
+    if (showMsg) showToast(`✓ ${geminiDiscoveredModels.length} model Gemini siap dipilih manual!`, "ok");
+    if (typeof renderAiDiagnosticCard === "function" && activeTab === "indikator") renderAiDiagnosticCard();
     return geminiDiscoveredModels;
   } catch (err) {
-    if (infoEl) infoEl.textContent = "Gagal cek daftar model: " + (err.message || err);
-    if (showMsg) showToast("Gagal cek model: " + (err.message || err), "bad");
+    const msg = (err && err.name === "AbortError") ? "Scan model Gemini timeout." : (err.message || String(err));
+    if (infoEl) infoEl.textContent = "⚠ " + msg;
+    if (showMsg) showToast("Gagal scan Gemini: " + msg, "bad");
     return [];
   }
 }
 
-async function callSingleGeminiModel(apiKey, modelId, promptText, useJsonMime = true) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const genCfg = { temperature: 0.4 };
-  if (useJsonMime) genCfg.responseMimeType = "application/json";
-  const ctrlG = new AbortController();
-  const tG = setTimeout(() => ctrlG.abort(), 14000);
-  let res;
+async function fetchAvailableOpenRouterModels(showMsg = false) {
+  const apiKey = getAiProviderKey("openrouter");
+  const infoEl = $("#aiHubQuickStatus");
+  if (showMsg && infoEl) infoEl.textContent = "⏳ Memindai daftar model dari OpenRouter.ai...";
   try {
-    res = await fetch(url, {
-      method: "POST",
-      signal: ctrlG.signal,
-      headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: buildLlmCueSystemPrompt() }] },
-      contents: [{ role: "user", parts: [{ text: promptText }] }],
-      generationConfig: genCfg
-    })
-    });
+    const ctrlO = new AbortController();
+    const tO = setTimeout(() => ctrlO.abort(), Math.min(25000, getAiTimeoutMs()));
+    const headers = { "Accept": "application/json" };
+    if (apiKey) headers["Authorization"] = `Bearer ${apiKey}`;
+    const res = await fetch("https://openrouter.ai/api/v1/models", { headers, signal: ctrlO.signal });
+    clearTimeout(tO);
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => "");
+      throw new Error(formatHttpErrorHuman(res.status, "openrouter", "models", errTxt));
+    }
+    const data = await res.json();
+    const rawArr = Array.isArray(data && data.data) ? data.data : [];
+    const parsed = rawArr
+      .filter((m) => m && m.id && !/embedding|whisper|tts|moderation/i.test(m.id))
+      .map((m) => {
+        const id = String(m.id);
+        const pricing = m.pricing || {};
+        const pPrompt = parseFloat(pricing.prompt);
+        const pComp = parseFloat(pricing.completion);
+        const isFree = id.endsWith(":free") || (pPrompt === 0 && pComp === 0);
+        const arch = m.architecture || {};
+        const inMods = Array.isArray(arch.input_modalities)
+          ? arch.input_modalities.map((x) => String(x).toLowerCase())
+          : String(arch.modality || "").toLowerCase().split(/[^a-z]+/);
+        const vision = inMods.includes("image") || /vision|vl|gpt-4o|gemini-2|gemini-1\.5|claude-3|claude-4/i.test(id);
+        const audio = inMods.includes("audio") || /audio|gemini-2|gemini-1\.5/i.test(id);
+        return {
+          id,
+          name: String(m.name || id).slice(0, 64),
+          free: isFree,
+          vision,
+          audio,
+          ctx: Number(m.context_length || 0)
+        };
+      });
+    parsed.sort((a, b) => scoreOpenRouterModel(b) - scoreOpenRouterModel(a));
+    openrouterDiscoveredModels = parsed;
+    saveCachedAiModels("openrouter", openrouterDiscoveredModels);
+    populateUniversalModelSelect();
+    const freeCnt = parsed.filter((x) => x.free).length;
+    const visCnt = parsed.filter((x) => x.vision).length;
+    if (infoEl) {
+      infoEl.textContent = `✓ Scan OpenRouter: ${parsed.length} model (${freeCnt} gratis · ${visCnt} Vision). Pilih manual di dropdown!`;
+    }
+    if (showMsg) showToast(`✓ ${parsed.length} model OpenRouter dimuat (${freeCnt} gratis)!`, "ok");
+    if (typeof renderAiDiagnosticCard === "function" && activeTab === "indikator") renderAiDiagnosticCard();
+    return openrouterDiscoveredModels;
   } catch (err) {
-    if (err && err.name === "AbortError") throw new Error(`Timeout >14 dtk (${modelId})`);
-    throw err;
-  } finally {
-    clearTimeout(tG);
+    const msg = (err && err.name === "AbortError") ? "Scan model OpenRouter timeout." : (err.message || String(err));
+    if (infoEl) infoEl.textContent = "⚠ " + msg;
+    if (showMsg) showToast("Gagal scan OpenRouter: " + msg, "bad");
+    return [];
   }
-  if (!res.ok) {
-    const errTxt = await res.text().catch(() => "");
-    const e = new Error(`Gemini API HTTP ${res.status} (${modelId}). ${errTxt.slice(0, 140)}`);
-    e.httpStatus = res.status;
-    e.rawBody = errTxt;
-    throw e;
-  }
-  const data = await res.json();
-  const txt = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
-  if (!txt) throw new Error(`Respons Gemini kosong (${modelId}).`);
-  return extractJsonArrayFromLlmText(txt);
 }
 
-async function generateCueSpecsGemini(promptText) {
-  let apiKey = ($("#aiGeminiKey") && $("#aiGeminiKey").value || "").trim();
-  if (!apiKey) {
-    try { apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || "").trim(); } catch (e) {}
+/* ============================================================================
+   UNIFIED AI CALLER: callUniversalAiChat(opts)
+   Supports: Gemini Native | OpenRouter.ai | Termux Lokal
+   ============================================================================ */
+async function callSingleGeminiUniversal(apiKey, modelId, opts, useJsonMime) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const userParts = [{ text: opts.userPrompt }];
+  if (opts.imageBase64) userParts.push({ inlineData: { mimeType: opts.imageMime || "image/jpeg", data: opts.imageBase64 } });
+  if (opts.audioBase64) userParts.push({ inlineData: { mimeType: opts.audioMime || "audio/wav", data: opts.audioBase64 } });
+
+  const genCfg = { temperature: opts.temperature ?? 0.35 };
+  if (opts.maxTokens) genCfg.maxOutputTokens = opts.maxTokens;
+  if (useJsonMime && opts.expectJson) genCfg.responseMimeType = "application/json";
+
+  const bodyObj = { contents: [{ role: "user", parts: userParts }], generationConfig: genCfg };
+  if (opts.systemPrompt) bodyObj.systemInstruction = { parts: [{ text: opts.systemPrompt }] };
+
+  const res = await fetch(url, {
+    method: "POST",
+    signal: opts._signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(bodyObj)
+  });
+  if (!res.ok) {
+    const rawBody = await res.text().catch(() => "");
+    const err = new Error(formatHttpErrorHuman(res.status, "gemini", modelId, rawBody));
+    err.httpStatus = res.status;
+    err.rawBody = rawBody;
+    throw err;
   }
-  if (!apiKey) throw new Error("API Key Gemini belum diisi. Masukkan API Key atau pakai mode Offline Instan.");
-  try { localStorage.setItem(GEMINI_KEY_STORAGE, apiKey); } catch (e) {}
+  const data = await res.json();
+  const parts = (data && data.candidates && data.candidates[0] && data.candidates[0].content && Array.isArray(data.candidates[0].content.parts))
+    ? data.candidates[0].content.parts : [];
+  let textOut = "";
+  let reasoningOut = "";
+  parts.forEach((pt) => {
+    if (!pt || typeof pt.text !== "string") return;
+    if (pt.thought) reasoningOut += (reasoningOut ? "\n" : "") + pt.text;
+    else textOut += pt.text;
+  });
+  if (!textOut.trim()) throw new Error(`Respons Gemini kosong (${modelId}).`);
+  const usage = data && data.usageMetadata;
+  return {
+    text: textOut.trim(),
+    reasoning: reasoningOut.trim(),
+    model: modelId,
+    provider: "gemini",
+    tokensIn: (usage && usage.promptTokenCount) || Math.round((opts.userPrompt.length + (opts.systemPrompt || "").length) / 4),
+    tokensOut: (usage && usage.candidatesTokenCount) || Math.round(textOut.length / 4)
+  };
+}
 
-  const chosen = (state.aiGen.geminiModel || "auto").trim();
-  if (!geminiDiscoveredModels.length) {
-    await fetchAvailableGeminiModels(apiKey, false);
+async function callSingleOpenRouterUniversal(apiKey, modelId, opts) {
+  const url = "https://openrouter.ai/api/v1/chat/completions";
+  const messages = [];
+  if (opts.systemPrompt) messages.push({ role: "system", content: opts.systemPrompt });
+
+  if (opts.imageBase64 || opts.audioBase64) {
+    const contentArr = [{ type: "text", text: opts.userPrompt }];
+    if (opts.imageBase64) {
+      contentArr.push({
+        type: "image_url",
+        image_url: { url: `data:${opts.imageMime || "image/jpeg"};base64,${opts.imageBase64}` }
+      });
+    }
+    if (opts.audioBase64) {
+      contentArr.push({
+        type: "input_audio",
+        input_audio: { data: opts.audioBase64, format: "wav" }
+      });
+    }
+    messages.push({ role: "user", content: contentArr });
+  } else {
+    messages.push({ role: "user", content: opts.userPrompt });
   }
 
-  const fallbackPool = [
-    chosen !== "auto" ? chosen : "",
-    geminiLastWorkingModel,
-    ...geminiDiscoveredModels,
-    "gemini-flash-latest",
-    "gemini-flash-lite-latest",
-    "gemini-2.5-flash-lite"
-  ].filter(Boolean);
-  const candidates = Array.from(new Set(fallbackPool)).slice(0, 8);
+  const bodyObj = {
+    model: modelId,
+    temperature: opts.temperature ?? 0.35,
+    messages
+  };
+  if (opts.maxTokens) bodyObj.max_tokens = opts.maxTokens;
 
-  let lastErr = null;
-  for (let i = 0; i < candidates.length; i++) {
-    const modelId = candidates[i];
-    if ($("#aiGenStatus")) $("#aiGenStatus").textContent = `Menghubungi ${modelId}...`;
-    try {
-      const specs = await callSingleGeminiModel(apiKey, modelId, promptText, true);
-      geminiLastWorkingModel = modelId;
-      if ($("#aiGeminiModelInfo")) $("#aiGeminiModelInfo").textContent = `✓ Berhasil terhubung memakai model aktif: ${modelId}`;
-      return specs;
-    } catch (err) {
-      lastErr = err;
-      const st = err && err.httpStatus;
-      const body = String((err && err.rawBody) || "").toLowerCase();
-      // Jika 400 karena responseMimeType tidak didukung model tertentu, coba ulang tanpa responseMimeType
-      if (st === 400 && body.includes("responsemimetype")) {
-        try {
-          const specs2 = await callSingleGeminiModel(apiKey, modelId, promptText, false);
-          geminiLastWorkingModel = modelId;
-          if ($("#aiGeminiModelInfo")) $("#aiGeminiModelInfo").textContent = `✓ Berhasil terhubung memakai model aktif: ${modelId}`;
-          return specs2;
-        } catch (err2) { lastErr = err2; }
-      }
-      // Jika 401/403 (API key salah/ditolak), langsung hentikan
-      if (st === 401 || st === 403) throw err;
-      // Jika 404 (model tidak tersedia/deprecated) atau 429 dengan limit: 0 pada model tertentu, lanjut ke kandidat berikutnya!
-      const canFallback = st === 404 || (st === 429 && (body.includes("limit: 0") || body.includes("free_tier"))) || body.includes("no longer available") || body.includes("not found");
-      if (!canFallback) throw err;
+  const res = await fetch(url, {
+    method: "POST",
+    signal: opts._signal,
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${apiKey}`,
+      "HTTP-Referer": "https://zaskia3d.local",
+      "X-Title": "Zaskia3D Stage Lighting"
+    },
+    body: JSON.stringify(bodyObj)
+  });
+  if (!res.ok) {
+    const rawBody = await res.text().catch(() => "");
+    const err = new Error(formatHttpErrorHuman(res.status, "openrouter", modelId, rawBody));
+    err.httpStatus = res.status;
+    err.rawBody = rawBody;
+    throw err;
+  }
+  const data = await res.json();
+  const choice = data && data.choices && data.choices[0];
+  const msg = choice && choice.message;
+  let textOut = "";
+  if (msg) {
+    if (typeof msg.content === "string") textOut = msg.content;
+    else if (Array.isArray(msg.content)) textOut = msg.content.map((p) => (p && p.text) || "").join("");
+  }
+  let reasoningOut = "";
+  if (msg) {
+    if (typeof msg.reasoning === "string" && msg.reasoning.trim()) reasoningOut = msg.reasoning.trim();
+    else if (typeof msg.reasoning_content === "string" && msg.reasoning_content.trim()) reasoningOut = msg.reasoning_content.trim();
+    else if (Array.isArray(msg.reasoning_details)) {
+      reasoningOut = msg.reasoning_details.map((r) => (r && (r.text || r.summary)) || "").filter(Boolean).join("\n");
     }
   }
-  throw lastErr || new Error("Semua model Gemini gagal dihubungi.");
+  // Extract inline <think>...</think> tags if model puts reasoning inside content
+  const thinkMatch = textOut.match(/<think>([\s\S]*?)<\/think>/i);
+  if (thinkMatch) {
+    if (!reasoningOut) reasoningOut = thinkMatch[1].trim();
+    textOut = textOut.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  }
+  if (!textOut.trim()) throw new Error(`Respons OpenRouter kosong (${modelId}).`);
+  const usage = data && data.usage;
+  return {
+    text: textOut.trim(),
+    reasoning: reasoningOut.trim(),
+    model: (data && data.model) || modelId,
+    provider: "openrouter",
+    tokensIn: (usage && usage.prompt_tokens) || Math.round((opts.userPrompt.length + (opts.systemPrompt || "").length) / 4),
+    tokensOut: (usage && usage.completion_tokens) || Math.round(textOut.length / 4)
+  };
 }
 
-async function generateCueSpecsTermux(promptText) {
-  const url = (state.aiGen.termuxUrl || "http://127.0.0.1:8080/v1/chat/completions").trim();
-  const model = (state.aiGen.termuxModel || "local-model").trim();
-  const ctrlT = new AbortController();
-  const tT = setTimeout(() => ctrlT.abort(), 18000);
-  let res;
+async function callTermuxUniversal(opts) {
+  const url = ((state.aiGen && state.aiGen.termuxUrl) || "http://127.0.0.1:8080/v1/chat/completions").trim();
+  const model = ((state.aiGen && state.aiGen.termuxModel) || "local-model").trim();
+  const messages = [];
+  if (opts.systemPrompt) messages.push({ role: "system", content: opts.systemPrompt });
+  messages.push({ role: "user", content: opts.userPrompt });
+
+  const res = await fetch(url, {
+    method: "POST",
+    signal: opts._signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model, temperature: opts.temperature ?? 0.35, messages })
+  });
+  if (!res.ok) {
+    const err = new Error(`Server Termux HTTP ${res.status}. Pastikan llama-server aktif.`);
+    err.httpStatus = res.status;
+    throw err;
+  }
+  const data = await res.json();
+  const msg = data && data.choices && data.choices[0] && data.choices[0].message;
+  let textOut = (msg && msg.content) ? String(msg.content) : "";
+  let reasoningOut = (msg && (msg.reasoning_content || msg.reasoning)) ? String(msg.reasoning_content || msg.reasoning) : "";
+  const thinkMatch = textOut.match(/<think>([\s\S]*?)<\/think>/i);
+  if (thinkMatch) {
+    if (!reasoningOut) reasoningOut = thinkMatch[1].trim();
+    textOut = textOut.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  }
+  if (!textOut.trim()) throw new Error("Respons Termux LLM kosong.");
+  return {
+    text: textOut.trim(),
+    reasoning: reasoningOut.trim(),
+    model: `Termux (${model})`,
+    provider: "termux",
+    tokensIn: Math.round((opts.userPrompt.length + (opts.systemPrompt || "").length) / 4),
+    tokensOut: Math.round(textOut.length / 4)
+  };
+}
+
+async function callUniversalAiChat(opts) {
+  const provider = opts.provider || getActiveOnlineProvider();
+  const feature = opts.feature || "AI";
+  const timeoutMs = opts.timeoutMs || getAiTimeoutMs();
+  const tStart = performance.now();
+
+  if (provider === "offline") {
+    throw new Error("Mesin AI sedang di mode Offline. Pilih Gemini Native atau OpenRouter.ai di Tab AI.");
+  }
+
+  // Combined AbortController: manual timeout + optional external cancel signal
+  const ctrl = new AbortController();
+  let timedOut = false;
+  const tId = setTimeout(() => { timedOut = true; ctrl.abort(); }, timeoutMs);
+  const onExtAbort = () => ctrl.abort();
+  if (opts.externalSignal) {
+    if (opts.externalSignal.aborted) ctrl.abort();
+    else opts.externalSignal.addEventListener("abort", onExtAbort, { once: true });
+  }
+
+  const callOpts = Object.assign({}, opts, { _signal: ctrl.signal });
+
   try {
-    res = await fetch(url, {
-      method: "POST",
-      signal: ctrlT.signal,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model,
-        temperature: 0.35,
-        messages: [
-          { role: "system", content: buildLlmCueSystemPrompt() },
-          { role: "user", content: promptText }
-        ]
-      })
-    });
+    // 1. TERMUX LOKAL
+    if (provider === "termux") {
+      if (opts.imageBase64 || opts.audioBase64) {
+        throw new Error("Server Termux lokal hanya mendukung teks. Pilih Gemini / OpenRouter untuk Foto/Audio.");
+      }
+      if (typeof opts.onStep === "function") opts.onStep(`Menghubungi Termux LLM (${getSelectedModelIdForProvider("termux")})...`);
+      const out = await callTermuxUniversal(callOpts);
+      const lat = performance.now() - tStart;
+      recordAiTelemetry({ status: "ok", provider: "termux", model: out.model, feature, latencyMs: lat, tokensIn: out.tokensIn, tokensOut: out.tokensOut });
+      return Object.assign(out, { latencyMs: lat });
+    }
+
+    // 2. OPENROUTER.AI
+    if (provider === "openrouter") {
+      const apiKey = getAiProviderKey("openrouter");
+      if (!apiKey) throw new Error("API Key OpenRouter belum diisi di Tab AI.");
+      try { localStorage.setItem(OPENROUTER_KEY_STORAGE, apiKey); } catch (e) {}
+
+      const chosen = getSelectedModelIdForProvider("openrouter");
+      let candidates;
+      if (chosen !== "auto") {
+        // Hormati pilihan manual pengguna sepenuhnya!
+        const meta = findModelMeta("openrouter", chosen);
+        if (opts.imageBase64 && meta && meta.vision === false) {
+          const e = new Error(`Model "${chosen}" tidak mendukung gambar (Vision). Pilih model bertanda 👁 di Tab AI.`);
+          e.httpStatus = 400;
+          throw e;
+        }
+        if (opts.audioBase64 && meta && meta.audio === false) {
+          const e = new Error(`Model "${chosen}" tidak mendukung input audio WAV. Pilih model bertanda 🎙 (misal google/gemini-2.5-flash) di Tab AI.`);
+          e.httpStatus = 400;
+          throw e;
+        }
+        candidates = [chosen];
+      } else {
+        const scanned = getScannedModelsForProvider("openrouter");
+        const compat = scanned.filter((m) => (!opts.imageBase64 || m.vision) && (!opts.audioBase64 || m.audio));
+        const pool = [
+          openrouterLastWorkingModel,
+          ...compat.slice(0, 4).map((m) => m.id),
+          "google/gemini-2.5-flash",
+          "google/gemini-2.5-flash-lite"
+        ].filter(Boolean);
+        candidates = Array.from(new Set(pool)).slice(0, 3);
+      }
+
+      let lastErr = null;
+      for (let i = 0; i < candidates.length; i++) {
+        const mId = candidates[i];
+        if (typeof opts.onStep === "function") {
+          opts.onStep(i === 0 ? `Menghubungi OpenRouter (${mId})...` : `Mencoba cadangan OpenRouter (${mId})...`);
+        }
+        try {
+          const out = await callSingleOpenRouterUniversal(apiKey, mId, callOpts);
+          openrouterLastWorkingModel = mId;
+          const lat = performance.now() - tStart;
+          recordAiTelemetry({ status: "ok", provider: "openrouter", model: out.model, feature, latencyMs: lat, tokensIn: out.tokensIn, tokensOut: out.tokensOut });
+          return Object.assign(out, { latencyMs: lat });
+        } catch (err) {
+          lastErr = err;
+          if (err && err.name === "AbortError") throw err;
+          const st = err && err.httpStatus;
+          if (chosen !== "auto" || st === 401 || st === 402 || st === 403 || st === 400) throw err;
+        }
+      }
+      throw lastErr || new Error("Gagal menghubungi OpenRouter.ai");
+    }
+
+    // 3. GEMINI NATIVE
+    const apiKey = getAiProviderKey("gemini");
+    if (!apiKey) throw new Error("API Key Gemini belum diisi di Tab AI.");
+    try { localStorage.setItem(GEMINI_KEY_STORAGE, apiKey); } catch (e) {}
+
+    const chosen = getSelectedModelIdForProvider("gemini");
+    let candidates;
+    if (chosen !== "auto") {
+      candidates = [chosen];
+    } else {
+      if (!geminiDiscoveredModels.length) {
+        if (typeof opts.onStep === "function") opts.onStep("Memindai model Gemini aktif...");
+        await fetchAvailableGeminiModels(apiKey, false);
+      }
+      const pool = [
+        geminiLastWorkingModel,
+        ...geminiDiscoveredModels.slice(0, 4).map((m) => m.id),
+        "gemini-flash-latest",
+        "gemini-flash-lite-latest",
+        "gemini-2.5-flash-lite"
+      ].filter(Boolean);
+      candidates = Array.from(new Set(pool)).slice(0, 4);
+    }
+
+    let lastErr = null;
+    for (let i = 0; i < candidates.length; i++) {
+      const mId = candidates[i];
+      if (typeof opts.onStep === "function") {
+        opts.onStep(i === 0 ? `Menghubungi Gemini (${mId})...` : `Mencoba cadangan Gemini (${mId})...`);
+      }
+      try {
+        const out = await callSingleGeminiUniversal(apiKey, mId, callOpts, true);
+        geminiLastWorkingModel = mId;
+        const lat = performance.now() - tStart;
+        recordAiTelemetry({ status: "ok", provider: "gemini", model: mId, feature, latencyMs: lat, tokensIn: out.tokensIn, tokensOut: out.tokensOut });
+        return Object.assign(out, { latencyMs: lat });
+      } catch (err) {
+        lastErr = err;
+        if (err && err.name === "AbortError") throw err;
+        const st = err && err.httpStatus;
+        const body = String((err && err.rawBody) || "").toLowerCase();
+        if (st === 400 && body.includes("responsemimetype") && opts.expectJson) {
+          try {
+            const out2 = await callSingleGeminiUniversal(apiKey, mId, callOpts, false);
+            geminiLastWorkingModel = mId;
+            const lat = performance.now() - tStart;
+            recordAiTelemetry({ status: "ok", provider: "gemini", model: mId, feature, latencyMs: lat, tokensIn: out2.tokensIn, tokensOut: out2.tokensOut });
+            return Object.assign(out2, { latencyMs: lat });
+          } catch (err2) { lastErr = err2; }
+        }
+        if (chosen !== "auto" || st === 401 || st === 403) throw err;
+        const canFb = st === 404 || st === 429 || body.includes("no longer available") || body.includes("not found");
+        if (!canFb) throw err;
+      }
+    }
+    throw lastErr || new Error("Semua model Gemini gagal dihubungi.");
   } catch (err) {
-    if (err && err.name === "AbortError") throw new Error("Timeout >18 dtk ke server Termux LLM.");
+    const lat = performance.now() - tStart;
+    if (err && err.name === "AbortError") {
+      const msg = timedOut
+        ? `Timeout >${Math.round(timeoutMs / 1000)} dtk (${getAiProviderLabel(provider)}). Coba naikkan Timeout atau pilih model lebih cepat.`
+        : "Permintaan AI dibatalkan.";
+      const e2 = new Error(msg);
+      e2.name = "AbortError";
+      e2.isTimeout = timedOut;
+      if (timedOut) {
+        recordAiTelemetry({ status: "timeout", provider, model: getSelectedModelIdForProvider(provider), feature, latencyMs: lat, httpStatus: 0, error: msg });
+      }
+      throw e2;
+    }
+    recordAiTelemetry({
+      status: opts.countsAsFallback ? "fallback" : "error",
+      provider,
+      model: getSelectedModelIdForProvider(provider),
+      feature,
+      latencyMs: lat,
+      httpStatus: (err && err.httpStatus) || 0,
+      error: (err && err.message) ? err.message : String(err)
+    });
     throw err;
   } finally {
-    clearTimeout(tT);
+    clearTimeout(tId);
+    if (opts.externalSignal) {
+      try { opts.externalSignal.removeEventListener("abort", onExtAbort); } catch (e) {}
+    }
   }
-  if (!res.ok) throw new Error(`Server Termux HTTP ${res.status}. Pastikan llama-server aktif.`);
-  const data = await res.json();
-  const txt = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-  if (!txt) throw new Error("Respons Termux LLM kosong.");
-  return extractJsonArrayFromLlmText(txt);
+}
+
+async function testActiveAiModelConnection() {
+  if (aiHubTesting) return;
+  const eng = (state.aiGen && state.aiGen.engine) || "offline";
+  const stEl = $("#aiHubQuickStatus");
+  if (eng === "offline") {
+    showToast("Pilih Gemini Native, OpenRouter.ai, atau Termux Lokal dulu untuk tes koneksi.", "warn");
+    return;
+  }
+  aiHubTesting = true;
+  if ($("#btnAiTestModel")) $("#btnAiTestModel").disabled = true;
+  if ($("#btnIndAiTest")) $("#btnIndAiTest").disabled = true;
+  if (stEl) stEl.textContent = `⚡ Mengetes ${getAiProviderLabel(eng)} (${getSelectedModelIdForProvider(eng)})...`;
+
+  try {
+    const out = await callUniversalAiChat({
+      provider: eng,
+      feature: "Tes Model",
+      systemPrompt: "Balas hanya kata: OK",
+      userPrompt: "Tes koneksi",
+      temperature: 0,
+      maxTokens: 16
+    });
+    const sec = (out.latencyMs / 1000).toFixed(2);
+    const caps = getActiveAiCapabilities();
+    const capTags = [caps.vision ? "👁 Vision" : "Teks", caps.audio ? "🎙 Audio" : ""].filter(Boolean).join(" · ");
+    const okMsg = `✓ OK · ${sec} dtk · ${out.model} (${capTags})`;
+    if (stEl) stEl.textContent = okMsg;
+    pushSystemLog(`Tes AI ${okMsg}`);
+    showToast(okMsg, "ok");
+  } catch (err) {
+    const msg = (err && err.message) ? err.message : String(err);
+    if (stEl) stEl.textContent = `✕ ${msg}`;
+    pushSystemLog(`Tes AI Gagal: ${msg}`);
+    showToast("Tes AI Gagal: " + msg, "bad");
+  } finally {
+    aiHubTesting = false;
+    if ($("#btnAiTestModel")) $("#btnAiTestModel").disabled = false;
+    if ($("#btnIndAiTest")) $("#btnIndAiTest").disabled = false;
+    if (typeof renderAiDiagnosticCard === "function" && activeTab === "indikator") renderAiDiagnosticCard();
+  }
 }
 
 function syncAiGenUI() {
-  const ag = state.aiGen || { engine: "offline" };
-  if ($("#aiGenEngine")) $("#aiGenEngine").value = ag.engine;
-  if ($("#aiGeminiCfgBox")) $("#aiGeminiCfgBox").classList.toggle("hidden", ag.engine !== "gemini" || liveLocked);
-  if ($("#aiTermuxCfgBox")) $("#aiTermuxCfgBox").classList.toggle("hidden", ag.engine !== "termux" || liveLocked);
-  populateGeminiModelSelect(geminiDiscoveredModels);
-  if ($("#aiGeminiModel")) $("#aiGeminiModel").value = ag.geminiModel || "auto";
+  const ag = state.aiGen || { engine: "offline", timeoutSec: 30, modelFilter: "all" };
+  const eng = ag.engine || "offline";
+  if ($("#aiGenEngine")) $("#aiGenEngine").value = eng;
+  if ($("#aiTimeoutSec")) $("#aiTimeoutSec").value = String(ag.timeoutSec || 30);
+
+  const isCloud = (eng === "gemini" || eng === "openrouter");
+  if ($("#aiCloudCfgBox")) $("#aiCloudCfgBox").classList.toggle("hidden", !isCloud || liveLocked);
+  if ($("#aiGeminiKeyWrap")) $("#aiGeminiKeyWrap").classList.toggle("hidden", eng !== "gemini");
+  if ($("#aiOpenRouterKeyWrap")) $("#aiOpenRouterKeyWrap").classList.toggle("hidden", eng !== "openrouter");
+  if ($("#aiTermuxCfgBox")) $("#aiTermuxCfgBox").classList.toggle("hidden", eng !== "termux" || liveLocked);
+  if ($("#aiTimeoutRow")) $("#aiTimeoutRow").classList.toggle("hidden", eng === "offline" || liveLocked);
+
+  $$(".ai-mfilter-btn").forEach((b) => {
+    const act = (b.dataset.mfilter === (ag.modelFilter || "all"));
+    b.setAttribute("aria-pressed", String(act));
+  });
+
+  if (isCloud) populateUniversalModelSelect();
   if ($("#aiTermuxUrl")) $("#aiTermuxUrl").value = ag.termuxUrl || "http://127.0.0.1:8080/v1/chat/completions";
   if ($("#aiTermuxModel")) $("#aiTermuxModel").value = ag.termuxModel || "local-model";
 
-  const keyInp = $("#aiGeminiKey");
-  if (keyInp && !keyInp.value) {
-    try { keyInp.value = localStorage.getItem(GEMINI_KEY_STORAGE) || ""; } catch (e) {}
+  const gKeyInp = $("#aiGeminiKey");
+  if (gKeyInp && !gKeyInp.value) {
+    try { gKeyInp.value = localStorage.getItem(GEMINI_KEY_STORAGE) || ""; } catch (e) {}
+  }
+  const oKeyInp = $("#aiOpenRouterKey");
+  if (oKeyInp && !oKeyInp.value) {
+    try { oKeyInp.value = localStorage.getItem(OPENROUTER_KEY_STORAGE) || ""; } catch (e) {}
   }
 
   const bkSel = $("#aiGenTargetBank");
@@ -599,6 +1213,7 @@ function syncAiGenUI() {
     state.cueBanks.forEach((b) => bkSel.add(new Option(`${b.name} (${b.buttons.length})`, b.id)));
     bkSel.value = state.cueBanks.some((b) => b.id === prev) ? prev : state.activeCueBankId;
   }
+  if (typeof renderAiDiagnosticCard === "function" && activeTab === "indikator") renderAiDiagnosticCard();
 }
 
 async function runAiCueGenerator() {
@@ -609,15 +1224,29 @@ async function runAiCueGenerator() {
   }
   const btn = $("#btnAiGenRun");
   const stEl = $("#aiGenStatus");
-  const engine = state.aiGen.engine || "offline";
+  const engine = (state.aiGen && state.aiGen.engine) || "offline";
   if (btn) btn.disabled = true;
-  if (stEl) stEl.textContent = engine === "offline" ? "Merakit Cue offline..." : (engine === "gemini" ? "Menghubungi Gemini API..." : "Menghubungi server Termux...");
+  if (stEl) stEl.textContent = engine === "offline" ? "Merakit Cue offline..." : `Menghubungi ${getAiProviderLabel(engine)}...`;
 
   try {
     let specs;
-    if (engine === "gemini") specs = await generateCueSpecsGemini(promptText);
-    else if (engine === "termux") specs = await generateCueSpecsTermux(promptText);
-    else specs = generateCueSpecsOffline(promptText);
+    if (engine === "offline") {
+      specs = generateCueSpecsOffline(promptText);
+    } else {
+      const out = await callUniversalAiChat({
+        provider: engine,
+        feature: "AI Cue Generator",
+        systemPrompt: buildLlmCueSystemPrompt(),
+        userPrompt: promptText,
+        temperature: 0.35,
+        expectJson: true,
+        onStep: (msg) => { if (stEl) stEl.textContent = msg; }
+      });
+      specs = extractJsonArrayFromLlmText(out.text);
+      if ($("#aiHubQuickStatus")) {
+        $("#aiHubQuickStatus").textContent = `✓ Terakhir: ${out.model} (${(out.latencyMs / 1000).toFixed(1)} dtk)`;
+      }
+    }
 
     if (!Array.isArray(specs) || !specs.length) throw new Error("Tidak ada Cue yang dihasilkan.");
 
@@ -643,4 +1272,3 @@ async function runAiCueGenerator() {
     if (btn) btn.disabled = false;
   }
 }
-

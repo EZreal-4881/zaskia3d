@@ -1,23 +1,25 @@
 "use strict";
 /* ============================================================================
-   Zaskia3D — ency/14-ai-helper.js: Asisten AI Ensiklopedia (v7.2.0)
-   - Mini-RAG Lokal (Top 5 Kartu + Kondisi Rig Real-Time ~2.5 KB, anti bengkak token)
-   - 7 Lapisan Anti-Timeout & Anti-Error (AbortController 12s/18s/22s, tombol Batal,
-     single-flight lock, maks 3 kandidat model, kompresi canvas foto, auto-fallback offline)
-   - Audit Setup 1-Klik, Action Chips Aman, Konteks 4 Pasang Chat, Mode Ringkas/Detail,
-     5 Quick Chips Kru Baru, Latihan 3 Soal Offline, & Foto Manual DMX -> Pratinjau Profil
+   Zaskia3D — ency/14-ai-helper.js: Asisten AI Ensiklopedia (v7.2.1)
+   - Terintegrasi 1 Pintu ke Universal AI Hub (Gemini Native / OpenRouter.ai / Termux / Offline)
+   - Animasi Proses Berpikir Ringan (Pure CSS Dots + Shimmer + Live Stepper & Timer)
+   - Kotak Lipat "🧠 Proses Berpikir AI" (Reasoning asli / Konteks Rig & Kartu yang dibaca)
+   - Timeout Manual (15-60 dtk), Tombol Batal, Audit Setup 1-Klik, Latihan 3 Soal & Foto Manual DMX
    ============================================================================ */
 
-let encyAiMessages = []; // { role:"user"|"ai", text, badge, actions:[], quiz:null, manualPreview:null }
+let encyAiMessages = []; // { role:"user"|"ai", text, badge, thoughtTitle, thoughtText, actions:[], quiz:null, manualPreview:null }
 let encyAiStyle = "ringkas"; // "ringkas" | "detail"
 let encyAiBusy = false;
 let encyAiAbortCtrl = null;
 let encyAiCardContext = null;
+let encyAiStepText = "";
+let encyAiStartedAtMs = 0;
+let encyAiTimerHandle = null;
 
 const ENCY_AI_QUICK_CHIPS = [
   "Urutan setup Beam dari 0 sampai siap pakai?",
   "Kenapa fader warna atau posisi tidak mau berubah?",
-  "Apa bedanya Tombol Cue, Look Instan, dan Palette?",
+  "Cara pakai OpenRouter.ai & pilih model manual?",
   "Cara campur 2 Redsun 271 dan 2 Lunar 260 V2?",
   "Sinyal Wi-Fi ESP32 lemah atau putus, cek apa dulu?"
 ];
@@ -110,6 +112,41 @@ const ENCY_QUIZ_BANK = [
 ];
 
 /* ============================================================================
+   LIVE STEPPER & TIMER FOR THINKING ANIMATION (PURE CSS + LIGHTWEIGHT TIMER)
+   ============================================================================ */
+function startEncyAiLoadingTicker(initialStep) {
+  encyAiStepText = initialStep || "Memindai kartu Zaskia3D & kondisi rig...";
+  encyAiStartedAtMs = performance.now();
+  if (encyAiTimerHandle) clearInterval(encyAiTimerHandle);
+  encyAiTimerHandle = setInterval(() => {
+    if (!encyAiBusy) {
+      clearInterval(encyAiTimerHandle);
+      encyAiTimerHandle = null;
+      return;
+    }
+    const elapsedSec = ((performance.now() - encyAiStartedAtMs) / 1000).toFixed(1);
+    const maxSec = Math.round((typeof getAiTimeoutMs === "function" ? getAiTimeoutMs() : 30000) / 1000);
+    const tEl = $("#encyAiLiveTimer");
+    const sEl = $("#encyAiLiveStep");
+    if (tEl) tEl.textContent = `${elapsedSec} dtk / ${maxSec} dtk`;
+    if (sEl) sEl.textContent = encyAiStepText;
+  }, 200);
+}
+
+function updateEncyAiStep(stepMsg) {
+  encyAiStepText = stepMsg || encyAiStepText;
+  const sEl = $("#encyAiLiveStep");
+  if (sEl) sEl.textContent = encyAiStepText;
+}
+
+function stopEncyAiLoadingTicker() {
+  if (encyAiTimerHandle) {
+    clearInterval(encyAiTimerHandle);
+    encyAiTimerHandle = null;
+  }
+}
+
+/* ============================================================================
    REAL-TIME LIVE SNAPSHOT & 1-CLICK SETUP AUDIT (100% OFFLINE ENGINE)
    ============================================================================ */
 function buildEncyLiveSnapshot() {
@@ -149,6 +186,11 @@ function buildEncyLiveSnapshot() {
   };
 }
 
+function buildContextSummaryNote(topCards, liveSnap) {
+  const cardNames = (topCards || []).map((c, i) => `${i + 1}. ${c.title} (${c.badge})`).join("\n");
+  return `Kartu yang dirujuk:\n${cardNames || "(Tidak ada kartu cocok)"}\n\nKondisi aplikasi terbaca:\n${liveSnap.summaryText}`;
+}
+
 function runLocalSetupAudit() {
   const snap = buildEncyLiveSnapshot();
   const issues = [];
@@ -166,9 +208,7 @@ function runLocalSetupAudit() {
     issues.push("🟠 BLACKOUT sedang aktif (semua cahaya dipaksa 0).");
     actions.push({ label: "Matikan Blackout", kind: "safe_act", act: "stop_blackout" });
   }
-  if (masterDim < 10) {
-    issues.push(`🟠 Master Dimmer sangat rendah (${masterDim}%).`);
-  }
+  if (masterDim < 10) issues.push(`🟠 Master Dimmer sangat rendah (${masterDim}%).`);
   if (liveOverride && liveOverride.look) {
     issues.push(`🟡 Look Instan "${LOOK_LABELS[liveOverride.look] || liveOverride.look}" sedang aktif (menahan Fader/Cue).`);
     actions.push({ label: "Lepas Look Aktif", kind: "safe_act", act: "stop_look" });
@@ -181,7 +221,6 @@ function runLocalSetupAudit() {
     oks.push(`Alamat DMX seluruh ${state.fx.length} lampu rapi tanpa bentrok.`);
   }
 
-  // Cek proteksi profil Redsun 271 & Strobe Locate Macro
   let redsunWarn = false, strobeWarn = false;
   (state.fx || []).forEach((f) => {
     const p = getFixtureProfile(f);
@@ -198,11 +237,8 @@ function runLocalSetupAudit() {
     actions.push({ label: "📖 Kartu Strobo", kind: "card", cardId: "sol_strobe_symbol" });
   }
 
-  if (state.artnet.failsafeEnabled === false) {
-    issues.push("🟡 Failsafe Auto-Lanjut Gerak ESP32 sedang OFF.");
-  } else {
-    oks.push(`Failsafe ESP32 ON (${state.artnet.failsafeTimeoutSec || 2.5} dtk).`);
-  }
+  if (state.artnet.failsafeEnabled === false) issues.push("🟡 Failsafe Auto-Lanjut Gerak ESP32 sedang OFF.");
+  else oks.push(`Failsafe ESP32 ON (${state.artnet.failsafeTimeoutSec || 2.5} dtk).`);
 
   if (artNetLastErr) {
     issues.push(`🔴 Art-Net error terakhir: ${artNetLastErr}`);
@@ -226,11 +262,8 @@ function runLocalSetupAudit() {
     }
   }
 
-  if (!liveLocked) {
-    issues.push("ℹ Live Lock masih Bebas (jangan lupa kunci 🔒 Locked sebelum acara mulai).");
-  } else {
-    oks.push("Live Lock aktif (Tab Test & edit terkunci aman).");
-  }
+  if (!liveLocked) issues.push("ℹ Live Lock masih Bebas (jangan lupa kunci 🔒 Locked sebelum acara mulai).");
+  else oks.push("Live Lock aktif (Tab Test & edit terkunci aman).");
 
   const lines = [];
   if (issues.length) {
@@ -244,7 +277,6 @@ function runLocalSetupAudit() {
     oks.slice(0, 4).forEach((s) => lines.push("✓ " + s));
   }
 
-  // Deduplicate actions (max 4)
   const seenAct = new Set();
   const uniqActions = actions.filter((a) => {
     const k = a.kind + ":" + (a.act || a.tab || a.cardId);
@@ -253,7 +285,7 @@ function runLocalSetupAudit() {
     return true;
   }).slice(0, 4);
 
-  return { text: lines.join("\n"), actions: uniqActions };
+  return { text: lines.join("\n"), actions: uniqActions, thoughtTitle: "🔎 Data Audit Real-Time", thoughtText: snap.summaryText };
 }
 
 /* ============================================================================
@@ -266,7 +298,6 @@ function buildOfflineEncyAiAnswer(question, reasonNote = "") {
   const actions = [];
   const lines = [];
 
-  // Diagnosa cepat kondisi nyata bila pertanyaan menyinggung masalah
   if (/(macet|tidak berubah|nggak berubah|ga berubah|tidak gerak|ga gerak|mati|gelap|kenapa)/.test(qLow)) {
     const liveHints = [];
     if (testRaw && testRaw.active) {
@@ -313,31 +344,22 @@ function buildOfflineEncyAiAnswer(question, reasonNote = "") {
       actions.push({ label: `Buka Tab ${c0.tab.toUpperCase()} →`, kind: "tab", tab: c0.tab });
     }
   } else {
-    lines.push("Belum menemukan kartu yang persis cocok. Coba sebutkan nama tombol/tab (misal: MIB, Locate, Failsafe, TX Power, Brownout, Lunar, atau Strobo).");
+    lines.push("Belum menemukan kartu yang persis cocok. Coba sebutkan nama tombol/tab (misal: OpenRouter, MIB, Locate, Failsafe, TX Power, Brownout, Lunar, atau Strobo).");
   }
 
   if (reasonNote) lines.push(`\n(${reasonNote})`);
   return {
     text: lines.join("\n"),
     badge: "⚡ Mode Offline Lokal",
+    thoughtTitle: "🔎 Konteks Lokal yang Dibaca (Instan)",
+    thoughtText: buildContextSummaryNote(topCards, snap),
     actions: actions.slice(0, 4)
   };
 }
 
 /* ============================================================================
-   ONLINE AI CALLER (GEMINI MAX 3 CANDIDATES / TERMUX LLM · ABORTCONTROLLER)
+   ONLINE AI INTEGRATION VIA UNIVERSAL AI HUB (GEMINI / OPENROUTER / TERMUX)
    ============================================================================ */
-function getEncyAiEngineConfig() {
-  let apiKey = ($("#aiGeminiKey") && $("#aiGeminiKey").value || "").trim();
-  if (!apiKey) {
-    try { apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || "").trim(); } catch (e) {}
-  }
-  const genEngine = (state.aiGen && state.aiGen.engine) || "offline";
-  const termuxUrl = (state.aiGen && state.aiGen.termuxUrl) || "http://127.0.0.1:8080/v1/chat/completions";
-  const termuxModel = (state.aiGen && state.aiGen.termuxModel) || "local-model";
-  return { apiKey, genEngine, termuxUrl, termuxModel };
-}
-
 function buildEncyAiSystemInstruction(topCards, liveSnap) {
   const styleRule = encyAiStyle === "ringkas"
     ? "Gaya RINGKAS (Live): jawab maksimal 3-4 poin singkat, langsung ke tombol/langkah nyata tanpa basa-basi."
@@ -348,7 +370,7 @@ function buildEncyAiSystemInstruction(topCards, liveSnap) {
   ).join("\n");
 
   return (
-    "Kamu adalah Asisten Ensiklopedia di dalam aplikasi Zaskia3D v7.2.0 (kontroler lighting panggung Android + ESP32 Art-Net DMX512). " +
+    "Kamu adalah Asisten Ensiklopedia di dalam aplikasi Zaskia3D v7.2.1 (kontroler lighting panggung Android + ESP32 Art-Net DMX512). " +
     "Jawab dalam Bahasa Indonesia yang santai, jelas, dan akurat. HANYA rujuk nama tab/tombol yang benar-benar ada di Zaskia3D. " +
     styleRule + "\n\n" +
     "KONDISI APLIKASI SAAT INI:\n" + liveSnap.summaryText + "\n\n" +
@@ -357,7 +379,6 @@ function buildEncyAiSystemInstruction(topCards, liveSnap) {
 }
 
 function buildEncyRecentHistoryText() {
-  // Maksimal 4 pasang pesan terakhir (8 pesan), dipotong agar payload hemat token
   const recent = encyAiMessages
     .filter((m) => (m.role === "user" || m.role === "ai") && !m.quiz && !m.manualPreview)
     .slice(-8);
@@ -367,99 +388,16 @@ function buildEncyRecentHistoryText() {
   ).join("\n") + "\n\n";
 }
 
-async function callEncyGeminiText(apiKey, systemPrompt, userPrompt, timeoutMs = 12000) {
-  const chosen = (state.aiGen && state.aiGen.geminiModel || "auto").trim();
-  const pool = [
-    chosen !== "auto" ? chosen : "",
-    (typeof geminiLastWorkingModel !== "undefined" ? geminiLastWorkingModel : ""),
-    "gemini-2.5-flash-lite",
-    "gemini-flash-latest"
-  ].filter(Boolean);
-  const candidates = Array.from(new Set(pool)).slice(0, 3); // Maks 3 kandidat agar tidak timeout berantai!
-
-  let lastErr = null;
-  for (let i = 0; i < candidates.length; i++) {
-    const modelId = candidates[i];
-    const ctrl = new AbortController();
-    encyAiAbortCtrl = ctrl;
-    const tId = setTimeout(() => ctrl.abort(), timeoutMs);
-    try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const res = await fetch(url, {
-        method: "POST",
-        signal: ctrl.signal,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-          generationConfig: { temperature: 0.35, maxOutputTokens: encyAiStyle === "ringkas" ? 360 : 680 }
-        })
-      });
-      clearTimeout(tId);
-      if (!res.ok) {
-        const body = await res.text().catch(() => "");
-        const err = new Error(`HTTP ${res.status} (${modelId})`);
-        err.httpStatus = res.status;
-        err.rawBody = body;
-        if (res.status === 401 || res.status === 403) throw err;
-        lastErr = err;
-        continue;
-      }
-      const data = await res.json();
-      const txt = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
-      if (!txt) throw new Error("Respons kosong");
-      if (typeof geminiLastWorkingModel !== "undefined") geminiLastWorkingModel = modelId;
-      return { text: txt.trim(), model: modelId };
-    } catch (err) {
-      clearTimeout(tId);
-      if (err && err.name === "AbortError") throw err;
-      if (err && (err.httpStatus === 401 || err.httpStatus === 403)) throw err;
-      lastErr = err;
-    } finally {
-      if (encyAiAbortCtrl === ctrl) encyAiAbortCtrl = null;
-    }
-  }
-  throw lastErr || new Error("Gagal menghubungi Gemini");
-}
-
-async function callEncyTermuxText(url, model, systemPrompt, userPrompt, timeoutMs = 18000) {
-  const ctrl = new AbortController();
-  encyAiAbortCtrl = ctrl;
-  const tId = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, {
-      method: "POST",
-      signal: ctrl.signal,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model,
-        temperature: 0.35,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt }
-        ]
-      })
-    });
-    clearTimeout(tId);
-    if (!res.ok) throw new Error(`Termux HTTP ${res.status}`);
-    const data = await res.json();
-    const txt = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-    if (!txt) throw new Error("Respons Termux kosong");
-    return { text: txt.trim(), model: "Termux Lokal" };
-  } finally {
-    clearTimeout(tId);
-    if (encyAiAbortCtrl === ctrl) encyAiAbortCtrl = null;
-  }
-}
-
 function abortEncyAiRequest(silent = false) {
   if (encyAiAbortCtrl) {
     try { encyAiAbortCtrl.abort(); } catch (e) {}
     encyAiAbortCtrl = null;
   }
+  stopEncyAiLoadingTicker();
   if (encyAiBusy) {
     encyAiBusy = false;
     syncEncyAiControls();
+    renderEncyAiChat();
     if (!silent) showToast("Permintaan AI dibatalkan.", "info");
   }
 }
@@ -471,6 +409,7 @@ async function sendEncyAiQuestion(rawText) {
   encyAiMessages.push({ role: "user", text: question });
   if ($("#encyAiInp")) $("#encyAiInp").value = "";
   encyAiBusy = true;
+  startEncyAiLoadingTicker(`🔍 Memindai ${ENCY_CARDS.length} kartu & membaca status rig/DMX/ESP32...`);
   syncEncyAiControls();
   renderEncyAiChat();
 
@@ -482,9 +421,9 @@ async function sendEncyAiQuestion(rawText) {
   encyAiCardContext = null;
 
   const snap = buildEncyLiveSnapshot();
-  const { apiKey, genEngine, termuxUrl, termuxModel } = getEncyAiEngineConfig();
+  const prov = getActiveOnlineProvider();
+  const hasKey = prov === "termux" || !!getAiProviderKey(prov);
 
-  // Siapkan action chips dari kartu relevan + layer aktif
   const defaultActions = [];
   if (testRaw && testRaw.active) defaultActions.push({ label: "Matikan Test Raw", kind: "safe_act", act: "stop_test" });
   if (liveOverride && liveOverride.look) defaultActions.push({ label: "Lepas Look Aktif", kind: "safe_act", act: "stop_look" });
@@ -497,34 +436,52 @@ async function sendEncyAiQuestion(rawText) {
 
   try {
     let replyObj = null;
-    if (genEngine === "termux") {
+    if (prov !== "offline" && hasKey && (prov === "termux" || navigator.onLine !== false)) {
+      const extCtrl = new AbortController();
+      encyAiAbortCtrl = extCtrl;
       const sysP = buildEncyAiSystemInstruction(topCards, snap);
       const usrP = buildEncyRecentHistoryText() + "Pertanyaan sekarang: " + question;
-      const out = await callEncyTermuxText(termuxUrl, termuxModel, sysP, usrP, 18000);
-      replyObj = { text: out.text, badge: "📱 Termux LLM", actions: defaultActions.slice(0, 4) };
-    } else if (apiKey && navigator.onLine !== false) {
-      const sysP = buildEncyAiSystemInstruction(topCards, snap);
-      const usrP = buildEncyRecentHistoryText() + "Pertanyaan sekarang: " + question;
-      const out = await callEncyGeminiText(apiKey, sysP, usrP, 12000);
-      replyObj = { text: out.text, badge: `🌐 Gemini (${out.model})`, actions: defaultActions.slice(0, 4) };
+      const out = await callUniversalAiChat({
+        provider: prov,
+        feature: "Tanya AI Ensiklopedia",
+        systemPrompt: sysP,
+        userPrompt: usrP,
+        temperature: 0.35,
+        maxTokens: encyAiStyle === "ringkas" ? 420 : 820,
+        externalSignal: extCtrl.signal,
+        countsAsFallback: true,
+        onStep: (m) => updateEncyAiStep("🧠 " + m)
+      });
+      const secTxt = (out.latencyMs / 1000).toFixed(1) + " dtk";
+      const icon = prov === "openrouter" ? "🔀" : (prov === "termux" ? "📱" : "🌐");
+      const hasReasoning = !!(out.reasoning && out.reasoning.length > 0);
+      replyObj = {
+        text: out.text,
+        badge: `${icon} ${getAiProviderLabel(prov)} · ${out.model} (${secTxt})`,
+        thoughtTitle: hasReasoning ? `🧠 Proses Berpikir AI (${secTxt})` : `🔎 Konteks yang Dibaca AI (${secTxt})`,
+        thoughtText: hasReasoning
+          ? out.reasoning + "\n\n---\n" + buildContextSummaryNote(topCards, snap)
+          : buildContextSummaryNote(topCards, snap),
+        actions: defaultActions.slice(0, 4)
+      };
     } else {
-      const note = !apiKey
-        ? "Menjawab lokal offline — isi Gemini API Key di Tab AI bila ingin jawaban bebas online."
-        : "Sedang offline (Wi-Fi ESP32 tanpa internet) — dijawab otomatis oleh mesin lokal.";
+      const note = prov === "offline" || !hasKey
+        ? "Menjawab lokal offline — isi API Key Gemini / OpenRouter di Tab AI bila ingin jawaban bebas online."
+        : "Sedang offline (tanpa internet) — dijawab otomatis oleh mesin lokal.";
       replyObj = buildOfflineEncyAiAnswer(question, note);
     }
     encyAiMessages.push({ role: "ai", ...replyObj });
   } catch (err) {
-    const isAbort = err && err.name === "AbortError";
-    const isAuth = err && (err.httpStatus === 401 || err.httpStatus === 403);
-    const note = isAuth
-      ? "API Key Gemini ditolak (401/403) — cek API Key di Tab AI. Sementara dijawab lokal:"
-      : (isAbort
-          ? "Waktu tunggu habis / dibatalkan — langsung dialihkan ke jawaban lokal offline."
-          : "Koneksi internet tidak tersedia / timeout — dialihkan ke jawaban lokal offline.");
+    const isCancel = err && err.name === "AbortError" && !err.isTimeout;
+    const rawMsg = (err && err.message) ? err.message : String(err);
+    const note = isCancel
+      ? "Permintaan dibatalkan — sementara dijawab lokal offline:"
+      : `${rawMsg} — otomatis dialihkan ke jawaban lokal offline.`;
     const fb = buildOfflineEncyAiAnswer(question, note);
+    fb.badge = isCancel ? "⏹ Dibatalkan · Offline Lokal" : "⚠ Fallback Offline (Cek Tab Indikator)";
     encyAiMessages.push({ role: "ai", ...fb });
   } finally {
+    stopEncyAiLoadingTicker();
     encyAiBusy = false;
     encyAiAbortCtrl = null;
     syncEncyAiControls();
@@ -553,7 +510,7 @@ function startEncyCrewQuiz() {
 }
 
 /* ============================================================================
-   FOTO MANUAL DMX -> KOMPRESI CANVAS -> EKSTRAK GEMINI -> PRATINJAU & SIMPAN
+   FOTO MANUAL DMX -> KOMPRESI CANVAS -> UNIVERSAL AI HUB -> PRATINJAU & SIMPAN
    ============================================================================ */
 function compressImageFileToJpegBase64(file, maxDim = 1280, quality = 0.78) {
   return new Promise((resolve, reject) => {
@@ -572,7 +529,7 @@ function compressImageFileToJpegBase64(file, maxDim = 1280, quality = 0.78) {
         const ctx = cv.getContext("2d");
         ctx.drawImage(img, 0, 0, tw, th);
         const dataUrl = cv.toDataURL("image/jpeg", quality);
-        cv.width = 0; cv.height = 0; // Bebaskan memori canvas segera
+        cv.width = 0; cv.height = 0;
         URL.revokeObjectURL(url);
         const b64 = dataUrl.split(",")[1] || "";
         resolve({ base64: b64, width: tw, height: th, approxKb: Math.round((b64.length * 3) / 4 / 1024) });
@@ -591,13 +548,13 @@ function compressImageFileToJpegBase64(file, maxDim = 1280, quality = 0.78) {
 
 async function handleEncyManualPhotoUpload(file) {
   if (!file || encyAiBusy) return;
-  const { apiKey } = getEncyAiEngineConfig();
-  if (!apiKey) {
-    showToast("Fitur Foto Manual DMX butuh Gemini API Key di Tab AI (tersambung internet).", "warn");
+  const prov = getActiveOnlineProvider();
+  if (prov === "offline" || prov === "termux" || !getAiProviderKey(prov)) {
+    showToast("Fitur Foto Manual DMX butuh Gemini Native atau OpenRouter.ai (model Vision) di Tab AI.", "warn");
     encyAiMessages.push({
       role: "ai",
       badge: "📷 Foto Manual DMX",
-      text: "Untuk membaca foto kertas manual DMX, isi dulu Gemini API Key di Tab AI (mode Online Gemini) saat HP terhubung internet. Jika sedang offline di lapangan, kamu tetap bisa scan langsung pakai Live Profile Mapper di Tab Test!",
+      text: "Untuk membaca foto kertas manual DMX, pilih Gemini Native atau OpenRouter.ai (model bertanda 👁 Vision) dan isi API Key di Tab AI saat HP tersambung internet. Jika sedang offline, pakai Live Profile Mapper di Tab Test!",
       actions: [
         { label: "Buka Tab AI →", kind: "tab", tab: "ai" },
         { label: "📖 Live Profile Mapper", kind: "card", cardId: "tst_live_mapper" }
@@ -613,76 +570,40 @@ async function handleEncyManualPhotoUpload(file) {
 
   encyAiBusy = true;
   encyAiMessages.push({ role: "user", text: `📷 Menganalisa foto manual DMX: ${file.name}` });
+  startEncyAiLoadingTicker("📷 Mengompresi foto manual DMX agar ringan di RAM...");
   syncEncyAiControls();
   renderEncyAiChat();
 
   try {
     const comp = await compressImageFileToJpegBase64(file, 1280, 0.78);
+    updateEncyAiStep(`🧠 Mengirim foto (${comp.approxKb} KB) ke ${getAiProviderLabel(prov)}...`);
+
     const prompt =
       "Baca tabel DMX channel pada foto manual lampu panggung ini. Balas HANYA 1 objek JSON valid tanpa markdown dengan format:\n" +
       '{"name":"Nama Lampu","type":"beam|par|strobe","footprint":16,"channels":[{"ch":1,"label":"Color Wheel","key":"col"}],"notes":"catatan singkat"}\n' +
       'Daftar nilai "key" yang valid: pan, panFine, tilt, tiltFine, col, dim, strobe, gobo, prism, prot, prism2, fx, zoom, focus, ptSpeed, reset, lamp, ringDim, ringCol, ringFx, r, g, b, w, macro, speed, aux1, atau "" jika tidak cocok.';
 
-    const chosen = (state.aiGen && state.aiGen.geminiModel || "auto").trim();
-    const pool = [
-      chosen !== "auto" ? chosen : "",
-      (typeof geminiLastWorkingModel !== "undefined" ? geminiLastWorkingModel : ""),
-      "gemini-2.5-flash-lite",
-      "gemini-flash-latest"
-    ].filter(Boolean);
-    const candidates = Array.from(new Set(pool)).slice(0, 3);
+    const extCtrl = new AbortController();
+    encyAiAbortCtrl = extCtrl;
+    const out = await callUniversalAiChat({
+      provider: prov,
+      feature: "Foto Manual DMX",
+      userPrompt: prompt,
+      imageBase64: comp.base64,
+      imageMime: "image/jpeg",
+      temperature: 0.15,
+      expectJson: true,
+      timeoutMs: Math.max(30000, getAiTimeoutMs()),
+      externalSignal: extCtrl.signal,
+      onStep: (m) => updateEncyAiStep("📷 " + m)
+    });
 
-    let parsed = null, usedModel = "", lastErr = null;
-    for (let i = 0; i < candidates.length; i++) {
-      const modelId = candidates[i];
-      const ctrl = new AbortController();
-      encyAiAbortCtrl = ctrl;
-      const tId = setTimeout(() => ctrl.abort(), 22000);
-      try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-        const res = await fetch(url, {
-          method: "POST",
-          signal: ctrl.signal,
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{
-              role: "user",
-              parts: [
-                { text: prompt },
-                { inlineData: { mimeType: "image/jpeg", data: comp.base64 } }
-              ]
-            }],
-            generationConfig: { temperature: 0.15, responseMimeType: "application/json" }
-          })
-        });
-        clearTimeout(tId);
-        if (!res.ok) {
-          const err = new Error(`HTTP ${res.status} (${modelId})`);
-          err.httpStatus = res.status;
-          if (res.status === 401 || res.status === 403) throw err;
-          lastErr = err;
-          continue;
-        }
-        const data = await res.json();
-        const rawTxt = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
-        if (!rawTxt) throw new Error("Respons kosong");
-        const clean = rawTxt.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
-        const s = clean.indexOf("{"), e = clean.lastIndexOf("}");
-        parsed = JSON.parse(s >= 0 && e > s ? clean.slice(s, e + 1) : clean);
-        usedModel = modelId;
-        if (typeof geminiLastWorkingModel !== "undefined") geminiLastWorkingModel = modelId;
-        break;
-      } catch (err) {
-        clearTimeout(tId);
-        if (err && (err.name === "AbortError" || err.httpStatus === 401 || err.httpStatus === 403)) throw err;
-        lastErr = err;
-      } finally {
-        if (encyAiAbortCtrl === ctrl) encyAiAbortCtrl = null;
-      }
-    }
+    const clean = out.text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+    const s = clean.indexOf("{"), e = clean.lastIndexOf("}");
+    const parsed = JSON.parse(s >= 0 && e > s ? clean.slice(s, e + 1) : clean);
 
     if (!parsed || !Array.isArray(parsed.channels) || !parsed.channels.length) {
-      throw lastErr || new Error("Tabel channel tidak terbaca jelas dari foto. Pastikan tulisan fokus dan terang.");
+      throw new Error("Tabel channel tidak terbaca jelas dari foto. Pastikan tulisan fokus dan terang.");
     }
 
     const type = ["beam", "par", "strobe"].includes(parsed.type) ? parsed.type : "beam";
@@ -704,23 +625,28 @@ async function handleEncyManualPhotoUpload(file) {
       saved: false
     };
 
+    const secTxt = (out.latencyMs / 1000).toFixed(1) + " dtk";
     encyAiMessages.push({
       role: "ai",
-      badge: `📷 Terbaca (${usedModel} · ${comp.approxKb} KB)`,
+      badge: `📷 Terbaca · ${out.model} (${comp.approxKb} KB · ${secTxt})`,
+      thoughtTitle: out.reasoning ? `🧠 Proses Pembacaan Foto (${secTxt})` : "",
+      thoughtText: out.reasoning || "",
       text: `Tabel DMX berhasil dibaca (${previewData.footprint}CH · ${TYPE_META[type].label}). Periksa pemetaan di bawah lalu klik Simpan jika sudah cocok:`,
       manualPreview: previewData
     });
   } catch (err) {
-    const msg = (err && err.name === "AbortError")
-      ? "Analisa foto dibatalkan atau timeout (>22 dtk). Coba foto ulang lebih dekat & jelas."
-      : ("Gagal membaca foto manual: " + (err && err.message ? err.message : String(err)));
+    const msg = (err && err.message) ? err.message : String(err);
     encyAiMessages.push({
       role: "ai",
-      badge: "⚠ Foto Manual DMX",
+      badge: "⚠ Foto Manual DMX Gagal",
       text: msg + "\n\nAlternatif 100% offline: pakai Live Profile Mapper di Tab Test untuk memetakan channel langsung dari lampu fisik.",
-      actions: [{ label: "📖 Live Profile Mapper", kind: "card", cardId: "tst_live_mapper" }]
+      actions: [
+        { label: "Buka Tab AI →", kind: "tab", tab: "ai" },
+        { label: "📖 Live Profile Mapper", kind: "card", cardId: "tst_live_mapper" }
+      ]
     });
   } finally {
+    stopEncyAiLoadingTicker();
     encyAiBusy = false;
     encyAiAbortCtrl = null;
     syncEncyAiControls();
@@ -806,9 +732,11 @@ function syncEncyAiControls() {
   }
   const modePill = $("#encyAiEnginePill");
   if (modePill) {
-    const { apiKey, genEngine } = getEncyAiEngineConfig();
-    if (genEngine === "termux") modePill.textContent = "📱 Termux LLM (+Fallback)";
-    else if (apiKey && navigator.onLine !== false) modePill.textContent = "🌐 Gemini Online (+Offline)";
+    const prov = getActiveOnlineProvider();
+    const tSec = Math.round((typeof getAiTimeoutMs === "function" ? getAiTimeoutMs() : 30000) / 1000);
+    if (prov === "termux") modePill.textContent = `📱 Termux · ${tSec}s`;
+    else if (prov === "openrouter" && navigator.onLine !== false) modePill.textContent = `🔀 OpenRouter · ${tSec}s`;
+    else if (prov === "gemini" && navigator.onLine !== false) modePill.textContent = `🌐 Gemini · ${tSec}s`;
     else modePill.textContent = "⚡ Offline Lokal (Siap)";
   }
 }
@@ -830,6 +758,19 @@ function renderEncyAiChat() {
       b.style.color = "var(--cyan)";
       b.textContent = msg.badge;
       wrap.appendChild(b);
+    }
+
+    // Collapsible Thinking / Context Process block
+    if (msg.thoughtTitle && msg.thoughtText) {
+      const det = document.createElement("details");
+      det.className = "ency-ai-thought mb-2";
+      const sum = document.createElement("summary");
+      sum.textContent = msg.thoughtTitle;
+      const body = document.createElement("div");
+      body.className = "ency-ai-thought-body whitespace-pre-wrap";
+      body.textContent = msg.thoughtText;
+      det.append(sum, body);
+      wrap.appendChild(det);
     }
 
     const p = document.createElement("div");
@@ -961,10 +902,22 @@ function renderEncyAiChat() {
     host.appendChild(wrap);
   });
 
+  // Animated Thinking Bubble (Pure CSS Bouncing Dots + Shimmer Bar + Live Stepper & Timer)
   if (encyAiBusy) {
+    const elapsedSec = encyAiStartedAtMs ? ((performance.now() - encyAiStartedAtMs) / 1000).toFixed(1) : "0.0";
+    const maxSec = Math.round((typeof getAiTimeoutMs === "function" ? getAiTimeoutMs() : 30000) / 1000);
     const ld = document.createElement("div");
-    ld.className = "ency-ai-msg is-ai text-xs t-mute";
-    ld.textContent = "⏳ Membaca kartu Zaskia3D & kondisi rig sekarang...";
+    ld.className = "ency-ai-msg is-ai ency-ai-thinking-card space-y-1.5";
+    ld.innerHTML =
+      `<div class="flex items-center justify-between gap-2">` +
+        `<div class="flex items-center gap-2">` +
+          `<span class="ency-ai-dots" aria-hidden="true"><span></span><span></span><span></span></span>` +
+          `<span class="text-[11px] font-bold" style="color:var(--cyan)">AI sedang berpikir...</span>` +
+        `</div>` +
+        `<span id="encyAiLiveTimer" class="text-[10.5px] font-mono t-mute shrink-0">${elapsedSec} dtk / ${maxSec} dtk</span>` +
+      `</div>` +
+      `<div id="encyAiLiveStep" class="text-[11.5px] t-ink opacity-90">${escapeEncyHtml(encyAiStepText || "Memindai kartu Zaskia3D...")}</div>` +
+      `<div class="ency-ai-shimmer" aria-hidden="true"></div>`;
     host.appendChild(ld);
   }
 
@@ -1017,6 +970,8 @@ function bindEncyAiEvents() {
       encyAiMessages.push({
         role: "ai",
         badge: "🩺 Audit Setup Real-Time (Offline Instan)",
+        thoughtTitle: res.thoughtTitle,
+        thoughtText: res.thoughtText,
         text: res.text,
         actions: res.actions
       });

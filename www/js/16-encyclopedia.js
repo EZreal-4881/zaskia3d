@@ -1,14 +1,16 @@
 "use strict";
 /* ============================================================================
-   Zaskia3D — 16-encyclopedia.js: Mesin Inti Ensiklopedia Modular (v7.2.0)
-   - Data kartu dipecah per grup di folder www/js/ency/01-setup.js .. 13-dmx.js
-   - Asisten AI Ensiklopedia di www/js/ency/14-ai-helper.js
-   - 3 Mode Penuh 100%: Kartu Flip ("card") | Daftar Cepat ("list") | Tanya AI ("ai")
-   - Tombol Lipat Bar Atas (Cari + Kategori) agar kartu flip makin lega saat membaca
+   Zaskia3D — 16-encyclopedia.js: Mesin Inti Ensiklopedia Modular (v7.2.1)
+   - Default Split 50/50: Kartu Flip di atas + Daftar Fitur di bawah
+   - Bar Kontrol Daftar Bawah 3 Mode: ▼ Sembunyikan | Split | ▲ Penuh
+   - Proporsi Adaptif Kartu Flip: Sisi Depan (Simple) tetap padat proporsional &
+     Sisi Belakang (Detail) otomatis melebar mulus saat Daftar Bawah disembunyikan
+   - Mode Tanya AI ("ai") terpisah penuh 100% di header
    ============================================================================ */
 
 const ENCY_FAV_KEY = "zaskia3d_ency_favs";
 const ENCY_COLLAPSE_KEY = "zaskia3d_ency_collapsed";
+const ENCY_SPLIT_KEY = "zaskia3d_ency_list_mode";
 
 const ENCY_CATS = [
   { id: "fav",       label: "★ Favorit",        accent: "#fbbf24" },
@@ -149,7 +151,6 @@ function findTopEncyCardsForQuery(rawQuery, limit = 5) {
     const it = ENCY_INDEX[i];
     let sc = scoreEncyCard(it, qNorm);
     if (sc === 0 && qWords.length > 1) {
-      // Partial-word score for natural Indonesian questions (Mini-RAG)
       let pScore = 0;
       for (let wi = 0; wi < qWords.length; wi++) {
         const qw = qWords[wi];
@@ -172,7 +173,8 @@ function findTopEncyCardsForQuery(rawQuery, limit = 5) {
 let encyOpen = false;
 let encyCat = "all";
 let encyQuery = "";
-let encyViewMode = "card"; // "card" | "list" | "ai"
+let encyViewMode = "card";     // "card" (Split/Hidden/Full) | "ai" (Tanya AI)
+let encyListMode = "split";    // "split" (50/50 default) | "hidden" (lipat tipis) | "full" (daftar 100%)
 let encyTopCollapsed = false;
 let encyActiveIdx = 0;
 let encyFiltered = [];
@@ -188,6 +190,8 @@ function loadEncyPrefs() {
       if (Array.isArray(arr)) arr.forEach((id) => { if (typeof id === "string") encyFavs.add(id); });
     }
     encyTopCollapsed = localStorage.getItem(ENCY_COLLAPSE_KEY) === "1";
+    const savedSplit = localStorage.getItem(ENCY_SPLIT_KEY);
+    if (savedSplit === "hidden" || savedSplit === "split") encyListMode = savedSplit;
   } catch (e) {}
 }
 
@@ -197,6 +201,14 @@ function saveEncyFavs() {
 
 function saveEncyTopCollapsed() {
   try { localStorage.setItem(ENCY_COLLAPSE_KEY, encyTopCollapsed ? "1" : "0"); } catch (e) {}
+}
+
+function saveEncyListMode() {
+  try {
+    if (encyListMode === "split" || encyListMode === "hidden") {
+      localStorage.setItem(ENCY_SPLIT_KEY, encyListMode);
+    }
+  } catch (e) {}
 }
 
 function toggleEncyFav(cardId) {
@@ -239,7 +251,7 @@ function highlightMatchInTitle(title, rawQuery) {
 }
 
 /* ============================================================================
-   OVERLAY OPEN / CLOSE & RENDERERS (LAZY DOM CREATION)
+   OVERLAY OPEN / CLOSE, 3-MODE SPLIT LAYOUT & ADAPTIVE PROPORTIONS
    ============================================================================ */
 function syncEncyTopBarUI() {
   const bar = $("#encyTopBar");
@@ -251,22 +263,39 @@ function syncEncyTopBarUI() {
     foldBtn.classList.toggle("hidden", encyViewMode === "ai");
     foldBtn.textContent = encyTopCollapsed ? "↓" : "↑";
     foldBtn.setAttribute("aria-pressed", String(encyTopCollapsed));
-    foldBtn.title = encyTopCollapsed ? "Tampilkan Bar Cari & Kategori" : "Lipat Bar Cari & Kategori agar kartu lebih lega";
+    foldBtn.title = encyTopCollapsed ? "Tampilkan Bar Cari & Kategori" : "Lipat Bar Cari & Kategori";
   }
   if (sub) {
     if (encyViewMode === "ai") {
-      sub.textContent = "Asisten AI Zaskia3D · Diagnosa real-time · Auto-fallback offline";
+      sub.textContent = "Asisten AI Zaskia3D · OpenRouter / Gemini · Auto-fallback offline";
     } else if (encyTopCollapsed) {
       const catMeta = ENCY_CAT_MAP[encyCat] || ENCY_CATS[1];
       sub.textContent = `${catMeta.label} · Mode Fokus (ketuk ↓ untuk cari/filter)`;
     } else {
-      sub.textContent = "Geser kiri/kanan · Ketuk kartu untuk balik · Art-Net tetap jalan";
+      sub.textContent = "Geser kartu · Ketuk untuk balik · Atur daftar di bawah (Sembunyikan/Split/Penuh)";
     }
   }
 }
 
+function setEncyListMode(nextListMode, persistPref = true) {
+  encyListMode = ["split", "hidden", "full"].includes(nextListMode) ? nextListMode : "split";
+  if (persistPref) saveEncyListMode();
+  updateEncyViewToggleUI();
+  if (encyViewMode !== "ai" && encyListMode !== "full") {
+    requestAnimationFrame(() => scrollEncyCarouselTo(encyActiveIdx, false));
+  }
+}
+
 function setEncyViewMode(nextMode, jumpCardId = null) {
-  encyViewMode = ["card", "list", "ai"].includes(nextMode) ? nextMode : "card";
+  if (nextMode === "list") {
+    encyViewMode = "card";
+    encyListMode = "full";
+  } else if (nextMode === "ai") {
+    encyViewMode = "ai";
+  } else {
+    encyViewMode = "card";
+    if (encyListMode === "full") encyListMode = "split";
+  }
   hideEncySuggestions();
   updateEncyViewToggleUI();
   syncEncyTopBarUI();
@@ -359,6 +388,7 @@ function renderEncySuggestions() {
       syncEncySearchClearBtn();
       hideEncySuggestions();
       renderEncyCats();
+      if (encyListMode === "full") encyListMode = "split";
       setEncyViewMode("card", card.id);
     };
     box.appendChild(row);
@@ -393,19 +423,52 @@ function renderEncyCats() {
 }
 
 function updateEncyViewToggleUI() {
-  const btnList = $("#btnEncyViewToggle");
-  if (btnList) {
-    btnList.textContent = encyViewMode === "list" ? "🃏 Kartu" : "☰ Daftar";
-    btnList.setAttribute("aria-pressed", String(encyViewMode === "list"));
-  }
+  const isAi = (encyViewMode === "ai");
   const btnAi = $("#btnEncyAiToggle");
   if (btnAi) {
-    btnAi.textContent = encyViewMode === "ai" ? "🃏 Kartu" : "🤖 Tanya AI";
-    btnAi.setAttribute("aria-pressed", String(encyViewMode === "ai"));
+    btnAi.textContent = isAi ? "🃏 Kartu" : "🤖 Tanya AI";
+    btnAi.setAttribute("aria-pressed", String(isAi));
   }
-  if ($("#encyCardView")) $("#encyCardView").classList.toggle("hidden", encyViewMode !== "card");
-  if ($("#encyListView")) $("#encyListView").classList.toggle("hidden", encyViewMode !== "list");
-  if ($("#encyAiView"))   $("#encyAiView").classList.toggle("hidden", encyViewMode !== "ai");
+  const btnList = $("#btnEncyViewToggle");
+  if (btnList) {
+    btnList.textContent = (!isAi && encyListMode === "full") ? "◫ Split" : "☰ Daftar";
+    btnList.setAttribute("aria-pressed", String(!isAi && encyListMode === "full"));
+  }
+
+  const splitBody = $("#encySplitBody");
+  if (splitBody) {
+    splitBody.classList.toggle("hidden", isAi);
+    splitBody.dataset.listMode = encyListMode;
+  }
+  if ($("#encyAiView")) $("#encyAiView").classList.toggle("hidden", !isAi);
+
+  if ($("#btnEncyListHide")) $("#btnEncyListHide").setAttribute("aria-pressed", String(encyListMode === "hidden"));
+  if ($("#btnEncyListSplit")) $("#btnEncyListSplit").setAttribute("aria-pressed", String(encyListMode === "split"));
+  if ($("#btnEncyListFull")) $("#btnEncyListFull").setAttribute("aria-pressed", String(encyListMode === "full"));
+
+  const listTitle = $("#encyListBarTitle");
+  if (listTitle) {
+    const cnt = encyFiltered.length || ENCY_CARDS.length;
+    listTitle.textContent = encyListMode === "hidden"
+      ? `☰ Daftar Fitur (${cnt}) · Ketuk Split / ▲ untuk buka`
+      : `☰ Daftar Fitur (${cnt})`;
+  }
+}
+
+function syncActiveRowInEncyList() {
+  const host = $("#encyListView");
+  if (!host) return;
+  const activeCard = encyFiltered[encyActiveIdx];
+  const activeId = activeCard ? activeCard.id : "";
+  let activeEl = null;
+  Array.from(host.children).forEach((el) => {
+    const isAct = el.dataset && el.dataset.cardId === activeId;
+    el.classList.toggle("is-active-row", isAct);
+    if (isAct) activeEl = el;
+  });
+  if (activeEl && encyListMode === "split") {
+    try { activeEl.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) {}
+  }
 }
 
 function jumpToEncyCardById(cardId) {
@@ -419,6 +482,7 @@ function jumpToEncyCardById(cardId) {
     syncEncySearchClearBtn();
     renderEncyCats();
   }
+  if (encyListMode === "full") encyListMode = "split";
   setEncyViewMode("card", cardId);
 }
 
@@ -433,6 +497,7 @@ function scrollEncyCarouselTo(idx, smooth = true) {
     host.scrollTo({ left: Math.max(0, targetLeft), behavior: smooth ? "smooth" : "auto" });
   }
   syncEncyCounterUI();
+  syncActiveRowInEncyList();
 }
 
 function syncEncyCounterUI() {
@@ -450,6 +515,8 @@ function resetNonActiveFlippedCards() {
     if (i !== encyActiveIdx) {
       const inner = slide.querySelector(".ency-card-inner.is-flipped");
       if (inner) inner.classList.remove("is-flipped");
+      const sc = slide.querySelector(".ency-card-scene.is-detail-open");
+      if (sc) sc.classList.remove("is-detail-open");
     }
   });
 }
@@ -490,36 +557,36 @@ function createEncyFlipSlide(card, idx) {
     return sb;
   };
 
-  // --- SISI DEPAN ---
+  // --- SISI DEPAN (SIMPLE · ADAPTIF) ---
   const front = document.createElement("div");
   front.className = "ency-face ency-face-front";
   front.innerHTML =
     `<div class="ency-strip" style="background:${catMeta.accent}"></div>` +
     `<div class="ency-front-body">` +
-      `<div class="flex items-center justify-between gap-2">` +
+      `<div class="flex items-center justify-between gap-2 shrink-0">` +
         `<span class="ency-badge" style="border-color:${catMeta.accent};color:${catMeta.accent}">${escapeEncyHtml(card.badge)}</span>` +
         `<span class="ency-star-slot"></span>` +
       `</div>` +
-      `<div class="my-auto py-3 space-y-3">` +
-        `<h3 class="text-lg sm:text-xl font-bold leading-snug t-ink">${escapeEncyHtml(card.title)}</h3>` +
-        `<p class="text-[13.5px] leading-relaxed t-ink opacity-90">${renderEncyMarkup(card.front)}</p>` +
+      `<div class="ency-front-main thin-scroll">` +
+        `<h3 class="ency-front-title t-ink">${escapeEncyHtml(card.title)}</h3>` +
+        `<p class="ency-front-desc t-ink opacity-90">${renderEncyMarkup(card.front)}</p>` +
       `</div>` +
-      `<div class="pt-3 border-t t-line flex items-center justify-between text-[11px] t-mute">` +
-        `<span>Geser kiri/kanan untuk kartu lain</span>` +
-        `<span class="font-semibold" style="color:var(--cyan)">Ketuk untuk balik ↻</span>` +
+      `<div class="ency-front-foot border-t t-line flex items-center justify-between text-[10.5px] t-mute shrink-0">` +
+        `<span>Geser kiri/kanan</span>` +
+        `<span class="font-semibold" style="color:var(--cyan)">Ketuk untuk Detail ↻</span>` +
       `</div>` +
     `</div>`;
   front.querySelector(".ency-star-slot").replaceWith(makeStarBtn());
 
-  // --- SISI BELAKANG ---
+  // --- SISI BELAKANG (DETAIL · ADAPTIF) ---
   const back = document.createElement("div");
   back.className = "ency-face ency-face-back";
   back.innerHTML =
     `<div class="ency-strip" style="background:${catMeta.accent}"></div>` +
     `<div class="ency-back-head">` +
       `<div class="min-w-0">` +
-        `<span class="text-[10px] font-bold uppercase tracking-wider" style="color:${catMeta.accent}">${escapeEncyHtml(card.badge)} · PRAKTIK LAPANGAN</span>` +
-        `<h3 class="text-sm font-bold leading-tight truncate t-ink">${escapeEncyHtml(card.title)}</h3>` +
+        `<span class="text-[9.5px] font-bold uppercase tracking-wider" style="color:${catMeta.accent}">${escapeEncyHtml(card.badge)} · DETAIL PRAKTIK</span>` +
+        `<h3 class="text-xs sm:text-sm font-bold leading-tight truncate t-ink">${escapeEncyHtml(card.title)}</h3>` +
       `</div>` +
       `<span class="ency-star-slot shrink-0"></span>` +
     `</div>` +
@@ -544,7 +611,6 @@ function createEncyFlipSlide(card, idx) {
     `</div>`;
   back.querySelector(".ency-star-slot").replaceWith(makeStarBtn());
 
-  // Ask AI about this card button
   const askSlot = back.querySelector(".ency-ask-slot");
   const askBtn = document.createElement("button");
   askBtn.type = "button";
@@ -558,7 +624,6 @@ function createEncyFlipSlide(card, idx) {
   };
   askSlot.replaceWith(askBtn);
 
-  // Related Cards Chips
   const relWrap = back.querySelector(".ency-rel-wrap");
   if (Array.isArray(card.related) && card.related.length) {
     const lbl = document.createElement("div");
@@ -582,7 +647,6 @@ function createEncyFlipSlide(card, idx) {
     if (row.children.length) relWrap.append(lbl, row);
   }
 
-  // Jump to Tab button
   const jumpSlot = back.querySelector(".ency-jump-slot");
   if (card.tab) {
     const jBtn = document.createElement("button");
@@ -615,7 +679,8 @@ function createEncyFlipSlide(card, idx) {
   scene.addEventListener("click", (e) => {
     if (e.target.closest("button")) return;
     if (Math.hypot(e.clientX - pDownX, e.clientY - pDownY) > 12) return;
-    inner.classList.toggle("is-flipped");
+    const nowFlipped = inner.classList.toggle("is-flipped");
+    scene.classList.toggle("is-detail-open", nowFlipped);
   });
 
   return slide;
@@ -650,12 +715,13 @@ function renderEncyContent(jumpCardId = null) {
     car.appendChild(createEncyFlipSlide(card, idx));
   });
 
-  encyFiltered.forEach((card) => {
+  encyFiltered.forEach((card, idx) => {
     const catMeta = ENCY_CAT_MAP[card.cat] || ENCY_CATS[1];
     const isFav = encyFavs.has(card.id);
     const row = document.createElement("button");
     row.type = "button";
     row.className = "ency-list-row";
+    row.dataset.cardId = card.id;
     row.style.borderLeftColor = catMeta.accent;
     row.innerHTML =
       `<div class="flex items-center justify-between gap-2 w-full">` +
@@ -665,8 +731,11 @@ function renderEncyContent(jumpCardId = null) {
           `<span class="ency-sug-tag" style="border-color:${catMeta.accent};color:${catMeta.accent}">${escapeEncyHtml(card.badge)}</span>` +
         `</span>` +
       `</div>` +
-      `<p class="text-[11.5px] t-mute text-left line-clamp-2 mt-0.5">${escapeEncyHtml(stripEncyMarkup(card.front))}</p>`;
-    row.onclick = () => setEncyViewMode("card", card.id);
+      `<p class="text-[11px] t-mute text-left line-clamp-2 mt-0.5">${escapeEncyHtml(stripEncyMarkup(card.front))}</p>`;
+    row.onclick = () => {
+      if (encyListMode === "full") setEncyListMode("split", false);
+      scrollEncyCarouselTo(idx, true);
+    };
     listHost.appendChild(row);
   });
 
@@ -679,7 +748,8 @@ function renderEncyContent(jumpCardId = null) {
   }
   encyActiveIdx = targetIdx;
   syncEncyCounterUI();
-  if (encyViewMode === "card") {
+  syncActiveRowInEncyList();
+  if (encyListMode !== "full") {
     requestAnimationFrame(() => scrollEncyCarouselTo(targetIdx, false));
   }
 }
@@ -704,8 +774,11 @@ function bindEncyclopediaEvents() {
   const btnView = $("#btnEncyViewToggle");
   if (btnView) {
     btnView.onclick = () => {
-      const next = encyViewMode === "list" ? "card" : "list";
-      setEncyViewMode(next, encyFiltered[encyActiveIdx] ? encyFiltered[encyActiveIdx].id : null);
+      if (encyViewMode === "ai") {
+        setEncyViewMode("card", encyFiltered[encyActiveIdx] ? encyFiltered[encyActiveIdx].id : null);
+        return;
+      }
+      setEncyListMode(encyListMode === "full" ? "split" : "full", false);
     };
   }
 
@@ -714,6 +787,16 @@ function bindEncyclopediaEvents() {
     btnAi.onclick = () => {
       const next = encyViewMode === "ai" ? "card" : "ai";
       setEncyViewMode(next, encyFiltered[encyActiveIdx] ? encyFiltered[encyActiveIdx].id : null);
+    };
+  }
+
+  // Bar Kontrol Daftar Bawah 3 Mode: ▼ Sembunyikan | Split | ▲ Penuh
+  if ($("#btnEncyListHide")) $("#btnEncyListHide").onclick = () => setEncyListMode(encyListMode === "hidden" ? "split" : "hidden", true);
+  if ($("#btnEncyListSplit")) $("#btnEncyListSplit").onclick = () => setEncyListMode("split", true);
+  if ($("#btnEncyListFull")) $("#btnEncyListFull").onclick = () => setEncyListMode("full", false);
+  if ($("#encyListBarTitle")) {
+    $("#encyListBarTitle").onclick = () => {
+      if (encyListMode === "hidden") setEncyListMode("split", true);
     };
   }
 
@@ -772,6 +855,7 @@ function bindEncyclopediaEvents() {
         if (bestIdx !== encyActiveIdx) {
           encyActiveIdx = bestIdx;
           syncEncyCounterUI();
+          syncActiveRowInEncyList();
           resetNonActiveFlippedCards();
         }
       }, 90);

@@ -1,0 +1,58 @@
+ZASKIA3D — CHANGELOG v7.2.1 (Universal AI Hub OpenRouter + Diagnostik AI + Ensiklopedia Split)
+================================================================================================
+Versi UI       : v7.2.1
+Android Build  : 7.2.1 (70201)
+Tanggal        : 2026-12-11
+
+1. UNIVERSAL AI HUB (TAB AI — 1 PINTU UNTUK SEMUA FITUR AI)
+- Dukungan 4 Mesin AI:
+  Offline Instan, Gemini Native (Google AI Studio), OpenRouter.ai
+  (OpenAI-Compatible /api/v1/chat/completions & /api/v1/models), dan Termux
+  Lokal.
+- API Key Terpisah & Aman:
+  API Key Gemini dan OpenRouter disimpan di kolom & memori lokal terpisah di HP
+  (terkunci saat Live Lock aktif & ikut bersih saat Reset Universal 5 detik).
+- Scan Model API Asli & Pilih Manual:
+  Tombol "Scan Model" mengambil daftar model aktif langsung dari Google AI
+  Studio atau OpenRouter.ai (lengkap dengan label [FREE], [Vision], [Audio])
+  dan menyimpannya di cache lokal HP. Tersedia kotak ketik cari cepat + 4 chip
+  filter (Semua, Gratis :free, Vision, Audio) untuk memilih model manual.
+- Setting Manual Batas Timeout (15 / 30 / 45 / 60 dtk):
+  Default 30 detik, berlaku seragam ke AI Pembuat Cue, Tanya AI Ensiklopedia,
+  Foto Manual DMX, dan AI Hybrid Online (memperbaiki batas lama 7.5 dtk & 12 dtk
+  yang terlalu sempit).
+- Tombol "Tes Model" & Pesan Error HTTP Asli:
+  Menguji kecepatan respons asli (dtk) dan memisahkan Timeout asli (AbortError)
+  dari error server (HTTP 400, 401/403, 402 saldo habis, 404, 429).
+
+2. KARTU STATUS & DIAGNOSTIK AI (TAB INDIKATOR — PASIF 0% BEBAN LIVE)
+- Menampilkan status mesin & model aktif, batas timeout, serta lampu kesiapan
+  4 fitur AI (Cue JSON, Tanya AI, Foto Manual DMX Vision, & AI Hybrid Audio).
+- Melacak latensi terakhir & rata-rata, rasio Sukses vs Error/Fallback,
+  estimasi token sesi, kode error HTTP asli + fitur pemicunya, serta ringkasan
+  AI Auto-Director (Fase, Fatigue Meter, Memori RL, & hint Hybrid).
+- Dilengkapi tombol cepat Tes Model, Scan Model, & Reset Statistik tanpa
+  polling otomatis di latar belakang.
+
+3. UI ENSIKLOPEDIA SPLIT 50/50 LIPAT-BUKA & PROPORSI KARTU ADAPTIF (93 KARTU)
+- Mengembalikan tampilan default Split 50/50 (Kartu Flip atas + Daftar Fitur
+  bawah) dengan sorotan otomatis pada kartu yang sedang aktif.
+- Bar kontrol 3 mode di daftar bawah: "Sembunyikan" (lipat jadi 1 baris tipis),
+  "Split" (50/50), dan "Penuh" (daftar 100%).
+- Proporsi Adaptif Simple & Detail:
+  Saat daftar bawah disembunyikan, Sisi Depan (Simple) tetap padat proporsional
+  di tengah layar tanpa ruang kosong melar, dan begitu dibalik ke Sisi Belakang
+  (Detail), kartu melebar mulus mengikuti ruang penuh.
+- Menambahkan 2 kartu panduan baru di ency/05-ai.js & ency/07-indikator.js
+  (total 93 kartu modular).
+
+4. ANIMASI GERAK & KOTAK PROSES BERPIKIR DI TANYA AI ENSIKLOPEDIA
+- Animasi pure CSS ringan (titik memantul + garis kilau bergerak) + tahapan
+  status nyata + hitungan detik berjalan (mis. 4.2 dtk / 30 dtk).
+- Kotak lipat "Proses Berpikir AI" (menangkap reasoning asli dari model
+  thinking OpenRouter/Gemini atau menampilkan konteks kartu & kondisi rig yang
+  dibaca AI).
+
+5. CATATAN INSTALASI
+- Update APK web saja — langsung timpa di atas v7.2.0 TANPA uninstall dan
+  TANPA perlu flash ulang firmware ESP32. Info Aplikasi berubah ke 7.2.1 (70201).

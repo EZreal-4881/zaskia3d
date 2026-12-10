@@ -320,28 +320,84 @@ function bindEvents() {
     showToast("Memori belajar AI direset ke awal.", "ok");
   };
 
-  // AI Cue Generator Events
-  $("#aiGenEngine").onchange = (e) => { state.aiGen.engine = e.target.value; persist(); syncAiGenUI(); };
+  // Universal AI Hub & AI Cue Generator Events (Gemini + OpenRouter.ai + Termux + Offline)
+  $("#aiGenEngine").onchange = (e) => {
+    state.aiGen.engine = e.target.value;
+    aiModelSearchQuery = "";
+    if ($("#aiModelSearchInp")) $("#aiModelSearchInp").value = "";
+    persist(); syncAiGenUI();
+  };
   $("#aiGeminiKey").oninput = (e) => {
     if (liveLocked) return;
     try { localStorage.setItem(GEMINI_KEY_STORAGE, e.target.value.trim()); } catch (err) {}
   };
   $("#aiGeminiKey").onchange = (e) => {
-    if (guardLiveLocked("Ubah API Key")) return;
+    if (guardLiveLocked("Ubah API Key Gemini")) return;
     const k = e.target.value.trim();
     try { localStorage.setItem(GEMINI_KEY_STORAGE, k); } catch (err) {}
-    geminiDiscoveredModels = [];
     geminiLastWorkingModel = "";
     showToast("API Key Gemini disimpan lokal di HP.", "ok");
     if (k.length > 20) fetchAvailableGeminiModels(k, false);
   };
-  $("#btnAiCheckModels").onclick = () => {
-    const k = ($("#aiGeminiKey") && $("#aiGeminiKey").value || "").trim();
-    fetchAvailableGeminiModels(k, true);
-  };
-  $("#aiGeminiModel").onchange = (e) => { state.aiGen.geminiModel = e.target.value; persist(); };
+  if ($("#aiOpenRouterKey")) {
+    $("#aiOpenRouterKey").oninput = (e) => {
+      if (liveLocked) return;
+      try { localStorage.setItem(OPENROUTER_KEY_STORAGE, e.target.value.trim()); } catch (err) {}
+    };
+    $("#aiOpenRouterKey").onchange = (e) => {
+      if (guardLiveLocked("Ubah API Key OpenRouter")) return;
+      const k = e.target.value.trim();
+      try { localStorage.setItem(OPENROUTER_KEY_STORAGE, k); } catch (err) {}
+      openrouterLastWorkingModel = "";
+      showToast("API Key OpenRouter.ai disimpan lokal di HP.", "ok");
+      if (k.length > 15 && !openrouterDiscoveredModels.length) fetchAvailableOpenRouterModels(false);
+    };
+  }
+  if ($("#btnAiCheckModels")) $("#btnAiCheckModels").onclick = () => scanModelsForActiveProvider(true);
+  if ($("#btnAiTestModel")) $("#btnAiTestModel").onclick = testActiveAiModelConnection;
+  if ($("#aiModelSearchInp")) {
+    $("#aiModelSearchInp").oninput = (e) => {
+      aiModelSearchQuery = e.target.value || "";
+      populateUniversalModelSelect();
+    };
+  }
+  $$(".ai-mfilter-btn").forEach((b) => {
+    b.onclick = () => {
+      state.aiGen.modelFilter = b.dataset.mfilter || "all";
+      persist();
+      syncAiGenUI();
+    };
+  });
+  if ($("#aiModelSelect")) {
+    $("#aiModelSelect").onchange = (e) => {
+      const val = e.target.value || "auto";
+      if (state.aiGen.engine === "openrouter") state.aiGen.openrouterModel = val;
+      else state.aiGen.geminiModel = val;
+      persist();
+      const caps = getActiveAiCapabilities();
+      if ($("#aiHubQuickStatus")) {
+        const capTxt = [caps.vision ? "👁 Vision" : "Teks", caps.audio ? "🎙 Audio" : ""].filter(Boolean).join(" · ");
+        $("#aiHubQuickStatus").textContent = `Model dipilih: ${caps.modelId} (${capTxt})`;
+      }
+      if (typeof renderAiDiagnosticCard === "function" && activeTab === "indikator") renderAiDiagnosticCard();
+    };
+  }
+  if ($("#aiTimeoutSec")) {
+    $("#aiTimeoutSec").onchange = (e) => {
+      const s = Number(e.target.value);
+      state.aiGen.timeoutSec = [15, 30, 45, 60].includes(s) ? s : 30;
+      persist();
+      showToast(`Batas timeout AI diset ke ${state.aiGen.timeoutSec} detik.`, "ok");
+      if (typeof renderAiDiagnosticCard === "function" && activeTab === "indikator") renderAiDiagnosticCard();
+    };
+  }
   $("#aiTermuxUrl").onchange = (e) => { state.aiGen.termuxUrl = e.target.value.trim() || "http://127.0.0.1:8080/v1/chat/completions"; persist(); };
   $("#aiTermuxModel").onchange = (e) => { state.aiGen.termuxModel = e.target.value.trim() || "local-model"; persist(); };
+
+  // Tab Indikator: Status & Diagnostik AI Controls
+  if ($("#btnIndAiTest")) $("#btnIndAiTest").onclick = testActiveAiModelConnection;
+  if ($("#btnIndAiScan")) $("#btnIndAiScan").onclick = () => scanModelsForActiveProvider(true);
+  if ($("#btnIndAiReset")) $("#btnIndAiReset").onclick = resetAiTelemetryStats;
   $$(".ai-prompt-chip").forEach((ch) => {
     ch.onclick = () => {
       if ($("#aiPromptInput")) $("#aiPromptInput").value = ch.dataset.prompt || "";
@@ -1280,6 +1336,7 @@ window.onload = function () {
   initArtNetHeader();
   checkNativeArtNetStatus();
   applyWakeLock(state.artnet.wakeLock);
+  if (typeof loadCachedAiModels === "function") loadCachedAiModels();
   syncAiDirectorUI();
   syncAiGenUI();
   refreshAiAudioDevices();
@@ -1292,7 +1349,7 @@ window.onload = function () {
   initBatteryMonitor();
   if (typeof syncEsp32ControlUI === "function") syncEsp32ControlUI();
   if (typeof bindEncyclopediaEvents === "function") bindEncyclopediaEvents();
-  pushSystemLog("Zaskia3D v7.2.0 (ESP32 Pro + Indikator On/Off + Ensiklopedia Modular & AI) siap digunakan.");
+  pushSystemLog("Zaskia3D v7.2.1 (Universal AI Hub OpenRouter + Diagnostik AI + Ensiklopedia Split) siap digunakan.");
   fitCanvas();
 
   fpsLastTime = performance.now();

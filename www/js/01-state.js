@@ -762,6 +762,9 @@ let state = {
   aiGen: {
     engine: "offline",
     geminiModel: "auto",
+    openrouterModel: "auto",
+    timeoutSec: 30,
+    modelFilter: "all",
     termuxUrl: "http://127.0.0.1:8080/v1/chat/completions",
     termuxModel: "local-model"
   },
@@ -835,6 +838,9 @@ let lastTimecodeSec = -1;
 let customPickMode = false;
 let customEditMode = false;
 const GEMINI_KEY_STORAGE = "zaskia3d_gemini_key";
+const OPENROUTER_KEY_STORAGE = "zaskia3d_openrouter_key";
+const GEMINI_MODELS_CACHE_KEY = "zaskia3d_gemini_models_cache";
+const OPENROUTER_MODELS_CACHE_KEY = "zaskia3d_openrouter_models_cache";
 
 // Persistent AudioContext bridge for internal MP3/WAV player (createMediaElementSource is 1x per element lifetime!)
 const appPlayerAudioBridge = {
@@ -1578,8 +1584,11 @@ function sanitizeProjectData(d) {
 
   const rawAg = (d.aiGen && typeof d.aiGen === "object") ? d.aiGen : {};
   const aiGen = {
-    engine: ["offline", "gemini", "termux"].includes(rawAg.engine) ? rawAg.engine : "offline",
-    geminiModel: (typeof rawAg.geminiModel === "string" && /^[a-zA-Z0-9._-]{2,64}$/.test(rawAg.geminiModel.trim()) && rawAg.geminiModel.trim() !== "gemini-2.5-flash" && rawAg.geminiModel.trim() !== "gemini-2.0-flash") ? rawAg.geminiModel.trim() : "auto",
+    engine: ["offline", "gemini", "openrouter", "termux"].includes(rawAg.engine) ? rawAg.engine : "offline",
+    geminiModel: (typeof rawAg.geminiModel === "string" && /^[a-zA-Z0-9._:/-]{2,80}$/.test(rawAg.geminiModel.trim())) ? rawAg.geminiModel.trim() : "auto",
+    openrouterModel: (typeof rawAg.openrouterModel === "string" && /^[a-zA-Z0-9._:/-]{2,110}$/.test(rawAg.openrouterModel.trim())) ? rawAg.openrouterModel.trim() : "auto",
+    timeoutSec: [15, 30, 45, 60].includes(Number(rawAg.timeoutSec)) ? Number(rawAg.timeoutSec) : 30,
+    modelFilter: ["all", "free", "vision", "audio"].includes(rawAg.modelFilter) ? rawAg.modelFilter : "all",
     termuxUrl: (typeof rawAg.termuxUrl === "string" && rawAg.termuxUrl.trim()) ? rawAg.termuxUrl.trim().slice(0, 140) : "http://127.0.0.1:8080/v1/chat/completions",
     termuxModel: (typeof rawAg.termuxModel === "string" && rawAg.termuxModel.trim()) ? rawAg.termuxModel.trim().slice(0, 60) : "local-model"
   };
@@ -1713,4 +1722,22 @@ const esp32Monitor = {
   lastErr: "",
   rttMs: 0,
   status: null
+};
+
+const aiTelemetry = {
+  lastStatus: "idle", // "idle" | "ok" | "timeout" | "error" | "fallback"
+  lastProvider: "offline",
+  lastModel: "",
+  lastFeature: "",
+  lastLatencyMs: 0,
+  totalLatencyMs: 0,
+  latencyCount: 0,
+  okCount: 0,
+  failCount: 0,
+  fallbackCount: 0,
+  estTokensIn: 0,
+  estTokensOut: 0,
+  lastHttpCode: 0,
+  lastErrorMsg: "",
+  lastUpdatedAt: 0
 };

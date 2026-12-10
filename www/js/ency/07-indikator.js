@@ -1,5 +1,5 @@
 "use strict";
-/* Zaskia3D — ency/07-indikator.js: Grup Tab Indikator & Pantau ESP32 (7 kartu) */
+/* Zaskia3D — ency/07-indikator.js: Grup Tab Indikator & Pantau ESP32 (8 kartu) */
 registerEncyGroup([
   {
     id: "ind_mic", cat: "indikator", tab: "indikator", badge: "TAB INDIKATOR",
@@ -70,5 +70,15 @@ registerEncyGroup([
     effect: "Saat [[a:ON]] (hanya jalan di Tab DMX & Indikator tiap 1.5 dtk), aplikasi mengirim ping ringan [[c:Z3DPING!]] dan menampilkan balasan asli ESP32: bar sinyal [[c:RSSI]], mode TX/Kanal aktif, kesehatan daya, mode AP/Router, timing DMX, dan peringatan jika [[r:OTA masih ON]].",
     safety: "Tombol [[a:↻ Cek 1×]] memungkinkan intip status 1 kali tanpa menyalakan pemantauan terus-menerus. Meski sakelar OFF, angka [[g:pkt/dtk, Ch Aktif, & Paket Sukses Terakhir]] tetap hidup 100%.",
     related: ["ind_artnet", "dmx_esp32_tx_ch", "dmx_esp32_brownout"]
+  },
+  {
+    id: "ind_ai_diag", cat: "indikator", tab: "indikator", badge: "TAB INDIKATOR",
+    title: "🤖 Status & Diagnostik AI (Vision/Audio · Latensi · Error Asli)",
+    aliases: "tab indikator status diagnostik ai model aktif kesiapan vision audio latensi token error http 400 402 429 timeout auto director fatigue",
+    front: "Dasbor pasif ([[g:0% beban saat live]]) untuk memantau kesiapan 4 fitur AI terhadap model aktif, latensi respons, perkiraan token sesi, dan [[r:kode error HTTP asli]].",
+    when: "Saat AI Hybrid, Foto Manual DMX, atau Tanya AI gagal menjawab dan kamu ingin langsung tahu penyebab aslinya (misal [[c:HTTP 402]] saldo habis, [[c:429]] limit, [[c:400]] tidak dukung Vision/Audio, atau [[c:Timeout]]).",
+    effect: "Menampilkan lampu kesiapan 4 fitur (AI Cue, Tanya AI, Foto DMX, AI Hybrid), kecepatan rata-rata, rasio Sukses vs Fallback, estimasi token sesi, status Auto-Director (Fase/Fatigue/RL), plus tombol [[a:⚡ Tes Model]] & [[a:↻ Scan Model]] di tempat.",
+    safety: "Kartu ini tidak pernah melakukan ping internet otomatis di latar belakang sehingga [[g:0% pengaruh ke Art-Net 35Hz]] selama acara berlangsung.",
+    related: ["ai_universal_hub", "ai_ency_helper", "ind_esp32_pro"]
   }
 ]);

@@ -41,7 +41,7 @@ tailwind.config = {
       </button>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub ml-0.5">v7.2.0 · by Ipnu</span>
+          Zaskia3D <span class="brand-sub ml-0.5">v7.2.1 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
@@ -370,34 +370,64 @@ tailwind.config = {
               </div>
             </div>
 
-            <!-- Pilihan Mesin (Offline Default / Gemini API / Termux Lokal) & Bank Tujuan -->
+            <!-- Universal AI Hub: Pilihan Mesin (Offline / Gemini / OpenRouter.ai / Termux), Bank & Timeout Manual -->
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
               <label class="flex flex-col gap-0.5 t-mute">
-                <span>Mesin Generator</span>
+                <span>Mesin AI Universal (Cue · Tanya AI · Foto · Hybrid)</span>
                 <select id="aiGenEngine" class="inp inp-sm w-full">
                   <option value="offline" selected>⚡ Offline Instan (Tanpa Internet)</option>
-                  <option value="gemini">🌐 Online Gemini API (Ketikan Bebas)</option>
+                  <option value="gemini">🌐 Gemini Native (Google AI Studio)</option>
+                  <option value="openrouter">🔀 OpenRouter.ai (Multi-Model API)</option>
                   <option value="termux">📱 Lokal Termux LLM (127.0.0.1:8080)</option>
                 </select>
               </label>
               <label class="flex flex-col gap-0.5 t-mute">
-                <span>Simpan ke Bank Cue</span>
+                <span>Simpan Cue ke Bank</span>
                 <select id="aiGenTargetBank" class="inp inp-sm w-full"></select>
               </label>
             </div>
 
-            <!-- Pengaturan Gemini API (Hanya tampil jika mode Online Gemini dipilih, terkunci saat Live Lock) -->
-            <div id="aiGeminiCfgBox" class="hidden p-2 rounded-lg t-bg border t-line space-y-1.5 text-[11px]">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <input id="aiGeminiKey" type="password" placeholder="Tempel Gemini API Key (dari Google AI Studio)" class="inp inp-sm flex-1 min-w-[140px] font-mono">
-                <select id="aiGeminiModel" class="inp inp-sm font-mono max-w-[175px]">
-                  <option value="auto" selected>⚡ Otomatis (Aktif)</option>
-                  <option value="gemini-flash-latest">gemini-flash-latest</option>
-                  <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
+            <!-- Baris Setting Timeout Manual & Tombol Tes Model (berlaku untuk semua mesin online) -->
+            <div id="aiTimeoutRow" class="hidden flex flex-wrap items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg t-bg border t-line text-[11px]">
+              <label class="inline-flex items-center gap-1.5 t-mute">
+                <span>⏱ Batas Timeout:</span>
+                <select id="aiTimeoutSec" class="inp inp-sm font-mono" style="min-height:24px;padding:1px 6px;font-size:11px">
+                  <option value="15">15 dtk</option>
+                  <option value="30" selected>30 dtk (Aman)</option>
+                  <option value="45">45 dtk</option>
+                  <option value="60">60 dtk (Berat)</option>
                 </select>
-                <button type="button" id="btnAiCheckModels" class="btn btn-xs no-pin" title="Cek daftar model Gemini aktif untuk API Key ini">↻ Cek</button>
+              </label>
+              <button type="button" id="btnAiTestModel" class="btn btn-xs btn-cyan font-semibold no-pin" title="Kirim ping ringan untuk tes kecepatan &amp; error asli model terpilih">⚡ Tes Model</button>
+            </div>
+
+            <!-- Pengaturan Cloud API (Gemini Native & OpenRouter.ai — Scan & Pilih Model Manual) -->
+            <div id="aiCloudCfgBox" class="hidden p-2 rounded-lg t-bg border t-line space-y-2 text-[11px]">
+              <div id="aiGeminiKeyWrap" class="flex items-center gap-1.5">
+                <input id="aiGeminiKey" type="password" placeholder="Tempel Gemini API Key (AIza...)" class="inp inp-sm flex-1 min-w-[140px] font-mono">
               </div>
-              <p id="aiGeminiModelInfo" class="text-[10.5px] t-mute">API Key disimpan lokal di HP saja. Mode Otomatis memilih model Flash aktif &amp; auto-fallback jika ada model lama 404.</p>
+              <div id="aiOpenRouterKeyWrap" class="hidden flex items-center gap-1.5">
+                <input id="aiOpenRouterKey" type="password" placeholder="Tempel OpenRouter API Key (sk-or-v1-...)" class="inp inp-sm flex-1 min-w-[140px] font-mono">
+              </div>
+
+              <!-- Filter Cepat & Kotak Cari Hasil Scan Model -->
+              <div class="flex flex-wrap items-center gap-1">
+                <input id="aiModelSearchInp" type="search" autocomplete="off" placeholder="🔍 Saring model (mis: flash, free, deepseek, gpt)..." class="inp inp-sm flex-1 min-w-[130px] text-[11px]" style="min-height:26px">
+                <button type="button" id="btnAiCheckModels" class="btn btn-xs btn-acc font-semibold no-pin shrink-0" title="Scan daftar model asli dari API">↻ Scan Model</button>
+              </div>
+              <div class="flex flex-wrap items-center gap-1">
+                <button type="button" class="btn btn-xs ai-mfilter-btn no-pin" data-mfilter="all" aria-pressed="true">Semua</button>
+                <button type="button" class="btn btn-xs ai-mfilter-btn no-pin" data-mfilter="free" aria-pressed="false">Gratis (:free)</button>
+                <button type="button" class="btn btn-xs ai-mfilter-btn no-pin" data-mfilter="vision" aria-pressed="false">👁 Vision</button>
+                <button type="button" class="btn btn-xs ai-mfilter-btn no-pin" data-mfilter="audio" aria-pressed="false">🎙 Audio</button>
+                <span id="aiModelCountTxt" class="text-[10px] t-mute ml-auto truncate">Tekan ↻ Scan Model</span>
+              </div>
+
+              <!-- Dropdown Pilih Model Manual -->
+              <select id="aiModelSelect" class="inp inp-sm font-mono w-full text-[11px]" aria-label="Pilih Model AI Manual">
+                <option value="auto" selected>⚡ Otomatis (Rekomendasi)</option>
+              </select>
+              <p id="aiHubQuickStatus" class="text-[10.5px] t-mute">API Key Gemini &amp; OpenRouter disimpan terpisah di HP. Scan model lalu pilih manual untuk semua fitur AI.</p>
             </div>
 
             <!-- Pengaturan Lokal Termux LLM (Hanya tampil jika mode Termux dipilih) -->
@@ -733,6 +763,55 @@ tailwind.config = {
                 </div>
               </div>
             </div>
+          </div>
+
+          <!-- 2B. Status & Diagnostik AI (Pasif 0% Beban Live) -->
+          <div class="p-3 rounded-xl border t-panel-2 space-y-2" data-card-id="ind_ai" data-card-title="🤖 Status &amp; Diagnostik AI (Model · Vision/Audio · Error)">
+            <div class="flex flex-wrap items-center justify-between gap-1.5">
+              <div class="flex flex-wrap items-center gap-1">
+                <span id="indAiProvPill" class="ind-status-pill">Offline Instan</span>
+                <span id="indAiTimeoutPill" class="ind-status-pill font-mono">Timeout: 30 dtk</span>
+                <span id="indAiStatePill" class="ind-status-pill">● SIAGA (0% Beban)</span>
+              </div>
+              <div class="flex items-center gap-1">
+                <button id="btnIndAiTest" type="button" class="btn btn-xs btn-cyan no-pin" title="Tes koneksi &amp; kecepatan model AI aktif">⚡ Tes</button>
+                <button id="btnIndAiScan" type="button" class="btn btn-xs no-pin" title="Scan ulang daftar model dari API">↻ Scan</button>
+                <button id="btnIndAiReset" type="button" class="btn btn-xs no-pin" title="Reset hitungan statistik &amp; error sesi">Reset</button>
+              </div>
+            </div>
+
+            <div id="indAiModelTxt" class="text-[11px] font-mono t-ink truncate px-2 py-1 rounded-lg t-bg border t-line">Mesin Offline Instan (Tanpa Internet)</div>
+
+            <!-- Kesiapan 4 Fitur AI terhadap Model Terpilih -->
+            <div class="flex flex-wrap items-center gap-1">
+              <span id="indAiCapCue" class="ind-status-pill is-ok">Cue: ✓ Siap</span>
+              <span id="indAiCapChat" class="ind-status-pill is-ok">Tanya AI: ✓ Siap</span>
+              <span id="indAiCapVis" class="ind-status-pill is-warn">Foto DMX: Offline</span>
+              <span id="indAiCapAud" class="ind-status-pill is-warn">Hybrid: DSP Offline</span>
+            </div>
+
+            <!-- Statistik Sesi & Auto-Director -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10.5px] font-mono">
+              <div class="p-1.5 rounded-lg t-bg border t-line">
+                <div class="text-[9.5px] t-mute">Latensi AI</div>
+                <div id="indAiLatVal" class="font-bold truncate">-- (Avg --)</div>
+              </div>
+              <div class="p-1.5 rounded-lg t-bg border t-line">
+                <div class="text-[9.5px] t-mute">Sukses / Err</div>
+                <div id="indAiRatioVal" class="font-bold truncate">0 OK / 0 Err</div>
+              </div>
+              <div class="p-1.5 rounded-lg t-bg border t-line">
+                <div class="text-[9.5px] t-mute">Est. Token Sesi</div>
+                <div id="indAiTokVal" class="font-bold truncate">0 tok</div>
+              </div>
+              <div class="p-1.5 rounded-lg t-bg border t-line">
+                <div class="text-[9.5px] t-mute">Auto-Director</div>
+                <div id="indAiDirVal" class="font-bold truncate">OFF · Fat 0% · RL 0</div>
+              </div>
+            </div>
+
+            <!-- Error HTTP Asli Terakhir -->
+            <div id="indAiErrBox" class="hidden text-[11px] font-mono px-2 py-1.5 rounded-lg break-words" style="background:var(--bad-bg);color:var(--bad)"></div>
           </div>
 
           <!-- 3. Radar Prioritas Layer -->
@@ -1832,18 +1911,31 @@ tailwind.config = {
     <div id="encyCatBar" class="flex items-center gap-1.5 overflow-x-auto thin-scroll pb-0.5"></div>
   </div>
 
-  <!-- Mode 1: Kartu Flip Horizontal 100% Penuh -->
-  <div id="encyCardView" class="ency-card-view">
-    <div id="encyCarousel" class="ency-carousel thin-scroll"></div>
-    <div class="px-3 py-2 border-t t-line t-elev flex items-center justify-between gap-2 shrink-0">
-      <button id="btnEncyPrev" type="button" class="btn btn-xs">‹ Sebelumnya</button>
-      <span id="encyCounterTxt" class="text-xs font-mono font-bold t-mute">1 / 91</span>
-      <button id="btnEncyNext" type="button" class="btn btn-xs">Berikutnya ›</button>
+  <!-- Mode Split 50/50 Lipat-Buka: Kartu Flip (Atas) + Daftar Fitur (Bawah: Sembunyikan / Split / Penuh) -->
+  <div id="encySplitBody" class="ency-split-body" data-list-mode="split">
+    <!-- Panel Atas: Kartu Flip Proporsional Adaptif -->
+    <div id="encyCardView" class="ency-card-view">
+      <div id="encyCarousel" class="ency-carousel thin-scroll"></div>
+      <div class="px-3 py-1.5 border-t t-line t-elev flex items-center justify-between gap-2 shrink-0">
+        <button id="btnEncyPrev" type="button" class="btn btn-xs">‹ Sebelumnya</button>
+        <span id="encyCounterTxt" class="text-xs font-mono font-bold t-mute">1 / 93</span>
+        <button id="btnEncyNext" type="button" class="btn btn-xs">Berikutnya ›</button>
+      </div>
+    </div>
+
+    <!-- Panel Bawah: Daftar Fitur dengan Bar Kontrol ▼ Sembunyikan / Split / ▲ Penuh -->
+    <div id="encyListWrap" class="ency-list-wrap">
+      <div id="encyListHeader" class="ency-list-header px-3 py-1.5 border-t border-b t-line t-elev flex items-center justify-between gap-1.5 shrink-0">
+        <span id="encyListBarTitle" class="text-[11px] font-bold t-ink truncate cursor-pointer">☰ Daftar Fitur (93)</span>
+        <div class="flex items-center gap-1 shrink-0">
+          <button id="btnEncyListHide" type="button" class="btn btn-xs" style="min-height:23px;padding:1px 6px;font-size:10px" aria-pressed="false" title="Sembunyikan daftar bawah agar kartu flip lega">▼ Sembunyikan</button>
+          <button id="btnEncyListSplit" type="button" class="btn btn-xs" style="min-height:23px;padding:1px 6px;font-size:10px" aria-pressed="true" title="Tampilan Split 50/50 (Kartu + Daftar)">◫ Split</button>
+          <button id="btnEncyListFull" type="button" class="btn btn-xs" style="min-height:23px;padding:1px 6px;font-size:10px" aria-pressed="false" title="Buka daftar fitur penuh 100%">▲ Penuh</button>
+        </div>
+      </div>
+      <div id="encyListView" class="ency-list-view thin-scroll"></div>
     </div>
   </div>
-
-  <!-- Mode 2: Daftar Cepat Vertikal 100% Penuh -->
-  <div id="encyListView" class="ency-list-view hidden thin-scroll"></div>
 
   <!-- Mode 3: Asisten AI Ensiklopedia (Diagnosa Real-Time, Audit 1-Klik, Latihan Kru & Foto Manual DMX) -->
   <div id="encyAiView" class="ency-ai-view hidden">

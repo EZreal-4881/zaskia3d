@@ -1183,7 +1183,7 @@ function updateAiDirectorHud(nowMs, dna, bass, mid, high, normFlux) {
 }
 
 // ============================================================================
-// AI HYBRID ONLINE ENGINE (OPTIONAL TOGGLE, 8kHz MONO WAV ~72KB, AUTO-FALLBACK)
+// AI HYBRID ONLINE ENGINE (UNIVERSAL AI HUB · MANUAL TIMEOUT · AUTO-FALLBACK)
 // ============================================================================
 function toggleAiHybridMode() {
   state.aiDirector.hybridEnabled = !state.aiDirector.hybridEnabled;
@@ -1191,14 +1191,17 @@ function toggleAiHybridMode() {
   syncAiHybridUI();
   const on = state.aiDirector.hybridEnabled;
   if (on) {
-    let k = ($("#aiGeminiKey") && $("#aiGeminiKey").value || "").trim();
-    if (!k) { try { k = (localStorage.getItem(GEMINI_KEY_STORAGE) || "").trim(); } catch (e) {} }
-    if (!k) {
-      if ($("#aiHybridStatus")) $("#aiHybridStatus").textContent = "⚠ API Key Gemini kosong — tetap jalan 100% offline sampai API Key diisi di kartu bawah.";
-      showToast("AI Hybrid ON (isi Gemini API Key di kartu bawah agar aktif).", "warn");
+    const prov = getActiveOnlineProvider();
+    const caps = getActiveAiCapabilities();
+    if (prov === "offline" || prov === "termux" || !getAiProviderKey(prov)) {
+      if ($("#aiHybridStatus")) $("#aiHybridStatus").textContent = "⚠ API Key Gemini/OpenRouter kosong — tetap jalan 100% offline sampai API Key diisi di Universal AI Hub.";
+      showToast("AI Hybrid ON (isi API Key Gemini atau OpenRouter di kartu bawah).", "warn");
+    } else if (prov === "openrouter" && !caps.audio) {
+      if ($("#aiHybridStatus")) $("#aiHybridStatus").textContent = `⚠ Model OpenRouter aktif (${caps.modelId}) tidak mendukung input audio WAV — pilih model bertanda 🎙 atau Gemini.`;
+      showToast("Model OpenRouter aktif belum mendukung audio — pilih model bertanda 🎙.", "warn");
     } else {
-      if ($("#aiHybridStatus")) $("#aiHybridStatus").textContent = "✓ AI Hybrid Siaga — mengirim cuplikan 4.5 dtk saat ganti lagu (otomatis offline jika tanpa sinyal).";
-      showToast("🌐 AI Hybrid Online AKTIF (hemat kuota + fallback offline).", "ok");
+      if ($("#aiHybridStatus")) $("#aiHybridStatus").textContent = `✓ AI Hybrid Siaga (${getAiProviderLabel(prov)} · timeout ${Math.round(getAiTimeoutMs() / 1000)} dtk) — fallback otomatis ke offline.`;
+      showToast(`🌐 AI Hybrid Online AKTIF (${getAiProviderLabel(prov)}).`, "ok");
       if (aiDir.active && aiDir.phase !== "standby") {
         runAiHybridCheck("manual");
       }
@@ -1234,8 +1237,8 @@ function encodeMonoWavBase64(floatSamples, srcRate, targetRate = 8000) {
   writeStr(8, "WAVE");
   writeStr(12, "fmt ");
   view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true); // PCM
-  view.setUint16(22, 1, true); // Mono
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
   view.setUint32(24, targetRate, true);
   view.setUint32(28, targetRate * 2, true);
   view.setUint16(32, 2, true);
@@ -1314,70 +1317,55 @@ async function runAiHybridCheck(reason = "manual") {
     if (reason === "manual") showToast("Aktifkan AI Auto-Director dulu.", "warn");
     return;
   }
-  let apiKey = ($("#aiGeminiKey") && $("#aiGeminiKey").value || "").trim();
-  if (!apiKey) { try { apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || "").trim(); } catch (e) {} }
-  if (!apiKey) {
-    if ($("#aiHybridStatus")) $("#aiHybridStatus").textContent = "⚠ API Key Gemini belum diisi — berjalan 100% offline.";
-    if (reason === "manual") showToast("Isi Gemini API Key di kartu AI Pembuat Cue dulu.", "warn");
+  const prov = getActiveOnlineProvider();
+  if (prov === "offline" || prov === "termux" || !getAiProviderKey(prov)) {
+    if ($("#aiHybridStatus")) $("#aiHybridStatus").textContent = "⚠ API Key Gemini/OpenRouter belum diisi — berjalan 100% offline.";
+    if (reason === "manual") showToast("Isi API Key Gemini atau OpenRouter di Universal AI Hub dulu.", "warn");
     return;
   }
 
   aiDir.hybridBusy = true;
   aiDir.hybridLastCallMs = activeNowMs || performance.now();
-  if ($("#aiHybridStatus")) $("#aiHybridStatus").textContent = "🎙 Merekam 4.5 dtk & menganalisa suasana via Gemini...";
+  if ($("#aiHybridStatus")) $("#aiHybridStatus").textContent = `🎙 Merekam 4.5 dtk & analisa suasana via ${getAiProviderLabel(prov)}...`;
 
   try {
     const wavB64 = await captureAiClipWavBase64(4500);
-    const chosen = (state.aiGen && state.aiGen.geminiModel) || "auto";
-    const modelId = (chosen !== "auto" && chosen) ? chosen : (geminiLastWorkingModel || "gemini-2.5-flash-lite");
-    const ctrl = new AbortController();
-    const tOut = setTimeout(() => ctrl.abort(), 7500);
-
     const prompt =
       "Kamu asisten operator lampu panggung Zaskia3D. Dengarkan klip audio 4.5 detik ini dan balas HANYA 1 objek JSON valid tanpa markdown: " +
       '{"kind":"music|mc|silent","mood":"warm|bright|hype|chill","genre":"koplo|pop|dj|akustik|mc","note":"maks 4 kata"}';
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(url, {
-      method: "POST",
-      signal: ctrl.signal,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{
-          role: "user",
-          parts: [
-            { text: prompt },
-            { inlineData: { mimeType: "audio/wav", data: wavB64 } }
-          ]
-        }],
-        generationConfig: { temperature: 0.2, responseMimeType: "application/json" }
-      })
+    const out = await callUniversalAiChat({
+      provider: prov,
+      feature: "AI Hybrid Online",
+      userPrompt: prompt,
+      audioBase64: wavB64,
+      audioMime: "audio/wav",
+      temperature: 0.2,
+      expectJson: true,
+      countsAsFallback: true,
+      timeoutMs: getAiTimeoutMs(15000),
+      onStep: (m) => { if ($("#aiHybridStatus")) $("#aiHybridStatus").textContent = "🌐 " + m; }
     });
-    clearTimeout(tOut);
 
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    const rawTxt = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
-    if (!rawTxt) throw new Error("Respons kosong");
-
-    const cleanJson = rawTxt.replace(/```json|```/gi, "").trim();
-    const parsed = JSON.parse(cleanJson);
+    const clean = out.text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+    const s = clean.indexOf("{"), e = clean.lastIndexOf("}");
+    const parsed = JSON.parse(s >= 0 && e > s ? clean.slice(s, e + 1) : clean);
     const mood = ["warm", "bright", "hype", "chill"].includes(parsed.mood) ? parsed.mood : "hype";
     const kind = ["music", "mc", "silent"].includes(parsed.kind) ? parsed.kind : "music";
     const note = String(parsed.note || parsed.genre || mood).slice(0, 36);
 
-    aiDir.hybridHint = { kind, mood, note, atMs: activeNowMs || performance.now() };
+    aiDir.hybridHint = { kind, mood, note, atMs: activeNowMs || performance.now(), model: out.model };
     if (kind === "mc" && !state.aiDirector.bypassMc && aiDir.active && aiDir.phase !== "mc") {
       enterAiPhase("mc", activeNowMs || performance.now(), false);
     }
-    const msg = `✓ Hybrid (${modelId}): ${note} · Mood ${mood.toUpperCase()}`;
+    const msg = `✓ Hybrid (${out.model} · ${(out.latencyMs / 1000).toFixed(1)}s): ${note} · Mood ${mood.toUpperCase()}`;
     if ($("#aiHybridStatus")) $("#aiHybridStatus").textContent = msg;
     pushSystemLog("AI Hybrid: " + msg);
   } catch (err) {
-    const errMsg = (err && err.name === "AbortError") ? "Timeout >7.5 dtk (jalan offline)" : (err.message || "Offline");
-    if ($("#aiHybridStatus")) $("#aiHybridStatus").textContent = `⚡ Fallback Offline (${errMsg}) — mesin offline tetap jalan normal.`;
+    const errMsg = (err && err.message) ? err.message : "Offline";
+    if ($("#aiHybridStatus")) $("#aiHybridStatus").textContent = `⚡ Fallback Offline (${errMsg}) — mesin DSP offline tetap jalan.`;
   } finally {
     aiDir.hybridBusy = false;
+    if (typeof renderAiDiagnosticCard === "function" && activeTab === "indikator") renderAiDiagnosticCard();
   }
 }
-
