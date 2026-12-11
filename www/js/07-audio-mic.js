@@ -82,19 +82,24 @@ function ensureAppPlayerAudioGraph() {
     const src = ctx.createMediaElementSource(audioEl);
     const gainNode = ctx.createGain();
     gainNode.gain.value = clamp(Number((state.aiDirector && state.aiDirector.audioGain) ?? 1.0), 0.3, 3.0);
+    const eqChain = buildEq16FilterChain(ctx, gainNode);
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 1024;
     analyser.smoothingTimeConstant = 0.25;
-    // Sadap digital via GainNode ke Analyser AI (volume speaker/earphone tetap murni 1x!)
+    // Sadap digital: Master Gain -> 16-Band EQ -> Analyser AI (speaker/earphone tetap murni 1x!)
     src.connect(gainNode);
-    gainNode.connect(analyser);
+    eqChain.tail.connect(analyser);
     src.connect(ctx.destination);
     appPlayerAudioBridge.src = src;
     appPlayerAudioBridge.gainNode = gainNode;
+    appPlayerAudioBridge.eqFilters = eqChain.filters;
     appPlayerAudioBridge.analyser = analyser;
     appPlayerAudioBridge.connected = true;
-  } else if (appPlayerAudioBridge.gainNode) {
-    appPlayerAudioBridge.gainNode.gain.value = clamp(Number((state.aiDirector && state.aiDirector.audioGain) ?? 1.0), 0.3, 3.0);
+  } else {
+    if (appPlayerAudioBridge.gainNode) {
+      appPlayerAudioBridge.gainNode.gain.value = clamp(Number((state.aiDirector && state.aiDirector.audioGain) ?? 1.0), 0.3, 3.0);
+    }
+    syncFilterChainGains(appPlayerAudioBridge.eqFilters, ctx);
   }
   return appPlayerAudioBridge;
 }
@@ -137,6 +142,7 @@ function updateMicFilterRouting() {
 const micLiveStats = {
   owner: "none", // "none" | "ai" | "beat" | "monitor"
   active: false,
+  isPhoneSpeaker: false,
   ctxState: "closed",
   deviceLabel: "-",
   volume: 0,
@@ -154,6 +160,162 @@ const EQ16_EDGES_HZ = [
   280, 420, 620, 900, 1300, 1950, 2900,
   3900, 5200, 6700, 8600
 ];
+const EQ16_CENTERS_HZ = [
+  45, 65, 90, 120, 155, 225,
+  350, 500, 750, 1100, 1600, 2400, 3400,
+  4500, 6000, 7600
+];
+const EQ16_LABELS = [
+  "45", "65", "90", "120", "155", "225",
+  "350", "500", "750", "1.1k", "1.6k", "2.4k", "3.4k",
+  "4.5k", "6k", "7.6k"
+];
+const EQ16_PRESETS = {
+  flat:    { label: "Flat (0 dB)",        gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+  kick:    { label: "Boost Kick / Koplo", gains: [-6, -4, 5, 6, 4, 1, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0] },
+  cut50:   { label: "Cut Dengung 50Hz",   gains: [-10, -8, -2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+  speaker: { label: "Speaker HP Punch",   gains: [-6, -4, 0, 5, 6, 6, 4, 1, 0, 0, 0, 0, 0, 0, 0, 0] }
+};
+
+function getEq16GainsArray() {
+  if (!state.aiDirector) return makeDefaultEq16Gains();
+  if (!Array.isArray(state.aiDirector.eq16Gains) || state.aiDirector.eq16Gains.length !== 16) {
+    state.aiDirector.eq16Gains = makeDefaultEq16Gains();
+  }
+  return state.aiDirector.eq16Gains;
+}
+
+function buildEq16FilterChain(ctx, inputNode) {
+  const gains = getEq16GainsArray();
+  const filters = [];
+  let prev = inputNode;
+  for (let i = 0; i < 16; i++) {
+    const f = ctx.createBiquadFilter();
+    f.type = "peaking";
+    f.frequency.value = EQ16_CENTERS_HZ[i];
+    f.Q.value = 2.6;
+    f.gain.value = clamp(Number(gains[i]) || 0, -12, 12);
+    prev.connect(f);
+    prev = f;
+    filters.push(f);
+  }
+  return { filters, tail: prev };
+}
+
+function syncFilterChainGains(filters, ctx) {
+  if (!Array.isArray(filters) || filters.length !== 16) return;
+  const gains = getEq16GainsArray();
+  const now = (ctx && typeof ctx.currentTime === "number") ? ctx.currentTime : 0;
+  for (let i = 0; i < 16; i++) {
+    const g = clamp(Number(gains[i]) || 0, -12, 12);
+    try {
+      if (ctx && filters[i].gain.setTargetAtTime) filters[i].gain.setTargetAtTime(g, now, 0.015);
+      else filters[i].gain.value = g;
+    } catch (e) {}
+  }
+}
+
+function syncAllActiveEq16Filters() {
+  try { syncFilterChainGains(appPlayerAudioBridge.eqFilters, appPlayerAudioBridge.ctx); } catch (e) {}
+  try { if (typeof aiDir !== "undefined") syncFilterChainGains(aiDir.eqFilters, aiDir.ctx); } catch (e) {}
+  try { if (typeof micBeat !== "undefined") syncFilterChainGains(micBeat.eqFilters, micBeat.ctx); } catch (e) {}
+  try { if (typeof micMonitor !== "undefined") syncFilterChainGains(micMonitor.eqFilters, micMonitor.ctx); } catch (e) {}
+}
+
+function formatEqDb(v) {
+  const n = Number(v) || 0;
+  if (Math.abs(n) < 0.05) return "0dB";
+  return (n > 0 ? "+" : "") + n.toFixed(1) + "dB";
+}
+
+function syncEq16ControlsUI() {
+  const gains = getEq16GainsArray();
+  let activeCount = 0;
+  for (let i = 0; i < 16; i++) {
+    if (Math.abs(gains[i]) >= 0.1) activeCount++;
+  }
+  $$(".eq16-band-slider").forEach((inp) => {
+    const b = Number(inp.dataset.eqBand);
+    if (b >= 0 && b < 16 && document.activeElement !== inp) {
+      inp.value = String(gains[b]);
+    }
+  });
+  $$(".eq16-band-val").forEach((out) => {
+    const b = Number(out.dataset.eqBand);
+    if (b >= 0 && b < 16) out.textContent = formatEqDb(gains[b]);
+  });
+  const badgeTxt = activeCount > 0 ? `${activeCount} band aktif` : "Flat 0 dB";
+  if ($("#indEq16SummaryBadge")) $("#indEq16SummaryBadge").textContent = badgeTxt;
+  if ($("#aiEq16SummaryBadge")) $("#aiEq16SummaryBadge").textContent = badgeTxt;
+  if (typeof drawIndikatorEq16 === "function" && activeTab === "indikator") {
+    drawIndikatorEq16(activeNowMs || performance.now());
+  }
+}
+
+function setEq16BandGainRealtime(bandIdx, dbVal, skipPersist = false) {
+  const idx = clamp(Math.round(Number(bandIdx)), 0, 15);
+  const g = Number(clamp(Number(dbVal) || 0, -12, 12).toFixed(1));
+  const gains = getEq16GainsArray();
+  gains[idx] = g;
+  syncAllActiveEq16Filters();
+  syncEq16ControlsUI();
+  if (!skipPersist) persist();
+  return g;
+}
+
+function applyEq16Preset(presetKey, silent = false) {
+  const p = EQ16_PRESETS[presetKey];
+  if (!p) return;
+  state.aiDirector.eq16Gains = p.gains.slice();
+  syncAllActiveEq16Filters();
+  syncEq16ControlsUI();
+  persist();
+  if (!silent) showToast(`🎚 Preset EQ 16-Band "${p.label}" diterapkan real-time!`, "ok");
+}
+
+function renderEq16ControlsUI() {
+  const gains = getEq16GainsArray();
+  const buildInto = (hostSel) => {
+    const host = $(hostSel);
+    if (!host) return;
+    host.innerHTML = "";
+    for (let i = 0; i < 16; i++) {
+      const col = i <= 4 ? "#fb7185" : (i <= 11 ? "#34d399" : "#38bdf8");
+      const row = document.createElement("div");
+      row.className = "eq16-row";
+
+      const lbl = document.createElement("span");
+      lbl.className = "eq16-freq-lbl font-mono";
+      lbl.style.color = col;
+      lbl.textContent = EQ16_LABELS[i] + "Hz";
+
+      const inp = document.createElement("input");
+      inp.type = "range";
+      inp.min = "-12";
+      inp.max = "12";
+      inp.step = "0.5";
+      inp.value = String(gains[i]);
+      inp.dataset.eqBand = String(i);
+      inp.className = "fader eq16-band-slider" + (i > 4 ? " fader-cyan" : "");
+      inp.style.height = "18px";
+      inp.setAttribute("aria-label", `Gain EQ ${EQ16_LABELS[i]}Hz`);
+      inp.oninput = (e) => {
+        setEq16BandGainRealtime(i, Number(e.target.value), false);
+      };
+
+      const out = document.createElement("output");
+      out.dataset.eqBand = String(i);
+      out.className = "eq16-band-val font-mono text-right";
+      out.textContent = formatEqDb(gains[i]);
+
+      row.append(lbl, inp, out);
+      host.appendChild(row);
+    }
+  };
+  buildInto("#indEq16Grid");
+  buildInto("#aiEq16Grid");
+  syncEq16ControlsUI();
+}
 
 function extractEq16Bands(freqBuf, sr, fftSize, outArr) {
   if (!freqBuf || !outArr) return;
@@ -196,6 +358,7 @@ const micMonitor = {
   ctx: null,
   stream: null,
   gainNode: null,
+  eqFilters: null,
   analyser: null,
   silentGain: null,
   freqBuf: null,
@@ -206,6 +369,7 @@ function resetMicLiveStatsIfIdle() {
   if (aiDir.active || micBeat.active || micMonitor.active) return;
   micLiveStats.owner = "none";
   micLiveStats.active = false;
+  micLiveStats.isPhoneSpeaker = false;
   micLiveStats.ctxState = "closed";
   micLiveStats.deviceLabel = "-";
   micLiveStats.volume = 0;
@@ -259,14 +423,27 @@ async function openWebViewMicAudio(deviceId = "") {
   try { if (ctx.state === "suspended") await ctx.resume(); } catch (e) {}
 
   let stream = null;
-  const rawConstraint = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
-  if (deviceId) rawConstraint.deviceId = { ideal: deviceId };
+  const isSpecialMode = (deviceId === "__phone_speaker__" || deviceId === "__app_player__");
+  const realDevId = isSpecialMode ? "" : deviceId;
+  // Matikan total AEC / Noise Suppression / AGC (termasuk flag goog* Chromium) agar suara speaker HP TIDAK diredam Android!
+  const rawConstraint = {
+    echoCancellation: false,
+    noiseSuppression: false,
+    autoGainControl: false,
+    googEchoCancellation: false,
+    googAutoGainControl: false,
+    googNoiseSuppression: false,
+    googHighpassFilter: false
+  };
+  if (realDevId) rawConstraint.deviceId = { ideal: realDevId };
 
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: rawConstraint });
   } catch (e1) {
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { deviceId: { ideal: deviceId } } : true });
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: Object.assign({ echoCancellation: false, noiseSuppression: false, autoGainControl: false }, realDevId ? { deviceId: { ideal: realDevId } } : {})
+      });
     } catch (e2) {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     }
@@ -274,18 +451,21 @@ async function openWebViewMicAudio(deviceId = "") {
 
   try { if (ctx.state === "suspended") await ctx.resume(); } catch (e) {}
   const rawSrc = ctx.createMediaStreamSource(stream);
-  // Full-spectrum digital input gain (0.3x - 3.0x) berlaku menyeluruh untuk AI, Mic Beat & Tes Mic!
+  // Rantai Audio Pro: Master Gain (0.3x - 3.0x) -> 16-Band EQ (-12..+12 dB) -> AI / Mic Beat / RTA
   const gainNode = ctx.createGain();
   gainNode.gain.value = clamp(Number((state.aiDirector && state.aiDirector.audioGain) ?? 1.0), 0.3, 3.0);
   rawSrc.connect(gainNode);
+  const eqChain = buildEq16FilterChain(ctx, gainNode);
   // Jalur output hening (gain = 0) wajib agar Chromium/WebView Android aktif menarik sampel audio dari mic!
   const silentGain = ctx.createGain();
   silentGain.gain.value = 0;
   silentGain.connect(ctx.destination);
 
   const track = stream.getAudioTracks && stream.getAudioTracks()[0];
-  const devLabel = (track && track.label) ? track.label : "Mikrofon Perangkat";
-  return { ctx, stream, rawSrc, src: gainNode, gainNode, silentGain, devLabel };
+  const devLabel = deviceId === "__phone_speaker__"
+    ? "🔊 Speaker HP (Semua Aplikasi · via Mic)"
+    : ((track && track.label) ? track.label : "Mikrofon Perangkat");
+  return { ctx, stream, rawSrc, src: eqChain.tail, gainNode, eqFilters: eqChain.filters, silentGain, devLabel };
 }
 
 function updateSpectrumToMicStats(analyser, freqBuf, timeBuf, ctx, owner, nowMs, bpmVal = 0) {
@@ -304,9 +484,10 @@ function updateSpectrumToMicStats(analyser, freqBuf, timeBuf, ctx, owner, nowMs,
   }
   const sr = (ctx && ctx.sampleRate) ? ctx.sampleRate : 44100;
   const binHz = sr / analyser.fftSize;
-  const b1S = Math.max(1, Math.floor(38 / binHz));
-  const b1E = Math.max(b1S + 1, Math.ceil(155 / binHz));
-  const b2S = Math.floor(300 / binHz);
+  const phoneSpk = !!(state.aiDirector && state.aiDirector.deviceId === "__phone_speaker__");
+  const b1S = Math.max(1, Math.floor((phoneSpk ? 125 : 38) / binHz));
+  const b1E = Math.max(b1S + 1, Math.ceil((phoneSpk ? 300 : 155) / binHz));
+  const b2S = Math.floor((phoneSpk ? 350 : 300) / binHz);
   const b2E = Math.min(freqBuf.length - 1, Math.ceil(3000 / binHz));
   const b3S = Math.floor(3000 / binHz);
   const b3E = Math.min(freqBuf.length - 1, Math.ceil(8000 / binHz));
@@ -343,7 +524,7 @@ async function toggleMicMonitor() {
   acquireMicOwner("monitor");
   try {
     const devId = (state.aiDirector && state.aiDirector.deviceId) || "";
-    const { ctx, stream, src, gainNode, silentGain, devLabel } = await openWebViewMicAudio(devId);
+    const { ctx, stream, src, gainNode, eqFilters, silentGain, devLabel } = await openWebViewMicAudio(devId);
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 1024;
     analyser.smoothingTimeConstant = 0.25;
@@ -353,6 +534,7 @@ async function toggleMicMonitor() {
     micMonitor.ctx = ctx;
     micMonitor.stream = stream;
     micMonitor.gainNode = gainNode;
+    micMonitor.eqFilters = eqFilters;
     micMonitor.analyser = analyser;
     micMonitor.silentGain = silentGain;
     micMonitor.freqBuf = new Uint8Array(analyser.frequencyBinCount);
@@ -360,6 +542,7 @@ async function toggleMicMonitor() {
     micMonitor.active = true;
     micLiveStats.owner = "monitor";
     micLiveStats.active = true;
+    micLiveStats.isPhoneSpeaker = (devId === "__phone_speaker__");
     micLiveStats.deviceLabel = devLabel;
     micLiveStats.ctxState = ctx.state;
     pushSystemLog("Tes Mic Indikator AKTIF (" + devLabel + ")");
@@ -375,7 +558,7 @@ function stopMicMonitor(silent = false) {
   micMonitor.active = false;
   try { if (micMonitor.stream) micMonitor.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
   try { if (micMonitor.ctx) micMonitor.ctx.close(); } catch (e) {}
-  micMonitor.stream = null; micMonitor.ctx = null; micMonitor.gainNode = null; micMonitor.analyser = null; micMonitor.silentGain = null;
+  micMonitor.stream = null; micMonitor.ctx = null; micMonitor.gainNode = null; micMonitor.eqFilters = null; micMonitor.analyser = null; micMonitor.silentGain = null;
   resetMicLiveStatsIfIdle();
   syncIndikatorMicButtons();
   if (wasActive && !silent) pushSystemLog("Tes Mic Indikator dimatikan.");
@@ -403,17 +586,18 @@ async function toggleMicBeat() {
   acquireMicOwner("beat");
   try {
     const devId = (state.aiDirector && state.aiDirector.deviceId) || "";
-    const { ctx, stream, src, gainNode, silentGain, devLabel } = await openWebViewMicAudio(devId);
+    const { ctx, stream, src, gainNode, eqFilters, silentGain, devLabel } = await openWebViewMicAudio(devId);
 
     // Filter Bandpass Bass 38-155 Hz untuk mengisolasi hentakan Kick/Sub-Bass dan menolak suara MC!
     const hp = ctx.createBiquadFilter();
     hp.type = "highpass";
-    hp.frequency.value = micBeat.bassIso ? 38 : 20;
+    const spkBeat = (devId === "__phone_speaker__");
+    hp.frequency.value = micBeat.bassIso ? (spkBeat ? 120 : 38) : 20;
     hp.Q.value = 0.7;
 
     const lp = ctx.createBiquadFilter();
     lp.type = "lowpass";
-    lp.frequency.value = micBeat.bassIso ? 155 : 4200;
+    lp.frequency.value = micBeat.bassIso ? (spkBeat ? 300 : 155) : 4200;
     lp.Q.value = 0.9;
 
     const analyser = ctx.createAnalyser();
@@ -436,6 +620,7 @@ async function toggleMicBeat() {
     micBeat.stream = stream;
     micBeat.ctx = ctx;
     micBeat.gainNode = gainNode;
+    micBeat.eqFilters = eqFilters;
     micBeat.hpFilter = hp;
     micBeat.lpFilter = lp;
     micBeat.analyser = analyser;
@@ -453,6 +638,7 @@ async function toggleMicBeat() {
 
     micLiveStats.owner = "beat";
     micLiveStats.active = true;
+    micLiveStats.isPhoneSpeaker = (devId === "__phone_speaker__");
     micLiveStats.deviceLabel = devLabel;
     micLiveStats.ctxState = ctx.state;
 
@@ -471,7 +657,7 @@ function stopMicBeat(silent = false) {
   micBeat.isSilent = false;
   try { if (micBeat.stream) micBeat.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
   try { if (micBeat.ctx) micBeat.ctx.close(); } catch (e) {}
-  micBeat.stream = null; micBeat.ctx = null; micBeat.gainNode = null; micBeat.analyser = null; micBeat.rawAnalyser = null; micBeat.hpFilter = null; micBeat.lpFilter = null;
+  micBeat.stream = null; micBeat.ctx = null; micBeat.gainNode = null; micBeat.eqFilters = null; micBeat.analyser = null; micBeat.rawAnalyser = null; micBeat.hpFilter = null; micBeat.lpFilter = null;
   const fill = $("#micMeterFill");
   if (fill) fill.style.width = "0%";
   const dot = $("#micBeatDot");

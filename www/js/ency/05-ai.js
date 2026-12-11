@@ -1,5 +1,5 @@
 "use strict";
-/* Zaskia3D — ency/05-ai.js: Grup Tab AI Auto-Director Pro, Tuning Parameter, Universal Hub & AI Ensiklopedia (14 kartu) */
+/* Zaskia3D — ency/05-ai.js: Grup Tab AI Auto-Director Pro, Tuning Parameter, Universal Hub & AI Ensiklopedia (15 kartu) */
 registerEncyGroup([
   {
     id: "ai_director", cat: "ai", tab: "ai", badge: "TAB AI",
@@ -79,7 +79,17 @@ registerEncyGroup([
     when: "Saat sinyal mic terlalu pelan/pecah, gerakan motor terasa terlalu kasar/pelan, atau pindah lokasi antara panggung Indoor, Lapangan, dan latihan MP3.",
     effect: "[[a:Gain Input (0.3×–3.0×)]] mengangkat/meredam seluruh frekuensi (Bass, Vokal, High) di Mic HP, USB OTG, AI, Mic Beat, Tes Mic, & sadap MP3 (speaker tidak ikut berubah). [[a:Skala Kecepatan (0.5–1.8×)]] & [[a:Lebar Ayunan (0.5–1.5×)]] mengatur energi gerak. [[a:Crossfade Motor (0–1200 ms)]] mengatur kehalusan perpindahan pose (0ms = hentak instan, 500–900ms = lembut awet sabuk). [[a:Slow Ballad Override]] (ON/OFF) & [[a:Auto-Istirahat Fatigue]] (ON/OFF) bisa dimatikan agar Drop tidak turun atau mematikan prisma di bar ke-13.",
     safety: "Tersedia 3 tombol 1-klik: [[a:🏠 Indoor]], [[a:🏟 Lapangan]], dan [[a:🎵 MP3]] untuk langsung mengisi nilai awal ideal. Tombol [[r:↺ Reset Parameter]] ikut terkunci saat Live Lock aktif.",
-    related: ["ai_tuning_detect", "ind_mic", "ai_dna"]
+    related: ["ai_eq16_speaker", "ai_tuning_detect", "ind_mic"]
+  },
+  {
+    id: "ai_eq16_speaker", cat: "ai", tab: "ai", badge: "TAB AI · AUDIO PRO",
+    title: "🎚 EQ Gain 16-Band Real-Time & Mode 🔊 Speaker HP",
+    aliases: "tab ai indikator eq gain 16 band real time boost cut frekuensi 45 65 90 120 155 225 350 500 750 1.1k 1.6k 2.4k 3.4k 4.5k 6k 7.6k master gain speaker hp youtube spotify semua aplikasi via mic",
+    front: "Membentuk fokus suara AI secara [[g:real-time]] di tiap 16 pita frekuensi ([[c:-12 dB s/d +12 dB]], bisa dilipat) plus mode [[a:🔊 Speaker HP]] agar musik dari aplikasi apa pun langsung terbaca akurat lewat mic.",
+    when: "Saat ingin membuang dengungan genset [[c:45–65Hz]], menguatkan hentakan kick/kendang [[c:90–155Hz]], atau saat memutar musik dari YouTube/Spotify/TikTok langsung lewat speaker HP.",
+    effect: "[[a:Master Gain (0.3×–3.0×)]] tetap mengatur level keseluruhan, dilanjutkan [[a:16-Band EQ]] yang [[g:langsung ngefek saat digeser]] (tanpa tombol konfirmasi) lengkap dengan 4 preset ([[a:Flat]], [[a:Boost Kick]], [[a:Cut 50Hz]], [[a:Speaker HP]]). Mode [[a:🔊 Speaker HP]] mematikan peredam gema Android (Anti-AEC) dan menggeser pita baca Bass AI ke [[c:125–300Hz]] (area punch asli speaker HP) sambil melonggarkan ambang MC.",
+    safety: "Semua filter EQ berjalan sebelum otak AI & Equalizer sehingga volume speaker pemutar MP3 tetap murni 1×. Untuk mode [[a:🔊 Speaker HP]], pastikan layar Zaskia3D tetap aktif (pakai Split Screen / PiP / pemutar background) agar mic tidak dijeda OS Android.",
+    related: ["ind_mic", "ai_audio_cal", "ai_tuning_motion"]
   },
   {
     id: "ai_smart_mechanics", cat: "ai", tab: "ai", badge: "TAB AI · MESIN",
@@ -95,8 +105,8 @@ registerEncyGroup([
     id: "ai_audio_cal", cat: "ai", tab: "ai", badge: "TAB AI",
     title: "Sumber Audio AI, Gain Full-Spectrum & Kalibrasi Fleksibel (≤30 dtk)",
     aliases: "tab ai sumber input audio mic hp usb otg pemutar lagu internal mp3 kalibrasi fleksibel 30 detik anti lonjakan noise floor",
-    front: "Memilih sumber dengar AI ([[a:Mic HP]], [[a:Soundcard USB OTG]], atau [[a:Pemutar Lagu Aplikasi]]) serta [[a:Kalibrasi Ruangan Fleksibel (≤30 dtk)]] anti-lonjakan.",
-    when: "Gunakan [[a:Pemutar Lagu Aplikasi]] saat latihan MP3; tekan [[a:🎚 Kalibrasi (≤30 dtk)]] saat di lokasi acara ramai sebelum musik mulai.",
+    front: "Memilih sumber dengar AI ([[a:Mic HP/OTG]], [[a:🔊 Speaker HP (Semua Aplikasi)]], atau [[a:Pemutar Lagu MP3]]) serta [[a:Kalibrasi Fleksibel (≤30 dtk)]] anti-lonjakan.",
+    when: "Pakai [[a:🔊 Speaker HP]] saat memutar musik dari YouTube/Spotify/aplikasi apa pun lewat speaker HP; pakai [[a:Pemutar Lagu MP3]] untuk sadap file lokal; tekan [[a:🎚 Kalibrasi (≤30 dtk)]] saat di lokasi ramai.",
     effect: "Begitu ditekan, kalibrasi merekam bising ruangan hingga maksimal [[c:30 detik]]—kamu bisa [[a:klik lagi kapan saja]] (misal di detik ke-5 atau ke-10) untuk langsung menyimpan! Sistem otomatis [[g:membuang 15% lonjakan puncak tertinggi]] (batuk/kursi/tes mic kaget) agar angka [[c:Noise Floor]] akurat dan bersih.",
     safety: "Jika level suara tetap terlalu kecil/besar di bar EQ, sesuaikan [[a:Gain Input (0.3×–3.0×)]] terlebih dahulu sebelum kalibrasi. Kunci Anti-Bentrok otomatis menata kepemilikan mic Android.",
     related: ["ind_mic", "ai_tuning_motion", "lv_micbeat"]

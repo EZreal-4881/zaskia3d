@@ -41,7 +41,7 @@ tailwind.config = {
       </button>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub ml-0.5">v7.2.2 · by Ipnu</span>
+          Zaskia3D <span class="brand-sub ml-0.5">v7.3.0 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
@@ -370,13 +370,28 @@ tailwind.config = {
                   <button type="button" id="btnAiTuningReset" class="btn btn-xs btn-danger ml-auto no-pin ai-lock-ctrl" title="Kembalikan semua parameter tuning ke standar">↺ Reset</button>
                 </div>
 
-                <!-- Gain Input Digital Full-Spectrum (0.3x - 3.0x) -->
-                <div class="p-1.5 rounded-lg t-bg border t-line">
+                <!-- Master Gain Digital Full-Spectrum (0.3x - 3.0x) + Lipatan 16-Band EQ Real-Time -->
+                <div class="p-1.5 rounded-lg t-bg border t-line space-y-1.5">
                   <div class="grid grid-cols-[120px_1fr_44px] items-center gap-2">
-                    <label for="aiAudioGain" class="font-semibold t-ink">🎚 Gain Audio (All)</label>
+                    <label for="aiAudioGain" class="font-semibold t-ink">🎚 Master Gain</label>
                     <input id="aiAudioGain" type="range" min="0.3" max="3.0" step="0.1" value="1.0" class="fader fader-cyan" style="height:20px">
                     <output id="aiAudioGainOut" class="font-mono text-right font-bold" style="color:var(--cyan)">1.0×</output>
                   </div>
+                  <details id="aiEq16Details" class="eq16-fold">
+                    <summary class="eq16-fold-summary">
+                      <span>🎛 EQ Gain 16-Band (-12 s/d +12 dB · Real-Time)</span>
+                      <span id="aiEq16SummaryBadge" class="font-mono text-[10px] t-mute">Flat 0 dB</span>
+                    </summary>
+                    <div class="p-2 space-y-2 border-t t-line">
+                      <div class="flex flex-wrap items-center gap-1">
+                        <button type="button" class="btn btn-xs eq16-preset-btn no-pin" data-eq-preset="flat">↺ Flat</button>
+                        <button type="button" class="btn btn-xs eq16-preset-btn no-pin" data-eq-preset="kick">🥁 Kick</button>
+                        <button type="button" class="btn btn-xs eq16-preset-btn no-pin" data-eq-preset="cut50">🔇 Cut 50Hz</button>
+                        <button type="button" class="btn btn-xs eq16-preset-btn no-pin" data-eq-preset="speaker">🔊 Speaker HP</button>
+                      </div>
+                      <div id="aiEq16Grid" class="eq16-grid"></div>
+                    </div>
+                  </details>
                 </div>
 
                 <!-- Parameter Deteksi Fase -->
@@ -450,6 +465,7 @@ tailwind.config = {
               <div class="flex flex-wrap items-center gap-1.5">
                 <select id="aiAudioDeviceSel" class="inp inp-sm flex-1 min-w-[140px]" aria-label="Sumber Input Audio">
                   <option value="">Default (Mic HP / USB OTG otomatis)</option>
+                  <option value="__phone_speaker__">🔊 Speaker HP (Semua Aplikasi · via Mic)</option>
                   <option value="__app_player__">🎵 Pemutar Lagu Aplikasi (MP3/WAV)</option>
                 </select>
                 <button id="btnAiRefreshDev" class="btn btn-xs no-pin" title="Cek ulang perangkat Mic / USB OTG">↻</button>
@@ -790,20 +806,39 @@ tailwind.config = {
             <div class="text-[11px] font-mono t-mute truncate" id="indMicDeviceTxt">Perangkat: Belum aktif (tekan Tes Mic / AI / Mic Beat)</div>
 
             <div class="p-2 rounded-lg t-bg border t-line space-y-2">
-              <!-- Spectrum Equalizer 16-Band + Peak-Hold (0% beban saat pindah tab) -->
-              <canvas id="indMicEqCanvas" class="ind-eq-canvas" height="96" aria-label="Spectrum Equalizer 16-Band Real-Time"></canvas>
+              <!-- RTA Spectrum Equalizer 16-Band + Info Frekuensi + Kurva EQ (0% beban saat pindah tab) -->
+              <canvas id="indMicEqCanvas" class="ind-eq-canvas" height="132" aria-label="RTA Spectrum Equalizer 16-Band Real-Time"></canvas>
+              <div class="flex flex-wrap items-center justify-between gap-1.5 text-[10.5px]">
+                <button id="btnIndEqDrawMode" type="button" class="btn btn-xs no-pin" aria-pressed="false" title="Geser langsung naik-turun pada 16 batang grafik di atas untuk boost/cut frekuensi secara real-time">✎ Geser di Grafik</button>
+                <span id="indEqTouchReadout" class="hidden font-mono text-[10px] font-semibold truncate" style="color:var(--cyan)">Sentuh batang untuk atur EQ</span>
+              </div>
               <div class="grid grid-cols-4 gap-1 text-[10px] font-mono text-center">
                 <div class="px-1 py-0.5 rounded t-panel-2 border t-line"><span class="t-mute">Vol </span><strong id="indMicVolPct">0%</strong></div>
                 <div class="px-1 py-0.5 rounded t-panel-2 border t-line"><span style="color:#fb7185">Bass </span><strong id="indMicBassPct">0%</strong></div>
                 <div class="px-1 py-0.5 rounded t-panel-2 border t-line"><span style="color:#34d399">Vokal </span><strong id="indMicMidPct">0%</strong></div>
                 <div class="px-1 py-0.5 rounded t-panel-2 border t-line"><span style="color:#38bdf8">High </span><strong id="indMicHighPct">0%</strong></div>
               </div>
-              <!-- Slider Gain Cepat 2-Arah (sinkron penuh dengan Panel Tuning Tab AI) -->
+              <!-- Master Gain Cepat 2-Arah + Panel Lipat EQ Gain 16-Band Real-Time -->
               <div class="grid grid-cols-[100px_1fr_42px] items-center gap-2 pt-1 border-t t-line text-[11px]">
-                <label for="indMicGain" class="font-semibold t-mute">🎚 Gain Input</label>
+                <label for="indMicGain" class="font-semibold t-mute">🎚 Master Gain</label>
                 <input id="indMicGain" type="range" min="0.3" max="3.0" step="0.1" value="1.0" class="fader fader-cyan" style="height:20px">
                 <output id="indMicGainOut" class="font-mono text-right font-bold" style="color:var(--cyan)">1.0×</output>
               </div>
+              <details id="indEq16Details" class="eq16-fold">
+                <summary class="eq16-fold-summary">
+                  <span>🎛 EQ Gain 16-Band (-12 s/d +12 dB · Real-Time)</span>
+                  <span id="indEq16SummaryBadge" class="font-mono text-[10px] t-mute">Flat 0 dB</span>
+                </summary>
+                <div class="p-2 space-y-2 border-t t-line">
+                  <div class="flex flex-wrap items-center gap-1">
+                    <button type="button" class="btn btn-xs eq16-preset-btn no-pin" data-eq-preset="flat">↺ Flat</button>
+                    <button type="button" class="btn btn-xs eq16-preset-btn no-pin" data-eq-preset="kick">🥁 Kick</button>
+                    <button type="button" class="btn btn-xs eq16-preset-btn no-pin" data-eq-preset="cut50">🔇 Cut 50Hz</button>
+                    <button type="button" class="btn btn-xs eq16-preset-btn no-pin" data-eq-preset="speaker">🔊 Speaker HP</button>
+                  </div>
+                  <div id="indEq16Grid" class="eq16-grid"></div>
+                </div>
+              </details>
               <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t t-line text-[11px] font-mono">
                 <span class="inline-flex items-center gap-1.5">
                   <span id="indMicBeatDot" class="mic-beat-dot"></span>
@@ -2031,7 +2066,7 @@ tailwind.config = {
       <div id="encyCarousel" class="ency-carousel thin-scroll"></div>
       <div class="px-3 py-1.5 border-t t-line t-elev flex items-center justify-between gap-2 shrink-0">
         <button id="btnEncyPrev" type="button" class="btn btn-xs">‹ Sebelumnya</button>
-        <span id="encyCounterTxt" class="text-xs font-mono font-bold t-mute">1 / 97</span>
+        <span id="encyCounterTxt" class="text-xs font-mono font-bold t-mute">1 / 98</span>
         <button id="btnEncyNext" type="button" class="btn btn-xs">Berikutnya ›</button>
       </div>
     </div>
@@ -2039,7 +2074,7 @@ tailwind.config = {
     <!-- Panel Bawah: Daftar Fitur dengan Bar Kontrol ▼ Sembunyikan / Split / ▲ Penuh -->
     <div id="encyListWrap" class="ency-list-wrap">
       <div id="encyListHeader" class="ency-list-header px-3 py-1.5 border-t border-b t-line t-elev flex items-center justify-between gap-1.5 shrink-0">
-        <span id="encyListBarTitle" class="text-[11px] font-bold t-ink truncate cursor-pointer">☰ Daftar Fitur (97)</span>
+        <span id="encyListBarTitle" class="text-[11px] font-bold t-ink truncate cursor-pointer">☰ Daftar Fitur (98)</span>
         <div class="flex items-center gap-1 shrink-0">
           <button id="btnEncyListHide" type="button" class="btn btn-xs" style="min-height:23px;padding:1px 6px;font-size:10px" aria-pressed="false" title="Sembunyikan daftar bawah agar kartu flip lega">▼ Sembunyikan</button>
           <button id="btnEncyListSplit" type="button" class="btn btn-xs" style="min-height:23px;padding:1px 6px;font-size:10px" aria-pressed="true" title="Tampilan Split 50/50 (Kartu + Daftar)">◫ Split</button>

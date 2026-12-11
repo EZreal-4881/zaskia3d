@@ -828,6 +828,7 @@ async function refreshAiAudioDevices() {
   const prev = state.aiDirector.deviceId || "";
   selEl.innerHTML =
     '<option value="">Default (Mic HP / USB OTG otomatis)</option>' +
+    '<option value="__phone_speaker__">🔊 Speaker HP (Semua Aplikasi · via Mic)</option>' +
     '<option value="__app_player__">🎵 Pemutar Lagu Aplikasi (MP3/WAV)</option>';
   if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
     try {
@@ -918,12 +919,14 @@ async function toggleAiDirector() {
   try {
     const devId = (state.aiDirector && state.aiDirector.deviceId) || "";
     const isAppPlayer = (devId === "__app_player__");
-    let ctx, stream = null, gainNode = null, analyser, devLabel;
+    const isPhoneSpeaker = (devId === "__phone_speaker__");
+    let ctx, stream = null, gainNode = null, eqFilters = null, analyser, devLabel;
 
     if (isAppPlayer) {
       const bridge = ensureAppPlayerAudioGraph();
       ctx = bridge.ctx;
       gainNode = bridge.gainNode;
+      eqFilters = bridge.eqFilters;
       analyser = bridge.analyser;
       devLabel = "Pemutar Lagu Aplikasi (MP3/WAV)";
     } else {
@@ -931,6 +934,7 @@ async function toggleAiDirector() {
       ctx = opened.ctx;
       stream = opened.stream;
       gainNode = opened.gainNode;
+      eqFilters = opened.eqFilters;
       devLabel = opened.devLabel;
       analyser = ctx.createAnalyser();
       analyser.fftSize = 1024;
@@ -947,9 +951,11 @@ async function toggleAiDirector() {
     aiDir.lastOutputCache = state.fx.map((f) => ({ pan: f.pan, tilt: f.tilt, dim: f.dim, col: f.col }));
 
     aiDir.isAppPlayer = isAppPlayer;
+    aiDir.isPhoneSpeaker = isPhoneSpeaker;
     aiDir.stream = stream;
     aiDir.ctx = ctx;
     aiDir.gainNode = gainNode;
+    aiDir.eqFilters = eqFilters;
     aiDir.analyser = analyser;
     aiDir.freqBuf = new Uint8Array(analyser.frequencyBinCount);
     aiDir.timeBuf = new Uint8Array(analyser.fftSize);
@@ -994,6 +1000,7 @@ async function toggleAiDirector() {
 
     micLiveStats.owner = "ai";
     micLiveStats.active = true;
+    micLiveStats.isPhoneSpeaker = isPhoneSpeaker;
     micLiveStats.deviceLabel = devLabel;
     micLiveStats.ctxState = ctx.state;
 
@@ -1010,6 +1017,7 @@ function stopAiDirector(silent = false) {
   const wasAppPlayer = aiDir.isAppPlayer;
   aiDir.active = false;
   aiDir.isAppPlayer = false;
+  aiDir.isPhoneSpeaker = false;
   aiDir.calibratingUntilMs = 0;
   aiDir.calStartMs = 0;
   aiDir.calEnergySamples = [];
@@ -1020,7 +1028,7 @@ function stopAiDirector(silent = false) {
   if (!wasAppPlayer) {
     try { if (aiDir.ctx) aiDir.ctx.close(); } catch (e) {}
   }
-  aiDir.stream = null; aiDir.ctx = null; aiDir.gainNode = null; aiDir.analyser = null;
+  aiDir.stream = null; aiDir.ctx = null; aiDir.gainNode = null; aiDir.eqFilters = null; aiDir.analyser = null;
   aiDir.phase = "standby";
   if ($("#btnAiCalibrate")) {
     $("#btnAiCalibrate").textContent = "🎚 Kalibrasi (≤30 dtk)";
@@ -1092,6 +1100,7 @@ function syncAiTuningUI() {
 
   if ($("#chkAiSlowBallad")) $("#chkAiSlowBallad").checked = tun.slowBalladOverride !== false;
   if ($("#chkAiFatigueRest")) $("#chkAiFatigueRest").checked = tun.fatigueAutoRest !== false;
+  if (typeof syncEq16ControlsUI === "function") syncEq16ControlsUI();
 }
 
 function syncAiDirectorUI() {
@@ -1194,9 +1203,11 @@ function tickAiDirector(nowMs) {
 
   const sr = (aiDir.ctx && aiDir.ctx.sampleRate) ? aiDir.ctx.sampleRate : 44100;
   const binHz = sr / aiDir.analyser.fftSize;
-  const b1Start = Math.max(1, Math.floor(38 / binHz));
-  const b1End   = Math.max(b1Start + 1, Math.ceil(155 / binHz));
-  const b2Start = Math.floor(300 / binHz);
+  // Mode Speaker HP menggeser jendela Bass ke 125-300Hz (area punch asli speaker HP yg tidak punya sub-bass 40-100Hz)
+  const spkMode = !!aiDir.isPhoneSpeaker;
+  const b1Start = Math.max(1, Math.floor((spkMode ? 125 : 38) / binHz));
+  const b1End   = Math.max(b1Start + 1, Math.ceil((spkMode ? 300 : 155) / binHz));
+  const b2Start = Math.floor((spkMode ? 350 : 300) / binHz);
   const b2End   = Math.min(aiDir.freqBuf.length - 1, Math.ceil(3000 / binHz));
   const b3Start = Math.floor(3000 / binHz);
   const b3End   = Math.min(aiDir.freqBuf.length - 1, Math.ceil(8000 / binHz));
@@ -1413,7 +1424,9 @@ function tickAiDirector(nowMs) {
     const pauseRatio = aiDir.midEnvHistory.length > 6 ? (pauseFrames / aiDir.midEnvHistory.length) : 0;
     const vocalRatio = mid / Math.max(0.02, bass);
     const isChoppySpeech = pauseRatio >= 0.22 || aiDir.spectralFlatness > 0.44;
-    const isVocalOnly = !state.aiDirector.bypassMc && mid > noiseFloor * 1.6 && vocalRatio > (state.aiDirector.vocalBaseRatio * dna.mcRatioMul) && bass < 0.22 && isChoppySpeech;
+    const mcRatioGate = state.aiDirector.vocalBaseRatio * dna.mcRatioMul * (aiDir.isPhoneSpeaker ? 1.32 : 1.0);
+    const mcBassCap = aiDir.isPhoneSpeaker ? 0.16 : 0.22;
+    const isVocalOnly = !state.aiDirector.bypassMc && mid > noiseFloor * 1.6 && vocalRatio > mcRatioGate && bass < mcBassCap && isChoppySpeech;
 
     if (isVocalOnly) {
       if (!aiDir.mcDominantSinceMs) aiDir.mcDominantSinceMs = nowMs;
@@ -1424,7 +1437,8 @@ function tickAiDirector(nowMs) {
       aiDir.mcDominantSinceMs = 0;
       const energyRatio = aiDir.lastEnergyRatio;
 
-      const isDropRaw = bass > dropBassMin && (bass > aiDir.rollingBassAvg * (dropRatio + 0.08) || energyRatio > dropRatio);
+      const effDropBassMin = aiDir.isPhoneSpeaker ? (dropBassMin * 0.84) : dropBassMin;
+      const isDropRaw = bass > effDropBassMin && (bass > aiDir.rollingBassAvg * (dropRatio + 0.08) || energyRatio > dropRatio);
       if (isDropRaw) {
         if (!aiDir.dropCandSinceMs) aiDir.dropCandSinceMs = nowMs;
         aiDir.highEnergyUntilMs = nowMs + phaseLockMs + 1000;
@@ -1501,7 +1515,8 @@ function updateAiDirectorHud(nowMs, dna, bass, mid, high, normFlux) {
     if (rawEl) {
       const nfPct = Math.round((aiDir.isAppPlayer ? 0.015 : (state.aiDirector.noiseFloor || 0.04)) * 100);
       const gainVal = Number((state.aiDirector && state.aiDirector.audioGain) ?? 1.0).toFixed(1);
-      rawEl.textContent = `Bass ${pB}% · Ratio ${(aiDir.lastEnergyRatio || 1).toFixed(2)}× · LongE ${Math.round((aiDir.longEnergy || 0) * 100)}% · Noise ${nfPct}% · Onset ${aiDir.lastOnsetDensity || 0} · Gain ${gainVal}×`;
+      const spkTag = aiDir.isPhoneSpeaker ? " · Spk125-300Hz" : "";
+      rawEl.textContent = `Bass ${pB}% · Ratio ${(aiDir.lastEnergyRatio || 1).toFixed(2)}× · LongE ${Math.round((aiDir.longEnergy || 0) * 100)}% · Noise ${nfPct}% · Onset ${aiDir.lastOnsetDensity || 0} · Gain ${gainVal}×${spkTag}`;
     }
 
     const patDef = PATTERNS_DEF[aiDir.currentPattern];

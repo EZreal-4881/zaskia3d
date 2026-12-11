@@ -723,6 +723,10 @@ function makeDefaultPalettes() {
   };
 }
 
+function makeDefaultEq16Gains() {
+  return [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+}
+
 function makeDefaultAiTuning() {
   return {
     dropBassMin: 0.36,
@@ -773,6 +777,7 @@ let state = {
     bypassMc: false,
     sens: 65,
     audioGain: 1.0,
+    eq16Gains: makeDefaultEq16Gains(),
     noiseFloor: 0.04,
     vocalBaseRatio: 1.45,
     deviceId: "",
@@ -870,6 +875,7 @@ const appPlayerAudioBridge = {
   ctx: null,
   src: null,
   gainNode: null,
+  eqFilters: null,
   analyser: null,
   connected: false
 };
@@ -878,9 +884,11 @@ const appPlayerAudioBridge = {
 let aiDir = {
   active: false,
   isAppPlayer: false,
+  isPhoneSpeaker: false,
   ctx: null,
   stream: null,
   gainNode: null,
+  eqFilters: null,
   analyser: null,
   freqBuf: null,
   timeBuf: null,
@@ -1615,6 +1623,9 @@ function sanitizeProjectData(d) {
     bypassMc: !!rawAi.bypassMc,
     sens: Math.round(safeNum(rawAi.sens, 20, 95, 65)),
     audioGain: Number(safeNum(rawAi.audioGain, 0.3, 3.0, 1.0).toFixed(2)),
+    eq16Gains: Array.isArray(rawAi.eq16Gains) && rawAi.eq16Gains.length === 16
+      ? rawAi.eq16Gains.map((v) => Number(safeNum(v, -12, 12, 0).toFixed(1)))
+      : makeDefaultEq16Gains(),
     noiseFloor: safeNum(rawAi.noiseFloor, 0.01, 0.35, 0.04),
     vocalBaseRatio: safeNum(rawAi.vocalBaseRatio, 0.8, 4.0, 1.45),
     deviceId: typeof rawAi.deviceId === "string" ? rawAi.deviceId.slice(0, 120) : "",

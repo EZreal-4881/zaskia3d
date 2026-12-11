@@ -801,7 +801,7 @@ function importProjectJson(rawText) {
   syncMasterBarUI(); syncSelectionUI(); syncFadersAndRig(); syncPatternUI(); syncChaseUI();
   liveOverride.look = null; liveOverride.color = null;
   loadMicConfigIntoRuntime(); syncMicBeatUI(); syncLiveOverrideUI();
-  syncAiDirectorUI(); syncAiGenUI();
+  if (typeof syncAllActiveEq16Filters === "function") syncAllActiveEq16Filters(); if (typeof syncEq16ControlsUI === "function") syncEq16ControlsUI(); syncAiDirectorUI(); syncAiGenUI();
   renderPalettes(); renderAutoShowTimeline(); renderTestRawUI(); syncUndoButtons(); renderCueList(); renderCustomBoard(); renderDMX(true); persist(true);
   const totalBtns = state.cueBanks.reduce((a, b) => a + b.buttons.length, 0);
   return { ok: true, msg: `Berhasil diimpor: ${state.fx.length} lampu, ${totalBtns} tombol cue.` };

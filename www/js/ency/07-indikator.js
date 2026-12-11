@@ -3,13 +3,13 @@
 registerEncyGroup([
   {
     id: "ind_mic", cat: "indikator", tab: "indikator", badge: "TAB INDIKATOR",
-    title: "🎚 Equalizer 16-Band, Peak-Hold, Gain Cepat & Tes Mic",
-    aliases: "tab indikator mic equalizer 16 band spektrum peak hold zona warna bass vokal high noise floor gain cepat tes mic stop mic pemilik ctx clip",
-    front: "Tampilan [[a:Spectrum Equalizer 16-Band]] dengan garis [[c:Peak-Hold]], 3 zona warna ([[r:Bass]], [[g:Vokal]], [[c:High]]), patokan [[a:Noise Floor]], dan [[a:Gain Cepat (0.3×–3.0×)]].",
-    when: "Saat cek sound untuk memastikan suara mic/OTG masuk ideal, mendeteksi apakah yang masuk itu sub-bass, vokal MC, atau dengungan, lalu menyetel Gain tanpa pindah tab.",
-    effect: "Tekan [[a:🎙 Tes Mic]] untuk melihat batang Equalizer 16-Band bergerak tanpa menggerakkan lampu. Zona kiri ([[r:40–150Hz]]) adalah Bass pemicu Beat/Drop, tengah ([[g:300Hz–3kHz]]) Vokal/Mid, kanan ([[c:3–8kHz]]) High/Flux. Geser [[a:Gain Input]] tepat di bawah EQ (tersinkron 2 arah ke Panel Tuning Tab AI) sampai puncak musik di ~65–85% tanpa menyentuh [[r:CLIP!]].",
-    safety: "Equalizer berhenti menggambar total saat kamu pindah dari Tab Indikator ([[g:0% beban saat live]]). Kunci [[g:Anti-Bentrok Mic]] memastikan hanya 1 pemilik mic aktif; tekan [[r:■ Stop Mic]] untuk mematikan semua jalur mic.",
-    related: ["ai_tuning_motion", "ai_audio_cal", "lv_micbeat"]
+    title: "🎚 RTA Equalizer 16-Band (Info Frekuensi), Kurva EQ & Tes Mic",
+    aliases: "tab indikator mic rta equalizer 16 band info frekuensi 45 65 90 120 155 225 350 500 750 1.1k 1.6k 2.4k 3.4k 4.5k 6k 7.6k peak hold geser grafik kurva eq gain cepat tes mic speaker hp clip",
+    front: "Tampilan [[a:RTA 16-Band]] lengkap dengan [[c:label frekuensi di setiap bar (45Hz–7.6kHz)]], garis [[c:Peak-Hold]], kurva [[a:EQ Gain 16-Band]], serta [[a:Master Gain (0.3×–3.0×)]].",
+    when: "Saat cek sound untuk melihat persis di frekuensi mana suara memuncak (dengungan 50Hz, kick 90–155Hz, punch Speaker HP 125–300Hz, atau vokal), lalu langsung boost/cut secara real-time.",
+    effect: "Tekan [[a:🎙 Tes Mic]] untuk memantau grafik tanpa menggerakkan lampu. Tekan [[a:✎ Geser di Grafik]] untuk langsung menyeret kurva EQ di atas 16 batang (tampil detail Hz & dB), atau buka lipatan [[a:🎚 EQ Gain 16-Band]] untuk mengatur 16 slider & 4 preset EQ yang tersinkron 2 arah ke Tab AI.",
+    safety: "RTA berhenti menggambar total saat pindah dari Tab Indikator ([[g:0% beban saat live]]). Kunci [[g:Anti-Bentrok Mic]] memastikan hanya 1 pemilik mic aktif; tekan [[r:■ Stop Mic]] untuk mematikan semua jalur mic.",
+    related: ["ai_eq16_speaker", "ai_audio_cal", "lv_micbeat"]
   },
   {
     id: "ind_artnet", cat: "indikator", tab: "indikator", badge: "TAB INDIKATOR",

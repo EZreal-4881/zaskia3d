@@ -140,7 +140,7 @@ function renderIndikatorTab(force = false) {
   const ownerMap = { none: "Tidak Ada", ai: "AI Auto-Director", beat: "Live Mic Beat", monitor: "Tes Mic" };
   const sPill = $("#indMicStatePill");
   if (sPill) {
-    sPill.textContent = micLiveStats.active ? (aiDir.active && aiDir.isAppPlayer ? "● LAGU INTERNAL" : "● MIC AKTIF") : "● MIC MATI";
+    sPill.textContent = micLiveStats.active ? (aiDir.active && aiDir.isAppPlayer ? "● LAGU INTERNAL" : (micLiveStats.isPhoneSpeaker ? "● SPEAKER HP" : "● MIC AKTIF")) : "● MIC MATI";
     sPill.className = "ind-status-pill" + (micLiveStats.active ? " is-ok" : "");
   }
   const oPill = $("#indMicOwnerPill");
@@ -622,6 +622,8 @@ function resetAiTelemetryStats() {
 }
 
 const indEqPeaks = new Float32Array(16);
+let indEqDrawMode = false;
+let indEqHoverBand = -1;
 
 function drawIndikatorEq16(nowMs) {
   if (activeTab !== "indikator") return;
@@ -631,8 +633,8 @@ function drawIndikatorEq16(nowMs) {
   if (!ctx) return;
 
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const cssW = Math.max(200, Math.round(cv.clientWidth || 300));
-  const cssH = Math.max(76, Math.round(cv.clientHeight || 96));
+  const cssW = Math.max(220, Math.round(cv.clientWidth || 300));
+  const cssH = Math.max(118, Math.round(cv.clientHeight || 132));
   const targetW = Math.round(cssW * dpr);
   const targetH = Math.round(cssH * dpr);
   if (cv.width !== targetW || cv.height !== targetH) {
@@ -645,11 +647,11 @@ function drawIndikatorEq16(nowMs) {
   ctx.clearRect(0, 0, cssW, cssH);
 
   const isLight = document.documentElement.getAttribute("data-theme") === "light";
-  const padX = 6, padT = 8, padB = 8;
+  const padX = 6, padT = 10, padB = 26;
   const plotW = cssW - padX * 2;
   const plotH = cssH - padT - padB;
 
-  // Garis grid latar halus (25%, 50%, 75%)
+  // Grid latar halus (25%, 50%, 75%)
   ctx.strokeStyle = isLight ? "rgba(100,90,120,0.14)" : "rgba(255,255,255,0.07)";
   ctx.lineWidth = 1;
   for (let g = 1; g <= 3; g++) {
@@ -660,11 +662,25 @@ function drawIndikatorEq16(nowMs) {
     ctx.stroke();
   }
 
-  // Batas zona warna (Bass 0..4 | Vokal/Mid 5..11 | High 12..15)
   const gap = 3;
   const barW = Math.max(4, (plotW - gap * 15) / 16);
   const bands = (micLiveStats && micLiveStats.eqBands) ? micLiveStats.eqBands : null;
   const clipping = !!(micLiveStats && micLiveStats.clipping);
+  const spkMode = !!(micLiveStats && micLiveStats.isPhoneSpeaker) || (state.aiDirector && state.aiDirector.deviceId === "__phone_speaker__");
+  const eqGains = (typeof getEq16GainsArray === "function") ? getEq16GainsArray() : null;
+  const labels = (typeof EQ16_LABELS !== "undefined") ? EQ16_LABELS : [];
+
+  const getBandZone = (idx) => {
+    if (spkMode) {
+      if (idx >= 3 && idx <= 6) return "bass"; // 120-350Hz punch bass Speaker HP
+      if (idx <= 2) return "sub";              // 45-90Hz sub rumble
+      if (idx <= 11) return "mid";
+      return "high";
+    }
+    if (idx <= 4) return "bass";
+    if (idx <= 11) return "mid";
+    return "high";
+  };
 
   for (let i = 0; i < 16; i++) {
     const v = (bands && micLiveStats.active) ? clamp(bands[i], 0, 1) : 0;
@@ -674,20 +690,25 @@ function drawIndikatorEq16(nowMs) {
     const x = padX + i * (barW + gap);
     const barH = Math.max(2, Math.round(v * plotH));
     const y = padT + plotH - barH;
+    const zone = getBandZone(i);
 
-    // Latar track batang
-    ctx.fillStyle = isLight ? "rgba(15,23,42,0.06)" : "rgba(255,255,255,0.045)";
+    // Latar track batang (sorot jika disentuh saat Edit Grafik)
+    ctx.fillStyle = (indEqDrawMode && indEqHoverBand === i)
+      ? (isLight ? "rgba(2,132,199,0.18)" : "rgba(56,189,248,0.18)")
+      : (isLight ? "rgba(15,23,42,0.06)" : "rgba(255,255,255,0.045)");
     ctx.fillRect(x, padT, barW, plotH);
 
-    // Warna batang per zona frekuensi
-    let cBot, cTop;
-    if (i <= 4) {
-      cBot = "#e11d48"; cTop = "#fb923c"; // Bass (40-150Hz): Merah -> Oranye
-    } else if (i <= 11) {
-      cBot = "#059669"; cTop = "#34d399"; // Vokal/Mid (300Hz-3kHz): Hijau
+    let cBot, cTop, lblCol;
+    if (zone === "bass") {
+      cBot = "#e11d48"; cTop = "#fb923c"; lblCol = isLight ? "#be123c" : "#fb7185";
+    } else if (zone === "sub") {
+      cBot = "#64748b"; cTop = "#94a3b8"; lblCol = isLight ? "#475569" : "#94a3b8";
+    } else if (zone === "mid") {
+      cBot = "#059669"; cTop = "#34d399"; lblCol = isLight ? "#047857" : "#34d399";
     } else {
-      cBot = "#0284c7"; cTop = "#38bdf8"; // High (3-8kHz): Cyan
+      cBot = "#0284c7"; cTop = "#38bdf8"; lblCol = isLight ? "#0369a1" : "#38bdf8";
     }
+
     const grad = ctx.createLinearGradient(0, padT + plotH, 0, padT);
     grad.addColorStop(0, cBot);
     grad.addColorStop(1, clipping && v > 0.85 ? "#ef4444" : cTop);
@@ -700,6 +721,24 @@ function drawIndikatorEq16(nowMs) {
       ctx.fillStyle = clipping && indEqPeaks[i] > 0.85 ? "#ef4444" : (isLight ? "#1a1523" : "#f8fafc");
       ctx.fillRect(x, Math.max(padT, py - 2), barW, 2);
     }
+
+    // Label Frekuensi di bawah tiap batang (2 baris selang-seling agar 100% terbaca rapi tanpa bertumpuk!)
+    const cx = x + barW / 2;
+    const isRow2 = (i % 2 === 1);
+    const lblY = padT + plotH + (isRow2 ? 21 : 11);
+    if (isRow2) {
+      ctx.strokeStyle = isLight ? "rgba(100,90,120,0.28)" : "rgba(255,255,255,0.18)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx, padT + plotH + 1);
+      ctx.lineTo(cx, padT + plotH + 12);
+      ctx.stroke();
+    }
+    ctx.fillStyle = lblCol;
+    ctx.font = "600 8.5px 'JetBrains Mono', ui-monospace, monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText(labels[i] || String(i + 1), cx, lblY);
   }
 
   // Garis tipis patokan Noise Floor
@@ -715,6 +754,48 @@ function drawIndikatorEq16(nowMs) {
   ctx.stroke();
   ctx.restore();
 
+  // Overlay Kurva 16-Band EQ (-12 dB .. +12 dB, 0 dB di tengah plot)
+  if (eqGains) {
+    const anyNonZero = eqGains.some((g) => Math.abs(g) >= 0.1);
+    if (indEqDrawMode || anyNonZero) {
+      const zeroY = padT + plotH * 0.5;
+      // Garis 0 dB tengah
+      ctx.save();
+      ctx.setLineDash([2, 3]);
+      ctx.strokeStyle = isLight ? "rgba(15,23,42,0.28)" : "rgba(255,255,255,0.24)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padX, zeroY);
+      ctx.lineTo(cssW - padX, zeroY);
+      ctx.stroke();
+      ctx.restore();
+
+      // Garis kurva penghubung 16 titik EQ
+      ctx.beginPath();
+      for (let i = 0; i < 16; i++) {
+        const cx = padX + i * (barW + gap) + barW / 2;
+        const db = clamp(Number(eqGains[i]) || 0, -12, 12);
+        const cy = padT + plotH * (0.5 - (db / 24));
+        if (i === 0) ctx.moveTo(cx, cy);
+        else ctx.lineTo(cx, cy);
+      }
+      ctx.strokeStyle = indEqDrawMode ? "#38bdf8" : "rgba(255, 179, 71, 0.85)";
+      ctx.lineWidth = indEqDrawMode ? 2 : 1.5;
+      ctx.stroke();
+
+      // Titik simpul di tiap band
+      for (let i = 0; i < 16; i++) {
+        const cx = padX + i * (barW + gap) + barW / 2;
+        const db = clamp(Number(eqGains[i]) || 0, -12, 12);
+        const cy = padT + plotH * (0.5 - (db / 24));
+        ctx.beginPath();
+        ctx.arc(cx, cy, indEqDrawMode ? (indEqHoverBand === i ? 4.2 : 3.2) : 2.2, 0, Math.PI * 2);
+        ctx.fillStyle = (indEqHoverBand === i) ? "#ffffff" : (indEqDrawMode ? "#38bdf8" : "#ffb347");
+        ctx.fill();
+      }
+    }
+  }
+
   // Kilatan pinggir merah halus saat CLIP!
   if (clipping) {
     ctx.strokeStyle = "rgba(239,68,68,0.85)";
@@ -723,4 +804,56 @@ function drawIndikatorEq16(nowMs) {
   }
 
   ctx.restore();
+}
+
+function setupIndikatorEqCanvasTouch() {
+  const cv = $("#indMicEqCanvas");
+  if (!cv || cv.dataset.eqTouchBound === "1") return;
+  cv.dataset.eqTouchBound = "1";
+  let dragging = false;
+
+  const applyFromPointer = (ev) => {
+    if (!indEqDrawMode) return;
+    const rect = cv.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const padX = 6, padT = 10, padB = 26;
+    const plotW = Math.max(10, rect.width - padX * 2);
+    const plotH = Math.max(10, rect.height - padT - padB);
+    const rx = clamp((ev.clientX - rect.left - padX) / plotW, 0, 0.999);
+    const ry = clamp((ev.clientY - rect.top - padT) / plotH, 0, 1);
+    const bandIdx = clamp(Math.floor(rx * 16), 0, 15);
+    const dbRaw = (0.5 - ry) * 24; // atas = +12 dB, tengah = 0 dB, bawah = -12 dB
+    const dbStep = Math.round(clamp(dbRaw, -12, 12) * 2) / 2;
+    indEqHoverBand = bandIdx;
+    setEq16BandGainRealtime(bandIdx, dbStep, true);
+    const ro = $("#indEqTouchReadout");
+    if (ro) {
+      const fLo = EQ16_EDGES_HZ[bandIdx];
+      const fHi = EQ16_EDGES_HZ[bandIdx + 1];
+      ro.textContent = `Band ${bandIdx + 1} (${EQ16_LABELS[bandIdx]}Hz · ${fLo}–${fHi}Hz) = ${formatEqDb(dbStep)}`;
+    }
+  };
+
+  cv.addEventListener("pointerdown", (e) => {
+    if (!indEqDrawMode) return;
+    e.preventDefault();
+    dragging = true;
+    try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+    applyFromPointer(e);
+  });
+  cv.addEventListener("pointermove", (e) => {
+    if (!dragging || !indEqDrawMode) return;
+    e.preventDefault();
+    applyFromPointer(e);
+  });
+  const endDrag = () => {
+    if (!dragging) return;
+    dragging = false;
+    indEqHoverBand = -1;
+    persist();
+    drawIndikatorEq16(activeNowMs || performance.now());
+  };
+  cv.addEventListener("pointerup", endDrag);
+  cv.addEventListener("pointercancel", endDrag);
+  cv.addEventListener("lostpointercapture", endDrag);
 }

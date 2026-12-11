@@ -1,0 +1,47 @@
+ZASKIA3D — CHANGELOG v7.3.0 (Audio Pro: EQ Gain 16-Band + RTA Info Frekuensi + Mode Speaker HP + 98 Kartu)
+===========================================================================================================
+Versi UI       : v7.3.0
+Android Build  : 7.3.0 (70300)
+Tanggal        : 2026-12-11
+
+1. EQ GAIN 16-BAND REAL-TIME (-12 dB s/d +12 dB, BISA DILIPAT) + MASTER GAIN
+- Rantai sinyal audio penuh: Input -> Master Gain (0.3x - 3.0x) -> 16-Band EQ
+  BiquadFilterNode (-12 s/d +12 dB) -> AI Auto-Director, Live Mic Beat & RTA.
+- Berlaku real-time langsung ngefek saat digeser (tanpa tombol konfirmasi) di
+  semua sumber audio (Mic HP, USB OTG, Speaker HP, & sadap Pemutar MP3 internal
+  tanpa mengubah suara speaker/earphone).
+- Panel lipat tersedia di Tab Indikator maupun di dalam Panel Tuning Tab AI
+  (tersinkron 2-arah), lengkap dengan 4 preset cepat: Flat (0 dB), Boost Kick,
+  Cut Dengung 50Hz, & Speaker HP Punch.
+
+2. RTA EQUALIZER 16-BAND DENGAN INFO FREKUENSI DI SETIAP BAR (TAB INDIKATOR)
+- Kanvas RTA diperbesar ke 132px dengan label frekuensi di bawah semua 16 bar:
+  45, 65, 90, 120, 155, 225, 350, 500, 750, 1.1k, 1.6k, 2.4k, 3.4k, 4.5k, 6k,
+  dan 7.6k Hz (tata letak 2 baris selang-seling agar terbaca rapi di layar HP).
+- Menampilkan 3 zona warna, garis Peak-Hold, garis Noise Floor, overlay kurva
+  16-Band EQ, serta sakelar "Geser di Grafik" untuk langsung menyeret kurva EQ
+  di atas batang grafik dengan readout detail Hz & dB.
+- Tetap 0% beban saat pindah dari Tab Indikator.
+
+3. SUMBER AUDIO BARU: SPEAKER HP (SEMUA APLIKASI · VIA MIC)
+- Pilihan baru "Speaker HP (Semua Aplikasi · via Mic)" di Tab AI yang langsung
+  menangkap output speaker HP dari YouTube, Spotify, TikTok, browser, atau
+  pemutar apa pun (mikrofon tetap aktif untuk ikut menguji performa di kondisi
+  ruangan berisik).
+- Mematikan total filter pembatalan gema Android (Anti-AEC/NS/AGC) agar suara
+  speaker HP tidak diredam, serta menggeser pita baca Bass AI ke 125-300 Hz
+  (area punch asli speaker HP) dengan ambang MC yang lebih toleran.
+
+4. KUMULATIF AI DIRECTOR PRO (v7.2.2) & ENSIKLOPEDIA 98 KARTU MODULAR
+- Memuat seluruh fitur AI Director Pro: Kunci Fase Manual 7 tombol (pinnable
+  ke Tab Custom), 3 pengaman Co-Pilot (Auto-Freeze default OFF, Auto-Standby,
+  Auto-BPM AI), Panel Tuning lengkap + 3 preset lokasi + Crossfade Motor +
+  Slow Ballad + Fatigue, Kalibrasi fleksibel <=30 dtk anti-lonjakan, Fix AI
+  Hybrid (TTL 120 dtk + Mood/Profil), & 3 optimasi di balik layar dengan DSP
+  FFT tetap penuh 60 FPS tanpa throttle.
+- Ensiklopedia bertambah menjadi 98 kartu modular (tambah kartu panduan
+  EQ Gain 16-Band & Mode Speaker HP + pembaruan kartu RTA & Audio).
+
+5. CATATAN INSTALASI
+- Update APK web saja — langsung timpa di atas v7.2.1 / v7.2.2 TANPA uninstall
+  dan TANPA perlu flash ulang ESP32. Info Aplikasi berubah ke 7.3.0 (70300).

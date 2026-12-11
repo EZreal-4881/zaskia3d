@@ -314,6 +314,27 @@ function bindEvents() {
   if ($("#aiAudioGain")) $("#aiAudioGain").oninput = onGainInput;
   if ($("#indMicGain")) $("#indMicGain").oninput = onGainInput;
 
+  // 16-Band EQ Presets & Mode Geser Langsung di Grafik RTA
+  $$(".eq16-preset-btn").forEach((b) => {
+    b.onclick = () => applyEq16Preset(b.dataset.eqPreset);
+  });
+  if ($("#btnIndEqDrawMode")) {
+    $("#btnIndEqDrawMode").onclick = () => {
+      indEqDrawMode = !indEqDrawMode;
+      $("#btnIndEqDrawMode").setAttribute("aria-pressed", String(indEqDrawMode));
+      $("#btnIndEqDrawMode").textContent = indEqDrawMode ? "✓ Selesai Geser" : "✎ Geser di Grafik";
+      const cv = $("#indMicEqCanvas");
+      if (cv) cv.classList.toggle("is-draw-mode", indEqDrawMode);
+      const ro = $("#indEqTouchReadout");
+      if (ro) {
+        ro.classList.toggle("hidden", !indEqDrawMode);
+        if (indEqDrawMode) ro.textContent = "Sentuh & geser naik-turun di batang mana saja (-12 s/d +12 dB)";
+      }
+      drawIndikatorEq16(activeNowMs || performance.now());
+    };
+  }
+  setupIndikatorEqCanvasTouch();
+
   const bindTunSlider = (id, key, parseFn) => {
     const el = $(id);
     if (!el) return;
@@ -1370,6 +1391,7 @@ window.onload = function () {
   checkNativeArtNetStatus();
   applyWakeLock(state.artnet.wakeLock);
   if (typeof loadCachedAiModels === "function") loadCachedAiModels();
+  renderEq16ControlsUI();
   syncAiDirectorUI();
   syncAiGenUI();
   refreshAiAudioDevices();
@@ -1382,7 +1404,7 @@ window.onload = function () {
   initBatteryMonitor();
   if (typeof syncEsp32ControlUI === "function") syncEsp32ControlUI();
   if (typeof bindEncyclopediaEvents === "function") bindEncyclopediaEvents();
-  pushSystemLog("Zaskia3D v7.2.2 (AI Director Pro: Kunci Fase Manual + Tuning + EQ 16-Band + 97 Kartu) siap digunakan.");
+  pushSystemLog("Zaskia3D v7.3.0 (Audio Pro: EQ Gain 16-Band Real-Time + RTA Info Frekuensi + Mode Speaker HP + 98 Kartu) siap digunakan.");
   fitCanvas();
 
   fpsLastTime = performance.now();
