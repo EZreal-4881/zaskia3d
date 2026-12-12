@@ -1,0 +1,57 @@
+ZASKIA3D — CHANGELOG v7.4.0 (Stage Studio 3D, Monitor Live 3D & Console UI — Final Build 3D)
+=============================================================================================
+Versi UI       : v7.4.0
+Android Build  : 7.4.0 (70400)
+Tanggal        : 2026-12-12
+
+1. STUDIO EDIT 3D LAYAR PENUH (AUTO-OFF & BERSIH RAM SAAT SIMPAN/BATAL)
+- Tombol "Edit 3D" di pojok kanan atas layar 3D (terkunci otomatis saat Live Lock)
+  menggunakan 1 kanvas WebGL yang sama tanpa konteks 3D ganda.
+- Dimensi Panggung Lapangan dipindahkan dari Tab Rig ke dalam Studio Edit 3D
+  (Tab Rig kini menampilkan ringkasan + tombol pintas Edit 3D).
+- Sistem Truss Modular (maks 16 segmen, 5 bentuk): Lurus (Straight), Lengkung
+  (Arch), Lingkaran (Circle), Sayap V (V-Wing), dan Tiang/Totem (Tower).
+  Ketuk langsung truss di 3D untuk memilih & atur X/Y/Z, panjang/diameter,
+  lengkung, Yaw, Tilt, Warna Perak/Hitam, Snap 0.25m, Duplikat Simetris
+  (Mirror X), 6 Template Rigging 1-Klik, & Simpan Preset Panggung Pribadi.
+- Custom Panggung & Batas: Lebar/Dalam/Tinggi Truss, Tinggi Deck (0-1.5m),
+  Catwalk (T), Lantai (Grid/Hitam Doff/Reflektif), Atap Tenda (Mati/Datar/
+  Lengkung), Batas Ruangan Keliling (ON/OFF manual + jarak dinding & tinggi
+  plafon, satu sisi dari dalam agar kamera luar tidak terhalang), & Worklight.
+- Backdrop & Properti: Tirai Hitam / LED Videotron (kecerahan 0-100%), Wing
+  Kiri-Kanan, Subwoofer & Line Array, Siluet 1.7m (0/1/3/5 orang), & DJ/Band.
+- Tata Letak Lampu: Ketuk lampu di 3D -> atur X/Y/Z/Gantung-Berdiri/Yaw,
+  Mirror X (+Lampu), & "Susun Lampu di Truss Ini" (otomatis mengikuti garis
+  lurus, lengkung, lingkaran, maupun puncak totem).
+- Klik Simpan/Batal langsung menghapus seluruh DOM editor, hitbox seleksi, &
+  Worklight dari RAM (0% beban ekstra saat live) dan mendukung 1-klik Undo.
+
+2. MONITOR LIVE 3D FULLSCREEN & UPGRADE FISIKA CAHAYA + MODEL LAMPU REALISTIS
+- Tombol "Monitor" di pojok layar 3D (tetap bisa dibuka saat Live Lock) dengan
+  6 sudut kamera (FOH, Penonton Low-Angle, Belakang, Atas, Samping, 3D),
+  Auto-Orbit, Label L1-L16, Blackout, Clean View, Foto 3D (PNG -> Zaskia3D/
+  Denah/), dan Kualitas 3D (Hemat / Standar / Ultra).
+- Bodi Lampu 3D Realistis: Beam (Base+LCD + Yoke berputar saat Pan + Head
+  menunduk saat Tilt + Bezel + Ring LED), Par LED (Heatsink + Bracket U + 7
+  mata LED), & Strobe (Bar Heatsink + Bracket + RGB Panel + Strip Flash).
+- Fisika Sinar & Proyeksi Permukaan Realistis: Dual-Layer Volumetric Beam
+  (Core tajam + Halo kabut), Lens Flare di lensa, Raycast multi-permukaan
+  (Deck, Catwalk, Tanah, Backdrop, Wing, Atap Tenda, & 4 Dinding/Plafon Batas
+  Keliling saat ON), Proyeksi Elips + Gobo/Prisma sesuai sudut datang, dan
+  Surface Bounce lembut. Tetap 0% beban GPU saat 3D Pause aktif.
+
+3. KARTU SPESIFIKASI CUSTOM RIG (TAB INDIKATOR) & PERCANTIK TAMPILAN KONSOL
+- Kartu baru "Spesifikasi Custom Rig & Panggung" di Tab Indikator (pasif 0%
+  beban di tab lain) + integrasi Truss Modular pada ekspor Denah Rig 2D PNG.
+- Strip Indikator Lampu Mini L1-L16 saat 3D Pause aktif (tetap pantau warna &
+  terang DMX meski WebGL 3D mati total).
+- Fader DMX Active Track Fill (kiri->thumb) + Center-Zero Track Fill khusus
+  slider EQ 16-Band (cyan boost / merah cut dari tengah 0 dB).
+- 3 Pilihan Aksen Warna Konsol di Header: Amber Klasik, Cyan Studio, dan
+  Merah Malam (Low-Glare) untuk tema Gelap & Terang.
+- Ensiklopedia bertambah menjadi 100 kartu modular.
+
+4. CATATAN INSTALASI
+- Update APK web saja — Tab AI, mesin Audio/EQ 16-band, Java/ESP32, & keystore
+  tidak disentuh. Langsung timpa di atas v7.3.0 TANPA uninstall dan TANPA
+  flash ulang ESP32. Info Aplikasi berubah ke 7.4.0 (70400).

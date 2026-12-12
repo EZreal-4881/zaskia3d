@@ -239,6 +239,7 @@ function syncEq16ControlsUI() {
     if (b >= 0 && b < 16 && document.activeElement !== inp) {
       inp.value = String(gains[b]);
     }
+    if (typeof updateFaderTrackFill === "function") updateFaderTrackFill(inp);
   });
   $$(".eq16-band-val").forEach((out) => {
     const b = Number(out.dataset.eqBand);

@@ -41,7 +41,7 @@ tailwind.config = {
       </button>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub ml-0.5">v7.3.0 · by Ipnu</span>
+          Zaskia3D <span class="brand-sub ml-0.5">v7.4.0 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
@@ -61,6 +61,9 @@ tailwind.config = {
       <button id="btnOpenPlot" class="btn btn-xs hidden sm:inline-flex" title="Denah Rig 2D (Patch Plot)" aria-label="Denah Rig 2D">🗺</button>
       <span id="fpsBadge" class="hidden md:inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-mono t-panel-2 border t-line t-mute">-- FPS</span>
       <button id="btnMasterDrawer" class="lg:hidden btn btn-xs" aria-pressed="true" title="Tampilkan / Sembunyikan Bar Master">⚙</button>
+      <button id="accentToggle" class="btn btn-xs" title="Ganti Aksen Konsol (Amber / Cyan Studio / Merah Malam)" aria-label="Ganti Aksen Konsol">
+        <span id="accentDot" style="width:9px;height:9px;border-radius:999px;background:#ffb347;display:inline-block;border:1px solid rgba(255,255,255,0.45)"></span>
+      </button>
       <button id="themeToggle" class="btn btn-xs" title="Ganti tema Gelap / Terang" aria-label="Ganti tema">
         <span id="themeIcon">☀️</span><span class="hidden sm:inline" id="themeLabel">Terang</span>
       </button>
@@ -97,11 +100,19 @@ tailwind.config = {
           <span id="motorBadge" class="hidden px-1.5 py-0.5 rounded-md text-[10px] font-mono bg-black/60 text-emerald-300 border border-emerald-500/30">Motor</span>
         </div>
 
-        <!-- Top-right Mobile Resize & Telemetry -->
-        <div class="absolute top-2 right-2 flex items-center gap-1">
+        <!-- Top-right Monitor 3D, Studio Edit 3D, Resize & Telemetry -->
+        <div id="stageTopRightBar" class="absolute top-2 right-2 flex items-center gap-1 z-10">
           <span id="hudTelemetry" class="hidden sm:inline-block px-2 py-0.5 rounded-md text-[10px] font-mono text-white/90 bg-black/60 border border-white/10 backdrop-blur-sm"></span>
-          <button id="stageSizeBtn" class="lg:hidden px-2 py-1 rounded-lg text-[10px] font-semibold text-white/90 bg-black/60 border border-white/15 backdrop-blur-sm" title="Ubah tinggi layar 3D">↕ Tinggi</button>
+          <button id="btnOpenMonitor3D" type="button" class="stage-hud-btn" title="Buka Monitor Live 3D Layar Penuh (tetap aktif saat Live Lock)">⛶ Monitor</button>
+          <button id="btnOpenEdit3D" type="button" class="stage-hud-btn is-edit" title="Buka Studio Edit 3D Custom Panggung &amp; Truss (Auto-Off setelah Simpan)">✎ Edit 3D</button>
+          <button id="stageSizeBtn" type="button" class="lg:hidden stage-hud-btn" title="Ubah tinggi layar 3D">↕</button>
         </div>
+
+        <!-- Mini Live Lamp Indicator Strip when 3D is Paused (0% WebGL GPU load) -->
+        <div id="pausedFixtureStrip" class="paused-fx-strip hidden"></div>
+
+        <!-- Lazy-Mounted Fullscreen Monitor / Studio Edit 3D Host (0% RAM saat ditutup!) -->
+        <div id="stage3DOverlayHost" class="s3d-overlay-host hidden"></div>
 
         <!-- Bottom-left stage legend -->
         <div id="stageHint" class="absolute bottom-1.5 left-2 right-2 flex items-center justify-between text-[10px] text-white/75 pointer-events-none">
@@ -968,6 +979,40 @@ tailwind.config = {
             <div id="indLayerList" class="space-y-1.5"></div>
           </div>
 
+          <!-- 3B. Spesifikasi Custom Rig & Panggung (Pasif · 0% Beban Live) -->
+          <div class="p-3 rounded-xl border t-panel-2 space-y-2" data-card-id="ind_rig_spec" data-card-title="📐 Spesifikasi Custom Rig &amp; Panggung">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[10.5px] font-mono">
+              <div class="p-1.5 rounded-lg t-bg border t-line">
+                <div class="text-[9.5px] t-mute">Dimensi Panggung</div>
+                <div id="indRigDimVal" class="font-bold truncate">10m × 8m · Truss 5.5m</div>
+              </div>
+              <div class="p-1.5 rounded-lg t-bg border t-line">
+                <div class="text-[9.5px] t-mute">Deck, Catwalk &amp; Lantai</div>
+                <div id="indRigDeckVal" class="font-bold truncate">Deck 0.0m · Grid Meter</div>
+              </div>
+              <div class="p-1.5 rounded-lg t-bg border t-line">
+                <div class="text-[9.5px] t-mute">Batas Keliling &amp; Atap</div>
+                <div id="indRigEncVal" class="font-bold truncate">Batas OFF (Terbuka) · Tanpa Atap</div>
+              </div>
+              <div class="p-1.5 rounded-lg t-bg border t-line">
+                <div class="text-[9.5px] t-mute">Struktur Truss Modular</div>
+                <div id="indRigTrussVal" class="font-bold truncate">8 seg (Perak): 4 Tiang · 4 Lurus</div>
+              </div>
+              <div class="p-1.5 rounded-lg t-bg border t-line sm:col-span-2">
+                <div class="text-[9.5px] t-mute">Backdrop, Properti &amp; Kualitas 3D</div>
+                <div id="indRigPropsVal" class="font-bold truncate">Kosong · 1 Siluet · 3D:Standar</div>
+              </div>
+              <div class="p-1.5 rounded-lg t-bg border t-line sm:col-span-2">
+                <div class="text-[9.5px] t-mute">Ringkasan Unit Lampu</div>
+                <div id="indRigFxVal" class="font-bold truncate">4/16 Unit: 4× Redsun Beam 271</div>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center justify-end gap-1.5 pt-1 border-t t-line">
+              <button id="btnIndOpenPlot" type="button" class="btn btn-xs no-pin">🗺 Denah 2D</button>
+              <button id="btnIndOpenEdit3D" type="button" class="btn btn-xs btn-cyan font-semibold no-pin">✎ Edit 3D</button>
+            </div>
+          </div>
+
           <!-- 4. Monitor 4x Redsun Beam 271 -->
           <div class="p-3 rounded-xl border t-panel-2 space-y-2" data-card-id="ind_beams" data-card-title="💡 Monitor Kesehatan Beam Multi-Merek">
             <div class="flex flex-wrap items-center gap-1.5 text-[10.5px] font-mono">
@@ -1474,29 +1519,13 @@ tailwind.config = {
              TAB 6: RIG, KALIBRASI FISIK & PAN/TILT LIMITER
              ==================================================================== -->
         <div id="panel-rig" class="tab-panel hidden space-y-4">
-          <!-- Custom Stage Dimensions -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="rig_stage" data-card-title="📐 Dimensi Panggung Lapangan">
-            <div class="flex items-center justify-between gap-2">
-              <h2 class="text-xs font-bold uppercase tracking-wider t-mute">Dimensi Panggung Lapangan (meter)</h2>
-              <label class="inline-flex items-center gap-1.5 text-[11px] cursor-pointer select-none">
-                <input type="checkbox" id="chkShowHuman" checked class="accent-amber-400">
-                <span>Siluet 1.7m</span>
-              </label>
+          <!-- Custom Panggung & Truss Modular (Pindah ke Studio Fullscreen ✎ Edit 3D · 0% Beban saat Live) -->
+          <div class="p-2.5 rounded-xl border t-panel-2 flex flex-wrap items-center justify-between gap-2" data-card-id="rig_stage" data-card-title="🏗 Studio Edit 3D (Panggung &amp; Truss)">
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-bold t-ink">Custom Panggung, Truss Modular &amp; Batas</div>
+              <div id="rigStageQuickSummary" class="text-[11px] font-mono t-mute truncate">10×8m · Truss 5.5m (8 seg) · Terbuka</div>
             </div>
-            <div class="grid grid-cols-3 gap-2">
-              <label class="flex flex-col gap-1 text-[11px] t-mute">
-                <span>Lebar (X)</span>
-                <input id="stageW" type="number" min="3" max="24" step="0.5" value="10" class="inp inp-sm font-mono w-full">
-              </label>
-              <label class="flex flex-col gap-1 text-[11px] t-mute">
-                <span>Dalam (Z)</span>
-                <input id="stageD" type="number" min="3" max="20" step="0.5" value="8" class="inp inp-sm font-mono w-full">
-              </label>
-              <label class="flex flex-col gap-1 text-[11px] t-mute">
-                <span>Tinggi Truss</span>
-                <input id="stageH" type="number" min="2.5" max="12" step="0.1" value="5.5" class="inp inp-sm font-mono w-full">
-              </label>
-            </div>
+            <button id="btnRigOpenEdit3D" type="button" class="btn btn-acc btn-sm font-bold shrink-0 no-pin">✎ Edit 3D</button>
           </div>
 
           <!-- Stage Presets -->
@@ -2066,7 +2095,7 @@ tailwind.config = {
       <div id="encyCarousel" class="ency-carousel thin-scroll"></div>
       <div class="px-3 py-1.5 border-t t-line t-elev flex items-center justify-between gap-2 shrink-0">
         <button id="btnEncyPrev" type="button" class="btn btn-xs">‹ Sebelumnya</button>
-        <span id="encyCounterTxt" class="text-xs font-mono font-bold t-mute">1 / 98</span>
+        <span id="encyCounterTxt" class="text-xs font-mono font-bold t-mute">1 / 100</span>
         <button id="btnEncyNext" type="button" class="btn btn-xs">Berikutnya ›</button>
       </div>
     </div>
@@ -2074,7 +2103,7 @@ tailwind.config = {
     <!-- Panel Bawah: Daftar Fitur dengan Bar Kontrol ▼ Sembunyikan / Split / ▲ Penuh -->
     <div id="encyListWrap" class="ency-list-wrap">
       <div id="encyListHeader" class="ency-list-header px-3 py-1.5 border-t border-b t-line t-elev flex items-center justify-between gap-1.5 shrink-0">
-        <span id="encyListBarTitle" class="text-[11px] font-bold t-ink truncate cursor-pointer">☰ Daftar Fitur (98)</span>
+        <span id="encyListBarTitle" class="text-[11px] font-bold t-ink truncate cursor-pointer">☰ Daftar Fitur (100)</span>
         <div class="flex items-center gap-1 shrink-0">
           <button id="btnEncyListHide" type="button" class="btn btn-xs" style="min-height:23px;padding:1px 6px;font-size:10px" aria-pressed="false" title="Sembunyikan daftar bawah agar kartu flip lega">▼ Sembunyikan</button>
           <button id="btnEncyListSplit" type="button" class="btn btn-xs" style="min-height:23px;padding:1px 6px;font-size:10px" aria-pressed="true" title="Tampilan Split 50/50 (Kartu + Daftar)">◫ Split</button>

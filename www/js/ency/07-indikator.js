@@ -1,5 +1,5 @@
 "use strict";
-/* Zaskia3D — ency/07-indikator.js: Grup Tab Indikator & Pantau ESP32 (8 kartu) */
+/* Zaskia3D — ency/07-indikator.js: Grup Tab Indikator & Pantau ESP32 (9 kartu) */
 registerEncyGroup([
   {
     id: "ind_mic", cat: "indikator", tab: "indikator", badge: "TAB INDIKATOR",
@@ -70,6 +70,16 @@ registerEncyGroup([
     effect: "Saat [[a:ON]] (hanya jalan di Tab DMX & Indikator tiap 1.5 dtk), aplikasi mengirim ping ringan [[c:Z3DPING!]] dan menampilkan balasan asli ESP32: bar sinyal [[c:RSSI]], mode TX/Kanal aktif, kesehatan daya, mode AP/Router, timing DMX, dan peringatan jika [[r:OTA masih ON]].",
     safety: "Tombol [[a:↻ Cek 1×]] memungkinkan intip status 1 kali tanpa menyalakan pemantauan terus-menerus. Meski sakelar OFF, angka [[g:pkt/dtk, Ch Aktif, & Paket Sukses Terakhir]] tetap hidup 100%.",
     related: ["ind_artnet", "dmx_esp32_tx_ch", "dmx_esp32_brownout"]
+  },
+  {
+    id: "ind_rig_spec", cat: "indikator", tab: "indikator", badge: "TAB INDIKATOR",
+    title: "📐 Spesifikasi Custom Rig & Panggung (Ringkasan Studio 3D)",
+    aliases: "tab indikator spesifikasi custom rig panggung dimensi deck catwalk batas keliling truss modular properti kualitas 3d unit lampu",
+    front: "Kartu ringkasan baca-saja ([[g:0% beban di luar Tab Indikator]]) yang merangkum seluruh hasil rakitan panggung dan truss dari [[a:✎ Studio Edit 3D]].",
+    when: "Saat ingin mengecek cepat ukuran panggung, tinggi deck, jumlah segmen truss (Tiang/Lurus/Lengkung/Circle/V-Wing), status Batas Keliling, dan total unit lampu sebelum show.",
+    effect: "Menampilkan dimensi, jenis lantai & atap, status [[c:Batas Ruangan Keliling]], rincian jumlah segmen truss per bentuk, backdrop/properti aktif, kualitas 3D, serta pintasan 1-klik ke [[a:🗺 Denah 2D]] dan [[a:✎ Edit 3D]].",
+    safety: "Tombol pintas [[a:✎ Edit 3D]] di kartu ini otomatis dinonaktifkan saat [[r:Live Lock]] menyala agar bentuk panggung aman selama acara.",
+    related: ["rig_edit3d_studio", "ind_beams", "m_livelock"]
   },
   {
     id: "ind_ai_diag", cat: "indikator", tab: "indikator", badge: "TAB INDIKATOR",

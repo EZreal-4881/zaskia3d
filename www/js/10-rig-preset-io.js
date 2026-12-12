@@ -406,6 +406,7 @@ function guardLiveLocked(actionName = "Edit ini") {
 function setLiveLocked(locked) {
   liveLocked = !!locked;
   if (liveLocked) {
+    if (stageMode === "edit" && typeof closeStage3DMode === "function") closeStage3DMode(false);
     testRaw.active = false;
     setCustomPickMode(false);
     customEditMode = false;
@@ -437,6 +438,10 @@ function syncLiveLockUI() {
     testTab.classList.toggle("is-locked", liveLocked);
     testTab.textContent = liveLocked ? "🔒 Test" : "🧪 Test";
   }
+  ["#btnOpenEdit3D", "#btnRigOpenEdit3D", "#btnIndOpenEdit3D"].forEach((s) => {
+    const el = $(s);
+    if (el) el.disabled = !!liveLocked;
+  });
 }
 
 function getTestTargetFixtureSample() {
@@ -916,7 +921,8 @@ function renderRigPlot2D() {
   ctx.fillStyle = "#f3effa"; ctx.font = "bold 20px Inter, sans-serif"; ctx.textAlign = "left";
   ctx.fillText("DENAH RIG 2D & PATCH PLOT — Zaskia3D by Ipnu", 24, 30);
   ctx.fillStyle = "#9b92ad"; ctx.font = "13px JetBrains Mono, monospace";
-  ctx.fillText(`Panggung: ${stW}m (X) × ${stD}m (Z)  |  Truss: ${state.stage.trussH}m  |  Total: ${state.fx.length} Lampu  |  Konsol: ${state.maxCh} Ch`, 24, 50);
+  const trCnt = (state.stage.trusses || []).length;
+  ctx.fillText(`Panggung: ${stW}m × ${stD}m · Deck ${Number(state.stage.deckH || 0).toFixed(1)}m · Truss ${state.stage.trussH}m (${trCnt} seg) · ${state.fx.length} Lampu · ${state.maxCh} Ch`, 24, 50);
 
   const padL = 70, padT = 100, padB = 75;
   const mapW = W * 0.67 - padL, mapH = H - padT - padB;
@@ -945,6 +951,47 @@ function renderRigPlot2D() {
   }
   ctx.strokeStyle = "#7c6b9e"; ctx.lineWidth = 2;
   ctx.strokeRect(toX(-halfW), toY(-halfD), stW * scale, stD * scale);
+  // Catwalk (T)
+  if (state.stage.catwalk && typeof getCatwalkDims === "function") {
+    const { cwLen, cwW } = getCatwalkDims(state.stage);
+    ctx.fillStyle = "#191429";
+    ctx.fillRect(toX(-cwW / 2), toY(halfD), cwW * scale, cwLen * scale);
+    ctx.strokeStyle = "#7c6b9e"; ctx.lineWidth = 1.5;
+    ctx.strokeRect(toX(-cwW / 2), toY(halfD), cwW * scale, cwLen * scale);
+  }
+  // Venue Enclosure boundary (dashed cyan)
+  if (state.stage.enclosure && state.stage.enclosure.enabled && typeof getEnclosureDims === "function") {
+    const enc = getEnclosureDims(state.stage);
+    ctx.save();
+    ctx.setLineDash([8, 6]);
+    ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 1.5;
+    ctx.strokeRect(toX(enc.xMin), toY(enc.zMin), enc.roomW * scale, enc.roomD * scale);
+    ctx.restore();
+  }
+  // Modular Trusses (5 shapes top-down projection)
+  if (Array.isArray(state.stage.trusses) && typeof samplePointOnTruss === "function") {
+    ctx.save();
+    ctx.strokeStyle = state.stage.trussColor === "black" ? "#64748b" : "#cbd5e1";
+    ctx.lineWidth = 3.5;
+    state.stage.trusses.forEach((tr) => {
+      if (tr.shape === "tower") {
+        const px = toX(tr.x), py = toY(tr.z);
+        ctx.fillStyle = "#475569";
+        ctx.fillRect(px - 6, py - 6, 12, 12);
+        ctx.strokeRect(px - 6, py - 6, 12, 12);
+      } else {
+        const steps = tr.shape === "circle" ? 20 : (tr.shape === "arch" ? 12 : (tr.shape === "vwing" ? 2 : 1));
+        ctx.beginPath();
+        for (let s = 0; s <= steps; s++) {
+          const pt = samplePointOnTruss(tr, s / steps);
+          if (s === 0) ctx.moveTo(toX(pt.x), toY(pt.z));
+          else ctx.lineTo(toX(pt.x), toY(pt.z));
+        }
+        ctx.stroke();
+      }
+    });
+    ctx.restore();
+  }
   ctx.fillStyle = "#ffb347"; ctx.fillRect(toX(-halfW), toY(halfD) - 3, stW * scale, 6);
   ctx.font = "bold 14px Inter, sans-serif"; ctx.textAlign = "center";
   ctx.fillText("▼  SISI PENONTON / FOH (+Z)  ▼", originX, toY(halfD) + 26);

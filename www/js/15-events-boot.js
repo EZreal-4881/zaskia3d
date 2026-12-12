@@ -48,6 +48,45 @@ function bindEvents() {
   applyTheme(savedTheme === "light" ? "light" : "dark");
   $("#themeToggle").onclick = () => applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
 
+  // 3 Console Accent Themes (Amber Klasik / Cyan Studio / Merah Malam Low-Glare)
+  const ACCENTS = [
+    { key: "amber", dot: "#ffb347", name: "Amber Klasik" },
+    { key: "cyan",  dot: "#38bdf8", name: "Cyan Studio"  },
+    { key: "night", dot: "#ef4444", name: "Merah Malam (Low-Glare)" }
+  ];
+  const applyAccent = (accKey, toastIt = false) => {
+    const hit = ACCENTS.find((a) => a.key === accKey) || ACCENTS[0];
+    document.documentElement.setAttribute("data-accent", hit.key);
+    const dot = $("#accentDot");
+    if (dot) dot.style.backgroundColor = hit.dot;
+    try { localStorage.setItem(ACCENT_KEY, hit.key); } catch (e) {}
+    if (toastIt) showToast(`🎨 Aksen Konsol: ${hit.name}`);
+  };
+  let savedAccent = "amber";
+  try { savedAccent = localStorage.getItem(ACCENT_KEY) || "amber"; } catch (e) {}
+  applyAccent(savedAccent, false);
+  if ($("#accentToggle")) {
+    $("#accentToggle").onclick = () => {
+      const cur = document.documentElement.getAttribute("data-accent") || "amber";
+      const idx = ACCENTS.findIndex((a) => a.key === cur);
+      applyAccent(ACCENTS[(idx + 1) % ACCENTS.length].key, true);
+    };
+  }
+
+  // Monitor Live 3D Fullscreen & Studio Edit 3D Fullscreen Triggers
+  if ($("#btnOpenMonitor3D")) $("#btnOpenMonitor3D").onclick = openMonitor3D;
+  if ($("#btnOpenEdit3D"))    $("#btnOpenEdit3D").onclick = openEdit3D;
+  if ($("#btnRigOpenEdit3D")) $("#btnRigOpenEdit3D").onclick = openEdit3D;
+  if ($("#btnIndOpenEdit3D")) $("#btnIndOpenEdit3D").onclick = openEdit3D;
+  if ($("#btnIndOpenPlot"))   $("#btnIndOpenPlot").onclick = () => { renderRigPlot2D(); $("#plotModal").classList.remove("hidden"); };
+
+  // Global Active Track Fill updater for ALL .fader range sliders
+  document.addEventListener("input", (e) => {
+    if (e.target && e.target.type === "range" && e.target.classList.contains("fader")) {
+      updateFaderTrackFill(e.target);
+    }
+  }, true);
+
   // Header Quick Art-Net (works in BOTH Test and Live!)
   $("#btnArtNetQuick").onclick = toggleArtNetEnabled;
   $("#btnArtNetToggle").onclick = toggleArtNetEnabled;
@@ -873,18 +912,7 @@ function bindEvents() {
   $("#btnCalSaveSlow").onclick = () => saveShutterFromTest("slow", "Strobe Pelan");
   $("#btnCalSaveFast").onclick = () => saveShutterFromTest("fast", "Strobe Cepat");
 
-  // TAB 6: RIG & PAN/TILT LIMITER
-  const onStageChange = () => {
-    state.stage.width = safeNum($("#stageW").value, 3, 24, 10);
-    state.stage.depth = safeNum($("#stageD").value, 3, 20, 8);
-    state.stage.trussH = safeNum($("#stageH").value, 2.5, 12, 5.5);
-    state.stage.showHuman = $("#chkShowHuman").checked;
-    rebuildStageEnvironment(); syncFadersAndRig(); updateHeaderMeta(); persist();
-  };
-  $("#stageW").onchange = onStageChange;
-  $("#stageD").onchange = onStageChange;
-  $("#stageH").onchange = onStageChange;
-  $("#chkShowHuman").onchange = onStageChange;
+  // TAB 6: RIG & PAN/TILT LIMITER (Dimensi & Custom Panggung kini di Studio ✎ Edit 3D!)
 
   const onPtLimChange = () => {
     state.ptLimit.enabled = $("#chkPtLimit").checked;
@@ -1230,10 +1258,17 @@ function bindEvents() {
   $("#btnUndo").onclick = doUndo;
   $("#btnRedo").onclick = doRedo;
   window.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && typeof encyOpen !== "undefined" && encyOpen && typeof closeEncyclopedia === "function") {
-      e.preventDefault();
-      closeEncyclopedia();
-      return;
+    if (e.key === "Escape") {
+      if (typeof encyOpen !== "undefined" && encyOpen && typeof closeEncyclopedia === "function") {
+        e.preventDefault();
+        closeEncyclopedia();
+        return;
+      }
+      if (stageMode !== "normal" && typeof closeStage3DMode === "function") {
+        e.preventDefault();
+        closeStage3DMode(false);
+        return;
+      }
     }
     if (e.target && ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) doRedo(); else doUndo(); }
@@ -1330,6 +1365,8 @@ function animateLoop(nowMs) {
     update3D(activeNowSec, dtSec);
     updateCamera();
     renderer.render(scene, camera);
+  } else if (pause3D && typeof renderPausedFixtureStrip === "function") {
+    renderPausedFixtureStrip(activeNowSec);
   }
 
   if (activeTab === "dmx" && nowMs - lastMonTickMs > 125) {
@@ -1404,7 +1441,8 @@ window.onload = function () {
   initBatteryMonitor();
   if (typeof syncEsp32ControlUI === "function") syncEsp32ControlUI();
   if (typeof bindEncyclopediaEvents === "function") bindEncyclopediaEvents();
-  pushSystemLog("Zaskia3D v7.3.0 (Audio Pro: EQ Gain 16-Band Real-Time + RTA Info Frekuensi + Mode Speaker HP + 98 Kartu) siap digunakan.");
+  if (typeof updateAllFaderTracks === "function") updateAllFaderTracks();
+  pushSystemLog("Zaskia3D v7.4.0 (Stage Studio 3D: Edit 3D Truss Modular + Monitor Live 3D + Fisika Cahaya Realistis + Console UI + 100 Kartu) siap digunakan.");
   fitCanvas();
 
   fpsLastTime = performance.now();

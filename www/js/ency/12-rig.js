@@ -1,13 +1,13 @@
 "use strict";
-/* Zaskia3D — ency/12-rig.js: Grup Tab Rig & Kalibrasi Fisik (6 kartu) */
+/* Zaskia3D — ency/12-rig.js: Grup Tab Rig & Kalibrasi Fisik (7 kartu) */
 registerEncyGroup([
   {
     id: "rig_stage_preset", cat: "rig", tab: "rig", badge: "TAB RIG",
-    title: "Dimensi Panggung, Siluet 1.7m, Preset Rig & Denah 2D",
-    aliases: "tab rig dimensi panggung lebar dalam tinggi truss siluet manusia 1.7m preset cepat 4 beam redsun 2 lunar full rig denah 2d png",
-    front: "Mengatur ukuran panggung asli (meter), menampilkan patokan tinggi orang [[c:1.7m]], memuat formasi rig siap pakai, dan mengekspor [[a:Denah Rig 2D (PNG)]].",
-    when: "Saat baru tiba di lokasi acara dengan ukuran panggung/truss baru atau ingin langsung memuat formasi [[a:2 Redsun + 2 Lunar]].",
-    effect: "Grid lantai 3D selalu berskala tepat [[c:1 kotak = 1m × 1m]]. Preset [[a:2 Redsun + 2 Lunar]] otomatis menyusun 2 Redsun di luar & 2 Lunar di dalam lengkap dengan alamat DMX-nya.",
+    title: "Preset Rig Cepat, Pintasan Studio Edit 3D & Denah 2D",
+    aliases: "tab rig preset cepat 4 beam redsun 2 lunar full rig denah 2d png pintasan studio edit 3d",
+    front: "Memuat formasi lampu siap pakai ([[a:4 Redsun]], [[a:2 Redsun + 2 Lunar]], [[a:Full Rig]]), pintasan cepat ke [[a:✎ Studio Edit 3D]], dan mengekspor [[a:Denah Rig 2D (PNG)]].",
+    when: "Saat baru menyiapkan acara untuk memuat formasi rig atau mengekspor denah 2D (ikut menampilkan bentuk truss modular & batas panggung).",
+    effect: "Pengaturan ukuran panggung, deck, dan truss kini dipindahkan ke [[a:✎ Studio Edit 3D]] layar penuh agar lebih lega dan 0% beban saat live. Preset [[a:2 Redsun + 2 Lunar]] otomatis menyusun 2 Redsun di luar & 2 Lunar di dalam.",
     safety: "Mengganti Preset Rig Cepat akan mengganti susunan lampu & Cue aktif, tetapi tersedia tombol [[a:Urungkan (Undo)]] di notifikasi Toast jika salah tekan.",
     related: ["setup_2", "sol_mix", "m_undo_audio_plot"]
   },
@@ -50,6 +50,16 @@ registerEncyGroup([
     effect: "[[c:X]]: kiri (-) ke kanan (+). [[c:Y]]: tinggi lensa dari lantai. [[c:Z]]: belakang (-) ke depan/penonton (+). Untuk Par/Strobe, kotak [[a:Sudut Bracket Fisik]] muncul agar arah sorotan bisa diarahkan ke tengah.",
     safety: "Perhatikan teks [[c:Ch X–Y]] di atas kotak Alamat DMX untuk memastikan rentang channel unit 16CH/20CH tidak saling bertabrakan.",
     related: ["setup_2", "dmx_autopatch_table", "m_trans_cam_aim"]
+  },
+  {
+    id: "rig_edit3d_studio", cat: "rig", tab: "rig", badge: "STUDIO 3D · MONITOR",
+    title: "✎ Studio Edit 3D (Truss Modular · Batas Keliling) & ⛶ Monitor Live 3D",
+    aliases: "studio edit 3d custom panggung truss modular lurus lengkung arch lingkaran circle sayap v wing tiang totem mirror x susun lampu batas ruangan keliling deck catwalk tenda backdrop videotron monitor live 3d fullscreen clean view foto png kualitas 3d hemat standar ultra",
+    front: "2 tombol layar penuh di pojok layar 3D: [[a:✎ Edit 3D]] untuk merakit bentuk panggung & [[c:5 bentuk truss modular]] secara bebas (auto-bersih RAM saat Simpan), dan [[a:⛶ Monitor]] untuk pantau 3D kelas atas.",
+    when: "Pakai [[a:✎ Edit 3D]] sebelum acara untuk menyamakan bentuk panggung, deck, truss lengkung/circle/V-wing, dan batas dinding ruangan. Pakai [[a:⛶ Monitor]] kapan saja (tetap aktif walau Live Lock) untuk cek koreografi atau presentasi ke klien.",
+    effect: "Di [[a:✎ Edit 3D]]: ketuk truss/lampu langsung di layar 3D, gunakan [[a:⇄ Mirror X]] (duplikat simetris), [[a:🧲 Susun Lampu di Truss Ini]], [[a:💡 Worklight]], [[a:Batas Ruangan Keliling (ON/OFF)]] agar sinar berhenti memantul di dinding, & simpan Preset Panggung Pribadi. Di [[a:⛶ Monitor]]: tersedia 6 sudut kamera (termasuk [[c:Penonton Low-Angle]]), [[a:Auto-Orbit]], [[a:Label L1–L16]], [[a:👁 Clean View]], [[a:📸 Foto 3D (PNG)]], & Kualitas [[c:Hemat/Standar/Ultra]].",
+    safety: "Begitu tombol [[a:✓ Simpan]] atau [[a:✕ Batal]] ditekan di Edit 3D, seluruh DOM editor, worklight, dan hitbox seleksi langsung dihapus dari RAM ([[g:0% beban saat live]]). [[a:✎ Edit 3D]] otomatis terkunci saat [[r:Live Lock]] aktif.",
+    related: ["ind_rig_spec", "rig_stage_preset", "m_pause3d"]
   },
   {
     id: "rig_cal_physical", cat: "rig", tab: "rig", badge: "TAB RIG",

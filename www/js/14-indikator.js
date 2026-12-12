@@ -237,6 +237,7 @@ function renderIndikatorTab(force = false) {
   }
   if (typeof renderEsp32StatusBlocks === "function") renderEsp32StatusBlocks();
   if (typeof renderAiDiagnosticCard === "function") renderAiDiagnosticCard();
+  if (typeof renderIndikatorRigSpecCard === "function") renderIndikatorRigSpecCard();
 
   // 3. Radar Prioritas Layer
   const lHost = $("#indLayerList");
@@ -511,7 +512,7 @@ async function performUniversalFactoryReset() {
     }
   } catch (e) {}
   try {
-    [STORAGE_KEY, THEME_KEY, GEMINI_KEY_STORAGE, OPENROUTER_KEY_STORAGE, GEMINI_MODELS_CACHE_KEY, OPENROUTER_MODELS_CACHE_KEY, CARD_COLLAPSE_KEY, typeof ENCY_FAV_KEY !== "undefined" ? ENCY_FAV_KEY : "zaskia3d_ency_favs", typeof ENCY_COLLAPSE_KEY !== "undefined" ? ENCY_COLLAPSE_KEY : "zaskia3d_ency_collapsed", typeof ENCY_SPLIT_KEY !== "undefined" ? ENCY_SPLIT_KEY : "zaskia3d_ency_list_mode"].forEach((k) => {
+    [STORAGE_KEY, THEME_KEY, ACCENT_KEY, GEMINI_KEY_STORAGE, OPENROUTER_KEY_STORAGE, GEMINI_MODELS_CACHE_KEY, OPENROUTER_MODELS_CACHE_KEY, CARD_COLLAPSE_KEY, typeof ENCY_FAV_KEY !== "undefined" ? ENCY_FAV_KEY : "zaskia3d_ency_favs", typeof ENCY_COLLAPSE_KEY !== "undefined" ? ENCY_COLLAPSE_KEY : "zaskia3d_ency_collapsed", typeof ENCY_SPLIT_KEY !== "undefined" ? ENCY_SPLIT_KEY : "zaskia3d_ency_list_mode"].forEach((k) => {
       try { localStorage.removeItem(k); } catch (e) {}
     });
   } catch (e) {}
@@ -856,4 +857,63 @@ function setupIndikatorEqCanvasTouch() {
   cv.addEventListener("pointerup", endDrag);
   cv.addEventListener("pointercancel", endDrag);
   cv.addEventListener("lostpointercapture", endDrag);
+}
+
+
+function renderIndikatorRigSpecCard() {
+  const st = state.stage || makeDefaultStage();
+  const floorMap = { grid: "Grid Meter", matte: "Hitam Doff", reflective: "Reflektif" };
+  const roofMap  = { none: "Tanpa Atap", flat: "Atap Datar", arch: "Atap Lengkung" };
+  const bdMap    = { none: "Kosong", curtain: "Tirai Hitam", led: `LED Videotron (${st.backdropBri ?? 35}%)` };
+  const propMap  = { none: "Polos", dj: "Booth DJ", band: "Set Band" };
+  const qMap     = { low: "Hemat", med: "Standar", high: "Ultra" };
+
+  if ($("#indRigDimVal")) {
+    $("#indRigDimVal").textContent = `${st.width}m × ${st.depth}m · Truss ${st.trussH}m`;
+  }
+  if ($("#indRigDeckVal")) {
+    const cwTxt = st.catwalk ? " + Catwalk" : "";
+    $("#indRigDeckVal").textContent = `Deck ${Number(st.deckH || 0).toFixed(1)}m${cwTxt} · ${floorMap[st.floorStyle] || "Grid"}`;
+  }
+  if ($("#indRigEncVal")) {
+    const enc = st.enclosure || { enabled: false, pad: 3.5, height: 8.5 };
+    const roofTxt = roofMap[st.roofType] || "Tanpa Atap";
+    $("#indRigEncVal").textContent = enc.enabled
+      ? `Batas ON (+${enc.pad}m · T:${enc.height}m) · ${roofTxt}`
+      : `Batas OFF (Terbuka) · ${roofTxt}`;
+  }
+  if ($("#indRigTrussVal")) {
+    const trs = Array.isArray(st.trusses) ? st.trusses : [];
+    const cnt = { straight: 0, arch: 0, circle: 0, vwing: 0, tower: 0 };
+    trs.forEach((t) => { if (cnt[t.shape] !== undefined) cnt[t.shape]++; });
+    const parts = [];
+    if (cnt.tower)    parts.push(`${cnt.tower} Tiang`);
+    if (cnt.straight) parts.push(`${cnt.straight} Lurus`);
+    if (cnt.arch)     parts.push(`${cnt.arch} Lengkung`);
+    if (cnt.circle)   parts.push(`${cnt.circle} Circle`);
+    if (cnt.vwing)    parts.push(`${cnt.vwing} V-Wing`);
+    const colTxt = st.trussColor === "black" ? "Hitam" : "Perak";
+    $("#indRigTrussVal").textContent = trs.length
+      ? `${trs.length} seg (${colTxt}): ${parts.join(" · ")}`
+      : "0 segmen (Kosong)";
+  }
+  if ($("#indRigPropsVal")) {
+    const items = [bdMap[st.backdrop] || "Kosong"];
+    if (st.wings) items.push("Wing");
+    if (st.speakers) items.push("Speaker");
+    if (st.propMode && st.propMode !== "none") items.push(propMap[st.propMode]);
+    items.push(`${st.humanCount ?? 0} Siluet`);
+    items.push(`3D:${qMap[st.quality3d] || "Standar"}`);
+    $("#indRigPropsVal").textContent = items.join(" · ");
+  }
+  if ($("#indRigFxVal")) {
+    const mapBrand = new Map();
+    state.fx.forEach((f) => {
+      const nm = getProfileShortName(getFixtureProfile(f));
+      mapBrand.set(nm, (mapBrand.get(nm) || 0) + 1);
+    });
+    const list = Array.from(mapBrand.entries()).map(([k, v]) => `${v}× ${k}`).join(" + ");
+    $("#indRigFxVal").textContent = `${state.fx.length}/${MAX_FIXTURES} Unit: ${list}`;
+  }
+  if ($("#btnIndOpenEdit3D")) $("#btnIndOpenEdit3D").disabled = !!liveLocked;
 }

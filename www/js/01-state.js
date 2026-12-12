@@ -8,7 +8,9 @@
    ============================================================================ */
 const STORAGE_KEY = "previs3d";
 const THEME_KEY = "previs3d_theme";
+const ACCENT_KEY = "zaskia3d_accent";
 const MAX_FIXTURES = 16;
+const MAX_TRUSSES = 16;
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
 
@@ -723,6 +725,160 @@ function makeDefaultPalettes() {
   };
 }
 
+function makeDefaultTrusses(W = 10, D = 8, H = 5.5, templateKey = "box4") {
+  const halfW = W / 2;
+  const halfD = D / 2;
+  const tx = Number(Math.max(1.2, halfW - 0.35).toFixed(2));
+  const tzBack = Number((-(halfD - 0.5)).toFixed(2));
+  const tzFront = Number(Math.max(0.5, halfD - 1.5).toFixed(2));
+  const topY = Number((H + 0.12).toFixed(2));
+  const spanX = Number((tx * 2 + 0.25).toFixed(2));
+  const sideLen = Number((Math.abs(tzFront - tzBack) + 0.24).toFixed(2));
+  const sideMidZ = Number(((tzBack + tzFront) / 2).toFixed(2));
+  const mk = (idx, shape, x, y, z, len, archH = 1.5, yaw = 0, tilt = 0) => ({
+    id: `tr_${templateKey}_${idx}`,
+    shape, x, y, z, len, archH, yaw, tilt
+  });
+
+  if (templateKey === "empty") return [];
+  if (templateKey === "arch") {
+    return [
+      mk(1, "tower",    -tx, 0,    tzBack,  topY, 0, 0, 0),
+      mk(2, "tower",     tx, 0,    tzBack,  topY, 0, 0, 0),
+      mk(3, "straight",   0, topY, tzBack,  spanX, 0, 0, 0),
+      mk(4, "arch",       0, Number(Math.max(2.6, topY - 1.2).toFixed(2)), tzFront, spanX, 1.9, 0, 0),
+      mk(5, "straight", -tx, topY, sideMidZ, sideLen, 0, 90, 0),
+      mk(6, "straight",  tx, topY, sideMidZ, sideLen, 0, 90, 0)
+    ];
+  }
+  if (templateKey === "circle") {
+    const diam = Number(clamp(Math.min(W, D) * 0.52, 2.5, 6.5).toFixed(2));
+    return [
+      mk(1, "tower",    -tx, 0,    tzBack,  topY, 0, 0, 0),
+      mk(2, "tower",     tx, 0,    tzBack,  topY, 0, 0, 0),
+      mk(3, "tower",    -tx, 0,    tzFront, topY, 0, 0, 0),
+      mk(4, "tower",     tx, 0,    tzFront, topY, 0, 0, 0),
+      mk(5, "straight",   0, topY, tzBack,  spanX, 0, 0, 0),
+      mk(6, "straight",   0, topY, tzFront, spanX, 0, 0, 0),
+      mk(7, "circle",     0, Number((topY - 0.5).toFixed(2)), sideMidZ, diam, 0, 0, 14)
+    ];
+  }
+  if (templateKey === "vwing") {
+    return [
+      mk(1, "tower",    -tx, 0,    tzBack,  topY, 0, 0, 0),
+      mk(2, "tower",     tx, 0,    tzBack,  topY, 0, 0, 0),
+      mk(3, "straight",   0, topY, tzBack,  spanX, 0, 0, 0),
+      mk(4, "vwing",      0, Number((topY - 0.4).toFixed(2)), sideMidZ, spanX, 1.4, 0, 0),
+      mk(5, "tower",    Number((-tx * 0.85).toFixed(2)), 0, tzFront, 2.2, 0, 0, 0),
+      mk(6, "tower",    Number(( tx * 0.85).toFixed(2)), 0, tzFront, 2.2, 0, 0, 0)
+    ];
+  }
+  if (templateKey === "tenda") {
+    return [
+      mk(1, "tower",    -tx, 0,    tzBack,  topY, 0, 0, 0),
+      mk(2, "tower",     tx, 0,    tzBack,  topY, 0, 0, 0),
+      mk(3, "tower",    -tx, 0,    tzFront, topY, 0, 0, 0),
+      mk(4, "tower",     tx, 0,    tzFront, topY, 0, 0, 0),
+      mk(5, "straight",   0, topY, tzBack,  spanX, 0, 0, 0),
+      mk(6, "straight",   0, topY, sideMidZ, spanX, 0, 0, 0),
+      mk(7, "straight",   0, topY, tzFront, spanX, 0, 0, 0)
+    ];
+  }
+  // Default: box4 (Box 4 Tiang Standar)
+  return [
+    mk(1, "tower",    -tx, 0,    tzBack,  topY, 0, 0, 0),
+    mk(2, "tower",     tx, 0,    tzBack,  topY, 0, 0, 0),
+    mk(3, "tower",    -tx, 0,    tzFront, topY, 0, 0, 0),
+    mk(4, "tower",     tx, 0,    tzFront, topY, 0, 0, 0),
+    mk(5, "straight",   0, topY, tzBack,  spanX, 0, 0, 0),
+    mk(6, "straight",   0, topY, tzFront, spanX, 0, 0, 0),
+    mk(7, "straight", -tx, topY, sideMidZ, sideLen, 0, 90, 0),
+    mk(8, "straight",  tx, topY, sideMidZ, sideLen, 0, 90, 0)
+  ];
+}
+
+function sanitizeTrussItem(raw, idx = 0) {
+  const o = (raw && typeof raw === "object") ? raw : {};
+  const validShapes = ["straight", "arch", "circle", "vwing", "tower"];
+  const shape = validShapes.includes(o.shape) ? o.shape : "straight";
+  return {
+    id: (typeof o.id === "string" && o.id.trim()) ? o.id.trim().slice(0, 36) : `tr_${Date.now()}_${idx}`,
+    shape,
+    x: Number(safeNum(o.x, -16, 16, 0).toFixed(2)),
+    y: Number(safeNum(o.y, 0, 14, shape === "tower" ? 0 : 5.5).toFixed(2)),
+    z: Number(safeNum(o.z, -16, 16, -2).toFixed(2)),
+    len: Number(safeNum(o.len, 1.0, 24.0, shape === "circle" ? 4.5 : (shape === "tower" ? 5.5 : 8.0)).toFixed(2)),
+    archH: Number(safeNum(o.archH, -3.5, 4.5, shape === "arch" ? 1.8 : (shape === "vwing" ? 1.4 : 0)).toFixed(2)),
+    yaw: Math.round(safeNum(o.yaw, -180, 180, 0)),
+    tilt: Math.round(safeNum(o.tilt, -45, 45, 0))
+  };
+}
+
+function makeDefaultStage(overrides = {}) {
+  const W = safeNum(overrides.width, 3, 24, 10);
+  const D = safeNum(overrides.depth, 3, 20, 8);
+  const H = safeNum(overrides.trussH, 2.5, 12, 5.5);
+  return Object.assign({
+    width: W,
+    depth: D,
+    trussH: H,
+    deckH: 0.0,
+    catwalk: false,
+    floorStyle: "grid",
+    roofType: "none",
+    backdrop: "none",
+    backdropBri: 35,
+    wings: false,
+    speakers: false,
+    propMode: "none",
+    humanCount: 1,
+    showHuman: true,
+    trussColor: "silver",
+    trusses: makeDefaultTrusses(W, D, H, "box4"),
+    enclosure: { enabled: false, pad: 3.5, height: 8.5 },
+    quality3d: "med"
+  }, overrides);
+}
+
+function sanitizeStageData(rawSt) {
+  const r = (rawSt && typeof rawSt === "object") ? rawSt : {};
+  const width = safeNum(r.width, 3, 24, 10);
+  const depth = safeNum(r.depth, 3, 20, 8);
+  const trussH = safeNum(r.trussH, 2.5, 12, 5.5);
+  const deckH = Number(safeNum(r.deckH, 0, 1.5, 0).toFixed(2));
+  const humanCount = [0, 1, 3, 5].includes(Number(r.humanCount))
+    ? Number(r.humanCount)
+    : (r.showHuman === false ? 0 : 1);
+  const rawEnc = (r.enclosure && typeof r.enclosure === "object") ? r.enclosure : {};
+  const trusses = Array.isArray(r.trusses)
+    ? r.trusses.slice(0, MAX_TRUSSES).map((t, idx) => sanitizeTrussItem(t, idx))
+    : makeDefaultTrusses(width, depth, trussH, "box4");
+  return {
+    width,
+    depth,
+    trussH,
+    deckH,
+    catwalk: !!r.catwalk,
+    floorStyle: ["grid", "matte", "reflective"].includes(r.floorStyle) ? r.floorStyle : "grid",
+    roofType: ["none", "flat", "arch"].includes(r.roofType) ? r.roofType : "none",
+    backdrop: ["none", "curtain", "led"].includes(r.backdrop) ? r.backdrop : "none",
+    backdropBri: Math.round(safeNum(r.backdropBri, 0, 100, 35)),
+    wings: !!r.wings,
+    speakers: !!r.speakers,
+    propMode: ["none", "dj", "band"].includes(r.propMode) ? r.propMode : "none",
+    humanCount,
+    showHuman: humanCount > 0,
+    trussColor: r.trussColor === "black" ? "black" : "silver",
+    trusses,
+    enclosure: {
+      enabled: !!rawEnc.enabled,
+      pad: Number(safeNum(rawEnc.pad, 1.0, 12.0, 3.5).toFixed(1)),
+      height: Number(safeNum(rawEnc.height, 4.0, 16.0, Math.max(8.5, trussH + 2.5)).toFixed(1))
+    },
+    quality3d: ["low", "med", "high"].includes(r.quality3d) ? r.quality3d : "med"
+  };
+}
+
 function makeDefaultEq16Gains() {
   return [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 }
@@ -746,7 +902,8 @@ function makeDefaultAiTuning() {
 
 const _initProfBank = makeDefaultProfileBank();
 let state = {
-  stage: { width: 10, depth: 8, trussH: 5.5, showHuman: true },
+  stage: makeDefaultStage(),
+  stagePresets: [],
   fx: [0, 1, 2, 3].map((i) => makeDefaultFixture(i)),
   cues: [],
   profileBank: _initProfBank,
@@ -821,6 +978,16 @@ let patTargets = null;
 let chaseRunning = false;
 let liveLocked = false;
 let pause3D = false;
+let stageMode = "normal"; // "normal" | "monitor" | "edit"
+let monitorAutoOrbit = false;
+let monitorLabelsOn = false;
+let monitorCleanView = false;
+let edit3dTab = "truss"; // "truss" | "stage" | "props" | "lamps"
+let edit3dDrawerFolded = false;
+let edit3dSelectedTrussIdx = 0;
+let edit3dWorklight = true;
+let edit3dSnap = true;
+let edit3dBackupSnapshot = null;
 let fxSpeedMul = 1;
 let fxFrozen = false;
 let fxPhaseBaseSec = 0;
@@ -1074,6 +1241,7 @@ function snapAll(includeFx = false, sampleSec = activeNowSec, overrideBeamTarget
 function captureUndoSnapshot() {
   return JSON.stringify({
     stage: state.stage,
+    stagePresets: state.stagePresets,
     fx: state.fx,
     cues: state.cues,
     profileBank: state.profileBank,
@@ -1105,7 +1273,7 @@ function pushUndo() {
 
 function restoreUndoSnapshot(jsonStr) {
   const prevFxSig = state.fx.map((f) => f.type).join(",");
-  const prevStSig = `${state.stage.width}|${state.stage.depth}|${state.stage.trussH}|${state.stage.showHuman}`;
+  const prevStSig = JSON.stringify(state.stage);
   const data = JSON.parse(jsonStr);
 
   stopPlayback(false);
@@ -1117,7 +1285,7 @@ function restoreUndoSnapshot(jsonStr) {
   }
 
   const nextFxSig = state.fx.map((f) => f.type).join(",");
-  const nextStSig = `${state.stage.width}|${state.stage.depth}|${state.stage.trussH}|${state.stage.showHuman}`;
+  const nextStSig = JSON.stringify(state.stage);
   if (nextStSig !== prevStSig) rebuildStageEnvironment();
   if (nextFxSig !== prevFxSig) {
     renderedFaderMode = "";
@@ -1288,13 +1456,16 @@ function sanitizeProfiles(rawProf, legacyOffs) {
 function sanitizeProjectData(d) {
   if (!d || typeof d !== "object" || !Array.isArray(d.fx) || !d.fx.length) return null;
   const maxCh = (d.maxCh === 512) ? 512 : 256;
-  const rawSt = (d.stage && typeof d.stage === "object") ? d.stage : {};
-  const stage = {
-    width: safeNum(rawSt.width, 3, 24, 10),
-    depth: safeNum(rawSt.depth, 3, 20, 8),
-    trussH: safeNum(rawSt.trussH, 2.5, 12, 5.5),
-    showHuman: rawSt.showHuman !== undefined ? !!rawSt.showHuman : true
-  };
+  const stage = sanitizeStageData(d.stage);
+  const stagePresets = Array.isArray(d.stagePresets)
+    ? d.stagePresets.slice(0, 12)
+        .filter((sp) => sp && typeof sp === "object" && sp.stage)
+        .map((sp, idx) => ({
+          id: (typeof sp.id === "string" && sp.id.trim()) ? sp.id.trim().slice(0, 36) : ("sp_" + idx),
+          name: (typeof sp.name === "string" && sp.name.trim()) ? sp.name.trim().slice(0, 28) : ("Panggung " + (idx + 1)),
+          stage: sanitizeStageData(sp.stage)
+        }))
+    : [];
 
   const fx = d.fx.slice(0, MAX_FIXTURES).map((f, i) => sanitizeFixture(f, i, maxCh, stage));
   const legacyProfiles = sanitizeProfiles(d.profiles, d.offs);
@@ -1696,6 +1867,7 @@ function sanitizeProjectData(d) {
 
   return {
     stage,
+    stagePresets,
     fx,
     cues,
     cueBanks,

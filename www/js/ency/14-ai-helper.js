@@ -1,6 +1,6 @@
 "use strict";
 /* ============================================================================
-   Zaskia3D — ency/14-ai-helper.js: Asisten AI Ensiklopedia (v7.3.0)
+   Zaskia3D — ency/14-ai-helper.js: Asisten AI Ensiklopedia (v7.4.0)
    - Terintegrasi 1 Pintu ke Universal AI Hub (Gemini Native / OpenRouter.ai / Termux / Offline)
    - Animasi Proses Berpikir Ringan (Pure CSS Dots + Shimmer + Live Stepper & Timer)
    - Kotak Lipat "🧠 Proses Berpikir AI" (Reasoning asli / Konteks Rig & Kartu yang dibaca)
@@ -176,7 +176,7 @@ function buildEncyLiveSnapshot() {
 
   return {
     summaryText:
-      `Rig: ${fxList.length} unit (${brandSummary}) · Batas ${state.maxCh}Ch · Master ${masterDim}% · LiveLock=${liveLocked ? "ON" : "OFF"} · Pause3D=${pause3D ? "ON" : "OFF"}\n` +
+      `Rig: ${fxList.length} unit (${brandSummary}) · Panggung ${state.stage.width}×${state.stage.depth}m (${(state.stage.trusses || []).length} truss, Batas3D=${(state.stage.enclosure && state.stage.enclosure.enabled) ? "ON" : "OFF"}) · ${state.maxCh}Ch · Master ${masterDim}% · LiveLock=${liveLocked ? "ON" : "OFF"} · Pause3D=${pause3D ? "ON" : "OFF"}\n` +
       `Layer Aktif: ${activeLayers.length ? activeLayers.join(" | ") : "Fader Dasar saja"}\n` +
       `DMX: bentrok=${dmxCheck.conflictCount}, overflow=${dmxCheck.overflowCount} · Art-Net=${state.artnet.enabled ? "LIVE (" + artNetPps + "Hz)" : "STOP"} · Failsafe=${state.artnet.failsafeEnabled !== false ? "ON" : "OFF"}${artNetLastErr ? " · Err=" + artNetLastErr : ""}\n` +
       `ESP32: ${e32Txt}`,
@@ -370,7 +370,7 @@ function buildEncyAiSystemInstruction(topCards, liveSnap) {
   ).join("\n");
 
   return (
-    "Kamu adalah Asisten Ensiklopedia di dalam aplikasi Zaskia3D v7.3.0 (kontroler lighting panggung Android + ESP32 Art-Net DMX512). " +
+    "Kamu adalah Asisten Ensiklopedia di dalam aplikasi Zaskia3D v7.4.0 (kontroler lighting panggung Android + ESP32 Art-Net DMX512). " +
     "Jawab dalam Bahasa Indonesia yang santai, jelas, dan akurat. HANYA rujuk nama tab/tombol yang benar-benar ada di Zaskia3D. " +
     styleRule + "\n\n" +
     "KONDISI APLIKASI SAAT INI:\n" + liveSnap.summaryText + "\n\n" +
