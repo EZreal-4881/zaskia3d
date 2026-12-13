@@ -979,7 +979,7 @@ function bindEvents() {
     if (guardLiveLocked("Ubah Alamat DMX")) { syncFadersAndRig(); return; }
     const f = state.fx[getActiveIdx()];
     f.addr = Math.round(safeNum(e.target.value, 1, state.maxCh, f.addr));
-    syncFadersAndRig(); renderTestRawUI(); markDmxDirty(); persist();
+    syncFadersAndRig(); if (typeof refreshFixture3DLabels === "function") refreshFixture3DLabels(); renderTestRawUI(); markDmxDirty(); persist();
   };
   $("#brkPan").oninput = (e) => { state.fx[getActiveIdx()].pan = Number(e.target.value); syncFadersAndRig(); persist(); };
   $("#brkTilt").oninput = (e) => { state.fx[getActiveIdx()].tilt = Number(e.target.value); syncFadersAndRig(); persist(); };
@@ -1330,7 +1330,12 @@ function bindEvents() {
     bindCountdownHoldReset(btn, 5000, performUniversalFactoryReset);
   });
 
-  window.addEventListener("resize", fitCanvas);
+  const onViewportResize = () => {
+    if (stageMode === "edit" && typeof syncEdit3DFoldUI === "function") syncEdit3DFoldUI();
+    else fitCanvas();
+  };
+  window.addEventListener("resize", onViewportResize);
+  window.addEventListener("orientationchange", () => setTimeout(onViewportResize, 160));
 }
 
 /* ============================================================================
@@ -1442,7 +1447,7 @@ window.onload = function () {
   if (typeof syncEsp32ControlUI === "function") syncEsp32ControlUI();
   if (typeof bindEncyclopediaEvents === "function") bindEncyclopediaEvents();
   if (typeof updateAllFaderTracks === "function") updateAllFaderTracks();
-  pushSystemLog("Zaskia3D v7.4.0 (Stage Studio 3D: Edit 3D Truss Modular + Monitor Live 3D + Fisika Cahaya Realistis + Console UI + 100 Kartu) siap digunakan.");
+  pushSystemLog("Zaskia3D v7.4.1 (Stage Studio 3D Final: Landscape 70/30 Edit 3D + Label Urutan Ch DMX + Kamera Bebas Lihat Atap) siap digunakan.");
   fitCanvas();
 
   fpsLastTime = performance.now();

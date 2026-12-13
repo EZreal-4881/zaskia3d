@@ -161,6 +161,7 @@ function autoPatchDmx(mode = "block16") {
     }
   });
   syncFadersAndRig();
+  if (typeof refreshFixture3DLabels === "function") refreshFixture3DLabels();
   renderTestRawUI();
   renderDMX(true);
   persist(true);

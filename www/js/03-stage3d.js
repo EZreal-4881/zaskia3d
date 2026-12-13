@@ -237,26 +237,58 @@ function createLedWallTexture(briPct = 35) {
   return tex;
 }
 
-function createFixtureLabelTexture(text, colorCss = "#ffb347") {
+function createFixtureLabelTexture(text, colorCss = "#ffb347", wide = false) {
   const cv = document.createElement("canvas");
-  cv.width = 128; cv.height = 48;
+  const W = wide ? 256 : 128;
+  const H = 48;
+  cv.width = W; cv.height = H;
   const ctx = cv.getContext("2d");
-  ctx.clearRect(0, 0, 128, 48);
-  ctx.fillStyle = "rgba(10, 8, 18, 0.84)";
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "rgba(10, 8, 18, 0.86)";
   ctx.strokeStyle = colorCss;
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.roundRect ? ctx.roundRect(6, 6, 116, 36, 10) : ctx.rect(6, 6, 116, 36);
+  ctx.roundRect ? ctx.roundRect(6, 6, W - 12, H - 12, 10) : ctx.rect(6, 6, W - 12, H - 12);
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 20px JetBrains Mono, monospace";
+  ctx.font = wide ? "bold 18px JetBrains Mono, monospace" : "bold 20px JetBrains Mono, monospace";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(text, 64, 25);
+  ctx.fillText(text, W / 2, 25);
   const tex = new THREE.CanvasTexture(cv);
   tex.needsUpdate = true;
   return tex;
+}
+
+function getFixture3DLabelSpec(f, i) {
+  const showCh = !!(state.stage && state.stage.labelShowCh);
+  const lblCol = f.type === "beam" ? "#ffb347" : (f.type === "par" ? "#38bdf8" : "#f472b6");
+  if (!showCh) {
+    return { text: `L${i + 1}`, color: lblCol, wide: false, sx: 0.75, sy: 0.28 };
+  }
+  const fp = typeof getFixtureFootprint === "function" ? getFixtureFootprint(f) : 16;
+  const chStart = Math.round(f.addr || 1);
+  const chEnd = chStart + Math.max(1, fp) - 1;
+  const chTxt = fp > 1 ? `Ch${chStart}-${chEnd}` : `Ch${chStart}`;
+  return { text: `L${i + 1} · ${chTxt}`, color: lblCol, wide: true, sx: 1.50, sy: 0.28 };
+}
+
+function refreshFixture3DLabels() {
+  if (!hasWebGL || !fixtureObjs || !fixtureObjs.length) return;
+  for (let i = 0; i < fixtureObjs.length; i++) {
+    const o = fixtureObjs[i];
+    const f = state.fx[i];
+    if (!o || !o.label || !f) continue;
+    const spec = getFixture3DLabelSpec(f, i);
+    const oldMap = o.label.material.map;
+    o.label.material.map = createFixtureLabelTexture(spec.text, spec.color, spec.wide);
+    o.label.material.needsUpdate = true;
+    o.label.scale.set(spec.sx, spec.sy, 1);
+    if (oldMap && oldMap !== sharedTex.flare) {
+      try { oldMap.dispose(); } catch (e) {}
+    }
+  }
 }
 
 /* ============================================================================
@@ -1198,16 +1230,16 @@ function rebuild3D() {
     const flare = new THREE.Sprite(flareMat);
     flare.visible = false;
 
-    // Floating Unit Label Sprite (L1..L16 — shown when monitorLabelsOn or Edit 3D)
-    const lblCol = f.type === "beam" ? "#ffb347" : (f.type === "par" ? "#38bdf8" : "#f472b6");
+    // Floating Unit Label Sprite (L1..L16 + opsional urutan Ch DMX)
+    const lblSpec = getFixture3DLabelSpec(f, i);
     const lblMat = new THREE.SpriteMaterial({
-      map: createFixtureLabelTexture(`L${i + 1}`, lblCol),
+      map: createFixtureLabelTexture(lblSpec.text, lblSpec.color, lblSpec.wide),
       transparent: true,
       depthTest: false
     });
     mats.push(lblMat);
     const label = new THREE.Sprite(lblMat);
-    label.scale.set(0.75, 0.28, 1);
+    label.scale.set(lblSpec.sx, lblSpec.sy, 1);
     label.visible = false;
 
     const ex = [];
@@ -1545,13 +1577,39 @@ function updateCamera() {
   cam.ph += (cam.targetPh - cam.ph) * 0.16;
   cam.r  += (cam.targetR  - cam.r)  * 0.16;
   cam.lookY += (cam.targetLookY - cam.lookY) * 0.16;
-  _camTarget.set(0, cam.lookY, 0);
 
-  camera.position.set(
-    _camTarget.x + cam.r * Math.sin(cam.ph) * Math.sin(cam.th),
-    Math.max(0.25, _camTarget.y + cam.r * Math.cos(cam.ph)),
-    _camTarget.z + cam.r * Math.sin(cam.ph) * Math.cos(cam.th)
-  );
+  const sinPh = Math.sin(cam.ph);
+  const cosPh = Math.cos(cam.ph);
+  const camX = cam.r * sinPh * Math.sin(cam.th);
+  const camZ = cam.r * sinPh * Math.cos(cam.th);
+
+  // Hitung ketinggian lantai aman (menyesuaikan tinggi Deck / Catwalk agar kamera tidak tembus lantai)
+  const st = state.stage || {};
+  const deckH = clamp(Number(st.deckH) || 0, 0, 1.5);
+  const halfW = (st.width || 10) * 0.5;
+  const halfD = (st.depth || 8) * 0.5;
+  let floorClearY = 0.42;
+  if (deckH > 0.05) {
+    let overDeck = (Math.abs(camX) <= halfW + 0.35 && Math.abs(camZ) <= halfD + 0.35);
+    if (!overDeck && st.catwalk && typeof getCatwalkDims === "function") {
+      const { cwLen, cwW } = getCatwalkDims(st);
+      overDeck = (Math.abs(camX) <= cwW * 0.5 + 0.35 && camZ >= halfD && camZ <= halfD + cwLen + 0.35);
+    }
+    if (overDeck) floorClearY = deckH + 0.38;
+  }
+
+  // Bebas lihat ke atas atap/truss: begitu kamera menyentuh tinggi lantai, posisi Y bertahan di atas lantai
+  // sementara titik pandang (effLookY) otomatis mendongak naik secara mulus (tanpa pernah terkunci!).
+  const dy = cam.r * cosPh;
+  let camY = cam.lookY + dy;
+  let effLookY = cam.lookY;
+  if (camY < floorClearY) {
+    camY = floorClearY;
+    effLookY = camY - dy;
+  }
+
+  _camTarget.set(0, effLookY, 0);
+  camera.position.set(camX, camY, camZ);
   camera.lookAt(_camTarget);
 }
 
@@ -1574,9 +1632,9 @@ function setCameraPreset(preset) {
   if (preset === "foh") {
     cam.targetTh = 0; cam.targetPh = 1.24; cam.targetR = dist;
   } else if (preset === "audience") {
-    // Low-angle penonton mendongak ke arah truss & videotron
-    cam.targetTh = 0.08; cam.targetPh = 1.46; cam.targetR = clamp(span * 1.08, 7.5, 19);
-    cam.targetLookY = Math.max(2.3, state.stage.trussH * 0.56);
+    // Low-angle penonton mendongak ke arah truss, sinar & atap panggung
+    cam.targetTh = 0.08; cam.targetPh = 1.78; cam.targetR = clamp(span * 1.05, 7.5, 18);
+    cam.targetLookY = 1.5 + deckH * 0.6;
   } else if (preset === "back") {
     // Sudut belakang panggung (Backstage)
     cam.targetTh = Math.PI; cam.targetPh = 1.18; cam.targetR = dist * 0.96;
@@ -1635,7 +1693,7 @@ function setupCanvasInteractions() {
 
     if (pointers.size === 1) {
       cam.targetTh -= dx * 0.008;
-      cam.targetPh = clamp(cam.targetPh - dy * 0.008, 0.08, 1.50);
+      cam.targetPh = clamp(cam.targetPh - dy * 0.008, 0.06, 2.82);
       cam.th = cam.targetTh;
       cam.ph = cam.targetPh;
     }

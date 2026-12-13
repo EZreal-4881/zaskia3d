@@ -1,0 +1,35 @@
+ZASKIA3D — CHANGELOG v7.4.1 (Tuning Final Stage Studio 3D: Landscape 70/30, Label Urutan Ch & Kamera Atap)
+=========================================================================================================
+Versi UI       : v7.4.1
+Android Build  : 7.4.1 (70401)
+Tanggal        : 2026-12-13
+
+1. STUDIO EDIT 3D LANDSCAPE SPLIT 70/30 (KIRI 3D · KANAN PANEL FITUR)
+- Saat HP diputar ke orientasi Landscape di dalam Studio Edit 3D, panel tab
+  fitur otomatis berpindah ke sisi kanan (30% penuh dari atas ke bawah) dan
+  kanvas 3D menempati 70% sisi kiri secara utuh tanpa terhalang panel.
+- Aspek kamera & sentuh pilih truss/lampu otomatis menyesuaikan bidang 70%.
+- Menekan "Lipat" di Landscape mengecilkan panel kanan menjadi 1 tombol
+  ringkas "Panel" agar layar 3D kembali penuh 100% kapan saja.
+- Di orientasi Portrait, panel tetap nyaman di sisi bawah seperti sebelumnya.
+
+2. OPSI INFO URUTAN CHANNEL DMX PADA LABEL LAMPU 3D (+Ch)
+- Menambahkan tombol sakelar "+Ch" di bar atas Monitor Live 3D maupun Studio
+  Edit 3D untuk menampilkan urutan channel tiap lampu langsung di atas bodi
+  3D (contoh: "L1 · Ch1-16", "L2 · Ch17-32", "L3 · Ch33-52").
+- Pilihan tersimpan otomatis di proyek dan langsung menyegarkan label saat
+  alamat DMX, Auto-Patch, atau footprint profil diubah.
+
+3. FIX KAMERA 3D BEBAS LIHAT ATAP & ANTI-TERKUNCI DI LANTAI
+- Memperluas rentang sudut kamera (polar 0.06..2.82 rad) sehingga kamera bisa
+  mendongak bebas hingga ~72 derajat ke atas untuk memeriksa truss, circle
+  halo, atap tenda, maupun plafon batas ruangan.
+- Saat kamera menyentuh batas tinggi lantai/deck, posisi kamera berhenti aman
+  di atas lantai (tidak tembus ke bawah) sambil titik pandang otomatis naik
+  mendongak mulus dan tidak lagi terkunci saat ditarik balik ke atas.
+- Sudut kamera preset "Penonton" diperbarui agar benar-benar mendongak dari
+  sudut penonton ke arah truss & atap panggung.
+
+4. CATATAN INSTALASI
+- Update APK web saja — langsung timpa di atas v7.4.0 TANPA uninstall dan
+  TANPA flash ulang ESP32. Info Aplikasi berubah ke 7.4.1 (70401).

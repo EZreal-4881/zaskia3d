@@ -338,7 +338,7 @@ function renderProfileEditor() {
     if (guardLiveLocked("Edit Profil")) { e.target.value = String(prof.footprint); return; }
     prof.footprint = Math.round(safeNum(e.target.value, 1, 32, prof.footprint));
     e.target.value = String(prof.footprint);
-    renderPresetLibraryUI(); syncFadersAndRig(); renderTestRawUI(); renderDMX(true); persist();
+    renderPresetLibraryUI(); syncFadersAndRig(); if (typeof refreshFixture3DLabels === "function") refreshFixture3DLabels(); renderTestRawUI(); renderDMX(true); persist();
   };
   fpLbl.appendChild(fpInp);
 
@@ -1358,10 +1358,29 @@ function renderPausedFixtureStrip(tmSec) {
 /* ============================================================================
    FULLSCREEN MONITOR LIVE 3D & LAZY-MOUNT STUDIO EDIT 3D
    ============================================================================ */
-function setStageWrapFullscreen(on) {
+function isLandscapeEditSplit() {
+  return window.innerWidth >= 560 && window.innerWidth > window.innerHeight;
+}
+
+function syncEdit3DFoldUI() {
+  const wrap = $("#stageWrap");
+  if (wrap) wrap.classList.toggle("is-drawer-folded", stageMode === "edit" && !!edit3dDrawerFolded);
+  if ($("#e3dDrawerBody")) $("#e3dDrawerBody").classList.toggle("hidden", !!edit3dDrawerFolded);
+  const fb = $("#btnE3dFold");
+  if (fb) {
+    const land = isLandscapeEditSplit();
+    fb.textContent = edit3dDrawerFolded ? (land ? "◀ Panel" : "▲ Buka") : (land ? "▶ Lipat" : "▼ Lipat");
+  }
+  setTimeout(fitCanvas, 45);
+  setTimeout(fitCanvas, 180);
+}
+
+function setStageWrapFullscreen(on, isEdit = false) {
   const wrap = $("#stageWrap");
   if (!wrap) return;
   wrap.classList.toggle("is-fullscreen", !!on);
+  wrap.classList.toggle("is-edit-mode", !!on && !!isEdit);
+  if (!on || !isEdit) wrap.classList.remove("is-drawer-folded");
   if (on && pause3D) {
     pause3D = false;
     syncMasterBarUI();
@@ -1378,7 +1397,7 @@ function openMonitor3D() {
   if (stageMode === "edit") closeStage3DMode(false);
   stageMode = "monitor";
   monitorCleanView = false;
-  setStageWrapFullscreen(true);
+  setStageWrapFullscreen(true, false);
   mountMonitor3DOverlay();
   syncMonitor3DOverlayUI();
 }
@@ -1395,7 +1414,7 @@ function openEdit3D() {
   if (edit3dSelectedTrussIdx >= (state.stage.trusses || []).length) {
     edit3dSelectedTrussIdx = Math.max(0, (state.stage.trusses || []).length - 1);
   }
-  setStageWrapFullscreen(true);
+  setStageWrapFullscreen(true, true);
   rebuildStageEnvironment();
   mountEdit3DOverlay();
   showToast("✎ Studio Edit 3D aktif — ketuk truss/lampu di layar untuk atur manual.", "info");
@@ -1444,7 +1463,7 @@ function closeStage3DMode(saveEdit = true) {
     host.innerHTML = "";
     host.classList.add("hidden");
   }
-  setStageWrapFullscreen(false);
+  setStageWrapFullscreen(false, false);
   rebuildStageEnvironment(); // Hapus hitbox edit, matikan worklight, balik gelap show!
   syncSelectionUI();
   syncFadersAndRig();
@@ -1470,6 +1489,7 @@ function mountMonitor3DOverlay() {
       `<div class="flex flex-wrap items-center gap-1">` +
         `<button id="btnMonOrbit" type="button" class="btn btn-xs" aria-pressed="false">↻ Orbit</button>` +
         `<button id="btnMonLabels" type="button" class="btn btn-xs" aria-pressed="false">🏷 Label</button>` +
+        `<button id="btnMonLabelCh" type="button" class="btn btn-xs" aria-pressed="false" title="Tampilkan urutan Channel DMX pada label lampu 3D (contoh: L1 · Ch1-16)">🔢 +Ch</button>` +
         `<select id="monQualitySel" class="inp inp-sm font-mono" style="min-height:26px;padding:1px 5px;font-size:10.5px" title="Kualitas Render 3D">` +
           `<option value="low">3D: Hemat</option>` +
           `<option value="med">3D: Standar</option>` +
@@ -1486,6 +1506,14 @@ function mountMonitor3DOverlay() {
   $$("#monTopBar .mon-cam-btn").forEach((b) => { b.onclick = () => setCameraPreset(b.dataset.cam); });
   $("#btnMonOrbit").onclick = () => { monitorAutoOrbit = !monitorAutoOrbit; syncMonitor3DOverlayUI(); };
   $("#btnMonLabels").onclick = () => { monitorLabelsOn = !monitorLabelsOn; syncMonitor3DOverlayUI(); };
+  $("#btnMonLabelCh").onclick = () => {
+    state.stage.labelShowCh = !state.stage.labelShowCh;
+    if (state.stage.labelShowCh && !monitorLabelsOn) monitorLabelsOn = true;
+    refreshFixture3DLabels();
+    syncMonitor3DOverlayUI();
+    persist();
+    showToast(state.stage.labelShowCh ? "🔢 Info urutan Ch DMX ditampilkan di label 3D." : "Label 3D kembali ke nomor lampu (L1–L16).");
+  };
   $("#monQualitySel").value = (state.stage && state.stage.quality3d) || "med";
   $("#monQualitySel").onchange = (e) => {
     state.stage.quality3d = e.target.value;
@@ -1509,6 +1537,7 @@ function syncMonitor3DOverlayUI() {
   if (stageMode !== "monitor") return;
   if ($("#btnMonOrbit")) $("#btnMonOrbit").setAttribute("aria-pressed", String(monitorAutoOrbit));
   if ($("#btnMonLabels")) $("#btnMonLabels").setAttribute("aria-pressed", String(monitorLabelsOn));
+  if ($("#btnMonLabelCh")) $("#btnMonLabelCh").setAttribute("aria-pressed", String(!!(state.stage && state.stage.labelShowCh)));
   if ($("#btnMonBlackout")) {
     $("#btnMonBlackout").setAttribute("aria-pressed", String(blackout));
     $("#btnMonBlackout").classList.toggle("btn-blackout-on", blackout);
@@ -1530,6 +1559,7 @@ function mountEdit3DOverlay() {
         `<span class="text-xs font-bold text-white truncate">✎ Studio Edit 3D</span>` +
         `<button id="btnE3dWorklight" type="button" class="btn btn-xs" aria-pressed="${edit3dWorklight}">💡 Terang</button>` +
         `<button id="btnE3dSnap" type="button" class="btn btn-xs" aria-pressed="${edit3dSnap}">🧲 0.25m</button>` +
+        `<button id="btnE3dLabelCh" type="button" class="btn btn-xs" aria-pressed="${!!(state.stage && state.stage.labelShowCh)}" title="Tampilkan urutan Channel DMX di label lampu 3D (L1 · Ch1-16)">🔢 +Ch</button>` +
       `</div>` +
       `<div class="flex items-center gap-1 shrink-0">` +
         `<button type="button" class="btn btn-xs e3d-cam-btn" data-cam="foh">FOH</button>` +
@@ -1563,24 +1593,30 @@ function mountEdit3DOverlay() {
   };
   $("#btnE3dCancel").onclick = () => closeStage3DMode(false);
   $("#btnE3dSave").onclick = () => closeStage3DMode(true);
+  $("#btnE3dLabelCh").onclick = () => {
+    state.stage.labelShowCh = !state.stage.labelShowCh;
+    $("#btnE3dLabelCh").setAttribute("aria-pressed", String(!!state.stage.labelShowCh));
+    refreshFixture3DLabels();
+    persist();
+    showToast(state.stage.labelShowCh ? "🔢 Urutan Ch DMX aktif pada label lampu 3D." : "Info Ch DMX disembunyikan.");
+  };
   $("#btnE3dFold").onclick = () => {
     edit3dDrawerFolded = !edit3dDrawerFolded;
-    $("#e3dDrawerBody").classList.toggle("hidden", edit3dDrawerFolded);
-    $("#btnE3dFold").textContent = edit3dDrawerFolded ? "▲ Buka" : "▼ Lipat";
+    syncEdit3DFoldUI();
   };
   $$("#stage3DOverlayHost .e3d-tab-btn").forEach((b) => {
     b.onclick = () => {
       edit3dTab = b.dataset.etab;
       if (edit3dDrawerFolded) {
         edit3dDrawerFolded = false;
-        $("#e3dDrawerBody").classList.remove("hidden");
-        $("#btnE3dFold").textContent = "▼ Lipat";
+        syncEdit3DFoldUI();
       }
       syncEdit3DTabButtons();
       renderEdit3DDrawerBody();
     };
   });
 
+  syncEdit3DFoldUI();
   syncEdit3DTabButtons();
   renderEdit3DDrawerBody();
 }
@@ -1593,7 +1629,7 @@ function syncEdit3DTabButtons() {
 
 function makeEdit3DSliderRow(label, min, max, step, val, unit, onVal, isCyan = false) {
   const row = document.createElement("div");
-  row.className = "grid grid-cols-[92px_1fr_50px] items-center gap-2 text-[11px]";
+  row.className = "e3d-slider-row grid grid-cols-[92px_1fr_50px] items-center gap-2 text-[11px]";
   const l = document.createElement("span");
   l.className = "t-mute truncate font-medium";
   l.textContent = label;

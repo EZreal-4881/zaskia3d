@@ -2052,3 +2052,94 @@ input[type="range"].fader.eq16-band-slider::-moz-range-track {
   padding: 9px 11px 12px 11px;
 }
 .s3d-edit-body.hidden { display: none; }
+
+
+/* ============================================================================
+   Zaskia3D v7.4.1: Landscape 70/30 Split untuk Studio Edit 3D
+   - Kiri 70%: Kanvas 3D + Top Bar kontrol (aspek kamera otomatis pas di 70%)
+   - Kanan 30%: Panel Fitur Edit 3D penuh dari atas ke bawah (tidak menutupi 3D)
+   - Saat dilipat (▶ Lipat): 3D kembali 100% layar penuh dengan tombol ◀ Panel
+   ============================================================================ */
+@media (orientation: landscape) and (min-width: 560px) {
+  .stage-wrap.is-fullscreen.is-edit-mode:not(.is-drawer-folded) #stageCanvas {
+    width: 70% !important;
+  }
+  .stage-wrap.is-fullscreen.is-edit-mode.is-drawer-folded #stageCanvas {
+    width: 100% !important;
+  }
+  .stage-wrap.is-fullscreen.is-edit-mode .s3d-overlay-host {
+    display: block;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+  .stage-wrap.is-fullscreen.is-edit-mode .s3d-edit-top {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 70%;
+    padding: calc(6px + env(safe-area-inset-top, 0px)) 8px 6px calc(8px + env(safe-area-inset-left, 0px));
+    gap: 4px;
+  }
+  .stage-wrap.is-fullscreen.is-edit-mode.is-drawer-folded .s3d-edit-top {
+    width: 100%;
+    padding-right: calc(8px + env(safe-area-inset-right, 0px));
+  }
+  .stage-wrap.is-fullscreen.is-edit-mode .s3d-edit-drawer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 30%;
+    max-width: none;
+    margin: 0;
+    border-radius: 0;
+    border-top: none;
+    border-right: none;
+    border-bottom: none;
+    border-left: 1px solid var(--line);
+    box-shadow: -8px 0 26px rgba(0, 0, 0, 0.45);
+    display: flex;
+    flex-direction: column;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+  .stage-wrap.is-fullscreen.is-edit-mode .s3d-edit-tabs {
+    padding: 5px 6px;
+    gap: 3px;
+  }
+  .stage-wrap.is-fullscreen.is-edit-mode .s3d-edit-tabs .btn-xs {
+    min-height: 25px;
+    padding: 2px 5px;
+    font-size: 10px;
+  }
+  .stage-wrap.is-fullscreen.is-edit-mode .s3d-edit-body {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    padding: 8px 8px 12px 8px;
+  }
+  .stage-wrap.is-fullscreen.is-edit-mode .e3d-slider-row {
+    grid-template-columns: 68px 1fr 42px;
+    gap: 6px;
+    font-size: 10.5px;
+  }
+  /* Saat panel dilipat di Landscape -> tombol kecil mengambang di pojok kanan atas di bawah topbar */
+  .stage-wrap.is-fullscreen.is-edit-mode.is-drawer-folded .s3d-edit-drawer {
+    top: calc(46px + env(safe-area-inset-top, 0px));
+    right: calc(8px + env(safe-area-inset-right, 0px));
+    bottom: auto;
+    width: auto;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 0;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  }
+  .stage-wrap.is-fullscreen.is-edit-mode.is-drawer-folded .s3d-edit-tabs {
+    border-bottom: none;
+    padding: 3px;
+  }
+  .stage-wrap.is-fullscreen.is-edit-mode.is-drawer-folded .e3d-tab-btn {
+    display: none;
+  }
+}

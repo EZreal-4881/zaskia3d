@@ -836,7 +836,8 @@ function makeDefaultStage(overrides = {}) {
     trussColor: "silver",
     trusses: makeDefaultTrusses(W, D, H, "box4"),
     enclosure: { enabled: false, pad: 3.5, height: 8.5 },
-    quality3d: "med"
+    quality3d: "med",
+    labelShowCh: false
   }, overrides);
 }
 
@@ -875,7 +876,8 @@ function sanitizeStageData(rawSt) {
       pad: Number(safeNum(rawEnc.pad, 1.0, 12.0, 3.5).toFixed(1)),
       height: Number(safeNum(rawEnc.height, 4.0, 16.0, Math.max(8.5, trussH + 2.5)).toFixed(1))
     },
-    quality3d: ["low", "med", "high"].includes(r.quality3d) ? r.quality3d : "med"
+    quality3d: ["low", "med", "high"].includes(r.quality3d) ? r.quality3d : "med",
+    labelShowCh: !!r.labelShowCh
   };
 }
 
