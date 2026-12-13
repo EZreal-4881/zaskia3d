@@ -49,6 +49,25 @@ function syncLiveOverrideUI() {
   syncCustomBoardActiveStates();
 }
 
+function clearLiveLookOverride(showMsg = false) {
+  if (!liveOverride.look) return;
+  const prevKey = liveOverride.look;
+  const nowMs = activeNowMs || performance.now();
+  liveOverride.look = null;
+  cueSlots.forEach((sl) => {
+    if (sl && sl.pausedByLook) {
+      if (!sl.paused) {
+        const pauseDur = Math.max(0, nowMs - sl.lookPauseMs);
+        sl.stepT0Ms += pauseDur;
+        sl.lastBeatTickMs += pauseDur;
+      }
+      sl.pausedByLook = false;
+    }
+  });
+  syncLiveOverrideUI();
+  if (showMsg) showToast(`${LOOK_LABELS[prevKey] || prevKey} OFF — kembali ke kondisi sebelumnya.`);
+}
+
 function applyQuickLook(lookKey) {
   const beams = getBeamIndicesSorted();
   if (lookKey === "park" && !beams.length) { showToast("Tidak ada Beam di panggung.", "warn"); return; }
@@ -57,17 +76,7 @@ function applyQuickLook(lookKey) {
 
   // KLIK 2 PADA TOMBOL YANG SAMA -> OFF & OTOMATIS BALIK KE CUE / FX / FADER SEBELUMNYA!
   if (liveOverride.look === lookKey) {
-    liveOverride.look = null;
-    cueSlots.forEach((sl) => {
-      if (sl && sl.pausedByLook) {
-        const pauseDur = Math.max(0, nowMs - sl.lookPauseMs);
-        sl.stepT0Ms += pauseDur;
-        sl.lastBeatTickMs += pauseDur;
-        sl.pausedByLook = false;
-      }
-    });
-    syncLiveOverrideUI();
-    showToast(`${LOOK_LABELS[lookKey] || lookKey} OFF — kembali ke kondisi sebelumnya.`);
+    clearLiveLookOverride(true);
     return;
   }
 

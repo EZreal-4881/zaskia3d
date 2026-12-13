@@ -385,6 +385,7 @@ function runBackgroundDmxStep() {
 
   activeNowMs = nowMs;
   activeNowSec = nowMs * 0.001;
+  if (typeof tickFxEnvelopesAndOneShot === "function") tickFxEnvelopesAndOneShot(activeNowSec, 0.028);
   if (cueSlots.length || cueReleaseTransitions.length) tickPlayback(nowMs);
   if (smoothTrans) tickSmoothTransition(nowMs);
   tickAutoBusk(nowMs);

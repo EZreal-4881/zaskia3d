@@ -1,0 +1,40 @@
+ZASKIA3D — CHANGELOG v7.5.3 (Tab Cue Final Build: 28 Perbaikan Bug Scan #1–#4)
+===============================================================================
+Versi UI       : v7.5.3
+Android Build  : 7.5.3 (70503)
+Tanggal        : 2026-12-14
+
+1. MESIN MULTI-SLOT CUE, FLASH & LAYER DMX
+- Fix Infinite Toast 60FPS & skip otomatis target kosong di Putar Bank +
+  resolusi indeks terkini lewat btnId (aman jika Cue digeser/dihapus saat jalan)
+  + batas minimal 80ms untuk Cue 1-step Fade 0 + Tahan 0 di Mode Bank.
+- Fix Double-Scaling Master Dimmer (ignoreMaster=true) saat Fade masuk Cue &
+  Smooth Release.
+- Fix Bocor dimMul Base FX/Chase ke Cue statis (mask.fx menahan Base FX).
+- Flash Cue selalu di lapisan puncak saat multi-touch + tahan minimum 120ms
+  agar ketukan cepat pasti terkirim di 35Hz Art-Net.
+- Fix Spam DOM 60FPS & loop kosong Auto-Beat pada Cue 1-step.
+- Fix Double-Advance saat Live Mic Beat (aksi Maju Cue) + Cue Auto-Beat.
+
+2. LOOK INSTAN, TRANSPORT GO/BACK, TIMECODE & AUTO-SHOW
+- Helper terpusat clearLiveLookOverride(): lepas Look dari Live, Indikator,
+  Tanya AI, GO, BACK, maupun Auto-Show selalu melanjutkan Cue paralel tanpa
+  double-pause.
+- Fix BACK (auto-unpause + reset beat) & reset lastCueIdx saat pindah/hapus Bank.
+- Putar+Cue otomatis patuh pada Cue ber-Timecode, geser slider lagu (#audioSeek)
+  anti burst-fire, ganti MP3 mereset status Auto-Show/Timecode, Auto-Show lepas
+  Cue/Look aktif, & tombol edit Auto-Show ikut terkunci Live Lock.
+
+3. MODE EDIT CUE, PANDUAN MIXER, IMPOR JSON & AI TAG
+- Shutter mode "static" khusus Panduan Mixer, Tabel DMX & Ekspor agar angka
+  Strobe pada Beam Soft-Strobe konsisten (tidak acak 0/255).
+- Panduan Mixer pakai periode Chase tersimpan, tampil pesan bila target kosong,
+  & otomatis tutup jika Cue/Bank dihapus.
+- Fix "Intip" 3D (auto-clear saat Live Lock & buka Mixer), "Ke Fader" (stop
+  Cue aktif), "Timpa S1" (pertahankan FX Hidup), sanitasi ketat grp:/sel: dan
+  dynamicFx saat impor JSON, sinkron cueDraftSteps saat rig berubah, cek target
+  di AI Cue Tag, & paksa macro=0 Strobo di template.
+
+4. CATATAN INSTALASI
+- Patch perbaikan bug kode murni (0 fitur tambahan). Langsung timpa di atas
+  v7.5.2 TANPA uninstall dan TANPA flash ulang ESP32. Versi: 7.5.3 (70503).

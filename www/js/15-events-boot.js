@@ -239,21 +239,20 @@ function bindEvents() {
   $$(".live-fx-pad").forEach((b) => {
     b.onclick = () => {
       const fxKey = b.dataset.fx;
-      if (fxKey === "stop") { patTargets = null; syncPatternUI(); return; }
-      const beams = getBeamIndicesSorted();
-      if (!beams.length) { showToast("Tidak ada Beam di panggung.", "warn"); return; }
+      if (fxKey === "stop") { requestFxStop("beam", false); return; }
       state.pp.type = fxKey;
-      patTargets = beams;
-      syncPatternUI(); persist();
+      if (requestFxStart("beam", false)) persist();
     };
   });
   $("#btnLiveChaseQuick").onclick = () => {
-    if (!chaseRunning) {
+    const chOn = !!(chaseRunning && !fxStopping.chase);
+    if (!chOn) {
       if (!getChaseTargetIndices().length) state.chase.target = "beam";
-      if (!getChaseTargetIndices().length) { showToast("Tidak ada lampu untuk Chase.", "warn"); return; }
+      if (!getChaseTargetIndices().length) state.chase.target = "all";
+      requestFxStart("chase", false);
+    } else {
+      requestFxStop("chase", false);
     }
-    chaseRunning = !chaseRunning;
-    syncChaseUI();
   };
   $("#btnLivePrismQuick").onclick = () => {
     const beams = getBeamIndicesSorted();
@@ -631,7 +630,31 @@ function bindEvents() {
     btn.onclick = () => applyPosPalette({ preset: btn.dataset.aim });
   });
 
-  // TAB 3: POLA 3-TIPE (60 BEAM · 20 PAR LED · 20 STROBE) & CHASE
+  // TAB 3: POLA 3-TIPE PRO (60 BEAM · 20 PAR LED · 20 STROBE) & CHASE PRO
+  const getActiveFxCfg = () => (fxActiveTab === "par" ? state.ppPar : (fxActiveTab === "strobe" ? state.ppStrobe : state.pp));
+
+  if ($("#fxSizeMaster")) {
+    $("#fxSizeMaster").oninput = (e) => {
+      if (!state.fxMaster) state.fxMaster = { sizeMul: 100, softSec: 0 };
+      state.fxMaster.sizeMul = clamp(Math.round(Number(e.target.value)), 0, 100);
+      syncPatternUI(); persist();
+    };
+  }
+  if ($("#fxSoftSec")) {
+    $("#fxSoftSec").onchange = (e) => {
+      if (!state.fxMaster) state.fxMaster = { sizeMul: 100, softSec: 0 };
+      const v = Number(e.target.value);
+      state.fxMaster.softSec = [0, 0.6, 1.5].includes(v) ? v : 0;
+      syncPatternUI(); persist();
+    };
+  }
+  if ($("#btnFxStopAll")) {
+    $("#btnFxStopAll").onclick = () => {
+      stopAllFxAndChase(false);
+      showToast("Semua Pola FX & Chase dihentikan.");
+    };
+  }
+
   $$(".fx-type-tab").forEach((b) => {
     b.onclick = () => {
       fxActiveTab = b.dataset.fxtype || "beam";
@@ -639,105 +662,223 @@ function bindEvents() {
     };
   });
 
+  if ($("#fxPatTargetSel")) {
+    $("#fxPatTargetSel").onchange = (e) => {
+      const tp = fxActiveTab || "beam";
+      const cfg = getActiveFxCfg();
+      cfg.target = e.target.value || "all";
+      if (tp === "beam" && patTargets && patTargets.length && !fxStopping.beam) {
+        const tg = resolvePatternTargetsForType("beam", cfg.target);
+        if (tg.length) patTargets = tg;
+      } else if (tp === "par" && parPatActive && !fxStopping.par) {
+        const tg = getParPatternTargetIndices();
+        if (tg.length) parPatTargets = tg;
+      } else if (tp === "strobe" && strobePatActive && !fxStopping.strobe) {
+        const tg = getStrobePatternTargetIndices();
+        if (tg.length) strobePatTargets = tg;
+      }
+      syncPatternUI(); persist();
+    };
+  }
+
   $("#patSize").oninput = (e) => {
     const v = Number(e.target.value);
     if (fxActiveTab === "par") state.ppPar.intensity = clamp(v, 10, 100);
     else if (fxActiveTab === "strobe") state.ppStrobe.intensity = clamp(v, 10, 100);
-    else state.pp.size = clamp(v, 5, 127);
+    else {
+      const sz = clamp(v, 5, 127);
+      state.pp.size = sz;
+      state.pp.panSize = sz;
+      state.pp.tiltSize = sz;
+    }
     syncPatternUI(); persist();
   };
   $("#patPeriod").oninput = (e) => {
     const v = Number(e.target.value);
-    const cfg = fxActiveTab === "par" ? state.ppPar : (fxActiveTab === "strobe" ? state.ppStrobe : state.pp);
+    const cfg = getActiveFxCfg();
     if (state.bpmSync) cfg.beats = clamp(Math.round(v), 1, 16);
     else cfg.period = clamp(v, fxActiveTab === "strobe" ? 0.25 : 0.5, 20);
     syncPatternUI(); persist();
   };
   $("#patSpread").oninput = (e) => {
-    const cfg = fxActiveTab === "par" ? state.ppPar : (fxActiveTab === "strobe" ? state.ppStrobe : state.pp);
-    cfg.spread = Number(e.target.value);
+    const cfg = getActiveFxCfg();
+    cfg.spread = clamp(Number(e.target.value), 0, 100);
     syncPatternUI(); persist();
   };
-  $("#btnPatDir").onclick = () => { state.pp.rev = !state.pp.rev; syncPatternUI(); persist(); };
-  $("#btnPatMirror").onclick = () => { state.pp.mirror = !state.pp.mirror; syncPatternUI(); persist(); };
-  if ($("#btnFxColorDir")) {
-    $("#btnFxColorDir").onclick = () => {
-      const cfg = fxActiveTab === "strobe" ? state.ppStrobe : state.ppPar;
-      cfg.rev = !cfg.rev;
+  $$(".fx-phase-chip").forEach((ch) => {
+    ch.onclick = () => {
+      const cfg = getActiveFxCfg();
+      cfg.spread = clamp(Number(ch.dataset.spread) || 0, 0, 100);
+      syncPatternUI(); persist();
+    };
+  });
+
+  // Foldout Lanjutan Pola & MAtricks
+  if ($("#patPanSize")) {
+    $("#patPanSize").oninput = (e) => {
+      state.pp.panSize = clamp(Math.round(Number(e.target.value)), 0, 127);
+      const tSz = Number.isFinite(Number(state.pp.tiltSize)) ? Number(state.pp.tiltSize) : state.pp.size;
+      state.pp.size = clamp(Math.round((state.pp.panSize + tSz) / 2), 5, 127);
+      syncPatternUI(); persist();
+    };
+  }
+  if ($("#patTiltSize")) {
+    $("#patTiltSize").oninput = (e) => {
+      state.pp.tiltSize = clamp(Math.round(Number(e.target.value)), 0, 127);
+      const pSz = Number.isFinite(Number(state.pp.panSize)) ? Number(state.pp.panSize) : state.pp.size;
+      state.pp.size = clamp(Math.round((pSz + state.pp.tiltSize) / 2), 5, 127);
+      syncPatternUI(); persist();
+    };
+  }
+  if ($("#patRotate")) {
+    $("#patRotate").oninput = (e) => {
+      state.pp.rotate = clamp(Math.round(Number(e.target.value)), 0, 360);
       syncPatternUI(); persist();
     };
   }
   if ($("#fxPatColA")) {
     $("#fxPatColA").oninput = (e) => {
       const cfg = fxActiveTab === "strobe" ? state.ppStrobe : state.ppPar;
-      cfg.colA = e.target.value; persist();
+      cfg.colA = e.target.value;
+      syncPatternUI(); persist();
     };
   }
   if ($("#fxPatColB")) {
     $("#fxPatColB").oninput = (e) => {
       const cfg = fxActiveTab === "strobe" ? state.ppStrobe : state.ppPar;
-      cfg.colB = e.target.value; persist();
+      cfg.colB = e.target.value;
+      syncPatternUI(); persist();
+    };
+  }
+  if ($("#fxPatDirSel")) {
+    $("#fxPatDirSel").onchange = (e) => {
+      const cfg = getActiveFxCfg();
+      cfg.dirMode = ["fwd", "rev", "bounce"].includes(e.target.value) ? e.target.value : "fwd";
+      cfg.rev = cfg.dirMode === "rev";
+      syncPatternUI(); persist();
+    };
+  }
+  if ($("#fxPatBlockSel")) {
+    $("#fxPatBlockSel").onchange = (e) => {
+      const cfg = getActiveFxCfg();
+      cfg.block = [1, 2, 4].includes(Number(e.target.value)) ? Number(e.target.value) : 1;
+      syncPatternUI(); persist();
+    };
+  }
+  if ($("#fxPatGroupSel")) {
+    $("#fxPatGroupSel").onchange = (e) => {
+      const cfg = getActiveFxCfg();
+      cfg.group = [0, 2, 3, 4].includes(Number(e.target.value)) ? Number(e.target.value) : 0;
+      syncPatternUI(); persist();
+    };
+  }
+  if ($("#btnPatMirror")) {
+    $("#btnPatMirror").onclick = () => {
+      const cfg = getActiveFxCfg();
+      cfg.mirror = !cfg.mirror;
+      syncPatternUI(); persist();
+    };
+  }
+  if ($("#btnPatShuffle")) {
+    $("#btnPatShuffle").onclick = () => {
+      const cfg = getActiveFxCfg();
+      cfg.shuffle = !cfg.shuffle;
+      if (cfg.shuffle && !cfg.shuffleSeed) cfg.shuffleSeed = 1;
+      syncPatternUI(); persist();
+    };
+  }
+  if ($("#btnPatReshuffle")) {
+    $("#btnPatReshuffle").onclick = () => {
+      const cfg = getActiveFxCfg();
+      cfg.shuffleSeed = (Math.max(1, Number(cfg.shuffleSeed) || 1) % 9999) + 1;
+      syncPatternUI(); persist();
+      showToast(`Urutan acak baru (#${cfg.shuffleSeed}).`);
     };
   }
 
-  const pickBeamTargets = () => {
-    const sortByX = (a, b) => (state.fx[a].x - state.fx[b].x) || (a - b);
-    const beams = Array.from(sel).filter((i) => state.fx[i] && state.fx[i].type === "beam").sort(sortByX);
-    return beams.length ? beams : getBeamIndicesSorted();
-  };
   $("#btnPatToggle").onclick = () => {
-    if (fxActiveTab === "par") {
-      if (!parPatActive && !getParIndicesSorted().length) { showToast("Tidak ada Par LED di panggung.", "warn"); return; }
-      parPatActive = !parPatActive;
-    } else if (fxActiveTab === "strobe") {
-      if (!strobePatActive && !getStrobeIndicesSorted().length) { showToast("Tidak ada Strobe di panggung.", "warn"); return; }
-      strobePatActive = !strobePatActive;
-    } else {
-      if (patTargets) patTargets = null;
-      else {
-        const tg = pickBeamTargets();
-        if (!tg.length) { showToast("Tidak ada Beam di panggung.", "warn"); return; }
-        patTargets = tg;
+    const tp = fxActiveTab || "beam";
+    const isOn = tp === "par"
+      ? (parPatActive && !fxStopping.par)
+      : (tp === "strobe" ? (strobePatActive && !fxStopping.strobe) : !!(patTargets && patTargets.length && !fxStopping.beam));
+    if (isOn) requestFxStop(tp, false);
+    else requestFxStart(tp, false);
+  };
+  if ($("#btnPatOneShot")) {
+    $("#btnPatOneShot").onclick = () => {
+      const tp = fxActiveTab || "beam";
+      if (requestFxStart(tp, true)) {
+        const lbl = tp === "par" ? "Par" : (tp === "strobe" ? "Strobe" : "Beam");
+        showToast(`1× Fill-In ${lbl} dijalankan (berhenti otomatis 1 siklus).`, "ok");
       }
-    }
-    syncPatternUI();
-  };
-  $("#btnPatApplySel").onclick = () => {
-    const tg = pickBeamTargets();
-    if (!tg.length) { showToast("Pilih minimal 1 Beam.", "warn"); return; }
-    patTargets = tg; syncPatternUI();
-    showToast(`Pola diterapkan ke ${patTargets.length} Beam.`);
-  };
+    };
+  }
   $("#btnPatSave").onclick = () => {
+    if (guardLiveLocked("Simpan Preset Pola")) return;
     const fk = fxActiveTab || "beam";
-    const src = fk === "par" ? state.ppPar : (fk === "strobe" ? state.ppStrobe : state.pp);
+    const src = getActiveFxCfg();
     const labelDef = fk === "par"
       ? (PAR_PATTERNS_DEF[src.type]?.name || "Par FX")
       : (fk === "strobe" ? (STROBE_PATTERNS_DEF[src.type]?.name || "Strobe FX") : (PATTERNS_DEF[src.type]?.[0] || "Beam FX"));
-    state.patterns.push(Object.assign({ name: labelDef.replace(/^★\s*/, "").slice(0, 28), fxKind: fk }, src));
+    pushUndo();
+    state.patterns.push(Object.assign({ name: labelDef.replace(/^★\s*/, "").slice(0, 28), fxKind: fk }, JSON.parse(JSON.stringify(src))));
     syncPatternUI(); persist(); showToast(`Preset pola ${fk.toUpperCase()} disimpan.`, "ok");
   };
+  if ($("#btnPatSaveCombo")) {
+    $("#btnPatSaveCombo").onclick = () => {
+      if (guardLiveLocked("Simpan Preset Kombo")) return;
+      const beamOn = !!(patTargets && patTargets.length && !fxStopping.beam);
+      const parOn = !!(parPatActive && !fxStopping.par);
+      const strobeOn = !!(strobePatActive && !fxStopping.strobe);
+      const chaseOn = !!(chaseRunning && !fxStopping.chase);
+      if (!beamOn && !parOn && !strobeOn && !chaseOn) {
+        showToast("Jalankan minimal 1 Pola (Beam/Par/Strobe) atau Chase dulu untuk disimpan jadi Kombo!", "warn");
+        return;
+      }
+      const defParts = [beamOn ? "Beam" : "", parOn ? "Par" : "", strobeOn ? "Str" : "", chaseOn ? "Chase" : ""].filter(Boolean);
+      const nm = prompt("Nama Preset Kombo FX:", "Kombo " + defParts.join("+"));
+      if (!nm || !nm.trim()) return;
+      pushUndo();
+      state.patterns.push({
+        name: nm.trim().slice(0, 32),
+        fxKind: "combo",
+        beamOn,
+        pp: JSON.parse(JSON.stringify(state.pp)),
+        parOn,
+        ppPar: JSON.parse(JSON.stringify(state.ppPar)),
+        strobeOn,
+        ppStrobe: JSON.parse(JSON.stringify(state.ppStrobe)),
+        chaseOn,
+        chase: JSON.parse(JSON.stringify(state.chase))
+      });
+      syncPatternUI(); persist(true);
+      showToast(`⭐ Preset Kombo "${nm.trim()}" disimpan (bisa di-Pin ke Tab Custom)!`, "ok");
+    };
+  }
   $("#btnPatBake").onclick = () => {
+    if (guardLiveLocked("Jadikan Cue")) return;
     const fk = fxActiveTab || "beam";
     const steps = clamp(Number($("#bakeSteps").value) || 12, 4, 32);
-    const hasChase = chaseRunning && getChaseTargetIndices().length > 0;
+    const hasChase = !!(chaseRunning && !fxStopping.chase && getChaseTargetIndices().length > 0);
     let period = 4, labelBase = "Bake Cue", targetVal = "all";
     let bTg = [], usePar = false, useStr = false;
 
     if (fk === "par") {
-      if (!getParIndicesSorted().length && !hasChase) { showToast("Tidak ada Par LED untuk dijadikan Cue.", "warn"); return; }
-      usePar = getParIndicesSorted().length > 0;
+      const pTg = (parPatTargets && parPatTargets.length) ? parPatTargets : getParPatternTargetIndices();
+      if (!pTg.length && !hasChase) { showToast("Tidak ada Par LED yang cocok untuk dijadikan Cue.", "warn"); return; }
+      usePar = pTg.length ? pTg : false;
       period = usePar ? getParEffectivePeriodSec() : getChasePeriodSec();
       labelBase = usePar ? (PAR_PATTERNS_DEF[state.ppPar.type]?.name || "Par FX") : ("Chase " + state.chase.dimMode);
       targetVal = hasChase && state.chase.target === "all" ? "all" : "par";
     } else if (fk === "strobe") {
-      if (!getStrobeIndicesSorted().length && !hasChase) { showToast("Tidak ada Strobe untuk dijadikan Cue.", "warn"); return; }
-      useStr = getStrobeIndicesSorted().length > 0;
+      const sTg = (strobePatTargets && strobePatTargets.length) ? strobePatTargets : getStrobePatternTargetIndices();
+      if (!sTg.length && !hasChase) { showToast("Tidak ada Strobe yang cocok untuk dijadikan Cue.", "warn"); return; }
+      useStr = sTg.length ? sTg : false;
       period = useStr ? getStrobeEffectivePeriodSec() : getChasePeriodSec();
       labelBase = useStr ? (STROBE_PATTERNS_DEF[state.ppStrobe.type]?.name || "Strobe FX") : ("Chase " + state.chase.dimMode);
       targetVal = hasChase && state.chase.target === "all" ? "all" : "strobe";
     } else {
-      bTg = patTargets || pickBeamTargets();
+      bTg = (patTargets && patTargets.length) ? patTargets : resolvePatternTargetsForType("beam", state.pp.target || "all");
       if (!bTg.length && !hasChase) { showToast("Tidak ada Pola Beam atau Chase untuk dijadikan Cue.", "warn"); return; }
       period = bTg.length ? getEffectivePeriodSec() : getChasePeriodSec();
       const pDef = PATTERNS_DEF[state.pp.type] || PATTERNS_DEF.ballyhoo;
@@ -771,28 +912,46 @@ function bindEvents() {
       dynamicFx: null,
       steps: bakedSteps
     });
-    if (fk === "beam") patTargets = null;
-    if (fk === "par") parPatActive = false;
-    if (fk === "strobe") strobePatActive = false;
-    if (hasChase) chaseRunning = false;
+    if (fk === "beam") requestFxStop("beam", true);
+    if (fk === "par") requestFxStop("par", true);
+    if (fk === "strobe") requestFxStop("strobe", true);
+    if (hasChase) requestFxStop("chase", true);
     syncPatternUI(); syncChaseUI(); persist(true); renderCueList();
     showToast(`Tombol Cue "${labelBase.replace(/^★\s*/, "")}" (${getCueTargetShortLabel(targetVal)} · ${steps} Step) siap di Tab Cue!`, "ok");
   };
 
-  // Chase Controls (Beam, Par, Strobe & Grup Bebas)
+  // Chase Pro Controls (Waveform, Width, Floor, Bounce/Block/Shuffle & 4 Warna A-D)
   $("#btnChaseToggle").onclick = () => {
-    if (!chaseRunning && !getChaseTargetIndices().length) {
-      showToast("Tidak ada lampu yang cocok dengan target Chase.", "warn");
-      return;
-    }
-    chaseRunning = !chaseRunning;
-    syncChaseUI();
+    const chOn = !!(chaseRunning && !fxStopping.chase);
+    if (chOn) requestFxStop("chase", false);
+    else requestFxStart("chase", false);
   };
   $("#chaseTarget").onchange = (e) => { state.chase.target = e.target.value; syncChaseUI(); persist(); };
   $("#chaseDimMode").onchange = (e) => { state.chase.dimMode = e.target.value; syncChaseUI(); persist(); };
   $("#chaseColMode").onchange = (e) => { state.chase.colMode = e.target.value; syncChaseUI(); persist(); };
+  if ($("#chaseWaveform")) $("#chaseWaveform").onchange = (e) => { state.chase.waveform = e.target.value; syncChaseUI(); persist(); };
+  if ($("#chaseDirMode")) $("#chaseDirMode").onchange = (e) => { state.chase.dirMode = e.target.value; syncChaseUI(); persist(); };
+  if ($("#chaseBlock")) $("#chaseBlock").onchange = (e) => { state.chase.block = [1, 2, 4].includes(Number(e.target.value)) ? Number(e.target.value) : 1; syncChaseUI(); persist(); };
+  if ($("#chaseWidth")) $("#chaseWidth").oninput = (e) => { state.chase.width = clamp(Math.round(Number(e.target.value)), 15, 85); syncChaseUI(); persist(); };
+  if ($("#chaseFloor")) $("#chaseFloor").oninput = (e) => { state.chase.floor = clamp(Math.round(Number(e.target.value)), 0, 60); syncChaseUI(); persist(); };
+  if ($("#btnChaseShuffle")) {
+    $("#btnChaseShuffle").onclick = () => {
+      state.chase.shuffle = !state.chase.shuffle;
+      if (state.chase.shuffle && !state.chase.shuffleSeed) state.chase.shuffleSeed = 1;
+      syncChaseUI(); persist();
+    };
+  }
+  if ($("#btnChaseReshuffle")) {
+    $("#btnChaseReshuffle").onclick = () => {
+      state.chase.shuffleSeed = (Math.max(1, Number(state.chase.shuffleSeed) || 1) % 9999) + 1;
+      syncChaseUI(); persist();
+      showToast(`Urutan acak Chase (#${state.chase.shuffleSeed}).`);
+    };
+  }
   $("#chaseColA").oninput = (e) => { state.chase.colA = e.target.value; persist(); };
   $("#chaseColB").oninput = (e) => { state.chase.colB = e.target.value; persist(); };
+  if ($("#chaseColC")) $("#chaseColC").oninput = (e) => { state.chase.colC = e.target.value; persist(); };
+  if ($("#chaseColD")) $("#chaseColD").oninput = (e) => { state.chase.colD = e.target.value; persist(); };
   $("#chaseSpeed").oninput = (e) => {
     const v = Number(e.target.value);
     if (state.bpmSync) state.chase.beats = clamp(v, 0.5, 8);
@@ -801,7 +960,7 @@ function bindEvents() {
   };
 
   // TAB 4: FINAL BUILD CUE (MULTI-TARGET · IMPOR/EKSPOR · TEMPLATE · PANDUAN MIXER)
-  $("#cueBankSelect").onchange = (e) => { state.activeCueBankId = e.target.value; persist(); renderCueList(); };
+  $("#cueBankSelect").onchange = (e) => { state.activeCueBankId = e.target.value; lastCueIdx = -1; if (typeof clearEditStepPreview === "function") clearEditStepPreview(); persist(); renderCueList(); };
   $("#btnCueAddBank").onclick = () => {
     if (guardLiveLocked("Tambah Bank")) return;
     const nm = prompt("Nama Bank Cue Baru:", "Bank " + (state.cueBanks.length + 1));
@@ -809,6 +968,7 @@ function bindEvents() {
     const nb = { id: "bank_" + Date.now(), name: nm.trim().slice(0, 32), buttons: [] };
     state.cueBanks.push(nb);
     state.activeCueBankId = nb.id;
+    lastCueIdx = -1;
     persist(); renderCueList();
   };
   $("#btnCueRenBank").onclick = () => {
@@ -822,10 +982,14 @@ function bindEvents() {
   $("#btnCueDelBank").onclick = () => {
     if (guardLiveLocked("Hapus Bank")) return;
     if (state.cueBanks.length <= 1) { showToast("Minimal harus ada 1 Bank Cue.", "warn"); return; }
+    pushUndo();
+    if (typeof clearEditStepPreview === "function") clearEditStepPreview();
+    if (typeof mixerGuide !== "undefined" && mixerGuide.open && typeof closeMixerGuideModal === "function") closeMixerGuideModal();
     const idx = state.cueBanks.findIndex((b) => b.id === state.activeCueBankId);
     cueSlots.filter((s) => s.bankId === state.activeCueBankId).forEach((s) => stopCueSlotByBtnId(s.btnId, false, false));
     if (idx >= 0) state.cueBanks.splice(idx, 1);
     state.activeCueBankId = state.cueBanks[0].id;
+    lastCueIdx = -1;
     persist(); renderCueList(); renderCustomBoard();
   };
   $("#btnCueViewMode").onclick = () => {
@@ -1002,7 +1166,11 @@ function bindEvents() {
       fx: $("#cbMaskFx").checked
     };
     const steps = cueDraftSteps.length
-      ? cueDraftSteps.map((s) => ({ time: s.time, hold: s.hold, state: s.state }))
+      ? cueDraftSteps.map((s) => ({
+          time: s.time,
+          hold: s.hold,
+          state: state.fx.map((m, fi) => Object.assign({}, makeFixtureState(m), (s.state && s.state[fi]) ? s.state[fi] : {}))
+        }))
       : [{ time: fadeVal, hold: holdVal, state: snapAll(false) }];
 
     const dynamicFx = mask.fx ? captureCurrentDynamicFxRecipe(target) : null;
@@ -1039,10 +1207,12 @@ function bindEvents() {
   };
 
   $("#autoShowFileInp").onchange = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; loadAudioFile(f); };
-  $("#btnAnalyzeMusic").onclick = analyzeLoadedAudioFile;
+  $("#btnAnalyzeMusic").onclick = () => { if (guardLiveLocked("Analisa Auto-Show")) return; analyzeLoadedAudioFile(); };
   const startMusicAutoShow = () => {
     if (!audioEl || !audioEl.src) { showToast("Pilih file MP3/WAV dulu.", "warn"); return; }
     if (!state.autoShow.segments.length) { showToast("Belum ada segmen show. Tekan Analisa dulu.", "warn"); return; }
+    stopPlayback(false, false);
+    if (typeof clearLiveLookOverride === "function") clearLiveLookOverride(false);
     audioEl.currentTime = 0;
     audioEl.play().catch(() => showToast("Gagal memutar lagu.", "bad"));
     autoShowPlaying = true;
@@ -1054,6 +1224,7 @@ function bindEvents() {
   $("#btnPlayAutoShow").onclick = startMusicAutoShow;
   $("#btnAudioSyncShow").onclick = startMusicAutoShow;
   $("#btnAddSegment").onclick = () => {
+    if (guardLiveLocked("Tambah Segmen Auto-Show")) return;
     const segs = state.autoShow.segments;
     const lastT = segs.length ? segs[segs.length - 1].tSec + 10 : 0;
     segs.push({ tSec: lastT, label: "Segmen " + (segs.length + 1), pat: "ballyhoo", col: 0, chase: false, strobe: false, speed: 1 });
@@ -1151,7 +1322,10 @@ function bindEvents() {
       applyLocateToFixture(fx);
     });
     ensureProfileBankIntegrity();
-    if (patTargets) { patTargets = patTargets.filter((i) => state.fx[i] && state.fx[i].type === "beam"); if (!patTargets.length) patTargets = null; syncPatternUI(); }
+    if (patTargets) { patTargets = patTargets.filter((i) => state.fx[i] && state.fx[i].type === "beam"); if (!patTargets.length) patTargets = null; }
+    if (parPatTargets) { parPatTargets = parPatTargets.filter((i) => state.fx[i] && state.fx[i].type === "par"); if (!parPatTargets.length) { parPatTargets = null; parPatActive = false; } }
+    if (strobePatTargets) { strobePatTargets = strobePatTargets.filter((i) => state.fx[i] && state.fx[i].type === "strobe"); if (!strobePatTargets.length) { strobePatTargets = null; strobePatActive = false; } }
+    syncPatternUI();
     renderedFaderMode = ""; rebuild3D(); renderColorSwatches(); syncSelectionUI(); syncFadersAndRig(); renderTestRawUI(); markDmxDirty(); sendFailsafeConfigToEsp32(); persist();
   };
   if ($("#fxProfileSelect")) $("#fxProfileSelect").onchange = (e) => {
@@ -1334,11 +1508,26 @@ function bindEvents() {
   };
   $("#btnAudioSyncCue").onclick = () => {
     if (!audioEl || !audioEl.src) return;
+    autoShowPlaying = false;
+    autoShowActiveSegIdx = -1;
+    lastTimecodeSec = -0.001;
     audioEl.currentTime = 0; audioEl.play().catch(() => {});
     $("#btnAudioPlay").textContent = "⏸ Jeda"; $("#btnAudioPlay").setAttribute("aria-pressed", "true");
-    if (getActiveCueBank().buttons.length) startCueBank(0);
+    const bk = getActiveCueBank();
+    const hasTimecode = bk.buttons.some((b) => b.timecodeSec !== null);
+    if (hasTimecode) {
+      stopPlayback(false, false);
+      showToast("▶ Lagu diputar sinkron Cue Timecode.", "ok");
+    } else if (bk.buttons.length) {
+      startCueBank(0);
+    }
   };
-  $("#audioSeek").oninput = (e) => { if (audioEl && audioEl.duration) audioEl.currentTime = Number(e.target.value); };
+  $("#audioSeek").oninput = (e) => {
+    if (audioEl && audioEl.duration) {
+      audioEl.currentTime = Number(e.target.value);
+      lastTimecodeSec = audioEl.currentTime;
+    }
+  };
   $("#audioVol").oninput = (e) => { if (audioEl) audioEl.volume = clamp(Number(e.target.value) / 100, 0, 1); };
   $("#btnAudioTap").onclick = () => $("#btnTapBpm").click();
 
@@ -1555,6 +1744,7 @@ function animateLoop(nowMs) {
   const dtSec = prevFrameSec > 0 ? clamp(activeNowSec - prevFrameSec, 0.001, 0.1) : 0.016;
   prevFrameSec = activeNowSec;
 
+  if (typeof tickFxEnvelopesAndOneShot === "function") tickFxEnvelopesAndOneShot(activeNowSec, dtSec);
   if (cueSlots.length || cueReleaseTransitions.length) tickPlayback(nowMs);
   if (smoothTrans) tickSmoothTransition(nowMs);
   tickAutoBusk(nowMs);
@@ -1580,6 +1770,9 @@ function animateLoop(nowMs) {
   if (activeTab === "dmx" && nowMs - lastMonTickMs > 125) {
     lastMonTickMs = nowMs;
     renderLiveDmxMonitor();
+  }
+  if (activeTab === "fx" && typeof drawFxMiniPath2D === "function") {
+    drawFxMiniPath2D(activeNowSec);
   }
   if (activeTab === "indikator") {
     renderIndikatorTab(false);
@@ -1650,7 +1843,7 @@ window.onload = function () {
   if (typeof syncEsp32ControlUI === "function") syncEsp32ControlUI();
   if (typeof bindEncyclopediaEvents === "function") bindEncyclopediaEvents();
   if (typeof updateAllFaderTracks === "function") updateAllFaderTracks();
-  pushSystemLog("Zaskia3D v7.5.1 (Cue Final Polish: Clear 3D Preview Panduan Mixer + Per-Channel SCAN >16CH + Flash Overlay + Edit Step Preview) siap digunakan.");
+  pushSystemLog("Zaskia3D v7.6.0 (Tab FX & Chase Pro Final Build) siap digunakan.");
   fitCanvas();
 
   fpsLastTime = performance.now();

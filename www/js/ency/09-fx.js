@@ -1,44 +1,44 @@
 "use strict";
-/* Zaskia3D — ency/09-fx.js: Grup Tab FX & Chase (4 kartu) */
+/* Zaskia3D — ency/09-fx.js: Grup Tab FX & Chase Pro v7.6.0 (4 kartu) */
 registerEncyGroup([
   {
-    id: "fx_patterns", cat: "fx", tab: "fx", badge: "TAB FX & CHASE",
-    title: "Pola 3-Tipe Terkelompok: 60 Beam · 20 Par LED · 20 Strobe",
-    aliases: "tab fx pola gerakan 40 pattern ballyhoo flyout dropslam cancan crowdscan ukuran size siklus period selisih fase spread",
-    front: "Mesin gerak otomatis berisi [[c:100 pola panggung]] terbagi dalam 3 tab independen ([[c:60 Beam]], [[c:20 Par LED]], [[c:20 Strobe]]) yang bisa berjalan bersamaan dengan filter sub-kategori tanpa scroll panjang.",
-    when: "Saat ingin Beam bergerak dinamis tanpa harus membuat puluhan langkah Cue manual.",
-    effect: "[[a:Ukuran (DMX)]]: seberapa lebar ayunan. [[a:Siklus]]: durasi 1 putaran (detik atau ketukan bila Sync BPM aktif). [[a:Selisih Fase]]: jarak keterlambatan antar-lampu (0% kompak bersamaan, 25–50% bergelombang).",
-    safety: "Jika [[a:Pan/Tilt Limiter]] aktif di Tab Rig, pola berukuran besar tetap aman dan otomatis tertahan di dalam batas area panggung.",
-    related: ["fx_mirror_dir", "fx_bake_cue", "rig_limiter"]
+    id: "fx_patterns", cat: "fx", tab: "fx", badge: "TAB FX & CHASE PRO",
+    title: "Pola 3-Tipe + Master Size FX, Soft Start/Stop & 1× Fill-In",
+    aliases: "tab fx pola gerakan 100 pattern ballyhoo flyout dropslam cancan size fx master soft start stop oneshot 1x stop semua mini preview 2d fase 0 90 180 360",
+    front: "Mesin gerak otomatis berisi [[c:100 pola panggung]] ([[c:60 Beam]], [[c:20 Par LED]], [[c:20 Strobe]]) lengkap dengan [[a:Bar Master Size FX (0–100%)]], [[a:Soft Start/Stop (0s / 0.6s / 1.5s)]], [[a:Mini-Preview 2D]], tombol [[a:1× Fill-In]], dan [[a:■ Stop Semua]].",
+    when: "Saat ingin mengendalikan lebar ayunan semua FX secara langsung tanpa merusak resep pola, atau menjalankan fill-in 1 siklus penuh (tombol 1×) yang otomatis berhenti.",
+    effect: "[[a:Size FX]] mengecilkan/membesarkan semua FX sekaligus. [[a:Soft Start/Stop]] menghaluskan masuk dan keluar pola agar Beam tidak menyentak. [[a:Chip Fase 0°/90°/180°/360°]] mengatur keterlambatan antar-lampu 1 klik.",
+    safety: "Tombol [[c:BLACKOUT]] dan [[c:Look Instan]] selalu memotong langsung tanpa tertahan jeda Soft Stop. Mini-Preview 2D hanya menggambar saat Tab FX dibuka (0% beban saat di Tab Live/Cue).",
+    related: ["fx_mirror_dir", "fx_combo_bake", "rig_limiter"]
   },
   {
-    id: "fx_mirror_dir", cat: "fx", tab: "fx", badge: "TAB FX & CHASE",
-    title: "Arah Pola, ⇄ Mirror/Wings & Ke Pilihan",
-    aliases: "tab fx arah maju mundur mirror wings simetri kiri kanan ke pilihan target beam",
-    front: "Mengatur arah putaran pola, membuat gerakan kiri–kanan [[a:simetris seperti sayap (Mirror/Wings)]], serta membatasi pola hanya ke Beam terpilih.",
-    when: "Saat ingin 4 Beam bergerak simetris keluar–masuk atau ingin hanya 2 Beam luar yang bergerak sementara 2 Beam dalam diam.",
-    effect: "[[a:⇄ Mirror/Wings]] membalik arah Pan sisi kanan dan menyamakan fase dari luar ke dalam. [[a:Ke Pilihan]] memindahkan target FX hanya ke Beam yang sedang terpilih di Tab Fader.",
-    safety: "Menekan [[a:Simpan Pola]] menyimpan resep Ukuran, Siklus, Fase, dan Mirror ke daftar Preset Pola Tersimpan agar bisa dipanggil 1 klik (dan bisa di-pin ke Custom).",
-    related: ["fx_patterns", "fx_bake_cue", "lv_pads"]
+    id: "fx_mirror_dir", cat: "fx", tab: "fx", badge: "TAB FX & CHASE PRO",
+    title: "Lanjutan Pola & Mini-MAtricks (Pan/Tilt · Rotasi · Block · Group · Shuffle)",
+    aliases: "tab fx lanjutan matricks pan size tilt size rotasi putar pola arah maju mundur bounce mirror wings block group shuffle acak target lampu grup",
+    front: "Panel lipat [[a:⚙ Lanjutan Pola & MAtricks]] membuka kontrol setara konsol pro untuk Beam, Par LED, maupun Strobe tanpa memenuhi layar.",
+    when: "Saat ingin memipihkan lingkaran jadi elips ([[a:Pan Size ≠ Tilt Size]]), memutar sumbu pola ([[a:Rotasi 0–360°]]), memantulkan pola bolak-balik ([[a:Bounce ⇄]]), atau mengelompokkan lampu berpasangan.",
+    effect: "[[a:Target Lampu]] memilih Semua / Terpilih / ★ Grup Bebas per tipe. [[a:Block (1/2/4)]] menggandeng beberapa lampu bersebelahan jadi 1 fase. [[a:Group (2/3/4)]] mengulang fase tiap N lampu. [[a:🎲 Shuffle]] mengacak urutan fase secara konsisten.",
+    safety: "Jika [[a:Pan/Tilt Limiter]] aktif di Tab Rig, pola dengan Rotasi maupun Pan/Tilt besar tetap tertahan aman di batas panggung.",
+    related: ["fx_patterns", "fx_combo_bake", "rig_limiter"]
   },
   {
-    id: "fx_bake_cue", cat: "fx", tab: "fx", badge: "TAB FX & CHASE",
-    title: "Jadikan Cue (Bake to Cue · 8 / 12 / 16 Step)",
-    aliases: "tab fx jadikan cue bake steps 8 12 16 rekam pola chase jadi tombol cue",
-    front: "Merekam pola gerakan FX dan/atau Chase yang sedang berjalan menjadi [[a:1 Tombol Cue multi-step berulang (Loop ON)]] di Tab Cue.",
-    when: "Saat kamu menemukan kombinasi pola gerak + chase yang keren dan ingin menyimpannya sebagai tombol Cue permanen.",
-    effect: "Pilih kehalusan potongan ([[c:8 / 12 / 16 Cue]]) lalu tekan [[a:Jadikan Cue]]. Sistem mengambil sampel otomatis sepanjang 1 siklus penuh dan menyimpannya ke Bank Cue aktif.",
-    safety: "Untuk pola gerak murni, kamu juga bisa merekam [[a:FX Hidup]] langsung di Pembuat Cue Tab Cue agar gerak lebih halus dan bisa diubah BPM-nya kapan saja.",
+    id: "fx_chase", cat: "fx", tab: "fx", badge: "TAB FX & CHASE PRO",
+    title: "Dimmer FX & Color Chase Pro (Gelombang · Lebar · Floor · 4 Warna A–D)",
+    aliases: "tab fx dimmer chase color chase pro waveform snap smooth meteor ramp width lebar nyala floor lantai redup bounce block shuffle 2 3 4 warna custom rainbow strobo w nol",
+    front: "Mesin Chase Pro dengan 4 bentuk gelombang ([[a:Snap]], [[a:Smooth]], [[a:Meteor]], [[a:Ramp]]), pengatur [[a:Lebar Nyala (Width)]], [[a:Lantai Redup (Floor 0–60%)]], Arah Bounce, Block, Shuffle, dan hingga [[a:4 Warna Custom (A–D)]].",
+    when: "Saat ingin efek lampu berjalan lebih halus seperti ombak/komet ([[a:Smooth / Meteor]]), menjaga panggung tidak gelap total di sela kedip ([[a:Floor 15–30%]]), atau rotasi 3–4 warna seragam.",
+    effect: "Bisa menargetkan [[c:Beam]], [[c:Semua]], [[c:Par+Strobe]], [[c:Par]], [[c:Strobe]], maupun [[a:★ Grup Bebas]]. Pada Beam, Color Chase otomatis mencocokkan warna A–D ke Color Wheel tiap merek.",
+    safety: "Pada [[c:Strobo]], Color Chase otomatis menolkan kanal [[c:W (Putih)]] agar warna RGB tampil murni. Chase juga otomatis mengikuti [[a:Size FX]] dan [[a:Soft Start/Stop]].",
+    related: ["fd_groups", "sol_strobe_symbol", "fx_combo_bake"]
+  },
+  {
+    id: "fx_combo_bake", cat: "fx", tab: "fx", badge: "TAB FX & CHASE PRO",
+    title: "Preset ⭐ Kombo Multi-FX & Jadikan Cue (Bake 8/12/16 Step)",
+    aliases: "tab fx simpan preset kombo combo multi fx beam par strobe chase pin custom jadikan cue bake steps 8 12 16",
+    front: "Simpan 1 tombol [[a:⭐ Kombo]] berisi gabungan Beam FX + Par FX + Strobe FX + Chase sekaligus, atau rekam menjadi [[a:Tombol Cue permanen (Bake 8 / 12 / 16 Step)]] di Tab Cue.",
+    when: "Saat kamu menemukan paduan gerak Beam + ombak Par + kilat Strobe + Chase yang pas untuk reff/drop dan ingin memanggil semuanya dalam 1 klik (atau di-Pin ke Tab Custom).",
+    effect: "[[a:⭐ Kombo]] langsung menyalakan semua lapisan FX sesuai kondisi saat disimpan dan bisa di-Pin ke [[c:Tab Custom]]. [[a:🍰 Jadikan Cue]] mengambil sampel 1 siklus penuh (termasuk MAtricks & Target) jadi Cue multi-step.",
+    safety: "Preset Kombo tersimpan di proyek dan tetap kompatibel saat diekspor/impor. Untuk gerak yang ingin terus mengikuti perubahan BPM secara live, rekam juga sebagai [[a:FX Hidup]] di Tab Cue.",
     related: ["cue_builder_steps", "fx_patterns", "fx_chase"]
-  },
-  {
-    id: "fx_chase", cat: "fx", tab: "fx", badge: "TAB FX & CHASE",
-    title: "Dimmer FX & Color Chase (Beam · Par · Strobe · Grup)",
-    aliases: "tab fx dimmer chase color chase running wings in out ganjil genap sparkle swap rainbow grup strobo w nol",
-    front: "Menjalankan efek kedip berjalan ([[a:Running]], [[a:Wings]], [[a:Ganjil–Genap]], [[a:Sparkle]]) dan ganti warna berjalan ([[a:2-Color Swap]], [[a:Rainbow]]).",
-    when: "Saat puncak lagu atau ingin efek lampu menyala bergantian dari kiri ke kanan maupun dari tengah ke pinggir.",
-    effect: "Bisa menargetkan [[c:Beam]], [[c:Semua]], [[c:Par+Strobe]], [[c:Par]], [[c:Strobe]], maupun [[a:★ Grup Bebas]]. Pada Beam, Color Chase otomatis mencocokkan warna ke Color Wheel masing-masing merek.",
-    safety: "Pada [[c:Strobo]], Color Chase otomatis menolkan kanal [[c:W (Putih)]] agar warna RGB yang sedang berjalan tampil murni dan tidak tertutup putih.",
-    related: ["fd_groups", "sol_strobe_symbol", "lv_pads"]
   }
 ]);

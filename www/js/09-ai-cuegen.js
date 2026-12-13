@@ -68,6 +68,7 @@ function buildStepStatesFromAiSpec(spec) {
       f.dim = dimVal;
       f.r = slot.rgb[0]; f.g = slot.rgb[1]; f.b = slot.rgb[2]; f.w = colA === 0 ? 220 : 0;
       f.strobe = strobeVal;
+      if (f.type === "strobe") f.macro = 0;
     }
     return makeFixtureState(f);
   });

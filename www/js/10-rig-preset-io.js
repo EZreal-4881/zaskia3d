@@ -411,6 +411,7 @@ function setLiveLocked(locked) {
     setCustomPickMode(false);
     customEditMode = false;
     cueViewEditMode = false;
+    if (typeof clearEditStepPreview === "function") clearEditStepPreview();
     if (activeTab === "test") switchTab("live");
     showToast("🔒 Live Lock AKTIF — Tab Test & mode edit Custom/Cue/Rig dikunci aman.", "ok");
   } else {
@@ -668,6 +669,7 @@ function addFixture(cloneFromActive = false, cloneCueFromIdx = -1) {
     const inh = (useClone && st.state[refIdx]) ? Object.assign({}, st.state[refIdx]) : makeFixtureState(newFx);
     st.state.push(inh);
   })));
+  cueDraftSteps.forEach((st) => { if (Array.isArray(st.state)) st.state.push(makeFixtureState(newFx)); });
   sel = new Set([state.fx.length - 1]);
   ensureProfileBankIntegrity();
   rebuild3D(); syncSelectionUI(); syncFadersAndRig(); renderTestRawUI(); markDmxDirty(); sendFailsafeConfigToEsp32(); persist();
@@ -682,7 +684,7 @@ function addFixture(cloneFromActive = false, cloneCueFromIdx = -1) {
 function deleteActiveFixture() {
   if (guardLiveLocked("Hapus Lampu")) return;
   if (state.fx.length <= 1) { showToast("Minimal harus ada 1 lampu di panggung.", "warn"); return; }
-  stopPlayback(false, false); patTargets = null; parPatActive = false; strobePatActive = false;
+  stopPlayback(false, false); if (typeof stopAllFxAndChase === "function") stopAllFxAndChase(true); else { patTargets = null; parPatActive = false; strobePatActive = false; }
   const idx = getActiveIdx();
   state.fx.splice(idx, 1);
   if (Array.isArray(state.customGroups)) {
@@ -694,6 +696,7 @@ function deleteActiveFixture() {
   if (typeof clearEditStepPreview === "function") clearEditStepPreview();
   if (typeof mixerGuide !== "undefined" && mixerGuide.open && typeof closeMixerGuideModal === "function") closeMixerGuideModal();
   state.cues.forEach((q) => { if (Array.isArray(q.state)) q.state.splice(idx, 1); });
+  cueDraftSteps.forEach((st) => { if (Array.isArray(st.state)) st.state.splice(idx, 1); });
   state.cueBanks.forEach((bk) => bk.buttons.forEach((btn) => {
     btn.steps.forEach((st) => { if (Array.isArray(st.state)) st.state.splice(idx, 1); });
     if (typeof btn.target === "string" && btn.target.startsWith("sel:")) {
@@ -711,7 +714,7 @@ function deleteActiveFixture() {
 function applyStagePreset(presetKey) {
   if (guardLiveLocked("Ganti Preset Rig")) return;
   const backup = JSON.parse(JSON.stringify({ fx: state.fx, cues: state.cues, cueBanks: state.cueBanks }));
-  stopPlayback(false, false); patTargets = null; parPatActive = false; strobePatActive = false;
+  stopPlayback(false, false); if (typeof stopAllFxAndChase === "function") stopAllFxAndChase(true); else { patTargets = null; parPatActive = false; strobePatActive = false; }
   const yTruss = Number((state.stage.trussH - 0.15).toFixed(1));
   const zBack = Number((-(state.stage.depth / 2 - 0.5)).toFixed(1));
   const zFront = Number(Math.max(0.5, state.stage.depth / 2 - 1.5).toFixed(1));
@@ -753,6 +756,7 @@ function applyStagePreset(presetKey) {
 
   nextFx.forEach((f) => aimFixtureAtPoint(f, f.x * 0.25, state.aimY, 0));
   state.fx = nextFx; state.cues = []; state.cueBanks.forEach((bk) => { bk.buttons = []; });
+  cueDraftSteps = []; if (typeof renderCueDraftUI === "function") renderCueDraftUI();
   autoPatchDmx("block16");
   sel = new Set([0]);
   rebuild3D(); syncSelectionUI(); syncFadersAndRig(); syncPatternUI(); renderCueList(); renderTestRawUI(); persist(true);
@@ -809,7 +813,7 @@ function importProjectJson(rawText) {
   const clean = sanitizeProjectData(parsed);
   if (!clean) return { ok: false, msg: "Data lampu di dalam JSON kosong atau rusak." };
 
-  stopPlayback(false, false); if (typeof clearEditStepPreview === "function") clearEditStepPreview(); if (typeof mixerGuide !== "undefined" && mixerGuide.open && typeof closeMixerGuideModal === "function") closeMixerGuideModal(); patTargets = null; parPatActive = false; strobePatActive = false; chaseRunning = false; undoStack = []; redoStack = [];
+  stopPlayback(false, false); cueDraftSteps = []; if (typeof renderCueDraftUI === "function") renderCueDraftUI(); if (typeof clearEditStepPreview === "function") clearEditStepPreview(); if (typeof mixerGuide !== "undefined" && mixerGuide.open && typeof closeMixerGuideModal === "function") closeMixerGuideModal(); if (typeof stopAllFxAndChase === "function") stopAllFxAndChase(true); else { patTargets = null; parPatActive = false; strobePatActive = false; chaseRunning = false; } undoStack = []; redoStack = [];
   state = clean; sel = new Set([0]);
   renderedFaderMode = "";
   rebuildStageEnvironment(); rebuild3D(); renderColorSwatches(); renderPresetLibraryUI(); renderProfileEditor();

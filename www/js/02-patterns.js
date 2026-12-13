@@ -147,14 +147,56 @@ function getParEffectivePeriodSec(cfg = null) {
   return Math.max(0.4, c.period || 4);
 }
 
-function evalParPatternForFixture(fxIdx, rank, totalCount, tmSec, cfg = null) {
-  const c = cfg || (state && state.ppPar) || { type: "warm_breath", intensity: 100, period: 4, beats: 4, spread: 25, rev: false, colA: "#ff7a14", colB: "#00e5ff" };
+function computeMatricksRank(rank, totalCount, cfg) {
   const n = Math.max(1, totalCount);
+  let r = clamp(rank, 0, n - 1);
+  if (cfg && cfg.shuffle && n > 1) {
+    const seed = Math.max(1, Number(cfg.shuffleSeed) || 1);
+    const order = [];
+    for (let k = 0; k < n; k++) order.push({ k, h: hash01(k * 17.31 + seed * 91.73) });
+    order.sort((a, b) => a.h - b.h);
+    r = order.findIndex((o) => o.k === r);
+    if (r < 0) r = 0;
+  }
+  const blk = (cfg && [1, 2, 4].includes(Number(cfg.block))) ? Number(cfg.block) : 1;
+  let effN = n;
+  if (blk > 1) {
+    r = Math.floor(r / blk);
+    effN = Math.max(1, Math.ceil(n / blk));
+  }
+  const grp = (cfg && [2, 3, 4].includes(Number(cfg.group))) ? Number(cfg.group) : 0;
+  if (grp >= 2) {
+    r = r % grp;
+    effN = Math.min(effN, grp);
+  }
+  if (cfg && cfg.mirror && effN > 1) {
+    r = Math.min(r, effN - 1 - r);
+    effN = Math.max(1, Math.ceil(effN / 2));
+  }
+  return { phaseRank: r, phaseDenom: Math.max(1, effN) };
+}
+
+function computeDirectedCyclePos(rawCycles, dirMode, revFallback = false) {
+  const m = ["fwd", "rev", "bounce"].includes(dirMode) ? dirMode : (revFallback ? "rev" : "fwd");
+  if (m === "rev") return -rawCycles;
+  if (m === "bounce") {
+    const t = ((rawCycles % 2) + 2) % 2;
+    return t <= 1 ? t : (2 - t);
+  }
+  return rawCycles;
+}
+
+function evalParPatternForFixture(fxIdx, rank, totalCount, tmSec, cfg = null) {
+  const c = cfg || (state && state.ppPar) || { type: "warm_breath", intensity: 100, period: 4, beats: 4, spread: 25, rev: false, dirMode: "fwd", colA: "#ff7a14", colB: "#00e5ff" };
+  const mt = computeMatricksRank(rank, totalCount, c);
+  const n = mt.phaseDenom;
+  const effRank = mt.phaseRank;
   const period = getParEffectivePeriodSec(c);
-  const dir = c.rev ? -1 : 1;
-  const spreadOff = ((c.spread || 0) / 100) * (rank / n);
-  const u = phase01(2 * Math.PI * (dir * (tmSec / period) + spreadOff));
-  const uSync = phase01(2 * Math.PI * (dir * (tmSec / period)));
+  const cyc = computeDirectedCyclePos(tmSec / period, c.dirMode, !!c.rev);
+  const spreadOff = ((c.spread || 0) / 100) * (effRank / n);
+  const u = phase01(2 * Math.PI * (cyc + spreadOff));
+  const uSync = phase01(2 * Math.PI * cyc);
+  rank = effRank;
   const intScale = clamp((c.intensity ?? 100) / 100, 0.1, 1);
   const cA = hexToRgb(c.colA || "#ff7a14");
   const cB = hexToRgb(c.colB || "#00e5ff");
@@ -306,11 +348,15 @@ function getStrobeEffectivePeriodSec(cfg = null) {
 }
 
 function evalStrobePatternForFixture(fxIdx, rank, totalCount, tmSec, cfg = null) {
-  const c = cfg || (state && state.ppStrobe) || { type: "drop_mgun", intensity: 100, period: 2, beats: 2, spread: 25, rev: false, colA: "#ffffff", colB: "#00e5ff" };
-  const n = Math.max(1, totalCount);
+  const c = cfg || (state && state.ppStrobe) || { type: "drop_mgun", intensity: 100, period: 2, beats: 2, spread: 25, rev: false, dirMode: "fwd", colA: "#ffffff", colB: "#00e5ff" };
+  const mt = computeMatricksRank(rank, totalCount, c);
+  const n = mt.phaseDenom;
+  const effRank = mt.phaseRank;
   const period = getStrobeEffectivePeriodSec(c);
-  const dir = c.rev ? -1 : 1;
-  const u = phase01(2 * Math.PI * (dir * (tmSec / period)));
+  const cyc = computeDirectedCyclePos(tmSec / period, c.dirMode, !!c.rev);
+  const spreadOff = ((c.spread || 0) / 100) * (effRank / n);
+  const u = phase01(2 * Math.PI * (cyc + (tpUsesPerUnitSpread(c.type) ? 0 : spreadOff)));
+  rank = effRank;
   const intScale = clamp((c.intensity ?? 100) / 100, 0.1, 1);
   const cA = hexToRgb(c.colA || "#ffffff");
   const cB = hexToRgb(c.colB || "#00e5ff");
@@ -467,36 +513,44 @@ function getChasePeriodSec() {
   return Math.max(0.2, state.chase.period || 2);
 }
 
+function tpUsesPerUnitSpread(tp) {
+  return tp === "wings_out" || tp === "wings_in" || tp === "bolt_lr" || tp === "bolt_rl" || tp === "pingpong" || tp === "oddeven_can";
+}
+
+function resolvePatternTargetsForType(typeKey, targetMode = "all") {
+  const sortByX = (a, b) => (state.fx[a].x - state.fx[b].x) || (a - b);
+  const allOfType = state.fx
+    .map((f, i) => ({ f, i }))
+    .filter(({ f }) => f.type === typeKey)
+    .sort((a, b) => a.f.x - b.f.x || a.i - b.i)
+    .map((o) => o.i);
+  if (!allOfType.length) return [];
+  const t = String(targetMode || "all");
+  if (t === "selected") {
+    const chosen = Array.from(sel).filter((i) => state.fx[i] && state.fx[i].type === typeKey).sort(sortByX);
+    return chosen.length ? chosen : allOfType;
+  }
+  if (t.startsWith("grp:")) {
+    const grp = (state.customGroups || []).find((g) => g.id === t.slice(4));
+    if (grp) {
+      const matched = grp.indices.filter((i) => state.fx[i] && state.fx[i].type === typeKey).sort(sortByX);
+      return matched;
+    }
+    return [];
+  }
+  return allOfType;
+}
+
+function getParPatternTargetIndices() {
+  return resolvePatternTargetsForType("par", (state.ppPar && state.ppPar.target) || "all");
+}
+
+function getStrobePatternTargetIndices() {
+  return resolvePatternTargetsForType("strobe", (state.ppStrobe && state.ppStrobe.target) || "all");
+}
+
 function evalBeamFxForFixture(fxIdx, rank, totalCount, tmSec) {
-  const def = PATTERNS_DEF[state.pp.type] || PATTERNS_DEF.ballyhoo;
-  const period = getEffectivePeriodSec();
-  const dir = state.pp.rev ? -1 : 1;
-  const f = state.fx[fxIdx];
-
-  const mirrorOn = !!state.pp.mirror && totalCount > 1;
-  const phaseRank = mirrorOn ? Math.min(rank, totalCount - 1 - rank) : rank;
-  const phaseDenom = mirrorOn ? Math.max(1, Math.ceil(totalCount / 2)) : Math.max(1, totalCount);
-
-  let phase = 2 * Math.PI * (dir * (tmSec / period) + (state.pp.spread / 100) * (phaseRank / phaseDenom));
-  if ((state.pp.type === "cancan" || state.pp.type === "helix") && rank % 2 === 1) {
-    phase += Math.PI;
-  }
-
-  const res = def[1](phase);
-  let a = res[0];
-  const b = res[1];
-  const dimMul = res.length >= 3 ? clamp(res[2], 0, 1) : 1;
-
-  if (mirrorOn && f) {
-    const isRightSide = Math.abs(f.x) > 0.05 ? (f.x > 0.05) : (rank >= totalCount / 2);
-    if (isRightSide) a = -a;
-  }
-
-  return {
-    panOff: a * state.pp.size * 0.5,
-    tiltOff: b * state.pp.size,
-    dimMul
-  };
+  return evalCustomPatternForFixture(fxIdx, rank, totalCount, tmSec, state.pp);
 }
 
 /**
@@ -523,67 +577,18 @@ function getChaseTargetIndices() {
     .map((o) => o.i);
 }
 
+function evalChaseWavePulse(dist01, widthNorm, waveform) {
+  if (dist01 >= widthNorm) return 0;
+  const t = dist01 / Math.max(0.01, widthNorm);
+  if (waveform === "smooth") return Math.sin(t * Math.PI);
+  if (waveform === "meteor") return Math.pow(1 - t, 1.85);
+  if (waveform === "ramp")   return Math.pow(t, 1.45);
+  return 1;
+}
+
 function evalChaseForFixture(fxIdx, tmSec, forceActive = false) {
   if (!forceActive && !chaseRunning) return null;
-  const f = state.fx[fxIdx];
-  if (!f) return null;
-
-  const list = getChaseTargetIndices();
-  const rank = list.indexOf(fxIdx);
-  if (rank < 0) return null;
-
-  const n = list.length;
-  const period = getChasePeriodSec();
-  let u;
-  if (micBeat.active && micBeat.action === "chase" && !forceActive) {
-    u = ((micBeat.manualChaseStep % Math.max(1, n)) + 0.01) / Math.max(1, n);
-  } else {
-    u = phase01(2 * Math.PI * (tmSec / period));
-  }
-
-  // 1. Dimmer Chase
-  let dimMul = 1;
-  const dm = state.chase.dimMode;
-  if (dm === "chase_lr") {
-    const slot = Math.floor((u + 1e-6) * n) % n;
-    dimMul = rank === slot ? 1 : 0.03;
-  } else if (dm === "chase_rl") {
-    const slot = (n - 1) - (Math.floor((u + 1e-6) * n) % n);
-    dimMul = rank === slot ? 1 : 0.03;
-  } else if (dm === "wings_in" || dm === "wings_out") {
-    const half = Math.max(1, Math.ceil(n / 2));
-    const symRank = Math.min(rank, n - 1 - rank);
-    const rawSlot = Math.floor((u + 1e-6) * half) % half;
-    const slot = dm === "wings_in" ? rawSlot : (half - 1 - rawSlot);
-    dimMul = symRank === slot ? 1 : 0.03;
-  } else if (dm === "odd_even") {
-    const step = Math.floor((u + 1e-6) * 2) % 2;
-    dimMul = (rank % 2 === step) ? 1 : 0.03;
-  } else if (dm === "sparkle") {
-    const tick = Math.floor(tmSec / Math.max(0.08, period / 4));
-    const p1 = Math.floor(hash01(tick * 37.13) * n);
-    const p2 = n >= 6 ? Math.floor(hash01(tick * 91.7 + 11) * n) : -1;
-    dimMul = (rank === p1 || rank === p2) ? 1 : 0.0;
-  }
-
-  // 2. Color Chase (RGBW untuk Par/Strobe + Mapping Color Wheel otomatis untuk Beam!)
-  let rgbw = null;
-  let beamCol = null;
-  const cm = state.chase.colMode;
-  if (cm === "swap2") {
-    const step = Math.floor((u + 1e-6) * 2) % 2;
-    const useA = (rank % 2 === step);
-    const [r, g, b] = hexToRgb(useA ? state.chase.colA : state.chase.colB);
-    rgbw = [r, g, b, 0];
-    if (f.type === "beam") beamCol = rgbToNearestBeamWheelDmx(r, g, b, f);
-  } else if (cm === "rainbow") {
-    const hue = (u + rank / Math.max(1, n)) % 1;
-    const [r, g, b] = hslToRgb255(hue, 1, 0.5);
-    rgbw = [r, g, b, 0];
-    if (f.type === "beam") beamCol = rgbToNearestBeamWheelDmx(r, g, b, f);
-  }
-
-  return { dimMul, rgbw, beamCol };
+  return evalCustomChaseForFixture(fxIdx, tmSec, state.chase, !forceActive);
 }
 
 function strobeMod(val, tmSec, idx) {
@@ -661,25 +666,38 @@ function evalCustomPatternForFixture(fxIdx, rank, totalCount, tmSec, ppCfg) {
   const def = PATTERNS_DEF[ppCfg.type] || PATTERNS_DEF.ballyhoo;
   const beatSec = 60 / clamp(state.bpm, 40, 240);
   const period = state.bpmSync ? Math.max(0.25, (ppCfg.beats || 4) * beatSec) : Math.max(0.5, ppCfg.period || 4);
-  const dir = ppCfg.rev ? -1 : 1;
   const f = state.fx[fxIdx];
   const mirrorOn = !!ppCfg.mirror && totalCount > 1;
-  const phaseRank = mirrorOn ? Math.min(rank, totalCount - 1 - rank) : rank;
-  const phaseDenom = mirrorOn ? Math.max(1, Math.ceil(totalCount / 2)) : Math.max(1, totalCount);
-  let phase = 2 * Math.PI * (dir * (tmSec / period) + ((ppCfg.spread || 0) / 100) * (phaseRank / phaseDenom));
+  const mt = computeMatricksRank(rank, totalCount, ppCfg);
+  const cyc = computeDirectedCyclePos(tmSec / period, ppCfg.dirMode, !!ppCfg.rev);
+  let phase = 2 * Math.PI * (cyc + ((ppCfg.spread || 0) / 100) * (mt.phaseRank / mt.phaseDenom));
   if ((ppCfg.type === "cancan" || ppCfg.type === "helix") && rank % 2 === 1) phase += Math.PI;
   const res = def[1](phase);
   let a = res[0];
-  const b = res[1];
+  let b = res[1];
   const dimMul = res.length >= 3 ? clamp(res[2], 0, 1) : 1;
+
+  // 2D Pattern Rotation (Avolites style: putar sumbu 0-360°)
+  const rotDeg = Number(ppCfg.rotate) || 0;
+  if (rotDeg !== 0) {
+    const rad = rotDeg * DEG2RAD;
+    const cr = Math.cos(rad), sr = Math.sin(rad);
+    const ra = a * cr - b * sr;
+    const rb = a * sr + b * cr;
+    a = ra; b = rb;
+  }
+
   if (mirrorOn && f) {
     const isRightSide = Math.abs(f.x) > 0.05 ? (f.x > 0.05) : (rank >= totalCount / 2);
     if (isRightSide) a = -a;
   }
-  return { panOff: a * (ppCfg.size || 40) * 0.5, tiltOff: b * (ppCfg.size || 40), dimMul };
+
+  const panSz = Number.isFinite(Number(ppCfg.panSize)) ? Number(ppCfg.panSize) : (ppCfg.size || 40);
+  const tiltSz = Number.isFinite(Number(ppCfg.tiltSize)) ? Number(ppCfg.tiltSize) : (ppCfg.size || 40);
+  return { panOff: a * panSz * 0.5, tiltOff: b * tiltSz, dimMul };
 }
 
-function evalCustomChaseForFixture(fxIdx, tmSec, chCfg) {
+function evalCustomChaseForFixture(fxIdx, tmSec, chCfg, allowMicStep = false) {
   const f = state.fx[fxIdx];
   if (!f || !chCfg) return null;
   const t = chCfg.target || "beam";
@@ -694,31 +712,87 @@ function evalCustomChaseForFixture(fxIdx, tmSec, chCfg) {
       .sort((a, b) => a.f.x - b.f.x || a.i - b.i)
       .map((o) => o.i);
   }
-  const rank = list.indexOf(fxIdx);
-  if (rank < 0) return null;
-  const n = list.length;
+  const rawRank = list.indexOf(fxIdx);
+  if (rawRank < 0) return null;
+
+  const mt = computeMatricksRank(rawRank, list.length, {
+    block: chCfg.block || 1,
+    shuffle: !!chCfg.shuffle,
+    shuffleSeed: chCfg.shuffleSeed || 1,
+    mirror: false,
+    group: 0
+  });
+  const rank = mt.phaseRank;
+  const n = mt.phaseDenom;
+
   const beatSec = 60 / clamp(state.bpm, 40, 240);
   const period = state.bpmSync ? Math.max(0.125, (chCfg.beats || 2) * beatSec) : Math.max(0.2, chCfg.period || 2);
-  const u = phase01(2 * Math.PI * (tmSec / period));
+  let u;
+  if (allowMicStep && micBeat.active && micBeat.action === "chase") {
+    u = ((micBeat.manualChaseStep % Math.max(1, n)) + 0.01) / Math.max(1, n);
+  } else {
+    const cyc = computeDirectedCyclePos(tmSec / period, chCfg.dirMode || "fwd", false);
+    u = phase01(2 * Math.PI * cyc);
+  }
+
+  // 1. Dimmer Chase Pro (Waveform: snap/smooth/meteor/ramp + Width + Floor)
+  const wf = ["snap", "smooth", "meteor", "ramp"].includes(chCfg.waveform) ? chCfg.waveform : "snap";
+  const wNorm = clamp((chCfg.width ?? 35) / 100, 0.15, 0.85);
+  const flRaw = clamp((chCfg.floor ?? 0) / 100, 0, 0.6);
+  const flEff = flRaw > 0 ? flRaw : (wf === "snap" ? 0.03 : 0);
+
   let dimMul = 1;
   const dm = chCfg.dimMode || "none";
-  if (dm === "chase_lr") dimMul = rank === (Math.floor((u + 1e-6) * n) % n) ? 1 : 0.03;
-  else if (dm === "chase_rl") dimMul = rank === ((n - 1) - (Math.floor((u + 1e-6) * n) % n)) ? 1 : 0.03;
-  else if (dm === "wings_in" || dm === "wings_out") {
+  if (dm === "chase_lr" || dm === "chase_rl") {
+    const effR = dm === "chase_lr" ? rank : (n - 1 - rank);
+    if (wf === "snap" && (chCfg.width === undefined || chCfg.width <= 36) && n > 1 && Math.abs(wNorm - 0.35) < 0.02) {
+      const slot = Math.floor((u + 1e-6) * n) % n;
+      dimMul = effR === slot ? 1 : flEff;
+    } else {
+      const pos = effR / Math.max(1, n);
+      const d = ((u - pos) % 1 + 1) % 1;
+      const wv = evalChaseWavePulse(d, Math.max(wNorm, 1 / Math.max(1, n)), wf);
+      dimMul = flEff + (1 - flEff) * wv;
+    }
+  } else if (dm === "wings_in" || dm === "wings_out") {
     const half = Math.max(1, Math.ceil(n / 2));
     const symRank = Math.min(rank, n - 1 - rank);
-    const rawSlot = Math.floor((u + 1e-6) * half) % half;
-    dimMul = symRank === (dm === "wings_in" ? rawSlot : (half - 1 - rawSlot)) ? 1 : 0.03;
-  } else if (dm === "odd_even") dimMul = (rank % 2 === (Math.floor((u + 1e-6) * 2) % 2)) ? 1 : 0.03;
-  else if (dm === "sparkle") {
+    const effR = dm === "wings_in" ? symRank : (half - 1 - symRank);
+    if (wf === "snap" && Math.abs(wNorm - 0.35) < 0.02) {
+      const slot = Math.floor((u + 1e-6) * half) % half;
+      dimMul = effR === slot ? 1 : flEff;
+    } else {
+      const pos = effR / half;
+      const d = ((u - pos) % 1 + 1) % 1;
+      const wv = evalChaseWavePulse(d, Math.max(wNorm, 1 / half), wf);
+      dimMul = flEff + (1 - flEff) * wv;
+    }
+  } else if (dm === "odd_even") {
+    const phaseOdd = (rank % 2 === 0) ? u : ((u + 0.5) % 1);
+    const wv = wf === "snap"
+      ? (phaseOdd < clamp(wNorm, 0.2, 0.5) ? 1 : 0)
+      : evalChaseWavePulse(phaseOdd, 0.5, wf);
+    dimMul = flEff + (1 - flEff) * wv;
+  } else if (dm === "sparkle") {
     const tick = Math.floor(tmSec / Math.max(0.08, period / 4));
-    dimMul = rank === Math.floor(hash01(tick * 37.13) * n) ? 1 : 0.0;
+    const p1 = Math.floor(hash01(tick * 37.13) * n);
+    const p2 = n >= 6 ? Math.floor(hash01(tick * 91.7 + 11) * n) : -1;
+    const hit = (rank === p1 || rank === p2) ? 1 : 0;
+    dimMul = flRaw + (1 - flRaw) * hit;
   }
+
+  // 2. Color Chase Pro (2 / 3 / 4 Custom Colors + Rainbow · W=0 pada Strobe!)
   let rgbw = null, beamCol = null;
   const cm = chCfg.colMode || "none";
-  if (cm === "swap2") {
-    const useA = (rank % 2 === (Math.floor((u + 1e-6) * 2) % 2));
-    const [r, g, b] = hexToRgb(useA ? (chCfg.colA || "#ffffff") : (chCfg.colB || "#00e5ff"));
+  if (cm === "swap2" || cm === "swap3" || cm === "swap4") {
+    const pal = cm === "swap2"
+      ? [chCfg.colA || "#ffffff", chCfg.colB || "#00e5ff"]
+      : (cm === "swap3"
+          ? [chCfg.colA || "#ffffff", chCfg.colB || "#00e5ff", chCfg.colC || "#ffb347"]
+          : [chCfg.colA || "#ffffff", chCfg.colB || "#00e5ff", chCfg.colC || "#ffb347", chCfg.colD || "#ff2ea6"]);
+    const step = Math.floor((u + 1e-6) * pal.length) % pal.length;
+    const cHex = pal[(rank + step) % pal.length];
+    const [r, g, b] = hexToRgb(cHex);
     rgbw = [r, g, b, 0];
     if (f.type === "beam") beamCol = rgbToNearestBeamWheelDmx(r, g, b, f);
   } else if (cm === "rainbow") {
@@ -727,5 +801,216 @@ function evalCustomChaseForFixture(fxIdx, tmSec, chCfg) {
     if (f.type === "beam") beamCol = rgbToNearestBeamWheelDmx(r, g, b, f);
   }
   return { dimMul, rgbw, beamCol };
+}
+
+/* ============================================================================
+   4B. FX MASTER SOFT START/STOP ENVELOPE, ONE-SHOT 1x, STOP ALL & 2D PATH PREVIEW
+   ============================================================================ */
+function requestFxStart(kind, isOneShot = false) {
+  const softSec = Number((state.fxMaster && state.fxMaster.softSec) || 0);
+  const fxT = getFxTimeSec(activeNowSec);
+  if (kind === "beam") {
+    const tg = resolvePatternTargetsForType("beam", (state.pp && state.pp.target) || "all");
+    if (!tg.length) { showToast("Tidak ada Beam yang cocok dengan target Pola.", "warn"); return false; }
+    patTargets = tg;
+    fxStopping.beam = false;
+    if (softSec <= 0.02) fxSoftEnv.beam = 1;
+    fxOneShot.beam = isOneShot ? { startFxTime: fxT, periodSec: getEffectivePeriodSec() } : null;
+  } else if (kind === "par") {
+    const tg = getParPatternTargetIndices();
+    if (!tg.length) { showToast("Tidak ada Par LED yang cocok dengan target Pola.", "warn"); return false; }
+    parPatTargets = tg;
+    parPatActive = true;
+    fxStopping.par = false;
+    if (softSec <= 0.02) fxSoftEnv.par = 1;
+    fxOneShot.par = isOneShot ? { startFxTime: fxT, periodSec: getParEffectivePeriodSec() } : null;
+  } else if (kind === "strobe") {
+    const tg = getStrobePatternTargetIndices();
+    if (!tg.length) { showToast("Tidak ada Strobe yang cocok dengan target Pola.", "warn"); return false; }
+    strobePatTargets = tg;
+    strobePatActive = true;
+    fxStopping.strobe = false;
+    if (softSec <= 0.02) fxSoftEnv.strobe = 1;
+    fxOneShot.strobe = isOneShot ? { startFxTime: fxT, periodSec: getStrobeEffectivePeriodSec() } : null;
+  } else if (kind === "chase") {
+    if (!getChaseTargetIndices().length) { showToast("Tidak ada lampu yang cocok dengan target Chase.", "warn"); return false; }
+    chaseRunning = true;
+    fxStopping.chase = false;
+    if (softSec <= 0.02) fxSoftEnv.chase = 1;
+  }
+  syncPatternUI();
+  syncChaseUI();
+  return true;
+}
+
+function requestFxStop(kind, instant = false) {
+  const softSec = Number((state.fxMaster && state.fxMaster.softSec) || 0);
+  const doInstant = instant || softSec <= 0.02;
+  if (kind === "beam") {
+    fxOneShot.beam = null;
+    if (doInstant) { patTargets = null; fxStopping.beam = false; fxSoftEnv.beam = 0; }
+    else if (patTargets && patTargets.length) { fxStopping.beam = true; }
+  } else if (kind === "par") {
+    fxOneShot.par = null;
+    if (doInstant) { parPatActive = false; parPatTargets = null; fxStopping.par = false; fxSoftEnv.par = 0; }
+    else if (parPatActive) { fxStopping.par = true; }
+  } else if (kind === "strobe") {
+    fxOneShot.strobe = null;
+    if (doInstant) { strobePatActive = false; strobePatTargets = null; fxStopping.strobe = false; fxSoftEnv.strobe = 0; }
+    else if (strobePatActive) { fxStopping.strobe = true; }
+  } else if (kind === "chase") {
+    if (doInstant) { chaseRunning = false; fxStopping.chase = false; fxSoftEnv.chase = 0; }
+    else if (chaseRunning) { fxStopping.chase = true; }
+  }
+  syncPatternUI();
+  syncChaseUI();
+}
+
+function stopAllFxAndChase(instant = false) {
+  requestFxStop("beam", instant);
+  requestFxStop("par", instant);
+  requestFxStop("strobe", instant);
+  requestFxStop("chase", instant);
+}
+
+function tickFxEnvelopesAndOneShot(tmSec, dtSec) {
+  const softSec = Number((state.fxMaster && state.fxMaster.softSec) || 0);
+  const rate = softSec > 0.02 ? (dtSec / softSec) : 100;
+  const fxT = getFxTimeSec(tmSec);
+  let uiChanged = false;
+
+  // Check One-Shot 1x completion
+  ["beam", "par", "strobe"].forEach((k) => {
+    const os = fxOneShot[k];
+    if (os && (fxT - os.startFxTime) >= os.periodSec) {
+      fxOneShot[k] = null;
+      requestFxStop(k, false);
+      uiChanged = true;
+    }
+  });
+
+  // Update Soft Start/Stop Envelopes
+  const isAct = {
+    beam: !!(patTargets && patTargets.length),
+    par: !!parPatActive,
+    strobe: !!strobePatActive,
+    chase: !!chaseRunning
+  };
+  ["beam", "par", "strobe", "chase"].forEach((k) => {
+    if (isAct[k] && !fxStopping[k]) {
+      fxSoftEnv[k] = Math.min(1, fxSoftEnv[k] + rate);
+    } else if (fxSoftEnv[k] > 0) {
+      fxSoftEnv[k] = Math.max(0, fxSoftEnv[k] - rate);
+      if (fxSoftEnv[k] <= 0.005 && fxStopping[k]) {
+        fxSoftEnv[k] = 0;
+        fxStopping[k] = false;
+        if (k === "beam") patTargets = null;
+        else if (k === "par") { parPatActive = false; parPatTargets = null; }
+        else if (k === "strobe") { strobePatActive = false; strobePatTargets = null; }
+        else if (k === "chase") chaseRunning = false;
+        uiChanged = true;
+      }
+    }
+  });
+
+  if (uiChanged) {
+    syncPatternUI();
+    syncChaseUI();
+  }
+}
+
+function drawFxMiniPath2D(tmSec) {
+  if (activeTab !== "fx") return;
+  const nowMs = activeNowMs || performance.now();
+  if ((nowMs - fxLast2dDrawMs) < 50) return;
+  fxLast2dDrawMs = nowMs;
+  const cv = $("#fxMiniPreviewCanvas");
+  if (!cv) return;
+  const ctx = cv.getContext("2d");
+  if (!ctx) return;
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#0e0b16";
+  ctx.fillRect(0, 0, W, H);
+
+  const fxT = getFxTimeSec(tmSec);
+  const tp = fxActiveTab || "beam";
+  const sizeMaster = clamp(((state.fxMaster && state.fxMaster.sizeMul) ?? 100) / 100, 0, 1);
+
+  if (tp === "beam") {
+    // Center crosshair
+    ctx.strokeStyle = "rgba(155,146,173,0.22)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(W / 2, 4); ctx.lineTo(W / 2, H - 4);
+    ctx.moveTo(4, H / 2); ctx.lineTo(W - 4, H / 2);
+    ctx.stroke();
+
+    // Draw pattern path curve (64 samples with rotation & Pan/Tilt aspect ratio)
+    const pp = state.pp;
+    const def = PATTERNS_DEF[pp.type] || PATTERNS_DEF.ballyhoo;
+    const rotRad = ((Number(pp.rotate) || 0) * Math.PI) / 180;
+    const cr = Math.cos(rotRad), sr = Math.sin(rotRad);
+    const pSz = Number.isFinite(Number(pp.panSize)) ? Number(pp.panSize) : (pp.size || 42);
+    const tSz = Number.isFinite(Number(pp.tiltSize)) ? Number(pp.tiltSize) : (pp.size || 42);
+    const maxSz = Math.max(10, pSz, tSz);
+    const sx = (pSz / maxSz) * (W * 0.38) * Math.max(0.15, sizeMaster);
+    const sy = (tSz / maxSz) * (H * 0.38) * Math.max(0.15, sizeMaster);
+
+    ctx.strokeStyle = "rgba(56,189,248,0.55)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let s = 0; s <= 64; s++) {
+      const ph = (s / 64) * Math.PI * 2;
+      const res = def[1](ph);
+      let a = res[0], b = res[1];
+      if (rotRad) { const ra = a * cr - b * sr; const rb = a * sr + b * cr; a = ra; b = rb; }
+      const px = W / 2 + a * sx;
+      const py = H / 2 + b * sy;
+      if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+
+    // Draw live Beam dots
+    const beams = (patTargets && patTargets.length) ? patTargets : resolvePatternTargetsForType("beam", pp.target || "all");
+    const n = Math.max(1, Math.min(beams.length || 4, 8));
+    for (let r = 0; r < n; r++) {
+      const fi = beams[r] !== undefined ? beams[r] : 0;
+      const ev = evalCustomPatternForFixture(fi, r, n, fxT, pp);
+      const nx = clamp(ev.panOff / Math.max(1, maxSz * 0.5), -1, 1);
+      const ny = clamp(ev.tiltOff / Math.max(1, maxSz), -1, 1);
+      const px = W / 2 + nx * (W * 0.38) * Math.max(0.15, sizeMaster);
+      const py = H / 2 + ny * (H * 0.38) * Math.max(0.15, sizeMaster);
+      ctx.fillStyle = r === 0 ? "#ffb347" : (r === n - 1 ? "#38bdf8" : "#34d399");
+      ctx.globalAlpha = clamp(0.25 + 0.75 * ev.dimMul, 0.25, 1);
+      ctx.beginPath();
+      ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  } else {
+    // Par LED or Strobe live color/dimmer mini bars
+    const isPar = tp === "par";
+    const tg = isPar ? getParPatternTargetIndices() : getStrobePatternTargetIndices();
+    const n = Math.max(2, Math.min(tg.length || 4, 8));
+    const pad = 5;
+    const gap = 3;
+    const bw = Math.max(4, (W - pad * 2 - gap * (n - 1)) / n);
+    for (let r = 0; r < n; r++) {
+      const fi = tg[r] !== undefined ? tg[r] : 0;
+      const ev = isPar
+        ? evalParPatternForFixture(fi, r, n, fxT, state.ppPar)
+        : evalStrobePatternForFixture(fi, r, n, fxT, state.ppStrobe);
+      const bri = clamp((ev ? ev.dimMul : 0) * sizeMaster, 0, 1);
+      const bh = Math.max(3, Math.round(bri * (H - 12)));
+      const x = pad + r * (bw + gap);
+      ctx.fillStyle = "rgba(255,255,255,0.08)";
+      ctx.fillRect(x, 6, bw, H - 12);
+      ctx.fillStyle = ev ? `rgb(${ev.r},${ev.g},${ev.b})` : "#ffffff";
+      ctx.globalAlpha = clamp(0.2 + 0.8 * bri, 0.2, 1);
+      ctx.fillRect(x, H - 6 - bh, bw, bh);
+    }
+    ctx.globalAlpha = 1;
+  }
 }
 

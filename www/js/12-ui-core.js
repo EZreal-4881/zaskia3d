@@ -29,6 +29,10 @@ function switchTab(tabName) {
   } else if (tabName === "ai") {
     syncAiDirectorUI();
     syncAiGenUI();
+  } else if (tabName === "fx") {
+    syncPatternUI();
+    syncChaseUI();
+    if (typeof drawFxMiniPath2D === "function") { fxLast2dDrawMs = 0; drawFxMiniPath2D(activeNowSec); }
   } else if (tabName === "cue") {
     renderCueList();
   } else if (tabName === "dmx") {
@@ -905,28 +909,103 @@ function getPatternListForFxTab(typeKey, catKey) {
   return keys.map((k) => ({ key: k, name: PATTERNS_DEF[k][0] }));
 }
 
+function applySavedFxPreset(p, autoStart = false) {
+  if (!p) return;
+  const fk = p.fxKind || "beam";
+  if (fk === "combo") {
+    if (p.pp) Object.assign(state.pp, p.pp);
+    if (p.ppPar) Object.assign(state.ppPar, p.ppPar);
+    if (p.ppStrobe) Object.assign(state.ppStrobe, p.ppStrobe);
+    if (p.chase) Object.assign(state.chase, p.chase);
+    if (p.beamOn) requestFxStart("beam", false); else requestFxStop("beam", false);
+    if (p.parOn) requestFxStart("par", false); else requestFxStop("par", false);
+    if (p.strobeOn) requestFxStart("strobe", false); else requestFxStop("strobe", false);
+    if (p.chaseOn) requestFxStart("chase", false); else requestFxStop("chase", false);
+    persist(); syncPatternUI(); syncChaseUI();
+    showToast(`⭐ Kombo "${p.name}" aktif!`, "ok");
+    return;
+  }
+  fxActiveTab = fk;
+  if (fk === "par") {
+    Object.assign(state.ppPar, {
+      type: p.type, intensity: p.intensity ?? 100, period: p.period, beats: p.beats || 4,
+      spread: p.spread, rev: p.dirMode === "rev" || !!p.rev, dirMode: p.dirMode || (p.rev ? "rev" : "fwd"),
+      mirror: !!p.mirror, block: p.block || 1, group: p.group || 0,
+      shuffle: !!p.shuffle, shuffleSeed: p.shuffleSeed || 1, target: p.target || "all",
+      colA: p.colA || state.ppPar.colA, colB: p.colB || state.ppPar.colB
+    });
+    if (autoStart) requestFxStart("par", false);
+  } else if (fk === "strobe") {
+    Object.assign(state.ppStrobe, {
+      type: p.type, intensity: p.intensity ?? 100, period: p.period, beats: p.beats || 2,
+      spread: p.spread, rev: p.dirMode === "rev" || !!p.rev, dirMode: p.dirMode || (p.rev ? "rev" : "fwd"),
+      mirror: !!p.mirror, block: p.block || 1, group: p.group || 0,
+      shuffle: !!p.shuffle, shuffleSeed: p.shuffleSeed || 1, target: p.target || "all",
+      colA: p.colA || state.ppStrobe.colA, colB: p.colB || state.ppStrobe.colB
+    });
+    if (autoStart) requestFxStart("strobe", false);
+  } else {
+    const pSz = p.size ?? 42;
+    Object.assign(state.pp, {
+      type: p.type, size: pSz, panSize: p.panSize ?? pSz, tiltSize: p.tiltSize ?? pSz,
+      rotate: p.rotate || 0, period: p.period, beats: p.beats || 4,
+      spread: p.spread, rev: p.dirMode === "rev" || !!p.rev, dirMode: p.dirMode || (p.rev ? "rev" : "fwd"),
+      mirror: !!p.mirror, block: p.block || 1, group: p.group || 0,
+      shuffle: !!p.shuffle, shuffleSeed: p.shuffleSeed || 1, target: p.target || "all"
+    });
+    if (autoStart) requestFxStart("beam", false);
+  }
+  persist(); syncPatternUI();
+  showToast(`Pola "${p.name}" diterapkan.`);
+}
+
 function syncPatternUI() {
   const tp = fxActiveTab || "beam";
-  const beamRunning = !!(patTargets && patTargets.length > 0);
-  const anyFxRunning = beamRunning || parPatActive || strobePatActive;
+  const beamRunning = !!(patTargets && patTargets.length > 0 && !fxStopping.beam);
+  const parRunning = !!(parPatActive && !fxStopping.par);
+  const strRunning = !!(strobePatActive && !fxStopping.strobe);
+  const anyFxRunning = beamRunning || parRunning || strRunning;
+
+  // FX Master Bar (Size Master + Soft Start/Stop)
+  if (!state.fxMaster) state.fxMaster = { sizeMul: 100, softSec: 0 };
+  if ($("#fxSizeMaster")) $("#fxSizeMaster").value = String(state.fxMaster.sizeMul ?? 100);
+  if ($("#fxSizeMasterOut")) $("#fxSizeMasterOut").textContent = Math.round(state.fxMaster.sizeMul ?? 100) + "%";
+  if ($("#fxSoftSec")) $("#fxSoftSec").value = String(state.fxMaster.softSec || 0);
 
   // Update 3 Type Tabs & active green dots
   $$(".fx-type-tab").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.fxtype === tp)));
   if ($("#fxDotBeam"))   $("#fxDotBeam").classList.toggle("hidden", !beamRunning);
-  if ($("#fxDotPar"))    $("#fxDotPar").classList.toggle("hidden", !parPatActive);
-  if ($("#fxDotStrobe")) $("#fxDotStrobe").classList.toggle("hidden", !strobePatActive);
+  if ($("#fxDotPar"))    $("#fxDotPar").classList.toggle("hidden", !parRunning);
+  if ($("#fxDotStrobe")) $("#fxDotStrobe").classList.toggle("hidden", !strRunning);
 
   // Update HUD FX badge
   const fxBadge = $("#patBadge");
   if (fxBadge) {
     fxBadge.classList.toggle("hidden", !anyFxRunning);
-    const activeNames = [beamRunning ? "BEAM" : "", parPatActive ? "PAR" : "", strobePatActive ? "STR" : ""].filter(Boolean);
+    const activeNames = [beamRunning ? "BEAM" : "", parRunning ? "PAR" : "", strRunning ? "STR" : ""].filter(Boolean);
     if (activeNames.length) fxBadge.textContent = "FX: " + activeNames.join("+");
   }
 
-  // Show Beam-only vs Color-only meta controls
-  if ($("#fxBeamMetaRow"))  $("#fxBeamMetaRow").classList.toggle("hidden", tp !== "beam");
+  // Active config object & active pattern key
+  const curCfg = tp === "par" ? state.ppPar : (tp === "strobe" ? state.ppStrobe : state.pp);
+  const curKey = curCfg.type;
+
+  // Show Beam-only vs Color-only advanced boxes inside foldout
+  if ($("#fxBeamAdvBox"))   $("#fxBeamAdvBox").classList.toggle("hidden", tp !== "beam");
   if ($("#fxColorMetaRow")) $("#fxColorMetaRow").classList.toggle("hidden", tp === "beam");
+
+  // Populate Target dropdown for active FX type (All / Selected / Custom Groups)
+  const tgtSel = $("#fxPatTargetSel");
+  if (tgtSel) {
+    const typeLbl = tp === "par" ? "Par" : (tp === "strobe" ? "Strobe" : "Beam");
+    tgtSel.innerHTML = "";
+    tgtSel.add(new Option(`Semua ${typeLbl}`, "all"));
+    tgtSel.add(new Option(`${typeLbl} Terpilih`, "selected"));
+    (state.customGroups || []).forEach((g) => tgtSel.add(new Option(`★ ${g.name}`, "grp:" + g.id)));
+    const wantTgt = curCfg.target || "all";
+    if (!Array.from(tgtSel.options).some((o) => o.value === wantTgt)) curCfg.target = "all";
+    tgtSel.value = curCfg.target || "all";
+  }
 
   // Render sub-category chips
   const curCat = fxSubCat[tp] || (tp === "beam" ? "pop" : "all");
@@ -943,10 +1022,6 @@ function syncPatternUI() {
       subHost.appendChild(b);
     });
   }
-
-  // Active config object & active pattern key
-  const curCfg = tp === "par" ? state.ppPar : (tp === "strobe" ? state.ppStrobe : state.pp);
-  const curKey = curCfg.type;
 
   // Render compact 2-column Pattern Picker Grid
   const grid = $("#fxPatGrid");
@@ -968,35 +1043,44 @@ function syncPatternUI() {
     });
   }
 
-  // Update active pattern title, target info & toggle button
+  // Update active pattern title, target info, Play & One-Shot buttons
   let activeTitle = "";
   if (tp === "beam") activeTitle = (PATTERNS_DEF[curKey] && PATTERNS_DEF[curKey][0]) || curKey;
   else if (tp === "par") activeTitle = (PAR_PATTERNS_DEF[curKey] && PAR_PATTERNS_DEF[curKey].name) || curKey;
   else activeTitle = (STROBE_PATTERNS_DEF[curKey] && STROBE_PATTERNS_DEF[curKey].name) || curKey;
   if ($("#fxActivePatName")) $("#fxActivePatName").textContent = activeTitle;
 
-  const isRunningTab = tp === "beam" ? beamRunning : (tp === "par" ? parPatActive : strobePatActive);
+  const isRunningTab = tp === "beam" ? beamRunning : (tp === "par" ? parRunning : strRunning);
+  const isOneShotTab = !!fxOneShot[tp];
   const runLbl = tp === "beam" ? "Pola Beam" : (tp === "par" ? "Pola Par" : "Pola Strobe");
   if ($("#btnPatToggle")) {
     $("#btnPatToggle").textContent = isRunningTab ? `■ Stop ${runLbl}` : `▶ Jalankan ${runLbl}`;
     $("#btnPatToggle").setAttribute("aria-pressed", String(isRunningTab));
   }
+  if ($("#btnPatOneShot")) {
+    $("#btnPatOneShot").setAttribute("aria-pressed", String(isOneShotTab));
+  }
 
   if ($("#patTargetInfo")) {
+    const tgPreview = resolvePatternTargetsForType(tp, curCfg.target || "all");
     if (tp === "beam") {
       $("#patTargetInfo").textContent = beamRunning
-        ? `Aktif di Beam: ${patTargets.map((i) => "L" + (i + 1)).join(", ")}`
-        : `Siap untuk ${getBeamIndicesSorted().length} unit Beam`;
+        ? `${isOneShotTab ? "1× " : ""}Aktif di: ${patTargets.map((i) => "L" + (i + 1)).join(", ")}`
+        : `Siap untuk ${tgPreview.length} unit Beam`;
     } else if (tp === "par") {
-      const cnt = getParIndicesSorted().length;
-      $("#patTargetInfo").textContent = parPatActive ? `Aktif di ${cnt} Par LED (bisa bareng Beam!)` : `Siap untuk ${cnt} unit Par LED`;
+      const actList = (parPatTargets && parPatTargets.length) ? parPatTargets : tgPreview;
+      $("#patTargetInfo").textContent = parRunning
+        ? `${isOneShotTab ? "1× " : ""}Aktif di ${actList.length} Par LED`
+        : `Siap untuk ${tgPreview.length} unit Par LED`;
     } else {
-      const cnt = getStrobeIndicesSorted().length;
-      $("#patTargetInfo").textContent = strobePatActive ? `Aktif di ${cnt} Strobe (Macro=0 aman)` : `Siap untuk ${cnt} unit Strobe`;
+      const actList = (strobePatTargets && strobePatTargets.length) ? strobePatTargets : tgPreview;
+      $("#patTargetInfo").textContent = strRunning
+        ? `${isOneShotTab ? "1× " : ""}Aktif di ${actList.length} Strobe (Macro=0)`
+        : `Siap untuk ${tgPreview.length} unit Strobe`;
     }
   }
 
-  // Update Sliders (Size / Intensity, Period / Beats, Spread)
+  // Update Main Sliders (Size / Intensity, Period / Beats, Spread) + Phase Chips
   const szInp = $("#patSize");
   if (szInp) {
     if (tp === "beam") {
@@ -1030,34 +1114,65 @@ function syncPatternUI() {
     }
   }
 
-  if ($("#patSpread")) $("#patSpread").value = String(curCfg.spread || 0);
-  if ($("#patSpreadOut")) $("#patSpreadOut").textContent = Math.round(curCfg.spread || 0) + "%";
+  const spVal = Math.round(curCfg.spread || 0);
+  if ($("#patSpread")) $("#patSpread").value = String(spVal);
+  if ($("#patSpreadOut")) $("#patSpreadOut").textContent = spVal + "%";
+  $$(".fx-phase-chip").forEach((ch) => {
+    ch.setAttribute("aria-pressed", String(Number(ch.dataset.spread) === spVal));
+  });
 
+  // Update Foldout Advanced Controls (Pan/Tilt Size, Rotation, Colors, MAtricks)
   if (tp === "beam") {
-    if ($("#btnPatDir")) {
-      $("#btnPatDir").textContent = state.pp.rev ? "Arah: Mundur ←" : "Arah: Maju →";
-      $("#btnPatDir").setAttribute("aria-pressed", String(!!state.pp.rev));
-    }
-    const btnMir = $("#btnPatMirror");
-    if (btnMir) {
-      btnMir.setAttribute("aria-pressed", String(!!state.pp.mirror));
-      btnMir.textContent = state.pp.mirror ? "⇄ Mirror: ON" : "⇄ Mirror/Wings";
-    }
+    const pSz = Math.round(state.pp.panSize ?? state.pp.size ?? 42);
+    const tSz = Math.round(state.pp.tiltSize ?? state.pp.size ?? 42);
+    const rot = Math.round(state.pp.rotate || 0);
+    if ($("#patPanSize")) $("#patPanSize").value = String(pSz);
+    if ($("#patPanSizeOut")) $("#patPanSizeOut").textContent = String(pSz);
+    if ($("#patTiltSize")) $("#patTiltSize").value = String(tSz);
+    if ($("#patTiltSizeOut")) $("#patTiltSizeOut").textContent = String(tSz);
+    if ($("#patRotate")) $("#patRotate").value = String(rot);
+    if ($("#patRotateOut")) $("#patRotateOut").textContent = rot + "°";
   } else {
     if ($("#fxPatColA")) $("#fxPatColA").value = curCfg.colA || "#ffffff";
     if ($("#fxPatColB")) $("#fxPatColB").value = curCfg.colB || "#00e5ff";
-    if ($("#btnFxColorDir")) {
-      $("#btnFxColorDir").textContent = curCfg.rev ? "Arah: Mundur ←" : "Arah: Maju →";
-      $("#btnFxColorDir").setAttribute("aria-pressed", String(!!curCfg.rev));
-    }
   }
 
-  // Saved Patterns List (compatible with Beam, Par & Strobe presets!)
+  const dirVal = curCfg.dirMode || (curCfg.rev ? "rev" : "fwd");
+  if ($("#fxPatDirSel")) $("#fxPatDirSel").value = dirVal;
+  if ($("#fxPatBlockSel")) $("#fxPatBlockSel").value = String(curCfg.block || 1);
+  if ($("#fxPatGroupSel")) $("#fxPatGroupSel").value = String(curCfg.group || 0);
+  if ($("#btnPatMirror")) {
+    $("#btnPatMirror").setAttribute("aria-pressed", String(!!curCfg.mirror));
+    $("#btnPatMirror").textContent = curCfg.mirror ? "⇄ Mirror: ON" : "⇄ Mirror/Wings";
+  }
+  if ($("#btnPatShuffle")) $("#btnPatShuffle").setAttribute("aria-pressed", String(!!curCfg.shuffle));
+  if ($("#btnPatReshuffle")) $("#btnPatReshuffle").classList.toggle("hidden", !curCfg.shuffle);
+
+  // Compact Summary badge on Foldout header
+  if ($("#fxAdvSummaryTxt")) {
+    const tags = [];
+    if (tp === "beam") {
+      const pSz = Math.round(state.pp.panSize ?? state.pp.size);
+      const tSz = Math.round(state.pp.tiltSize ?? state.pp.size);
+      if (pSz !== tSz) tags.push(`P${pSz}/T${tSz}`);
+      if (state.pp.rotate) tags.push(`${state.pp.rotate}°`);
+    }
+    if (dirVal !== "fwd") tags.push(dirVal === "bounce" ? "Bounce" : "Mundur");
+    if ((curCfg.block || 1) > 1) tags.push(`Blk${curCfg.block}`);
+    if ((curCfg.group || 0) >= 2) tags.push(`Grp${curCfg.group}`);
+    if (curCfg.mirror) tags.push("Wings");
+    if (curCfg.shuffle) tags.push("Acak");
+    $("#fxAdvSummaryTxt").textContent = tags.length
+      ? `⚙ Lanjutan & MAtricks (${tags.join(" · ")})`
+      : (tp === "beam" ? "⚙ Lanjutan Pola & MAtricks (Pan/Tilt · Rotasi · Block · Bounce)" : "⚙ Lanjutan Warna & MAtricks (Warna A/B · Wings · Block · Bounce)");
+  }
+
+  // Saved Patterns & Combo Presets List
   const ul = $("#patList");
   if (ul) {
     ul.innerHTML = "";
     if (!state.patterns.length) {
-      ul.innerHTML = '<li class="text-xs t-mute italic py-2">Belum ada preset pola tersimpan.</li>';
+      ul.innerHTML = '<li class="text-xs t-mute italic py-2">Belum ada preset pola/kombo tersimpan.</li>';
     } else {
       state.patterns.forEach((p, idx) => {
         const li = document.createElement("li");
@@ -1065,34 +1180,47 @@ function syncPatternUI() {
         const info = document.createElement("div");
         info.className = "flex-1 min-w-[120px]";
         const fxKind = p.fxKind || "beam";
-        const pLabel = fxKind === "par"
-          ? ((PAR_PATTERNS_DEF[p.type] && PAR_PATTERNS_DEF[p.type].name) || p.type)
-          : (fxKind === "strobe"
-              ? ((STROBE_PATTERNS_DEF[p.type] && STROBE_PATTERNS_DEF[p.type].name) || p.type)
-              : ((PATTERNS_DEF[p.type] && PATTERNS_DEF[p.type][0]) || p.type));
-        info.innerHTML = `<div class="text-xs font-semibold"></div><div class="text-[11px] t-mute"></div>`;
-        info.firstChild.textContent = p.name;
-        info.lastChild.textContent = `[${fxKind.toUpperCase()}] ${pLabel} · ${p.period}s · Fase ${p.spread}%`;
+        let subDesc = "";
+        if (fxKind === "combo") {
+          const parts = [
+            p.beamOn ? "Beam" : "",
+            p.parOn ? "Par" : "",
+            p.strobeOn ? "Strobe" : "",
+            p.chaseOn ? "Chase" : ""
+          ].filter(Boolean);
+          subDesc = `★ KOMBO · ${parts.join(" + ") || "Kosong"}`;
+        } else {
+          const pLabel = fxKind === "par"
+            ? ((PAR_PATTERNS_DEF[p.type] && PAR_PATTERNS_DEF[p.type].name) || p.type)
+            : (fxKind === "strobe"
+                ? ((STROBE_PATTERNS_DEF[p.type] && STROBE_PATTERNS_DEF[p.type].name) || p.type)
+                : ((PATTERNS_DEF[p.type] && PATTERNS_DEF[p.type][0]) || p.type));
+          subDesc = `[${fxKind.toUpperCase()}] ${pLabel} · ${p.period}s · Fase ${p.spread}%`;
+        }
+        info.innerHTML = `<div class="text-xs font-semibold flex items-center gap-1.5"></div><div class="text-[11px] t-mute"></div>`;
+        if (fxKind === "combo") {
+          const bdg = document.createElement("span");
+          bdg.className = "fx-combo-badge";
+          bdg.textContent = "KOMBO";
+          info.firstChild.append(bdg, document.createTextNode(p.name));
+        } else {
+          info.firstChild.textContent = p.name;
+        }
+        info.lastChild.textContent = subDesc;
 
         const btnUse = document.createElement("button");
-        btnUse.className = "btn btn-xs btn-cyan"; btnUse.textContent = "Pakai";
+        btnUse.className = "btn btn-xs btn-cyan"; btnUse.textContent = fxKind === "combo" ? "▶ Pakai" : "Pakai";
         btnUse.dataset.pinKey = "patpreset:" + idx;
-        btnUse.dataset.pinLabel = "Pola: " + p.name;
-        btnUse.onclick = () => {
-          fxActiveTab = fxKind;
-          if (fxKind === "par") {
-            state.ppPar = { type: p.type, intensity: p.intensity ?? 100, period: p.period, beats: p.beats || 4, spread: p.spread, rev: !!p.rev, colA: p.colA || state.ppPar.colA, colB: p.colB || state.ppPar.colB };
-          } else if (fxKind === "strobe") {
-            state.ppStrobe = { type: p.type, intensity: p.intensity ?? 100, period: p.period, beats: p.beats || 2, spread: p.spread, rev: !!p.rev, colA: p.colA || state.ppStrobe.colA, colB: p.colB || state.ppStrobe.colB };
-          } else {
-            state.pp = { type: p.type, size: p.size, period: p.period, beats: p.beats || 4, spread: p.spread, rev: !!p.rev, mirror: !!p.mirror };
-          }
-          persist(); syncPatternUI();
-          showToast(`Pola "${p.name}" diterapkan.`);
-        };
+        btnUse.dataset.pinLabel = (fxKind === "combo" ? "⭐ " : "Pola: ") + p.name;
+        btnUse.onclick = () => applySavedFxPreset(p, fxKind === "combo");
         const btnDel = document.createElement("button");
         btnDel.className = "btn btn-xs btn-danger no-pin"; btnDel.textContent = "Hapus";
-        btnDel.onclick = () => { state.patterns.splice(idx, 1); persist(); syncPatternUI(); };
+        btnDel.onclick = () => {
+          if (guardLiveLocked("Hapus Preset Pola")) return;
+          pushUndo();
+          state.patterns.splice(idx, 1);
+          persist(); syncPatternUI();
+        };
         li.append(info, btnUse, btnDel);
         ul.appendChild(li);
       });
@@ -1100,6 +1228,10 @@ function syncPatternUI() {
   }
   syncLiveQuickButtons();
   updateAllFaderTracks();
+  if (typeof drawFxMiniPath2D === "function" && activeTab === "fx") {
+    fxLast2dDrawMs = 0;
+    drawFxMiniPath2D(activeNowSec);
+  }
 }
 
 function syncCueBuilderTargetOptions() {
@@ -1152,10 +1284,14 @@ const cueEditSelectedStepMap = {}; // { [btnId]: stepIdx }
 function bindCueFlashButtonEvents(el, btnId) {
   el.classList.add("is-flash-pad");
   let holding = false;
+  let holdT0 = 0;
+  let relTimer = null;
   const startHold = (e) => {
     if (customPickMode) return;
     e.preventDefault();
+    if (relTimer) { clearTimeout(relTimer); relTimer = null; }
     holding = true;
+    holdT0 = performance.now();
     try { el.setPointerCapture(e.pointerId); } catch (err) {}
     notifyAiOperatorOverride("cuebtn:" + btnId);
     startCueButton(btnId, "button", 0, 0, null, true);
@@ -1163,12 +1299,45 @@ function bindCueFlashButtonEvents(el, btnId) {
   const endHold = () => {
     if (!holding) return;
     holding = false;
-    stopCueSlotByBtnId(btnId, false, true);
+    const remMs = Math.max(0, 120 - (performance.now() - holdT0));
+    if (remMs > 12) {
+      relTimer = setTimeout(() => {
+        relTimer = null;
+        if (!holding) stopCueSlotByBtnId(btnId, false, true);
+      }, remMs);
+    } else {
+      stopCueSlotByBtnId(btnId, false, true);
+    }
   };
   el.addEventListener("pointerdown", startHold);
   el.addEventListener("pointerup", endHold);
   el.addEventListener("pointercancel", endHold);
   el.addEventListener("lostpointercapture", endHold);
+}
+
+function syncCueListRunningStates() {
+  const host = $("#cueList");
+  if (!host) return;
+  // Mode Live: update .is-running & progress bar in-place (NEVER destroys held Flash buttons!)
+  host.querySelectorAll(".cue-pad-card[data-cuebtn-id]").forEach((card) => {
+    const bid = card.dataset.cuebtnId;
+    const slot = getCueSlotByBtnId(bid);
+    const isRun = !!slot;
+    card.classList.toggle("is-running", isRun);
+    const prog = card.querySelector(".cue-pad-prog");
+    if (prog) prog.style.width = isRun ? Math.round((slot.progress || 0) * 100) + "%" : "0%";
+  });
+  // Mode Edit: update .is-playing & Test button label in-place (NEVER breaks active text inputs!)
+  host.querySelectorAll(".cue-item[data-cuebtn-id]").forEach((box) => {
+    const bid = box.dataset.cuebtnId;
+    const isRun = isCueBtnRunning(bid);
+    box.classList.toggle("is-playing", isRun);
+    const bTest = box.querySelector(".cue-edit-test-btn");
+    if (bTest) {
+      const stepsCnt = bTest.dataset.stepsCnt || "1";
+      bTest.textContent = isRun ? "■ Stop" : `▶ Tes (${stepsCnt}S)`;
+    }
+  });
 }
 
 function renderCueList() {
@@ -1280,6 +1449,7 @@ function renderCueList() {
 
       const box = document.createElement("div");
       box.className = `cue-item tag-${btn.color || "amber"} space-y-2` + (isRun ? " is-playing" : "");
+      box.dataset.cuebtnId = btn.id;
       box.style.borderLeftWidth = "4px";
 
       // Row 1: Order, Name, Color, Up/Down
@@ -1322,7 +1492,15 @@ function renderCueList() {
       (state.customGroups || []).forEach((g) => tgtSel.add(new Option("★ " + g.name, "grp:" + g.id)));
       if ((btn.target || "").startsWith("sel:")) tgtSel.add(new Option("🎯 " + getCueTargetShortLabel(btn.target), btn.target));
       tgtSel.value = Array.from(tgtSel.options).some((o) => o.value === (btn.target || "all")) ? (btn.target || "all") : "all";
-      tgtSel.onchange = (e) => { btn.target = e.target.value; persist(); renderCueList(); };
+      tgtSel.onchange = (e) => {
+        btn.target = e.target.value;
+        const sl = getCueSlotByBtnId(btn.id);
+        if (sl) {
+          sl.targetIndices = resolveCueTargetIndices(btn.target || "all");
+          sl.targetSet = new Set(sl.targetIndices);
+        }
+        persist(); renderCueList();
+      };
 
       const modeSel = document.createElement("select");
       modeSel.className = "inp inp-sm";
@@ -1424,13 +1602,16 @@ function renderCueList() {
       bPull.title = `Muat nilai Step S${selStepIdx + 1} ke Tab Fader supaya mudah diedit tipis lalu Timpa`;
       bPull.onclick = () => {
         pushUndo();
+        if (typeof clearEditStepPreview === "function") clearEditStepPreview();
+        if (typeof clearLiveLookOverride === "function") clearLiveLookOverride(false);
+        if (isCueBtnRunning(btn.id)) stopCueSlotByBtnId(btn.id, false, false);
         const tIdxs = resolveCueTargetIndices(btn.target || "all");
         tIdxs.forEach((fi) => {
           if (state.fx[fi] && curStepObj.state && curStepObj.state[fi]) {
             Object.assign(state.fx[fi], curStepObj.state[fi]);
           }
         });
-        syncFadersAndRig(); markDmxDirty(); persist();
+        syncFadersAndRig(); markDmxDirty(); persist(); renderCueList();
         showToast(`Step S${selStepIdx + 1} dimuat ke Fader — atur lalu tekan "Timpa S${selStepIdx + 1}".`, "ok");
       };
 
@@ -1443,7 +1624,8 @@ function renderCueList() {
         pushUndo();
         btn.steps[selStepIdx].state = snapAll(false);
         if (selStepIdx === 0 && btn.mask && btn.mask.fx) {
-          btn.dynamicFx = captureCurrentDynamicFxRecipe(btn.target || "all");
+          const capFx = captureCurrentDynamicFxRecipe(btn.target || "all");
+          if (capFx) btn.dynamicFx = capFx;
         }
         clearEditStepPreview();
         persist(); renderCueList();
@@ -1460,6 +1642,8 @@ function renderCueList() {
           pushUndo();
           clearEditStepPreview();
           btn.steps.splice(selStepIdx, 1);
+          const runSl = getCueSlotByBtnId(btn.id);
+          if (runSl) runSl.stepIdx = clamp(runSl.stepIdx, 0, Math.max(0, btn.steps.length - 1));
           cueEditSelectedStepMap[btn.id] = Math.max(0, selStepIdx - 1);
           persist(); renderCueList();
           showToast(`Step S${selStepIdx + 1} dihapus.`, "info");
@@ -1507,7 +1691,8 @@ function renderCueList() {
       r4.className = "flex flex-wrap items-center gap-1 pt-1 border-t t-line";
 
       const bTest = document.createElement("button");
-      bTest.className = "btn btn-xs btn-cyan";
+      bTest.className = "btn btn-xs btn-cyan cue-edit-test-btn";
+      bTest.dataset.stepsCnt = String(btn.steps.length);
       bTest.dataset.pinKey = "cuebtn:" + btn.id;
       bTest.dataset.pinLabel = btn.name;
       bTest.textContent = isRun ? "■ Stop" : `▶ Tes (${btn.steps.length}S)`;
@@ -1592,6 +1777,8 @@ function deleteCue(idx) {
   const btn = bk.buttons[idx];
   if (!btn) return;
   pushUndo();
+  if (typeof clearEditStepPreview === "function") clearEditStepPreview();
+  if (typeof mixerGuide !== "undefined" && mixerGuide.open && typeof closeMixerGuideModal === "function") closeMixerGuideModal();
   if (isCueBtnRunning(btn.id)) stopCueSlotByBtnId(btn.id, false, false);
   bk.buttons.splice(idx, 1);
   persist(); renderCueList(); renderCustomBoard();
@@ -1616,9 +1803,35 @@ function syncChaseUI() {
   }
   if ($("#chaseDimMode")) $("#chaseDimMode").value = ch.dimMode;
   if ($("#chaseColMode")) $("#chaseColMode").value = ch.colMode;
-  if ($("#chaseColA")) $("#chaseColA").value = ch.colA;
-  if ($("#chaseColB")) $("#chaseColB").value = ch.colB;
-  if ($("#chaseSwapColorsWrap")) $("#chaseSwapColorsWrap").classList.toggle("hidden", ch.colMode !== "swap2");
+  if ($("#chaseWaveform")) $("#chaseWaveform").value = ch.waveform || "snap";
+  if ($("#chaseDirMode")) $("#chaseDirMode").value = ch.dirMode || "fwd";
+  if ($("#chaseBlock")) $("#chaseBlock").value = String(ch.block || 1);
+  if ($("#chaseWidth")) $("#chaseWidth").value = String(ch.width ?? 35);
+  if ($("#chaseWidthOut")) $("#chaseWidthOut").textContent = Math.round(ch.width ?? 35) + "%";
+  if ($("#chaseFloor")) $("#chaseFloor").value = String(ch.floor ?? 0);
+  if ($("#chaseFloorOut")) $("#chaseFloorOut").textContent = Math.round(ch.floor ?? 0) + "%";
+  if ($("#btnChaseShuffle")) $("#btnChaseShuffle").setAttribute("aria-pressed", String(!!ch.shuffle));
+  if ($("#btnChaseReshuffle")) $("#btnChaseReshuffle").classList.toggle("hidden", !ch.shuffle);
+
+  if ($("#chaseColA")) $("#chaseColA").value = ch.colA || "#ffffff";
+  if ($("#chaseColB")) $("#chaseColB").value = ch.colB || "#00e5ff";
+  if ($("#chaseColC")) $("#chaseColC").value = ch.colC || "#ffb347";
+  if ($("#chaseColD")) $("#chaseColD").value = ch.colD || "#ff2ea6";
+  const isCustomCol = ["swap2", "swap3", "swap4"].includes(ch.colMode);
+  if ($("#chaseSwapColorsWrap")) $("#chaseSwapColorsWrap").classList.toggle("hidden", !isCustomCol);
+  if ($("#chaseColCWrap")) $("#chaseColCWrap").classList.toggle("hidden", !(ch.colMode === "swap3" || ch.colMode === "swap4"));
+  if ($("#chaseColDWrap")) $("#chaseColDWrap").classList.toggle("hidden", ch.colMode !== "swap4");
+
+  if ($("#chaseAdvSummaryTxt")) {
+    const wfLbl = { snap: "Snap", smooth: "Smooth", meteor: "Meteor", ramp: "Ramp" }[ch.waveform || "snap"] || "Snap";
+    const parts = [wfLbl, `W:${Math.round(ch.width ?? 35)}%`];
+    if ((ch.floor || 0) > 0) parts.push(`Fl:${ch.floor}%`);
+    if (ch.dirMode && ch.dirMode !== "fwd") parts.push(ch.dirMode === "bounce" ? "Bounce" : "Mundur");
+    if ((ch.block || 1) > 1) parts.push(`Blk${ch.block}`);
+    if (ch.shuffle) parts.push("Acak");
+    if (isCustomCol) parts.push(ch.colMode === "swap4" ? "4-Warna" : (ch.colMode === "swap3" ? "3-Warna" : "2-Warna"));
+    $("#chaseAdvSummaryTxt").textContent = `⚙ Lanjutan Chase Pro (${parts.join(" · ")})`;
+  }
 
   const sp = $("#chaseSpeed");
   if (sp) {
@@ -1632,14 +1845,16 @@ function syncChaseUI() {
       $("#chaseSpeedOut").textContent = Number(ch.period).toFixed(1) + "s";
     }
   }
+  const chOn = !!(chaseRunning && !fxStopping.chase);
   const btn = $("#btnChaseToggle");
   if (btn) {
-    btn.textContent = chaseRunning ? "Hentikan Chase" : "Jalankan Chase";
-    btn.setAttribute("aria-pressed", String(chaseRunning));
+    btn.textContent = chOn ? "■ Stop Chase" : "▶ Jalankan Chase";
+    btn.setAttribute("aria-pressed", String(chOn));
   }
   const badge = $("#chaseBadge");
-  if (badge) badge.classList.toggle("hidden", !chaseRunning);
+  if (badge) badge.classList.toggle("hidden", !chOn);
   syncLiveQuickButtons();
+  updateAllFaderTracks();
 }
 
 

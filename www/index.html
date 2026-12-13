@@ -41,7 +41,7 @@ tailwind.config = {
       </button>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub ml-0.5">v7.5.1 · by Ipnu</span>
+          Zaskia3D <span class="brand-sub ml-0.5">v7.6.0 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
@@ -1178,97 +1178,174 @@ tailwind.config = {
         <!-- ====================================================================
              TAB 3: POLA 3-TIPE (60 BEAM · 20 PAR LED · 20 STROBE) & CHASE
              ==================================================================== -->
-        <div id="panel-fx" class="tab-panel hidden space-y-3.5">
+        <div id="panel-fx" class="tab-panel hidden space-y-3">
+          <!-- Bar Master FX Ringkas: Size Master (0-100%), Soft Start/Stop & Stop Semua FX -->
+          <div class="p-2 rounded-xl border t-panel-2 flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-1.5 flex-1 min-w-[140px]">
+              <label for="fxSizeMaster" class="text-[11px] font-bold t-mute shrink-0">Size FX</label>
+              <input id="fxSizeMaster" type="range" min="0" max="100" step="5" value="100" class="fader" style="height:22px" aria-label="FX Size Master">
+              <output id="fxSizeMasterOut" class="text-[11px] font-mono font-bold w-9 text-right" style="color:var(--acc)">100%</output>
+            </div>
+            <select id="fxSoftSec" class="inp inp-sm font-mono" style="min-height:27px;padding:1px 6px;font-size:11px" title="Haluskan masuk &amp; keluar saat FX dinyalakan/dimatikan">
+              <option value="0" selected>Soft: 0s</option>
+              <option value="0.6">Soft: 0.6s</option>
+              <option value="1.5">Soft: 1.5s</option>
+            </select>
+            <button id="btnFxStopAll" type="button" class="btn btn-xs btn-danger font-bold shrink-0" data-pin-key="id:btnFxStopAll" data-pin-label="■ Stop Semua FX" title="Matikan Beam FX, Par FX, Strobe FX &amp; Chase sekaligus">■ Stop Semua</button>
+          </div>
+
+          <!-- KARTU 1: POLA OTOMATIS 3-TIPE + MINI PREVIEW 2D + MATRICKS LIPAT -->
           <div class="p-2.5 rounded-xl border t-panel-2 space-y-2.5" data-card-id="fx_pat" data-card-title="🌀 Pola Otomatis 3-Tipe (Beam · Par LED · Strobe)">
             <!-- 3 Tab Tipe Pola Independen (Bisa Jalan Bersamaan!) -->
             <div class="grid grid-cols-3 gap-1.5">
-              <button type="button" class="btn btn-xs fx-type-tab font-bold" data-fxtype="beam" aria-pressed="true">💡 Beam (60)<span id="fxDotBeam" class="fx-run-dot hidden"></span></button>
-              <button type="button" class="btn btn-xs fx-type-tab font-bold" data-fxtype="par" aria-pressed="false">🌈 Par (20)<span id="fxDotPar" class="fx-run-dot hidden"></span></button>
-              <button type="button" class="btn btn-xs fx-type-tab font-bold" data-fxtype="strobe" aria-pressed="false">⚡ Strobe (20)<span id="fxDotStrobe" class="fx-run-dot hidden"></span></button>
+              <button type="button" class="btn btn-xs fx-type-tab font-bold no-pin" data-fxtype="beam" aria-pressed="true">💡 Beam (60)<span id="fxDotBeam" class="fx-run-dot hidden"></span></button>
+              <button type="button" class="btn btn-xs fx-type-tab font-bold no-pin" data-fxtype="par" aria-pressed="false">🌈 Par (20)<span id="fxDotPar" class="fx-run-dot hidden"></span></button>
+              <button type="button" class="btn btn-xs fx-type-tab font-bold no-pin" data-fxtype="strobe" aria-pressed="false">⚡ Strobe (20)<span id="fxDotStrobe" class="fx-run-dot hidden"></span></button>
             </div>
 
-            <!-- Baris Kontrol Aktifkan + Info Pola Terpilih -->
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="min-w-0 flex-1">
-                <div id="fxActivePatName" class="text-xs font-bold t-ink truncate">★ Ballyhoo (Konser)</div>
-                <div id="patTargetInfo" class="text-[10.5px] t-mute truncate">Target: Beam terpilih saat dijalankan</div>
+            <!-- Baris Header Aktif: Mini-Preview 2D + Nama Pola + Target + Play/1x -->
+            <div class="flex items-center gap-2">
+              <canvas id="fxMiniPreviewCanvas" width="56" height="56" class="fx-mini-2d shrink-0" title="Pratinjau 2D lintasan pola (aktif hanya saat Tab FX dibuka)"></canvas>
+              <div class="min-w-0 flex-1 space-y-1">
+                <div class="flex items-center justify-between gap-1">
+                  <div id="fxActivePatName" class="text-xs font-bold t-ink truncate">★ Ballyhoo (Konser)</div>
+                  <select id="fxPatTargetSel" class="inp inp-sm font-semibold shrink-0" style="min-height:24px;padding:1px 5px;font-size:10.5px;max-width:118px" aria-label="Target Lampu Pola"></select>
+                </div>
+                <div id="patTargetInfo" class="text-[10.5px] t-mute truncate">Siap untuk 4 unit Beam</div>
+                <div class="flex items-center gap-1.5 pt-0.5">
+                  <button id="btnPatToggle" class="btn btn-xs btn-acc btn-led font-bold flex-1" aria-pressed="false">▶ Jalankan Pola</button>
+                  <button id="btnPatOneShot" type="button" class="btn btn-xs btn-cyan font-semibold shrink-0" data-pin-key="id:btnPatOneShot" data-pin-label="1× Jalan FX" title="Jalankan pola aktif 1 siklus penuh lalu otomatis berhenti (Fill-In)">1×</button>
+                </div>
               </div>
-              <button id="btnPatToggle" class="btn btn-sm btn-acc btn-led font-bold shrink-0" aria-pressed="false">Jalankan Pola</button>
             </div>
 
-            <!-- Sub-Kategori Chip + Grid Pola 2 Kolom (Tanpa Scroll Panjang!) -->
+            <!-- Sub-Kategori Chip + Grid Pola 2 Kolom -->
             <div id="fxSubCatBar" class="flex flex-wrap items-center gap-1"></div>
             <div id="fxPatGrid" class="fx-pat-grid thin-scroll"></div>
 
-            <!-- Opsi Arah & Mirror/Warna sesuai Tipe Aktif -->
-            <div id="fxBeamMetaRow" class="flex flex-wrap items-center justify-between gap-1.5 p-2 rounded-xl border t-line t-bg text-xs">
-              <button id="btnPatDir" class="btn btn-xs" aria-pressed="false">Arah: Maju →</button>
-              <button id="btnPatMirror" class="btn btn-xs btn-led" aria-pressed="false" title="Simetri Kiri–Kanan (Mirror Wings)">⇄ Mirror/Wings</button>
-              <button id="btnPatApplySel" class="btn btn-xs" title="Terapkan pola ke Beam terpilih">Ke Pilihan</button>
-            </div>
-
-            <div id="fxColorMetaRow" class="hidden flex flex-wrap items-center gap-2 p-2 rounded-xl border t-line t-bg text-xs">
-              <label class="inline-flex items-center gap-1.5 text-[11px] t-mute">
-                <span>Warna A</span>
-                <input id="fxPatColA" type="color" value="#ff7a14" class="w-7 h-6 bg-transparent border-0 cursor-pointer">
-              </label>
-              <label class="inline-flex items-center gap-1.5 text-[11px] t-mute">
-                <span>Warna B</span>
-                <input id="fxPatColB" type="color" value="#00e5ff" class="w-7 h-6 bg-transparent border-0 cursor-pointer">
-              </label>
-              <button id="btnFxColorDir" class="btn btn-xs ml-auto" aria-pressed="false">Arah: Maju →</button>
-            </div>
-
-            <!-- Parameter Pola Adaptif (Beam: Ukuran · Par/Strobe: Intensitas) -->
-            <div class="space-y-2">
-              <div class="grid grid-cols-[105px_1fr_64px] items-center gap-2">
+            <!-- Parameter Utama Ringkas + Chip Fase 1-Klik -->
+            <div class="space-y-1.5">
+              <div class="grid grid-cols-[100px_1fr_58px] items-center gap-2">
                 <label for="patSize" id="patSizeLabel" class="text-xs font-medium">Ukuran (DMX)</label>
                 <input id="patSize" type="range" min="5" max="127" step="1" class="fader">
                 <output id="patSizeOut" class="text-xs font-mono text-right t-mute">42</output>
               </div>
-              <div class="grid grid-cols-[105px_1fr_64px] items-center gap-2">
+              <div class="grid grid-cols-[100px_1fr_58px] items-center gap-2">
                 <label for="patPeriod" class="text-xs font-medium" id="patPeriodLabel">Siklus (detik)</label>
                 <input id="patPeriod" type="range" min="0.5" max="20" step="0.5" class="fader">
                 <output id="patPeriodOut" class="text-xs font-mono text-right t-mute">4.0s</output>
               </div>
-              <div class="grid grid-cols-[105px_1fr_64px] items-center gap-2">
+              <div class="grid grid-cols-[100px_1fr_58px] items-center gap-2">
                 <label for="patSpread" class="text-xs font-medium">Selisih Fase</label>
                 <input id="patSpread" type="range" min="0" max="100" step="1" class="fader fader-cyan">
                 <output id="patSpreadOut" class="text-xs font-mono text-right t-mute">25%</output>
               </div>
+              <div class="flex flex-wrap items-center gap-1 pt-0.5">
+                <span class="text-[10px] font-bold uppercase t-mute mr-0.5">Fase:</span>
+                <button type="button" class="btn btn-xs fx-phase-chip no-pin" data-spread="0">0° Kompak</button>
+                <button type="button" class="btn btn-xs fx-phase-chip no-pin" data-spread="25">90° Ombak</button>
+                <button type="button" class="btn btn-xs fx-phase-chip no-pin" data-spread="50">180° Ganjil</button>
+                <button type="button" class="btn btn-xs fx-phase-chip no-pin" data-spread="100">360° Penuh</button>
+              </div>
             </div>
 
-            <!-- Save & Bake to Cue (Mengikuti Tipe Tab Aktif: Beam / Par / Strobe!) -->
-            <div class="p-2 rounded-xl border t-line t-bg flex flex-wrap items-center gap-2">
-              <button id="btnPatSave" class="btn btn-xs">💾 Simpan Preset</button>
-              <div class="flex items-center gap-1.5 ml-auto">
-                <select id="bakeSteps" class="inp inp-sm font-mono" aria-label="Jumlah step cue">
+            <!-- Panel Lipat: Lanjutan Pola (Pan/Tilt Size, Rotasi, Warna) & Mini-MAtricks (Default Tertutup!) -->
+            <details id="fxAdvDetails" class="ai-tuning-box">
+              <summary class="ai-tuning-summary">
+                <span id="fxAdvSummaryTxt">⚙ Lanjutan Pola &amp; MAtricks (Pan/Tilt · Rotasi · Block · Bounce)</span>
+              </summary>
+              <div class="p-2 space-y-2 border-t t-line text-[11px]">
+                <!-- Khusus Beam: Pan Size, Tilt Size & Rotasi 0-360° -->
+                <div id="fxBeamAdvBox" class="space-y-1.5">
+                  <div class="grid grid-cols-[88px_1fr_46px] items-center gap-2">
+                    <label for="patPanSize" class="t-mute font-medium">Pan Size</label>
+                    <input id="patPanSize" type="range" min="0" max="127" step="1" value="42" class="fader" style="height:20px">
+                    <output id="patPanSizeOut" class="font-mono text-right">42</output>
+                  </div>
+                  <div class="grid grid-cols-[88px_1fr_46px] items-center gap-2">
+                    <label for="patTiltSize" class="t-mute font-medium">Tilt Size</label>
+                    <input id="patTiltSize" type="range" min="0" max="127" step="1" value="42" class="fader" style="height:20px">
+                    <output id="patTiltSizeOut" class="font-mono text-right">42</output>
+                  </div>
+                  <div class="grid grid-cols-[88px_1fr_46px] items-center gap-2">
+                    <label for="patRotate" class="t-mute font-medium">Rotasi Pola</label>
+                    <input id="patRotate" type="range" min="0" max="360" step="15" value="0" class="fader fader-cyan" style="height:20px">
+                    <output id="patRotateOut" class="font-mono text-right">0°</output>
+                  </div>
+                </div>
+
+                <!-- Khusus Par/Strobe: Warna A & Warna B -->
+                <div id="fxColorMetaRow" class="hidden flex flex-wrap items-center gap-3 pb-1 border-b t-line">
+                  <label class="inline-flex items-center gap-1.5 t-mute">
+                    <span>Warna A</span>
+                    <input id="fxPatColA" type="color" value="#ff7a14" class="w-7 h-6 bg-transparent border-0 cursor-pointer">
+                  </label>
+                  <label class="inline-flex items-center gap-1.5 t-mute">
+                    <span>Warna B</span>
+                    <input id="fxPatColB" type="color" value="#00e5ff" class="w-7 h-6 bg-transparent border-0 cursor-pointer">
+                  </label>
+                </div>
+
+                <!-- Mini-MAtricks (Berlaku untuk Beam, Par LED & Strobe!) -->
+                <div class="grid grid-cols-3 gap-1.5 pt-1 border-t t-line">
+                  <label class="flex flex-col gap-0.5 t-mute">
+                    <span>Arah</span>
+                    <select id="fxPatDirSel" class="inp inp-sm w-full" style="min-height:26px;font-size:11px">
+                      <option value="fwd">Maju →</option>
+                      <option value="rev">Mundur ←</option>
+                      <option value="bounce">Bounce ⇄</option>
+                    </select>
+                  </label>
+                  <label class="flex flex-col gap-0.5 t-mute">
+                    <span>Block</span>
+                    <select id="fxPatBlockSel" class="inp inp-sm font-mono w-full" style="min-height:26px;font-size:11px">
+                      <option value="1">1 (Normal)</option>
+                      <option value="2">2 (Pasang)</option>
+                      <option value="4">4 (Blok)</option>
+                    </select>
+                  </label>
+                  <label class="flex flex-col gap-0.5 t-mute">
+                    <span>Group</span>
+                    <select id="fxPatGroupSel" class="inp inp-sm font-mono w-full" style="min-height:26px;font-size:11px">
+                      <option value="0">Off</option>
+                      <option value="2">2 Unit</option>
+                      <option value="3">3 Unit</option>
+                      <option value="4">4 Unit</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <button id="btnPatMirror" type="button" class="btn btn-xs btn-led" aria-pressed="false" title="Simetri Kiri–Kanan (Mirror Wings)">⇄ Mirror/Wings</button>
+                  <button id="btnPatShuffle" type="button" class="btn btn-xs btn-led no-pin" aria-pressed="false" title="Acak urutan fase lampu (konsisten saat Bake)">🎲 Shuffle</button>
+                  <button id="btnPatReshuffle" type="button" class="btn btn-xs no-pin hidden" title="Acak ulang urutan lampu">↻ Acak</button>
+                </div>
+              </div>
+            </details>
+
+            <!-- Footer Aksi: Simpan Pola, Simpan Kombo & Jadikan Cue -->
+            <div class="p-2 rounded-xl border t-line t-bg flex flex-wrap items-center gap-1.5">
+              <button id="btnPatSave" class="btn btn-xs no-pin" title="Simpan pengaturan tab pola aktif ini saja">💾 Simpan</button>
+              <button id="btnPatSaveCombo" type="button" class="btn btn-xs btn-acc no-pin" title="Simpan gabungan semua FX aktif (Beam + Par + Strobe + Chase) jadi 1 tombol Kombo">⭐ Kombo</button>
+              <div class="flex items-center gap-1 ml-auto">
+                <select id="bakeSteps" class="inp inp-sm font-mono" style="min-height:26px;padding:1px 5px;font-size:11px" aria-label="Jumlah step cue">
                   <option value="8">8 Step</option>
                   <option value="12" selected>12 Step</option>
                   <option value="16">16 Step</option>
                 </select>
-                <button id="btnPatBake" class="btn btn-cyan btn-xs font-bold">🍰 Jadikan Cue</button>
+                <button id="btnPatBake" class="btn btn-cyan btn-xs font-bold no-pin">🍰 Jadikan Cue</button>
               </div>
             </div>
           </div>
 
-          <!-- Saved Patterns List -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="fx_saved" data-card-title="💾 Preset Pola Tersimpan">
-            <ul id="patList" class="space-y-1.5 list-none p-0 m-0"></ul>
-          </div>
-
-          <!-- Dimmer FX & Color Chase (Beam / Par / Strobe / Grup) -->
-          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="fx_chase" data-card-title="⚡ Dimmer FX &amp; Color Chase">
+          <!-- KARTU 2: DIMMER FX & COLOR CHASE PRO (Waveform, Width, Floor, Bounce, 4 Warna) -->
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2.5" data-card-id="fx_chase" data-card-title="⚡ Dimmer FX &amp; Color Chase Pro">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 class="text-xs font-bold uppercase tracking-wider t-ink">Dimmer FX &amp; Color Chase</h3>
-                <p class="text-[11px] t-mute">Mendukung Beam, Par LED, Strobe, maupun Grup Bebas.</p>
-              </div>
-              <button id="btnChaseToggle" class="btn btn-sm btn-acc btn-led" aria-pressed="false">Jalankan Chase</button>
+              <p class="text-[11px] t-mute">Gelombang Snap/Smooth/Meteor, Lantai Redup, &amp; hingga 4 Warna Custom.</p>
+              <button id="btnChaseToggle" class="btn btn-sm btn-acc btn-led font-bold shrink-0" aria-pressed="false">▶ Jalankan Chase</button>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <label class="flex flex-col gap-1 text-[11px] t-mute">
+              <label class="flex flex-col gap-0.5 text-[11px] t-mute">
                 <span>Target Lampu</span>
                 <select id="chaseTarget" class="inp inp-sm w-full">
                   <option value="beam" selected>Beam Saja</option>
@@ -1278,7 +1355,7 @@ tailwind.config = {
                   <option value="strobe">Strobe Saja</option>
                 </select>
               </label>
-              <label class="flex flex-col gap-1 text-[11px] t-mute">
+              <label class="flex flex-col gap-0.5 text-[11px] t-mute">
                 <span>Dimmer Chase</span>
                 <select id="chaseDimMode" class="inp inp-sm w-full">
                   <option value="none">Mati (Statis)</option>
@@ -1290,32 +1367,100 @@ tailwind.config = {
                   <option value="sparkle">Random Sparkle</option>
                 </select>
               </label>
-              <label class="flex flex-col gap-1 text-[11px] t-mute">
+              <label class="flex flex-col gap-0.5 text-[11px] t-mute">
                 <span>Color Chase</span>
                 <select id="chaseColMode" class="inp inp-sm w-full">
                   <option value="none">Mati (Warna Asli)</option>
-                  <option value="swap2">2-Color Swap (BPM)</option>
+                  <option value="swap2">2-Warna Custom</option>
+                  <option value="swap3">3-Warna Custom</option>
+                  <option value="swap4">4-Warna Custom</option>
                   <option value="rainbow">Rainbow Running</option>
                 </select>
               </label>
             </div>
 
-            <div class="grid grid-cols-2 gap-2" id="chaseSwapColorsWrap">
-              <label class="flex items-center justify-between gap-2 px-2 py-1 rounded-lg t-bg border t-line text-xs">
-                <span class="t-mute">Warna A</span>
-                <input id="chaseColA" type="color" value="#ffffff" class="w-8 h-6 bg-transparent border-0 cursor-pointer">
-              </label>
-              <label class="flex items-center justify-between gap-2 px-2 py-1 rounded-lg t-bg border t-line text-xs">
-                <span class="t-mute">Warna B</span>
-                <input id="chaseColB" type="color" value="#00e5ff" class="w-8 h-6 bg-transparent border-0 cursor-pointer">
-              </label>
-            </div>
-
-            <div class="grid grid-cols-[105px_1fr_64px] items-center gap-2">
+            <div class="grid grid-cols-[100px_1fr_58px] items-center gap-2">
               <label for="chaseSpeed" class="text-xs font-medium" id="chaseSpeedLabel">Siklus Chase</label>
               <input id="chaseSpeed" type="range" min="0.2" max="8" step="0.2" value="2" class="fader fader-cyan">
               <output id="chaseSpeedOut" class="text-xs font-mono text-right t-mute">2.0s</output>
             </div>
+
+            <!-- Panel Lipat: Lanjutan Chase Pro (Waveform, Width, Floor, Arah/Block/Shuffle & Warna A-D) -->
+            <details id="chaseAdvDetails" class="ai-tuning-box">
+              <summary class="ai-tuning-summary">
+                <span id="chaseAdvSummaryTxt">⚙ Lanjutan Chase Pro (Gelombang · Lebar · Floor · Warna A–D)</span>
+              </summary>
+              <div class="p-2 space-y-2 border-t t-line text-[11px]">
+                <div class="grid grid-cols-3 gap-1.5">
+                  <label class="flex flex-col gap-0.5 t-mute">
+                    <span>Gelombang</span>
+                    <select id="chaseWaveform" class="inp inp-sm w-full" style="min-height:26px;font-size:11px">
+                      <option value="snap">Snap (Tegas)</option>
+                      <option value="smooth">Smooth (Ombak)</option>
+                      <option value="meteor">Meteor (Ekor)</option>
+                      <option value="ramp">Ramp (Naik)</option>
+                    </select>
+                  </label>
+                  <label class="flex flex-col gap-0.5 t-mute">
+                    <span>Arah</span>
+                    <select id="chaseDirMode" class="inp inp-sm w-full" style="min-height:26px;font-size:11px">
+                      <option value="fwd">Maju →</option>
+                      <option value="rev">Mundur ←</option>
+                      <option value="bounce">Bounce ⇄</option>
+                    </select>
+                  </label>
+                  <label class="flex flex-col gap-0.5 t-mute">
+                    <span>Block</span>
+                    <select id="chaseBlock" class="inp inp-sm font-mono w-full" style="min-height:26px;font-size:11px">
+                      <option value="1">1 (Normal)</option>
+                      <option value="2">2 (Pasang)</option>
+                      <option value="4">4 (Blok)</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div class="grid grid-cols-[88px_1fr_46px] items-center gap-2">
+                  <label for="chaseWidth" class="t-mute font-medium">Lebar Nyala</label>
+                  <input id="chaseWidth" type="range" min="15" max="85" step="5" value="35" class="fader fader-cyan" style="height:20px">
+                  <output id="chaseWidthOut" class="font-mono text-right">35%</output>
+                </div>
+                <div class="grid grid-cols-[88px_1fr_46px] items-center gap-2">
+                  <label for="chaseFloor" class="t-mute font-medium">Lantai Redup</label>
+                  <input id="chaseFloor" type="range" min="0" max="60" step="5" value="0" class="fader" style="height:20px">
+                  <output id="chaseFloorOut" class="font-mono text-right">0%</output>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button id="btnChaseShuffle" type="button" class="btn btn-xs btn-led no-pin" aria-pressed="false">🎲 Shuffle Chase</button>
+                  <button id="btnChaseReshuffle" type="button" class="btn btn-xs no-pin hidden">↻ Acak</button>
+                </div>
+
+                <!-- 2 / 3 / 4 Custom Colors (tampil otomatis sesuai Color Chase mode) -->
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1 border-t t-line" id="chaseSwapColorsWrap">
+                  <label class="flex items-center justify-between gap-1 px-2 py-1 rounded-lg t-bg border t-line">
+                    <span class="t-mute">A</span>
+                    <input id="chaseColA" type="color" value="#ffffff" class="w-7 h-5 bg-transparent border-0 cursor-pointer">
+                  </label>
+                  <label class="flex items-center justify-between gap-1 px-2 py-1 rounded-lg t-bg border t-line">
+                    <span class="t-mute">B</span>
+                    <input id="chaseColB" type="color" value="#00e5ff" class="w-7 h-5 bg-transparent border-0 cursor-pointer">
+                  </label>
+                  <label id="chaseColCWrap" class="hidden flex items-center justify-between gap-1 px-2 py-1 rounded-lg t-bg border t-line">
+                    <span class="t-mute">C</span>
+                    <input id="chaseColC" type="color" value="#ffb347" class="w-7 h-5 bg-transparent border-0 cursor-pointer">
+                  </label>
+                  <label id="chaseColDWrap" class="hidden flex items-center justify-between gap-1 px-2 py-1 rounded-lg t-bg border t-line">
+                    <span class="t-mute">D</span>
+                    <input id="chaseColD" type="color" value="#ff2ea6" class="w-7 h-5 bg-transparent border-0 cursor-pointer">
+                  </label>
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <!-- KARTU 3: PRESET POLA & KOMBO TERSIMPAN (Di bawah agar tidak memotong Pola <-> Chase!) -->
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="fx_saved" data-card-title="💾 Preset Pola &amp; Kombo Tersimpan">
+            <ul id="patList" class="space-y-1.5 list-none p-0 m-0"></ul>
           </div>
         </div>
 

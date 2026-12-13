@@ -154,21 +154,8 @@ function executeCustomPin(pinKey) {
   }
   if (kind === "patpreset") {
     const p = state.patterns[Number(arg)];
-    if (p) {
-      const fk = p.fxKind || "beam";
-      fxActiveTab = fk;
-      if (fk === "par") {
-        state.ppPar = { type: p.type, intensity: p.intensity ?? 100, period: p.period, beats: p.beats || 4, spread: p.spread, rev: !!p.rev, colA: p.colA || state.ppPar.colA, colB: p.colB || state.ppPar.colB };
-        parPatActive = true;
-      } else if (fk === "strobe") {
-        state.ppStrobe = { type: p.type, intensity: p.intensity ?? 100, period: p.period, beats: p.beats || 2, spread: p.spread, rev: !!p.rev, colA: p.colA || state.ppStrobe.colA, colB: p.colB || state.ppStrobe.colB };
-        strobePatActive = true;
-      } else {
-        state.pp = { type: p.type, size: p.size, period: p.period, beats: p.beats || 4, spread: p.spread, rev: !!p.rev, mirror: !!p.mirror };
-        const beams = getBeamIndicesSorted();
-        if (beams.length) patTargets = beams;
-      }
-      persist(); syncPatternUI();
+    if (p && typeof applySavedFxPreset === "function") {
+      applySavedFxPreset(p, true);
     }
     return;
   }
@@ -215,15 +202,20 @@ function isCustomPinActive(pinKey) {
     return !!(idxs.length && idxs.every((idx) => sel.has(idx)) && sel.size === idxs.length);
   }
   if (kind === "id") {
-    if (arg === "btnLiveChaseQuick" || arg === "btnChaseToggle") return chaseRunning;
-    if (arg === "btnLiveMirrorQuick" || arg === "btnPatMirror") return !!state.pp.mirror;
+    if (arg === "btnLiveChaseQuick" || arg === "btnChaseToggle") return !!(chaseRunning && !fxStopping.chase);
+    if (arg === "btnLiveMirrorQuick") return !!state.pp.mirror;
+    if (arg === "btnPatMirror") {
+      const cfg = fxActiveTab === "par" ? state.ppPar : (fxActiveTab === "strobe" ? state.ppStrobe : state.pp);
+      return !!(cfg && cfg.mirror);
+    }
+    if (arg === "btnPatOneShot") return !!fxOneShot[fxActiveTab || "beam"];
     if (arg === "btnLivePrismQuick") return state.fx.some((f) => f.type === "beam" && (f.prism || 0) >= 10);
     if (arg === "btnAutoBusk") return !!autoBusk.active;
     if (arg === "btnMicBeat") return !!micBeat.active;
     if (arg === "btnAiDirToggle") return !!aiDir.active;
     if (arg === "btnAiBypassMc") return !!(state.aiDirector && state.aiDirector.bypassMc);
     if (arg === "btnAiHybridToggle") return !!(state.aiDirector && state.aiDirector.hybridEnabled);
-    if (arg === "btnPatToggle") return !!((patTargets && patTargets.length) || parPatActive || strobePatActive);
+    if (arg === "btnPatToggle") return !!((patTargets && patTargets.length && !fxStopping.beam) || (parPatActive && !fxStopping.par) || (strobePatActive && !fxStopping.strobe));
     if (arg === "btnPlayAll") return cueSlots.some((s) => s && s.mode === "bank");
     if (arg === "btnCuePause") return cueSlots.some((s) => s && s.paused);
     if (arg === "btnMirrorPan") return !!state.mirrorPan;

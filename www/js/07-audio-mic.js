@@ -11,6 +11,9 @@ function fmtAudioSec(sec) {
 
 function loadAudioFile(file) {
   if (!file) return;
+  autoShowPlaying = false;
+  autoShowActiveSegIdx = -1;
+  lastTimecodeSec = -0.001;
   audioDecodedFile = file;
   if (audioObjectUrl) URL.revokeObjectURL(audioObjectUrl);
   audioObjectUrl = URL.createObjectURL(file);
@@ -769,15 +772,17 @@ function tickMicBeat(nowMs) {
     if (micBeat.hitCount % (micBeat.divider || 1) === 0) {
       micBeat.pumpLevel = 1.0;
 
-      // Selalu beri sinyal ke Cue yang pakai trigger Auto-Beat
-      onCueExternalBeatHit(nowMs);
+      if (micBeat.action === "cue") {
+        if (cueSlots.length) advanceCueRunnerStep(nowMs, 0);
+        else cueGoNext();
+      } else {
+        // Beri sinyal ke Cue bertipe Auto-Beat tanpa double-advance
+        onCueExternalBeatHit(nowMs);
+      }
 
       if (micBeat.action === "chase") {
         micBeat.manualChaseStep++;
         if (!chaseRunning) { chaseRunning = true; syncChaseUI(); }
-      } else if (micBeat.action === "cue") {
-        if (cueRunner) advanceCueRunnerStep(nowMs, 0);
-        else cueGoNext();
       } else if (micBeat.action === "snap") {
         const beams = getBeamIndicesSorted();
         if (beams.length) {
@@ -938,7 +943,7 @@ function renderAutoShowTimeline() {
     const btnDel = document.createElement("button");
     btnDel.className = "btn btn-xs btn-danger no-pin";
     btnDel.textContent = "×";
-    btnDel.onclick = () => { segs.splice(idx, 1); persist(); renderAutoShowTimeline(); };
+    btnDel.onclick = () => { if (guardLiveLocked("Hapus Segmen Auto-Show")) return; segs.splice(idx, 1); persist(); renderAutoShowTimeline(); };
 
     r1.append(tInp, lblInp, btnDel);
 

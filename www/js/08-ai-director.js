@@ -603,7 +603,8 @@ function evalAiDirectorForFixture(i, f, fxTime) {
   } else if (phase === "mc") {
     if (aiDir.currentCueBtnId) {
       const fCue = findCueButtonAnywhere(aiDir.currentCueBtnId);
-      if (fCue && fCue.btn.steps && fCue.btn.steps[0] && fCue.btn.steps[0].state[i]) {
+      const mcCueTargets = fCue ? resolveCueTargetIndices(fCue.btn.target || "all") : [];
+      if (fCue && mcCueTargets.includes(i) && fCue.btn.steps && fCue.btn.steps[0] && fCue.btn.steps[0].state[i]) {
         const st = fCue.btn.steps[0].state[i];
         out.pan = st.pan; out.tilt = st.tilt; out.dim = Math.min(185, st.dim); out.col = st.col;
         if (f.type !== "beam") {
@@ -648,7 +649,8 @@ function evalAiDirectorForFixture(i, f, fxTime) {
     // Optimasi Cue Bertag AI: salin penuh Beam + RGBW Par/Strobe + jalankan Dynamic FX di dalamnya!
     if (aiDir.currentCueBtnId) {
       const fCue = findCueButtonAnywhere(aiDir.currentCueBtnId);
-      if (fCue && fCue.btn.steps && fCue.btn.steps.length) {
+      const aiCueTargets = fCue ? resolveCueTargetIndices(fCue.btn.target || "all") : [];
+      if (fCue && aiCueTargets.includes(i) && fCue.btn.steps && fCue.btn.steps.length) {
         const steps = fCue.btn.steps;
         const stIdx = steps.length > 1 ? ((aiDir.beatInBar - 1 + aiDir.barInPhrase) % steps.length) : 0;
         const cs = steps[stIdx].state[i];

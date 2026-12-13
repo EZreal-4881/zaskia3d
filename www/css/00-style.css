@@ -2291,3 +2291,33 @@ input[type="range"].fader.eq16-band-slider::-moz-range-track {
     max-height: calc(100dvh - 12px);
   }
 }
+
+
+/* ============================================================================
+   Zaskia3D v7.6.0: Tab FX & Chase Pro (Mini-Preview 2D + Phase Chips + Combo)
+   ============================================================================ */
+.fx-mini-2d {
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #0e0b16;
+  display: block;
+}
+.fx-phase-chip {
+  min-height: 24px !important;
+  padding: 1px 7px !important;
+  font-size: 10.5px !important;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+}
+.fx-combo-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 700;
+  background: rgba(255, 179, 71, 0.18);
+  border: 1px solid var(--acc);
+  color: var(--acc);
+}

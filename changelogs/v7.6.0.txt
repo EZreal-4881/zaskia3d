@@ -1,0 +1,52 @@
+ZASKIA3D — CHANGELOG v7.6.0 (Tab FX & Chase Pro Final Build)
+============================================================
+Versi UI       : v7.6.0
+Android Build  : 7.6.0 (70600)
+Tanggal        : 2026-12-14
+
+1. BAR MASTER FX, SOFT START/STOP & ONE-SHOT 1× FILL-IN
+- FX Size Master (0–100%): mengecilkan atau membesarkan amplitudo seluruh
+  Pola Beam, Par LED, Strobe, dan Chase secara real-time tanpa merusak resep.
+- Soft Start/Stop (0s / 0.6s / 1.5s): transisi masuk & keluar FX halus bebas
+  sentakan, tetap berjalan mulus di mode latar belakang (background Art-Net).
+  BLACKOUT & Look Instan tetap memotong langsung 0ms tanpa delay.
+- Tombol One-Shot (1×): jalankan pola Beam/Par/Strobe tepat 1 siklus penuh
+  sebagai fill-in lalu otomatis berhenti halus.
+- Tombol ■ Stop Semua FX (bisa di-Pin ke Tab Custom) untuk mematikan seluruh
+  lapisan FX & Chase sekaligus.
+
+2. MINI-PREVIEW 2D & CHIP FASE 1-KLIK
+- Kanvas Mini-Preview 2D (56×56px) di header kartu Pola: menampilkan kurva
+  lintasan Beam (termasuk Pan/Tilt Size & Rotasi) atau bar warna/dimmer live
+  Par LED & Strobe. Nol beban CPU/GPU saat berada di luar Tab FX.
+- Chip Fase 1-Klik (0° Kompak · 90° Ombak · 180° Ganjil · 360° Penuh).
+- Pemilih Target Lampu langsung per tipe FX (Semua · Terpilih · ★ Grup Bebas)
+  untuk Beam, Par LED, dan Strobe, dapat diganti live saat pola berjalan.
+
+3. LANJUTAN POLA & MINI-MATRICKS (PANEL LIPAT RINGKAS)
+- Khusus Beam: Pan Size & Tilt Size independen (0–127) untuk membentuk elips
+  atau garis datar/tegak, plus Rotasi Pola 2D (0–360°).
+- Mini-MAtricks untuk seluruh 3 tipe (Beam, Par LED, Strobe):
+  • Arah: Maju → / Mundur ← / Bounce ⇄ (bolak-balik halus)
+  • Block (1 / 2 / 4): gandeng lampu bersebelahan dalam 1 fase
+  • Group (Off / 2 / 3 / 4): ulangi pola fase tiap N unit
+  • Mirror/Wings: kini mendukung Par LED & Strobe selain Beam
+  • Shuffle + Acak Ulang (seed deterministik agar konsisten saat Bake Cue)
+
+4. DIMMER FX & COLOR CHASE PRO
+- Kartu Chase dipindah tepat di bawah Kartu Pola agar mudah diakses tanpa
+  terpotong daftar preset panjang.
+- 4 Bentuk Gelombang (Waveform): Snap (Tegas), Smooth (Ombak), Meteor (Ekor
+  komet), dan Ramp (Naik).
+- Lebar Nyala (Width 15–85%) dan Lantai Redup (Floor 0–60%) agar panggung
+  tidak gelap total di antara langkah chase.
+- Mendukung Arah (Maju/Mundur/Bounce), Block (1/2/4), dan Shuffle Chase.
+- Color Chase diperluas hingga 2 / 3 / 4 Warna Custom (A–D) + Rainbow,
+  tetap menjaga kanal W=0 murni pada Strobe & auto-map Color Wheel Beam.
+
+5. PRESET ⭐ KOMBO MULTI-FX & KOMPATIBILITAS PENUH
+- Simpan gabungan seluruh FX aktif (Beam + Par + Strobe + Chase) jadi 1
+  Preset ⭐ KOMBO yang dapat dipanggil 1 klik dan di-Pin ke Tab Custom.
+- Sanitasi proyek, Bake to Cue (8/12/16 Step), dan Cue FX Hidup mendukung
+  penuh seluruh parameter v7.6.0 dengan kompatibilitas mundur proyek lama.
+- Pembaruan Ensiklopedia Tab FX & Asisten AI ke v7.6.0.

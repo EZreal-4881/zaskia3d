@@ -1,0 +1,33 @@
+ZASKIA3D — CHANGELOG v7.5.2 (Tab Cue Bugfix Final: 6 Perbaikan Stabilitas Kode)
+===============================================================================
+Versi UI       : v7.5.2
+Android Build  : 7.5.2 (70502)
+Tanggal        : 2026-12-14
+
+1. PERBAIKAN BUG KRITIS TAB CUE
+- Fix Tombol Flash Cue Mati Seketika & Mode Edit Putus Fokus (Zero DOM Rebuild):
+  Mengganti pemanggilan renderCueList() saat start/stop/ganti step dengan
+  syncCueListRunningStates() yang memperbarui status & progress bar langsung
+  di elemen DOM aktif. Tombol Flash Cue kini benar-benar tertahan penuh selama
+  jari menekan (termasuk saat Cue multi-step lain sedang berjalan), dan mengetik
+  di Mode Edit Cue tidak lagi terputus tiap pergantian step.
+- Fix Cue Paralel Beku Setelah Look Instan Dilepas Cue Lain:
+  Saat Look Instan dilepas karena menyalakan tombol Cue baru, slot Cue lain
+  yang sempat dijeda oleh Look (pausedByLook) otomatis ikut dilanjutkan.
+- Fix Layer Stack Flash Cue Bermask Parsial:
+  Layer 2 DMX kini menerapkan slot Cue aktif berurutan dari bawah ke atas
+  (Toggle -> Flash overlay), sehingga menahan Flash Cue bermask parsial tidak
+  menghilangkan posisi/FX dari Toggle Cue di bawahnya.
+- Fix Pratinjau "Intip" 3D Nyangkut & Undo Hapus Bank:
+  Pindah Bank, hapus Cue, dan hapus Bank otomatis membersihkan pratinjau 3D
+  Edit Step (plus tombol Hapus Bank kini mendukung Undo 1-klik).
+- Fix Edit Target & Hapus Step Saat Cue Berjalan:
+  Mengubah Target Lampu atau menghapus step di Mode Edit saat Cue sedang jalan
+  otomatis menyinkronkan slot aktif agar tidak mengarah ke step/target usang.
+- Fix Timecode @0s & Bentrok Auto-Show pada Putar+Cue:
+  Rewind lagu kini memicu ulang Cue ber-Timecode 0 detik, dan tombol Putar+Cue
+  otomatis mematikan mode Auto-Show agar tidak saling menimpa.
+
+2. CATATAN INSTALASI
+- Patch perbaikan bug kode saja (0 fitur tambahan). Langsung timpa di atas
+  v7.5.1 TANPA uninstall dan TANPA flash ulang ESP32. Versi: 7.5.2 (70502).

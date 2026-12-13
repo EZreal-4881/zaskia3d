@@ -383,8 +383,8 @@ function mapShutterDmx(typeOrFx, logicalVal, modeOverride = null, nowSec = activ
   if (sh.rawMode) return v;
   if (v <= 0) return clamp(Math.round(sh.open), 0, 255);
 
-  // Software Shutter Chopping khusus profil Beam yang mengaktifkannya
-  if (fType === "beam" && sh.softStrobe === true) {
+  // Software Shutter Chopping khusus profil Beam (hanya saat output live, BUKAN saat baca statis Mixer/DMX!)
+  if (modeOverride !== "static" && fType === "beam" && sh.softStrobe === true) {
     const isOpen = evalSoftStrobeOpen(v, nowSec);
     return isOpen ? clamp(Math.round(sh.open), 0, 255) : clamp(Math.round(sh.closed ?? 0), 0, 255);
   }
@@ -700,9 +700,18 @@ function makeDefaultChase() {
   return {
     target: "beam",
     dimMode: "chase_lr",
+    waveform: "snap",
+    width: 35,
+    floor: 0,
+    dirMode: "fwd",
+    block: 1,
+    shuffle: false,
+    shuffleSeed: 1,
     colMode: "none",
     colA: "#ffffff",
     colB: "#00e5ff",
+    colC: "#ffb347",
+    colD: "#ff2ea6",
     period: 2,
     beats: 2
   };
@@ -917,9 +926,10 @@ let state = {
   customPresets: [],
   customGroups: [],
   patterns: [],
-  pp: { type: "ballyhoo", size: 42, period: 4, beats: 4, spread: 25, rev: false, mirror: true },
-  ppPar: { type: "warm_breath", intensity: 100, period: 4, beats: 4, spread: 25, rev: false, colA: "#ff7a14", colB: "#00e5ff" },
-  ppStrobe: { type: "drop_mgun", intensity: 100, period: 2, beats: 2, spread: 25, rev: false, colA: "#ffffff", colB: "#00e5ff" },
+  pp: { type: "ballyhoo", size: 42, panSize: 42, tiltSize: 42, rotate: 0, period: 4, beats: 4, spread: 25, rev: false, dirMode: "fwd", mirror: true, block: 1, group: 0, shuffle: false, shuffleSeed: 1, target: "all" },
+  ppPar: { type: "warm_breath", intensity: 100, period: 4, beats: 4, spread: 25, rev: false, dirMode: "fwd", mirror: false, block: 1, group: 0, shuffle: false, shuffleSeed: 1, target: "all", colA: "#ff7a14", colB: "#00e5ff" },
+  ppStrobe: { type: "drop_mgun", intensity: 100, period: 2, beats: 2, spread: 25, rev: false, dirMode: "fwd", mirror: false, block: 1, group: 0, shuffle: false, shuffleSeed: 1, target: "all", colA: "#ffffff", colB: "#00e5ff" },
+  fxMaster: { sizeMul: 100, softSec: 0 },
   chase: makeDefaultChase(),
   palettes: makeDefaultPalettes(),
   ptLimit: { enabled: false, panMin: 20, panMax: 235, tiltMin: 25, tiltMax: 220 },
@@ -980,10 +990,16 @@ let activeProfTab = "beam";
 let activeProfEditId = "builtin_redsun_271";
 let patTargets = null;
 let parPatActive = false;
+let parPatTargets = null;
 let strobePatActive = false;
+let strobePatTargets = null;
 let fxActiveTab = "beam";
 let fxSubCat = { beam: "pop", par: "all", strobe: "all" };
 let chaseRunning = false;
+let fxSoftEnv = { beam: 0, par: 0, strobe: 0, chase: 0 };
+let fxStopping = { beam: false, par: false, strobe: false, chase: false };
+let fxOneShot = { beam: null, par: null, strobe: null };
+let fxLast2dDrawMs = 0;
 let liveLocked = false;
 let pause3D = false;
 let stageMode = "normal"; // "normal" | "monitor" | "edit"
@@ -1214,8 +1230,12 @@ function getActiveIdx() {
 function snapAll(includeFx = false, sampleSec = activeNowSec, overrideBeamTargets = null, overrideChase = false, overrideParFx = false, overrideStrobeFx = false) {
   const bTargets = overrideBeamTargets !== null ? overrideBeamTargets : patTargets;
   const fxTime = includeFx ? sampleSec : getFxTimeSec(sampleSec);
-  const pars = (overrideParFx || (includeFx && parPatActive)) ? getParIndicesSorted() : [];
-  const strobes = (overrideStrobeFx || (includeFx && strobePatActive)) ? getStrobeIndicesSorted() : [];
+  const pars = overrideParFx
+    ? (Array.isArray(overrideParFx) ? overrideParFx : (typeof getParPatternTargetIndices === "function" ? getParPatternTargetIndices() : getParIndicesSorted()))
+    : ((includeFx && parPatActive) ? (parPatTargets && parPatTargets.length ? parPatTargets : getParIndicesSorted()) : []);
+  const strobes = overrideStrobeFx
+    ? (Array.isArray(overrideStrobeFx) ? overrideStrobeFx : (typeof getStrobePatternTargetIndices === "function" ? getStrobePatternTargetIndices() : getStrobeIndicesSorted()))
+    : ((includeFx && strobePatActive) ? (strobePatTargets && strobePatTargets.length ? strobePatTargets : getStrobeIndicesSorted()) : []);
   return state.fx.map((f, i) => {
     const s = makeFixtureState(f);
     if (includeFx) {
@@ -1289,6 +1309,7 @@ function captureUndoSnapshot() {
     pp: state.pp,
     ppPar: state.ppPar,
     ppStrobe: state.ppStrobe,
+    fxMaster: state.fxMaster,
     chase: state.chase,
     ptLimit: state.ptLimit,
     maxCh: state.maxCh,
@@ -1314,6 +1335,8 @@ function restoreUndoSnapshot(jsonStr) {
   const data = JSON.parse(jsonStr);
 
   stopPlayback(false, false);
+  cueDraftSteps = [];
+  if (typeof renderCueDraftUI === "function") renderCueDraftUI();
   if (typeof clearEditStepPreview === "function") clearEditStepPreview();
   if (typeof mixerGuide !== "undefined" && mixerGuide.open && typeof closeMixerGuideModal === "function") closeMixerGuideModal();
   Object.assign(state, data);
@@ -1602,64 +1625,76 @@ function sanitizeProjectData(d) {
     };
   });
 
-  const patterns = (Array.isArray(d.patterns) ? d.patterns : [])
-    .filter((p) => {
-      if (!p || typeof p !== "object") return false;
-      const fk = p.fxKind || "beam";
-      if (fk === "par") return typeof PAR_PATTERNS_DEF !== "undefined" && !!PAR_PATTERNS_DEF[p.type];
-      if (fk === "strobe") return typeof STROBE_PATTERNS_DEF !== "undefined" && !!STROBE_PATTERNS_DEF[p.type];
-      return !!PATTERNS_DEF[p.type];
-    })
-    .slice(0, 60)
-    .map((p, j) => {
-      const fk = ["beam", "par", "strobe"].includes(p.fxKind) ? p.fxKind : "beam";
-      return {
-        name: (typeof p.name === "string" && p.name.trim()) ? p.name.trim().slice(0, 32) : ("Pola " + (j + 1)),
-        fxKind: fk,
-        type: p.type,
-        size: safeNum(p.size, 5, 127, 40),
-        intensity: safeNum(p.intensity, 10, 100, 100),
-        period: safeNum(p.period, 0.25, 20, fk === "strobe" ? 2 : 4),
-        beats: safeNum(p.beats, 0.5, 32, fk === "strobe" ? 2 : 4),
-        spread: safeNum(p.spread, 0, 100, 0),
-        rev: !!p.rev,
-        mirror: !!p.mirror,
-        colA: (typeof p.colA === "string" && /^#[0-9a-fA-F]{6}$/.test(p.colA)) ? p.colA : "#ffffff",
-        colB: (typeof p.colB === "string" && /^#[0-9a-fA-F]{6}$/.test(p.colB)) ? p.colB : "#00e5ff"
-      };
-    });
+  const cleanDir = (raw, revFallback) => ["fwd", "rev", "bounce"].includes(raw) ? raw : (revFallback ? "rev" : "fwd");
+  const cleanBlk = (v) => [1, 2, 4].includes(Number(v)) ? Number(v) : 1;
+  const cleanGrp = (v) => [0, 2, 3, 4].includes(Number(v)) ? Number(v) : 0;
+  const cleanHex = (v, fb) => (typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v)) ? v : fb;
+  const cleanPatTgt = (v) => (["all", "selected"].includes(v) || (typeof v === "string" && v.startsWith("grp:"))) ? v : "all";
 
   const rawPp = (d.pp && typeof d.pp === "object") ? d.pp : {};
+  const ppSz = safeNum(rawPp.size, 5, 127, 42);
+  const ppDir = cleanDir(rawPp.dirMode, !!rawPp.rev);
   const pp = {
     type: PATTERNS_DEF[rawPp.type] ? rawPp.type : "ballyhoo",
-    size: safeNum(rawPp.size, 5, 127, 42),
+    size: ppSz,
+    panSize: safeNum(rawPp.panSize, 0, 127, ppSz),
+    tiltSize: safeNum(rawPp.tiltSize, 0, 127, ppSz),
+    rotate: Math.round(safeNum(rawPp.rotate, 0, 360, 0)),
     period: safeNum(rawPp.period, 0.5, 20, 4),
     beats: safeNum(rawPp.beats, 1, 32, 4),
     spread: safeNum(rawPp.spread, 0, 100, 25),
-    rev: !!rawPp.rev,
-    mirror: rawPp.mirror !== undefined ? !!rawPp.mirror : true
+    rev: ppDir === "rev",
+    dirMode: ppDir,
+    mirror: rawPp.mirror !== undefined ? !!rawPp.mirror : true,
+    block: cleanBlk(rawPp.block),
+    group: cleanGrp(rawPp.group),
+    shuffle: !!rawPp.shuffle,
+    shuffleSeed: Math.max(1, Math.round(safeNum(rawPp.shuffleSeed, 1, 999999, 1))),
+    target: cleanPatTgt(rawPp.target)
   };
   const rawPpPar = (d.ppPar && typeof d.ppPar === "object") ? d.ppPar : {};
+  const parDir = cleanDir(rawPpPar.dirMode, !!rawPpPar.rev);
   const ppPar = {
     type: (typeof PAR_PATTERNS_DEF !== "undefined" && PAR_PATTERNS_DEF[rawPpPar.type]) ? rawPpPar.type : "warm_breath",
     intensity: safeNum(rawPpPar.intensity, 10, 100, 100),
     period: safeNum(rawPpPar.period, 0.4, 20, 4),
     beats: safeNum(rawPpPar.beats, 0.5, 16, 4),
     spread: safeNum(rawPpPar.spread, 0, 100, 25),
-    rev: !!rawPpPar.rev,
-    colA: (typeof rawPpPar.colA === "string" && /^#[0-9a-fA-F]{6}$/.test(rawPpPar.colA)) ? rawPpPar.colA : "#ff7a14",
-    colB: (typeof rawPpPar.colB === "string" && /^#[0-9a-fA-F]{6}$/.test(rawPpPar.colB)) ? rawPpPar.colB : "#00e5ff"
+    rev: parDir === "rev",
+    dirMode: parDir,
+    mirror: !!rawPpPar.mirror,
+    block: cleanBlk(rawPpPar.block),
+    group: cleanGrp(rawPpPar.group),
+    shuffle: !!rawPpPar.shuffle,
+    shuffleSeed: Math.max(1, Math.round(safeNum(rawPpPar.shuffleSeed, 1, 999999, 1))),
+    target: cleanPatTgt(rawPpPar.target),
+    colA: cleanHex(rawPpPar.colA, "#ff7a14"),
+    colB: cleanHex(rawPpPar.colB, "#00e5ff")
   };
   const rawPpStr = (d.ppStrobe && typeof d.ppStrobe === "object") ? d.ppStrobe : {};
+  const strDir = cleanDir(rawPpStr.dirMode, !!rawPpStr.rev);
   const ppStrobe = {
     type: (typeof STROBE_PATTERNS_DEF !== "undefined" && STROBE_PATTERNS_DEF[rawPpStr.type]) ? rawPpStr.type : "drop_mgun",
     intensity: safeNum(rawPpStr.intensity, 10, 100, 100),
     period: safeNum(rawPpStr.period, 0.25, 12, 2),
     beats: safeNum(rawPpStr.beats, 0.5, 16, 2),
     spread: safeNum(rawPpStr.spread, 0, 100, 25),
-    rev: !!rawPpStr.rev,
-    colA: (typeof rawPpStr.colA === "string" && /^#[0-9a-fA-F]{6}$/.test(rawPpStr.colA)) ? rawPpStr.colA : "#ffffff",
-    colB: (typeof rawPpStr.colB === "string" && /^#[0-9a-fA-F]{6}$/.test(rawPpStr.colB)) ? rawPpStr.colB : "#00e5ff"
+    rev: strDir === "rev",
+    dirMode: strDir,
+    mirror: !!rawPpStr.mirror,
+    block: cleanBlk(rawPpStr.block),
+    group: cleanGrp(rawPpStr.group),
+    shuffle: !!rawPpStr.shuffle,
+    shuffleSeed: Math.max(1, Math.round(safeNum(rawPpStr.shuffleSeed, 1, 999999, 1))),
+    target: cleanPatTgt(rawPpStr.target),
+    colA: cleanHex(rawPpStr.colA, "#ffffff"),
+    colB: cleanHex(rawPpStr.colB, "#00e5ff")
+  };
+
+  const rawFxM = (d.fxMaster && typeof d.fxMaster === "object") ? d.fxMaster : {};
+  const fxMaster = {
+    sizeMul: Math.round(safeNum(rawFxM.sizeMul, 0, 100, 100)),
+    softSec: [0, 0.6, 1.5].includes(Number(rawFxM.softSec)) ? Number(rawFxM.softSec) : 0
   };
 
   const rawCh = (d.chase && typeof d.chase === "object") ? d.chase : {};
@@ -1667,12 +1702,74 @@ function sanitizeProjectData(d) {
   const chase = {
     target: (["beam", "all", "both", "par", "strobe"].includes(rawCh.target) || (typeof rawCh.target === "string" && rawCh.target.startsWith("grp:"))) ? rawCh.target : defCh.target,
     dimMode: ["none", "chase_lr", "chase_rl", "wings_in", "wings_out", "odd_even", "sparkle"].includes(rawCh.dimMode) ? rawCh.dimMode : defCh.dimMode,
-    colMode: ["none", "swap2", "rainbow"].includes(rawCh.colMode) ? rawCh.colMode : defCh.colMode,
-    colA: (typeof rawCh.colA === "string" && /^#[0-9a-fA-F]{6}$/.test(rawCh.colA)) ? rawCh.colA : defCh.colA,
-    colB: (typeof rawCh.colB === "string" && /^#[0-9a-fA-F]{6}$/.test(rawCh.colB)) ? rawCh.colB : defCh.colB,
+    waveform: ["snap", "smooth", "meteor", "ramp"].includes(rawCh.waveform) ? rawCh.waveform : "snap",
+    width: Math.round(safeNum(rawCh.width, 15, 85, 35)),
+    floor: Math.round(safeNum(rawCh.floor, 0, 60, 0)),
+    dirMode: cleanDir(rawCh.dirMode, false),
+    block: cleanBlk(rawCh.block),
+    shuffle: !!rawCh.shuffle,
+    shuffleSeed: Math.max(1, Math.round(safeNum(rawCh.shuffleSeed, 1, 999999, 1))),
+    colMode: ["none", "swap2", "swap3", "swap4", "rainbow"].includes(rawCh.colMode) ? rawCh.colMode : defCh.colMode,
+    colA: cleanHex(rawCh.colA, defCh.colA),
+    colB: cleanHex(rawCh.colB, defCh.colB),
+    colC: cleanHex(rawCh.colC, defCh.colC),
+    colD: cleanHex(rawCh.colD, defCh.colD),
     period: safeNum(rawCh.period, 0.2, 16, defCh.period),
     beats: safeNum(rawCh.beats, 0.5, 16, defCh.beats)
   };
+
+  const patterns = (Array.isArray(d.patterns) ? d.patterns : [])
+    .filter((p) => {
+      if (!p || typeof p !== "object") return false;
+      const fk = p.fxKind || "beam";
+      if (fk === "combo") return true;
+      if (fk === "par") return typeof PAR_PATTERNS_DEF !== "undefined" && !!PAR_PATTERNS_DEF[p.type];
+      if (fk === "strobe") return typeof STROBE_PATTERNS_DEF !== "undefined" && !!STROBE_PATTERNS_DEF[p.type];
+      return !!PATTERNS_DEF[p.type];
+    })
+    .slice(0, 60)
+    .map((p, j) => {
+      const fk = ["beam", "par", "strobe", "combo"].includes(p.fxKind) ? p.fxKind : "beam";
+      if (fk === "combo") {
+        return {
+          name: (typeof p.name === "string" && p.name.trim()) ? p.name.trim().slice(0, 32) : ("Kombo " + (j + 1)),
+          fxKind: "combo",
+          beamOn: !!p.beamOn,
+          pp: p.pp && typeof p.pp === "object" ? Object.assign({}, pp, p.pp) : null,
+          parOn: !!p.parOn,
+          ppPar: p.ppPar && typeof p.ppPar === "object" ? Object.assign({}, ppPar, p.ppPar) : null,
+          strobeOn: !!p.strobeOn,
+          ppStrobe: p.ppStrobe && typeof p.ppStrobe === "object" ? Object.assign({}, ppStrobe, p.ppStrobe) : null,
+          chaseOn: !!p.chaseOn,
+          chase: p.chase && typeof p.chase === "object" ? Object.assign({}, chase, p.chase) : null
+        };
+      }
+      const pSz = safeNum(p.size, 5, 127, 40);
+      const pDir = cleanDir(p.dirMode, !!p.rev);
+      return {
+        name: (typeof p.name === "string" && p.name.trim()) ? p.name.trim().slice(0, 32) : ("Pola " + (j + 1)),
+        fxKind: fk,
+        type: p.type,
+        size: pSz,
+        panSize: safeNum(p.panSize, 0, 127, pSz),
+        tiltSize: safeNum(p.tiltSize, 0, 127, pSz),
+        rotate: Math.round(safeNum(p.rotate, 0, 360, 0)),
+        intensity: safeNum(p.intensity, 10, 100, 100),
+        period: safeNum(p.period, 0.25, 20, fk === "strobe" ? 2 : 4),
+        beats: safeNum(p.beats, 0.5, 32, fk === "strobe" ? 2 : 4),
+        spread: safeNum(p.spread, 0, 100, 0),
+        rev: pDir === "rev",
+        dirMode: pDir,
+        mirror: !!p.mirror,
+        block: cleanBlk(p.block),
+        group: cleanGrp(p.group),
+        shuffle: !!p.shuffle,
+        shuffleSeed: Math.max(1, Math.round(safeNum(p.shuffleSeed, 1, 999999, 1))),
+        target: cleanPatTgt(p.target),
+        colA: cleanHex(p.colA, "#ffffff"),
+        colB: cleanHex(p.colB, "#00e5ff")
+      };
+    });
 
   const defPal = makeDefaultPalettes();
   const rawPal = (d.palettes && typeof d.palettes === "object") ? d.palettes : {};
@@ -1969,6 +2066,7 @@ function sanitizeProjectData(d) {
     pp,
     ppPar,
     ppStrobe,
+    fxMaster,
     chase,
     palettes,
     ptLimit,
