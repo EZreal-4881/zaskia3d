@@ -831,6 +831,7 @@ function bindEvents() {
   $("#btnCueViewMode").onclick = () => {
     if (guardLiveLocked("Mode Edit Cue")) return;
     cueViewEditMode = !cueViewEditMode;
+    if (!cueViewEditMode && typeof clearEditStepPreview === "function") clearEditStepPreview();
     renderCueList();
   };
   if ($("#cueTemplateSel")) {
@@ -882,6 +883,15 @@ function bindEvents() {
       mixerGuide.selectedIdx = Number(e.target.value) || 0;
       mixerGuide.stepIdx = 0;
       mixerGuide.bakedStepsOverride = null;
+      mixerGuide.checkedSteps = {};
+      renderMixerGuideModal();
+    };
+  }
+  if ($("#btnMgResetSplit")) {
+    $("#btnMgResetSplit").onclick = () => {
+      mixerGuide.bakedStepsOverride = null;
+      mixerGuide.stepIdx = 0;
+      mixerGuide.checkedSteps = {};
       renderMixerGuideModal();
     };
   }
@@ -978,8 +988,9 @@ function bindEvents() {
     const fadeVal = safeNum($("#cbFade").value, 0, 60, 1.0);
     const holdVal = safeNum($("#cbHold").value, 0, 30, 0.3);
     const rawTgt = ($("#cbTarget") && $("#cbTarget").value) || "all";
+    const selSorted = Array.from(sel).sort((a, b) => a - b);
     const target = rawTgt === "selected"
-      ? ("sel:" + Array.from(sel).sort((a, b) => a - b).join(","))
+      ? (selSorted.length ? ("sel:" + selSorted.join(",")) : "all")
       : rawTgt;
     const pressMode = ($("#cbPressMode") && $("#cbPressMode").value === "flash") ? "flash" : "toggle";
 
@@ -994,7 +1005,7 @@ function bindEvents() {
       ? cueDraftSteps.map((s) => ({ time: s.time, hold: s.hold, state: s.state }))
       : [{ time: fadeVal, hold: holdVal, state: snapAll(false) }];
 
-    const dynamicFx = mask.fx ? captureCurrentDynamicFxRecipe() : null;
+    const dynamicFx = mask.fx ? captureCurrentDynamicFxRecipe(target) : null;
     const rawTc = $("#cbTimecode").value.trim();
     const tcVal = rawTc !== "" && Number.isFinite(Number(rawTc)) ? Math.max(0, Number(rawTc)) : null;
 
@@ -1639,7 +1650,7 @@ window.onload = function () {
   if (typeof syncEsp32ControlUI === "function") syncEsp32ControlUI();
   if (typeof bindEncyclopediaEvents === "function") bindEncyclopediaEvents();
   if (typeof updateAllFaderTracks === "function") updateAllFaderTracks();
-  pushSystemLog("Zaskia3D v7.5.0 (Final Build Tab Cue & Pola 3-Tipe: 100 Pola Beam/Par/Strobe + Multi-Target Cue Paralel + Panduan Input Mixer) siap digunakan.");
+  pushSystemLog("Zaskia3D v7.5.1 (Cue Final Polish: Clear 3D Preview Panduan Mixer + Per-Channel SCAN >16CH + Flash Overlay + Edit Step Preview) siap digunakan.");
   fitCanvas();
 
   fpsLastTime = performance.now();

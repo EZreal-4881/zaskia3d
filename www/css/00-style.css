@@ -2255,3 +2255,39 @@ input[type="range"].fader.eq16-band-slider::-moz-range-track {
   border-color: var(--cyan);
   font-weight: 700;
 }
+
+
+/* ============================================================================
+   Zaskia3D v7.5.1: Clear 3D Preview for Mixer Guide Modal + Touch-Safe Flash Cue
+   ============================================================================ */
+.cue-pad-card.is-flash-pad,
+.custom-tile.is-flash-pad {
+  touch-action: none;
+}
+#mixerGuideModal.is-preview-3d {
+  background: transparent;
+  backdrop-filter: none;
+  pointer-events: none;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 6px;
+}
+#mixerGuideModal.is-preview-3d .plot-card {
+  pointer-events: auto;
+  width: min(98vw, 740px);
+  max-height: 52dvh;
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.65);
+  border-color: var(--cyan);
+}
+@media (orientation: landscape) and (min-width: 560px) {
+  #mixerGuideModal.is-preview-3d {
+    align-items: stretch;
+    justify-content: flex-end;
+    padding: 6px;
+  }
+  #mixerGuideModal.is-preview-3d .plot-card {
+    width: 49vw;
+    max-width: 560px;
+    max-height: calc(100dvh - 12px);
+  }
+}

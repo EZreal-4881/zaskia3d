@@ -19,6 +19,9 @@ function switchTab(tabName) {
   if (tabName !== "indikator" && typeof ramMonitorActive !== "undefined" && ramMonitorActive) {
     stopRamMonitor(true);
   }
+  if (tabName !== "cue" && typeof clearEditStepPreview === "function") {
+    clearEditStepPreview();
+  }
   if (tabName === "indikator") {
     renderIndikatorTab(true);
   } else if (tabName === "custom") {
@@ -643,8 +646,12 @@ function syncSelectionUI() {
       del.onclick = () => {
         if (guardLiveLocked("Hapus Grup")) return;
         pushUndo();
+        const delKey = "grp:" + grp.id;
         state.customGroups.splice(gIdx, 1);
-        syncSelectionUI(); syncChaseUI(); renderSplitColorSelects(); persist();
+        (state.cueBanks || []).forEach((bk) => (bk.buttons || []).forEach((btn) => {
+          if (btn.target === delKey) btn.target = "all";
+        }));
+        syncSelectionUI(); syncChaseUI(); renderSplitColorSelects(); renderCueList(); persist();
       };
       wrap.append(b, del);
       grpHost.appendChild(wrap);
@@ -1143,6 +1150,7 @@ function renderCueDraftUI() {
 const cueEditSelectedStepMap = {}; // { [btnId]: stepIdx }
 
 function bindCueFlashButtonEvents(el, btnId) {
+  el.classList.add("is-flash-pad");
   let holding = false;
   const startHold = (e) => {
     if (customPickMode) return;
@@ -1150,12 +1158,12 @@ function bindCueFlashButtonEvents(el, btnId) {
     holding = true;
     try { el.setPointerCapture(e.pointerId); } catch (err) {}
     notifyAiOperatorOverride("cuebtn:" + btnId);
-    startCueButton(btnId, "button");
+    startCueButton(btnId, "button", 0, 0, null, true);
   };
   const endHold = () => {
     if (!holding) return;
     holding = false;
-    stopCueSlotByBtnId(btnId, true, true);
+    stopCueSlotByBtnId(btnId, false, true);
   };
   el.addEventListener("pointerdown", startHold);
   el.addEventListener("pointerup", endHold);
@@ -1401,21 +1409,47 @@ function renderCueList() {
         stepActRow.append(bSel);
       }
 
+      const isPrevOn = (typeof editStepPreviewKey !== "undefined") && editStepPreviewKey === `${btn.id}:${selStepIdx}`;
+      const bEye = document.createElement("button");
+      bEye.type = "button";
+      bEye.className = "btn btn-xs no-pin ml-auto" + (isPrevOn ? " btn-cyan" : "");
+      bEye.textContent = isPrevOn ? `👁 S${selStepIdx + 1} ON` : `👁 Intip`;
+      bEye.title = `Lihat wujud Step S${selStepIdx + 1} di layar 3D`;
+      bEye.onclick = () => toggleEditStepPreview(btn.id, selStepIdx);
+
+      const bPull = document.createElement("button");
+      bPull.type = "button";
+      bPull.className = "btn btn-xs no-pin";
+      bPull.textContent = "✎ Ke Fader";
+      bPull.title = `Muat nilai Step S${selStepIdx + 1} ke Tab Fader supaya mudah diedit tipis lalu Timpa`;
+      bPull.onclick = () => {
+        pushUndo();
+        const tIdxs = resolveCueTargetIndices(btn.target || "all");
+        tIdxs.forEach((fi) => {
+          if (state.fx[fi] && curStepObj.state && curStepObj.state[fi]) {
+            Object.assign(state.fx[fi], curStepObj.state[fi]);
+          }
+        });
+        syncFadersAndRig(); markDmxDirty(); persist();
+        showToast(`Step S${selStepIdx + 1} dimuat ke Fader — atur lalu tekan "Timpa S${selStepIdx + 1}".`, "ok");
+      };
+
       const bUpdSt = document.createElement("button");
       bUpdSt.type = "button";
-      bUpdSt.className = "btn btn-xs no-pin ml-auto";
+      bUpdSt.className = "btn btn-xs btn-acc no-pin";
       bUpdSt.textContent = `Timpa S${selStepIdx + 1}`;
       bUpdSt.title = `Simpan posisi lampu sekarang menimpa Step S${selStepIdx + 1}`;
       bUpdSt.onclick = () => {
         pushUndo();
         btn.steps[selStepIdx].state = snapAll(false);
         if (selStepIdx === 0 && btn.mask && btn.mask.fx) {
-          btn.dynamicFx = captureCurrentDynamicFxRecipe();
+          btn.dynamicFx = captureCurrentDynamicFxRecipe(btn.target || "all");
         }
+        clearEditStepPreview();
         persist(); renderCueList();
         showToast(`Step S${selStepIdx + 1} di "${btn.name}" diperbarui.`, "ok");
       };
-      stepActRow.append(bUpdSt);
+      stepActRow.append(bEye, bPull, bUpdSt);
 
       if (btn.steps.length > 1) {
         const bDelSt = document.createElement("button");
@@ -1424,6 +1458,7 @@ function renderCueList() {
         bDelSt.textContent = `× S${selStepIdx + 1}`;
         bDelSt.onclick = () => {
           pushUndo();
+          clearEditStepPreview();
           btn.steps.splice(selStepIdx, 1);
           cueEditSelectedStepMap[btn.id] = Math.max(0, selStepIdx - 1);
           persist(); renderCueList();
@@ -1431,7 +1466,41 @@ function renderCueList() {
         };
         stepActRow.append(bDelSt);
       }
-      rStep.append(chipBar, stepActRow);
+
+      // Lipatan Lanjutan Per Kartu: Kurva, Pindah Col/Gobo, MIB & Timecode
+      const advDet = document.createElement("details");
+      advDet.className = "ai-tuning-box";
+      const advSum = document.createElement("summary");
+      advSum.className = "ai-tuning-summary";
+      advSum.style.cssText = "padding:4px 8px;font-size:10.5px";
+      advSum.textContent = `⚙ Lanjutan (${btn.curve || "smooth"}${btn.mib ? " · MIB" : ""}${btn.timecodeSec !== null ? " · @" + btn.timecodeSec + "s" : ""})`;
+      const advBody = document.createElement("div");
+      advBody.className = "p-1.5 flex flex-wrap items-center gap-1.5 border-t t-line text-[11px] t-mute";
+
+      const crvSel = document.createElement("select");
+      crvSel.className = "inp inp-sm"; crvSel.style.minHeight = "24px";
+      [["smooth","Kurva: Smooth"],["linear","Kurva: Linear"],["snap","Kurva: Snap"]].forEach(([v,t]) => crvSel.add(new Option(t, v)));
+      crvSel.value = btn.curve || "smooth";
+      crvSel.onchange = (e) => { btn.curve = e.target.value; persist(); renderCueList(); };
+
+      const snSel = document.createElement("select");
+      snSel.className = "inp inp-sm font-mono"; snSel.style.minHeight = "24px";
+      [["0","Col/Gb 0%"],["0.5","Col/Gb 50%"],["1","Col/Gb 100%"]].forEach(([v,t]) => snSel.add(new Option(t, v)));
+      snSel.value = String(Number.isFinite(Number(btn.snapAt)) ? Number(btn.snapAt) : 0.5);
+      snSel.onchange = (e) => { btn.snapAt = Number(e.target.value); persist(); };
+
+      const mibLbl = document.createElement("label");
+      mibLbl.className = "inline-flex items-center gap-1 cursor-pointer";
+      const mibChk = document.createElement("input");
+      mibChk.type = "checkbox"; mibChk.checked = !!btn.mib; mibChk.className = "accent-amber-400";
+      mibChk.onchange = (e) => { btn.mib = e.target.checked; persist(); renderCueList(); };
+      mibLbl.append(mibChk, document.createTextNode("MIB"));
+
+      const tcWrap = mkNum("TC(s)", btn.timecodeSec, 3600, 0.5, (v) => { btn.timecodeSec = v === "" ? null : Math.max(0, Number(v) || 0); });
+      advBody.append(crvSel, snSel, mibLbl, tcWrap);
+      advDet.append(advSum, advBody);
+
+      rStep.append(chipBar, stepActRow, advDet);
 
       // Row 4: Actions (Tes, Panduan Mixer, Ekspor Satuan, Duplikat, Hapus)
       const r4 = document.createElement("div");
@@ -1483,11 +1552,19 @@ function renderCueList() {
   syncCustomBoardActiveStates();
 }
 
-function captureCurrentDynamicFxRecipe() {
-  const hasBeam = !!(patTargets && patTargets.length);
-  const hasPar = !!parPatActive;
-  const hasStr = !!strobePatActive;
-  const hasCh = !!chaseRunning;
+function captureCurrentDynamicFxRecipe(targetStr = "all") {
+  const tgtIdxs = resolveCueTargetIndices(targetStr);
+  const tgtSet = new Set(tgtIdxs);
+  const hasBeamUnit = tgtIdxs.some((i) => state.fx[i] && state.fx[i].type === "beam");
+  const hasParUnit = tgtIdxs.some((i) => state.fx[i] && state.fx[i].type === "par");
+  const hasStrUnit = tgtIdxs.some((i) => state.fx[i] && state.fx[i].type === "strobe");
+  const chaseTargets = chaseRunning ? getChaseTargetIndices() : [];
+  const chaseOverlaps = chaseTargets.some((i) => tgtSet.has(i));
+
+  const hasBeam = hasBeamUnit && !!(patTargets && patTargets.length);
+  const hasPar = hasParUnit && !!parPatActive;
+  const hasStr = hasStrUnit && !!strobePatActive;
+  const hasCh = chaseRunning && chaseOverlaps;
   if (!hasBeam && !hasPar && !hasStr && !hasCh) return null;
   return {
     patActive: hasBeam,

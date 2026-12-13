@@ -1,0 +1,44 @@
+ZASKIA3D — CHANGELOG v7.5.1 (Final Polish Tab Cue & Panduan Input Mixer: Fix 7 Bug + 5 Tuning)
+===============================================================================================
+Versi UI       : v7.5.1
+Android Build  : 7.5.1 (70501)
+Tanggal        : 2026-12-13
+
+1. PERBAIKAN BUG MESIN CUE & MULTI-SLOT PARALEL
+- Flash Cue Non-Destruktif (Overlay):
+  Menahan tombol Cue bertipe Flash kini menumpuk di lapisan atas tanpa
+  mematikan Cue Toggle yang sedang berjalan di bawahnya — begitu jari dilepas,
+  Cue Toggle/FX sebelumnya langsung lanjut otomatis (plus touch-action: none).
+- Prioritas Tombol GO / BACK Multi-Slot & Lintas Bank:
+  Tombol GO/BACK kini memprioritaskan slot Manual GO yang sedang menunggu GO,
+  lalu slot di Bank aktif, serta aman dari salah indeks lintas Bank.
+- Proteksi Multi-Step Timer Fade 0 + Tahan 0:
+  Menambahkan batas aman minimum 80ms/step pada Cue multi-step Timer agar
+  tidak berlari 60 step/detik saat Fade 0 dan Tahan 0.
+- Smooth Release Dinamis & Pembersihan Target:
+  Smooth Release kini memotret output efektif aktual (termasuk FX Hidup).
+  Menghapus lampu atau Grup Bebas otomatis merapikan target Cue (sel:/grp:)
+  agar tidak menyisakan tombol Cue mati.
+- Filter FX Hidup Sesuai Target Cue & Dukungan Cue Tag AI:
+  FX Hidup hanya merekam tipe FX yang cocok dengan Target Cue. AI Auto-Director
+  kini juga mendukung Pola Par LED & Pola Strobe di dalam Cue bertag AI.
+
+2. PERBAIKAN & TUNING PANDUAN INPUT MANUAL MIXER
+- Pratinjau 3D Jernih Tanpa Blur:
+  Saat "Lihat di 3D" aktif di Panduan Mixer, backdrop gelap/blur dilepas dan
+  panel otomatis turun ke bawah (Portrait) atau ke kanan (Landscape) agar
+  panggung 3D tampil 100% jernih dan bisa diputar, serta auto-unpause 3D.
+- Perhitungan SCAN Per-Channel (Akurat untuk >16CH & Auto-Patch Rapat):
+  Lampu 20CH (mis. Lunar 260 V2) otomatis menampilkan Ch 17-20 di bawah
+  SCAN berikutnya (tidak lagi duplikat F1 di SCAN 1), lengkap dengan panduan
+  SPEED & CROSS mixer dan tombol "Asli" untuk kembali dari Pecah FX.
+
+3. PENYEMPURNAAN MODE EDIT CUE
+- Mengembalikan pengaturan Kurva Fade, Pindah Col/Gobo, MIB, dan Timecode
+  di lipatan Lanjutan tiap kartu Mode Edit Cue.
+- Menambahkan tombol "Intip" (pratinjau 3D step S1/S2/S3) dan "Ke Fader"
+  (muat step ke fader untuk diedit tipis sebelum menekan Timpa).
+
+4. CATATAN INSTALASI
+- Update APK web saja — langsung timpa di atas v7.5.0 TANPA uninstall dan
+  TANPA flash ulang ESP32. Info Aplikasi berubah ke 7.5.1 (70501).

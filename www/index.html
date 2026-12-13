@@ -41,7 +41,7 @@ tailwind.config = {
       </button>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub ml-0.5">v7.5.0 · by Ipnu</span>
+          Zaskia3D <span class="brand-sub ml-0.5">v7.5.1 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
@@ -2169,6 +2169,7 @@ tailwind.config = {
           <button type="button" class="btn btn-xs btn-cyan mg-fx-split-btn" data-steps="4">4 Step</button>
           <button type="button" class="btn btn-xs btn-cyan mg-fx-split-btn" data-steps="8">8 Step</button>
           <button type="button" class="btn btn-xs btn-cyan mg-fx-split-btn" data-steps="12">12 Step</button>
+          <button type="button" id="btnMgResetSplit" class="btn btn-xs hidden">Asli</button>
         </div>
       </div>
 
@@ -2177,6 +2178,7 @@ tailwind.config = {
         <button id="btnMgPrev" type="button" class="btn btn-xs">‹ Sebelumnya</button>
         <div class="text-center flex-1 min-w-[140px]">
           <div id="mgStepTitle" class="text-xs font-bold font-mono t-ink">STEP 1 / 1</div>
+          <div id="mgMixerTimingHint" class="text-[10px] font-mono t-mute"></div>
           <label class="inline-flex items-center gap-1 text-[10.5px] t-mute cursor-pointer select-none mt-0.5">
             <input type="checkbox" id="chkMgStepDone" class="accent-emerald-400">
             <span>✓ Tandai step ini sudah diinput ke mixer</span>

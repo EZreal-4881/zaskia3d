@@ -691,8 +691,18 @@ function deleteActiveFixture() {
     });
     state.customGroups = state.customGroups.filter((g) => g.indices.length > 0);
   }
+  if (typeof clearEditStepPreview === "function") clearEditStepPreview();
+  if (typeof mixerGuide !== "undefined" && mixerGuide.open && typeof closeMixerGuideModal === "function") closeMixerGuideModal();
   state.cues.forEach((q) => { if (Array.isArray(q.state)) q.state.splice(idx, 1); });
-  state.cueBanks.forEach((bk) => bk.buttons.forEach((btn) => btn.steps.forEach((st) => { if (Array.isArray(st.state)) st.state.splice(idx, 1); })));
+  state.cueBanks.forEach((bk) => bk.buttons.forEach((btn) => {
+    btn.steps.forEach((st) => { if (Array.isArray(st.state)) st.state.splice(idx, 1); });
+    if (typeof btn.target === "string" && btn.target.startsWith("sel:")) {
+      const rem = btn.target.slice(4).split(",").map((x) => Math.round(Number(x)))
+        .filter((n) => Number.isInteger(n) && n !== idx && n >= 0)
+        .map((n) => (n > idx ? n - 1 : n));
+      btn.target = rem.length ? ("sel:" + rem.join(",")) : "all";
+    }
+  }));
   sel = new Set([Math.min(idx, state.fx.length - 1)]);
   rebuild3D(); syncSelectionUI(); syncFadersAndRig(); syncPatternUI(); renderTestRawUI(); markDmxDirty(); persist();
   showToast(`Lampu ${idx + 1} dihapus.`);
@@ -799,7 +809,7 @@ function importProjectJson(rawText) {
   const clean = sanitizeProjectData(parsed);
   if (!clean) return { ok: false, msg: "Data lampu di dalam JSON kosong atau rusak." };
 
-  stopPlayback(false, false); patTargets = null; parPatActive = false; strobePatActive = false; chaseRunning = false; undoStack = []; redoStack = [];
+  stopPlayback(false, false); if (typeof clearEditStepPreview === "function") clearEditStepPreview(); if (typeof mixerGuide !== "undefined" && mixerGuide.open && typeof closeMixerGuideModal === "function") closeMixerGuideModal(); patTargets = null; parPatActive = false; strobePatActive = false; chaseRunning = false; undoStack = []; redoStack = [];
   state = clean; sel = new Set([0]);
   renderedFaderMode = "";
   rebuildStageEnvironment(); rebuild3D(); renderColorSwatches(); renderPresetLibraryUI(); renderProfileEditor();

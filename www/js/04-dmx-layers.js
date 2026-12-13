@@ -642,23 +642,6 @@ function computeEffectiveFixtureOutput(i, f, fxTime) {
     }
   }
 
-  // LAYER 2.5: Temporary 3D Preview from Mixer Guide Modal ("👁 Lihat Step Ini di 3D")
-  if (mixerPreviewSnap && mixerPreviewSnap.state && mixerPreviewSnap.state[i] && (!mixerPreviewSnap.targetSet || mixerPreviewSnap.targetSet.has(i))) {
-    const ms = mixerPreviewSnap.state[i];
-    out.dim = ms.dim ?? out.dim;
-    out.strobe = ms.strobe ?? 0;
-    dimMul = 1;
-    if (f.type === "beam") {
-      out.pan = ms.pan ?? out.pan; out.tilt = ms.tilt ?? out.tilt; out.col = ms.col ?? out.col;
-      out.gobo = ms.gobo ?? 0; out.prism = ms.prism ?? 0; out.prot = ms.prot ?? 0; out.prism2 = ms.prism2 ?? 0;
-      out.zoom = ms.zoom ?? 0; out.focus = ms.focus ?? 128; out.fx = ms.fx ?? 0;
-      out.ringDim = ms.ringDim ?? 0; out.ringCol = ms.ringCol ?? 0; out.ringFx = ms.ringFx ?? 0;
-    } else {
-      out.r = ms.r ?? 0; out.g = ms.g ?? 0; out.b = ms.b ?? 0; out.w = ms.w ?? 0;
-      out.macro = ms.macro ?? 0; out.speed = ms.speed ?? 0; out.aux1 = ms.aux1 ?? 0;
-    }
-  }
-
   // LAYER 3: Look Instan Non-Destructive Override (Beam + Par + Strobe; Safe Park tetap khusus Beam)
   if (liveOverride.look) {
     const lk = evalLookOverrideForFixture(i, f, liveOverride.look, fxTime);
@@ -702,6 +685,24 @@ function computeEffectiveFixtureOutput(i, f, fxTime) {
   // LAYER 4b: Mic Beat Dimmer Pump
   if (micBeat.active && micBeat.action === "pump" && micBeat.pumpLevel > 0.01 && liveOverride.look !== "park") {
     dimMul = clamp(dimMul * (0.28 + 0.72 * micBeat.pumpLevel), 0, 1);
+  }
+
+  // LAYER 4.5: Temporary 3D Preview (Mixer Guide "👁 Lihat di 3D" & Edit Cue "👁 Intip Step")
+  // Diletakkan di atas Look & Color Override agar wujud step selalu tampil 100% akurat!
+  if (mixerPreviewSnap && mixerPreviewSnap.state && mixerPreviewSnap.state[i] && (!mixerPreviewSnap.targetSet || mixerPreviewSnap.targetSet.has(i))) {
+    const ms = mixerPreviewSnap.state[i];
+    out.dim = ms.dim ?? out.dim;
+    out.strobe = ms.strobe ?? 0;
+    dimMul = 1;
+    if (f.type === "beam") {
+      out.pan = ms.pan ?? out.pan; out.tilt = ms.tilt ?? out.tilt; out.col = ms.col ?? out.col;
+      out.gobo = ms.gobo ?? 0; out.prism = ms.prism ?? 0; out.prot = ms.prot ?? 0; out.prism2 = ms.prism2 ?? 0;
+      out.zoom = ms.zoom ?? 0; out.focus = ms.focus ?? 128; out.fx = ms.fx ?? 0;
+      out.ringDim = ms.ringDim ?? 0; out.ringCol = ms.ringCol ?? 0; out.ringFx = ms.ringFx ?? 0;
+    } else {
+      out.r = ms.r ?? 0; out.g = ms.g ?? 0; out.b = ms.b ?? 0; out.w = ms.w ?? 0;
+      out.macro = ms.macro ?? 0; out.speed = ms.speed ?? 0; out.aux1 = ms.aux1 ?? 0;
+    }
   }
 
   // LAYER 5: Safe Lamp / Motor Reset 5-sec Pulse

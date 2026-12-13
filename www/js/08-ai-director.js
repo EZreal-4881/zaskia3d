@@ -671,6 +671,22 @@ function evalAiDirectorForFixture(i, f, fxTime) {
               out.tilt = clamp(out.tilt + evC.tiltOff, 0, 255);
               out.dimMul *= evC.dimMul;
             }
+            if (dfx.parPatActive && dfx.ppPar && f.type === "par" && typeof evalParPatternForFixture === "function") {
+              const pars = getParIndicesSorted();
+              const pRank = pars.indexOf(i);
+              if (pRank >= 0) {
+                const ep = evalParPatternForFixture(i, pRank, pars.length, fxTime, dfx.ppPar);
+                if (ep) { out.dim = Math.max(out.dim, 235); out.dimMul *= ep.dimMul; out.r = ep.r; out.g = ep.g; out.b = ep.b; out.w = ep.w; }
+              }
+            }
+            if (dfx.strobePatActive && dfx.ppStrobe && f.type === "strobe" && typeof evalStrobePatternForFixture === "function") {
+              const strs = getStrobeIndicesSorted();
+              const sRank = strs.indexOf(i);
+              if (sRank >= 0) {
+                const es = evalStrobePatternForFixture(i, sRank, strs.length, fxTime, dfx.ppStrobe);
+                if (es) { out.dim = Math.max(out.dim, 245); out.dimMul *= es.dimMul; out.r = es.r; out.g = es.g; out.b = es.b; out.w = es.w; out.strobe = es.strobe; out.macro = 0; }
+              }
+            }
             if (dfx.chaseActive && dfx.chase) {
               const chC = evalCustomChaseForFixture(i, fxTime, dfx.chase);
               if (chC) {

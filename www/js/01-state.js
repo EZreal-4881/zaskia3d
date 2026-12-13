@@ -1313,7 +1313,9 @@ function restoreUndoSnapshot(jsonStr) {
   const prevStSig = JSON.stringify(state.stage);
   const data = JSON.parse(jsonStr);
 
-  stopPlayback(false);
+  stopPlayback(false, false);
+  if (typeof clearEditStepPreview === "function") clearEditStepPreview();
+  if (typeof mixerGuide !== "undefined" && mixerGuide.open && typeof closeMixerGuideModal === "function") closeMixerGuideModal();
   Object.assign(state, data);
   ensureProfileBankIntegrity();
   if (patTargets) {

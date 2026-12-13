@@ -67,9 +67,15 @@ function queueSmoothReleaseForSlot(slot) {
   if (!slot || !slot.curOutput) return;
   const durMs = Math.round((state.transFadeSec || 0) * 1000);
   if (durMs <= 20) return;
+  const fxTime = getFxTimeSec(activeNowSec);
   const fromByFx = {};
   slot.targetIndices.forEach((i) => {
-    if (slot.curOutput[i]) fromByFx[i] = Object.assign({}, slot.curOutput[i]);
+    const f = state.fx[i];
+    if (f && typeof computeEffectiveFixtureOutput === "function") {
+      fromByFx[i] = Object.assign({}, makeFixtureState(f), computeEffectiveFixtureOutput(i, f, fxTime));
+    } else if (slot.curOutput[i]) {
+      fromByFx[i] = Object.assign({}, slot.curOutput[i]);
+    }
   });
   cueReleaseTransitions.push({
     t0Ms: activeNowMs || performance.now(),
@@ -104,8 +110,9 @@ function syncCueRunnerBadges() {
 function stopCueSlotByBtnId(btnId, useSmoothRelease = true, updateStatusMsg = true) {
   const idx = cueSlots.findIndex((s) => s.btnId === btnId);
   if (idx < 0) return;
+  const targetSlot = cueSlots[idx];
+  if (useSmoothRelease && !targetSlot.isFlash) queueSmoothReleaseForSlot(targetSlot);
   const removed = cueSlots.splice(idx, 1)[0];
-  if (useSmoothRelease) queueSmoothReleaseForSlot(removed);
   syncPrimaryCueRunnerRef();
   syncCueRunnerBadges();
   if (!cueSlots.length) {
@@ -138,7 +145,7 @@ function stopPlayback(updateStatusMsg = true, useSmoothRelease = true) {
   }
 }
 
-function startCueButton(btnId, mode = "button", bankBtnIdx = 0, carryMs = 0, refNowMs = null) {
+function startCueButton(btnId, mode = "button", bankBtnIdx = 0, carryMs = 0, refNowMs = null, isFlash = false) {
   const found = findCueButtonAnywhere(btnId);
   if (!found || !found.btn.steps || !found.btn.steps.length) {
     return;
@@ -161,11 +168,20 @@ function startCueButton(btnId, mode = "button", bankBtnIdx = 0, carryMs = 0, ref
     syncLiveOverrideUI();
   }
 
-  // Hentikan HANYA slot lama yang target lampunya bertabrakan (atau sesama bank runner)!
-  // Slot dengan target berbeda (misal Beam vs Par vs Strobe) TETAP hidup bersamaan!
+  // Bersihkan sisa smooth-release untuk unit target agar tidak bertabrakan
+  if (cueReleaseTransitions.length) {
+    cueReleaseTransitions.forEach((rel) => {
+      if (rel && rel.fromByFx) targetIndices.forEach((fi) => { delete rel.fromByFx[fi]; });
+    });
+  }
+
+  // Jika mode Flash (Tekan-Tahan): tumpuk di atas slot aktif tanpa mematikan Toggle Cue di bawahnya!
+  // Jika mode normal/Toggle: hentikan HANYA slot lama yang target lampunya bertabrakan (atau sesama bank runner).
   cueSlots = cueSlots.filter((sl) => {
-    if (mode === "bank" && sl.mode === "bank") return false;
     if (sl.btnId === btn.id) return false;
+    if (isFlash) return true;
+    if (mode === "bank" && sl.mode === "bank") return false;
+    if (sl.isFlash) return true;
     for (let k = 0; k < targetIndices.length; k++) {
       if (sl.targetSet && sl.targetSet.has(targetIndices[k])) return false;
     }
@@ -174,6 +190,7 @@ function startCueButton(btnId, mode = "button", bankBtnIdx = 0, carryMs = 0, ref
 
   const newSlot = {
     mode,
+    isFlash: !!isFlash,
     bankId: bank.id,
     btnId: btn.id,
     btnIdx: mode === "bank" ? bankBtnIdx : idx,
@@ -281,6 +298,29 @@ function advanceCueRunnerStep(nowMs, carryMs = 0) {
   snapshot.forEach((sl) => advanceCueSlotStep(sl, nowMs, carryMs));
 }
 
+function pickPreferredCueSlotForGo(bk) {
+  if (!cueSlots.length) return null;
+  // Prioritas 1: slot bertipe Manual GO yang sedang menunggu GO (terutama di bank aktif)
+  for (let i = cueSlots.length - 1; i >= 0; i--) {
+    const s = cueSlots[i];
+    if (s && !s.isFlash && s.curBtn && s.curBtn.trigger === "go" && s.bankId === bk.id) return s;
+  }
+  for (let i = cueSlots.length - 1; i >= 0; i--) {
+    const s = cueSlots[i];
+    if (s && !s.isFlash && s.curBtn && s.curBtn.trigger === "go") return s;
+  }
+  // Prioritas 2: slot dari bank aktif
+  for (let i = cueSlots.length - 1; i >= 0; i--) {
+    const s = cueSlots[i];
+    if (s && !s.isFlash && s.bankId === bk.id) return s;
+  }
+  // Fallback: slot non-flash terbaru
+  for (let i = cueSlots.length - 1; i >= 0; i--) {
+    if (cueSlots[i] && !cueSlots[i].isFlash) return cueSlots[i];
+  }
+  return cueRunner;
+}
+
 function cueGoNext() {
   const nowMs = activeNowMs || performance.now();
   const bk = getActiveCueBank();
@@ -288,44 +328,53 @@ function cueGoNext() {
     showToast("Belum ada Tombol Cue di bank ini.", "warn");
     return;
   }
-  if (!cueRunner) {
+  const sl = pickPreferredCueSlotForGo(bk);
+  if (!sl) {
     const startIdx = (lastCueIdx >= 0 && lastCueIdx + 1 < bk.buttons.length) ? (lastCueIdx + 1) : 0;
     startCueButton(bk.buttons[startIdx].id, "bank", startIdx, 0, nowMs);
     return;
   }
-  if (cueRunner.paused) toggleCuePause();
-  const btn = cueRunner.curBtn;
-  if (btn && btn.steps.length > 1 && cueRunner.stepIdx + 1 < btn.steps.length) {
-    advanceCueSlotStep(cueRunner, nowMs, 0);
+  if (sl.paused) toggleCuePause();
+  const btn = sl.curBtn;
+  if (btn && btn.steps.length > 1 && sl.stepIdx + 1 < btn.steps.length) {
+    advanceCueSlotStep(sl, nowMs, 0);
     return;
   }
-  if (cueRunner.mode === "button" && btn && btn.loop && btn.steps.length > 1) {
-    advanceCueSlotStep(cueRunner, nowMs, 0);
+  if (sl.mode === "button" && btn && btn.loop && btn.steps.length > 1) {
+    advanceCueSlotStep(sl, nowMs, 0);
     return;
   }
-  const nextIdx = (cueRunner.btnIdx + 1) % bk.buttons.length;
-  startCueButton(bk.buttons[nextIdx].id, cueRunner.mode === "bank" ? "bank" : "button", nextIdx, 0, nowMs);
+  const slotBk = state.cueBanks.find((b) => b.id === sl.bankId) || bk;
+  if (!slotBk.buttons.length) return;
+  const curIdx = slotBk.buttons.findIndex((x) => x.id === sl.btnId);
+  const nextIdx = ((curIdx >= 0 ? curIdx : sl.btnIdx) + 1) % slotBk.buttons.length;
+  startCueButton(slotBk.buttons[nextIdx].id, sl.mode === "bank" ? "bank" : "button", nextIdx, 0, nowMs);
 }
 
 function cueGoBack() {
   const nowMs = activeNowMs || performance.now();
   const bk = getActiveCueBank();
   if (!bk.buttons.length) return;
-  if (!cueRunner) {
-    const prevIdx = lastCueIdx > 0 ? lastCueIdx - 1 : bk.buttons.length - 1;
+  const sl = pickPreferredCueSlotForGo(bk);
+  if (!sl) {
+    const prevIdx = lastCueIdx > 0 ? Math.min(lastCueIdx - 1, bk.buttons.length - 1) : bk.buttons.length - 1;
     startCueButton(bk.buttons[prevIdx].id, "button", prevIdx, 0, nowMs);
     return;
   }
-  if (cueRunner.stepIdx > 0) {
-    cueRunner.fromSnap = cloneSnapStateArr(cueRunner.curOutput);
-    cueRunner.stepIdx -= 1;
-    cueRunner.stepT0Ms = nowMs;
-    cueRunner.waitGo = false;
+  if (sl.stepIdx > 0) {
+    sl.fromSnap = cloneSnapStateArr(sl.curOutput);
+    sl.stepIdx -= 1;
+    sl.stepT0Ms = nowMs;
+    sl.waitGo = false;
     renderCueList();
     return;
   }
-  const prevIdx = cueRunner.btnIdx <= 0 ? bk.buttons.length - 1 : cueRunner.btnIdx - 1;
-  startCueButton(bk.buttons[prevIdx].id, cueRunner.mode, prevIdx, 0, nowMs);
+  const slotBk = state.cueBanks.find((b) => b.id === sl.bankId) || bk;
+  if (!slotBk.buttons.length) return;
+  const curIdx = slotBk.buttons.findIndex((x) => x.id === sl.btnId);
+  const safeCur = curIdx >= 0 ? curIdx : 0;
+  const prevIdx = safeCur <= 0 ? slotBk.buttons.length - 1 : safeCur - 1;
+  startCueButton(slotBk.buttons[prevIdx].id, sl.mode, prevIdx, 0, nowMs);
 }
 
 function toggleCuePause() {
@@ -442,8 +491,9 @@ function tickSingleCueSlot(sl, nowMs) {
   }
 
   const holdMs = Math.max(0, step.hold ?? 0.3) * 1000;
-  if (elapsed >= rawDurMs + holdMs) {
-    const carryMs = elapsed - (rawDurMs + holdMs);
+  const totalStepMs = (btn.steps.length > 1 && (rawDurMs + holdMs) < 80) ? 80 : (rawDurMs + holdMs);
+  if (elapsed >= totalStepMs) {
+    const carryMs = elapsed - totalStepMs;
     if (btn.steps.length === 1 && sl.mode === "button") return;
     advanceCueSlotStep(sl, nowMs, carryMs);
   }
@@ -542,11 +592,12 @@ function tickSmoothTransition(nowMs) {
    8B. TEMPLATE BANK 1-KLIK & EKSPOR / IMPOR FILE CUE (.JSON · APPEND SAFE)
    ============================================================================ */
 function buildParStrobeStepState(parRgbw, parDim, strRgbw, strDim, strSpeed = 0) {
-  return state.fx.map((origF, idx) => {
+  let parCursor = 0;
+  return state.fx.map((origF) => {
     const f = makeFixtureState(origF);
     if (origF.type === "par") {
       f.dim = parDim;
-      const col = Array.isArray(parRgbw[0]) ? parRgbw[idx % parRgbw.length] : parRgbw;
+      const col = Array.isArray(parRgbw[0]) ? parRgbw[(parCursor++) % parRgbw.length] : parRgbw;
       f.r = col[0]; f.g = col[1]; f.b = col[2]; f.w = col[3] ?? 0;
       f.strobe = 0; f.macro = 0;
     } else if (origF.type === "strobe") {
@@ -813,6 +864,7 @@ function bakeDynamicFxForMixerPreview(btn, stepCount = 8) {
   }
   mixerGuide.bakedStepsOverride = { btnId: btn.id, steps: outSteps };
   mixerGuide.stepIdx = 0;
+  mixerGuide.checkedSteps = {};
   renderMixerGuideModal();
   showToast(`FX dipecah jadi ${stepCount} Step khusus panduan mixer (Cue asli tidak berubah).`, "ok");
 }
@@ -834,14 +886,44 @@ function getMixerChannelHint(f, row) {
   return "";
 }
 
+let editStepPreviewKey = ""; // "btnId:stepIdx" when previewing a step from Mode Edit Cue
+
+function clearEditStepPreview() {
+  if (!editStepPreviewKey) return;
+  editStepPreviewKey = "";
+  if (!mixerGuide.open || !mixerGuide.preview3d) mixerPreviewSnap = null;
+}
+
+function toggleEditStepPreview(btnId, stepIdx) {
+  const key = `${btnId}:${stepIdx}`;
+  if (editStepPreviewKey === key) {
+    clearEditStepPreview();
+    renderCueList();
+    return;
+  }
+  const found = findCueButtonAnywhere(btnId);
+  if (!found || !found.btn.steps || !found.btn.steps[stepIdx]) return;
+  if (pause3D) { pause3D = false; syncMasterBarUI(); setTimeout(fitCanvas, 80); }
+  editStepPreviewKey = key;
+  mixerPreviewSnap = {
+    state: found.btn.steps[stepIdx].state,
+    targetSet: new Set(resolveCueTargetIndices(found.btn.target || "all"))
+  };
+  renderCueList();
+  showToast(`👁 Pratinjau 3D: "${found.btn.name}" Step S${stepIdx + 1} (klik lagi untuk selesai).`, "info");
+}
+
 function computeMixerFixtureStepRows(f, fxIdx, stepState, prevStepState) {
   const curRows = getFixtureChannels(f, fxIdx, stepState);
   const prevMap = new Map();
   if (prevStepState) {
     getFixtureChannels(f, fxIdx, prevStepState).forEach((r) => prevMap.set(r.ch, r.v));
   }
-  const scanNum = Math.floor((f.addr - 1) / 16) + 1;
+  const baseScan = Math.floor((f.addr - 1) / 16) + 1;
+  const scanSet = new Set();
   const items = curRows.map((r) => {
+    const scanNum = Math.floor((r.ch - 1) / 16) + 1;
+    scanSet.add(scanNum);
     const localFader = ((r.ch - 1) % 16) + 1;
     const page = localFader <= 8 ? "A" : "B";
     const faderOnPage = localFader <= 8 ? localFader : (localFader - 8);
@@ -850,6 +932,7 @@ function computeMixerFixtureStepRows(f, fxIdx, stepState, prevStepState) {
     const hint = getMixerChannelHint(f, r);
     return {
       ch: r.ch,
+      scanNum,
       localFader,
       page,
       faderOnPage,
@@ -860,14 +943,28 @@ function computeMixerFixtureStepRows(f, fxIdx, stepState, prevStepState) {
       hint
     };
   });
-  return { scanNum, items };
+  const scans = Array.from(scanSet).sort((a, b) => a - b);
+  return { scanNum: baseScan, scans: scans.length ? scans : [baseScan], items };
+}
+
+function formatMixerTimingHint(btn, step) {
+  const fade = Number(step && step.time) || 0;
+  const hold = Number(step && step.hold) || 0;
+  const total = Number((fade + hold).toFixed(2));
+  const isSnap = (btn && btn.curve === "snap") || fade <= 0.05;
+  const crossTxt = isSnap ? "CROSS 0 (lompat)" : `CROSS ~${fade.toFixed(1)}s (halus)`;
+  return `Mixer → SPEED ~${Math.max(0.1, total).toFixed(1)}s · ${crossTxt}`;
 }
 
 function syncMixerPreviewTo3D() {
-  if (!mixerGuide.open || !mixerGuide.preview3d) {
-    mixerPreviewSnap = null;
+  const modal = $("#mixerGuideModal");
+  const isOn = !!(mixerGuide.open && mixerGuide.preview3d);
+  if (modal) modal.classList.toggle("is-preview-3d", isOn);
+  if (!isOn) {
+    if (!editStepPreviewKey) mixerPreviewSnap = null;
     return;
   }
+  if (pause3D) { pause3D = false; syncMasterBarUI(); setTimeout(fitCanvas, 80); }
   const btn = getMixerGuideActiveCue();
   const steps = getMixerGuideSteps(btn);
   const st = steps[mixerGuide.stepIdx];
@@ -909,9 +1006,12 @@ function openMixerGuideModal(initialBtnId = null, externalButtons = null) {
 function closeMixerGuideModal() {
   mixerGuide.open = false;
   mixerGuide.preview3d = false;
-  mixerPreviewSnap = null;
+  if (!editStepPreviewKey) mixerPreviewSnap = null;
   const modal = $("#mixerGuideModal");
-  if (modal) modal.classList.add("hidden");
+  if (modal) {
+    modal.classList.remove("is-preview-3d");
+    modal.classList.add("hidden");
+  }
   const body = $("#mgStepCardsHost");
   if (body) body.innerHTML = "";
 }
@@ -934,28 +1034,33 @@ function buildMixerGuideTextExport() {
     const isDelta = sIdx > 0 && mixerGuide.deltaOnly;
     lines.push(`\n[STEP ${sIdx + 1} / ${steps.length}]  Fade: ${st.time}s | Tahan: ${st.hold ?? 0}s${isDelta ? "  (Yang berubah saja)" : ""}`);
 
+    lines.push(`  (${formatMixerTimingHint(btn, st)})`);
     targetIndices.forEach((fxIdx) => {
       const f = state.fx[fxIdx];
       if (!f) return;
       const addrStr = String(f.addr).padStart(3, "0");
-      const { scanNum, items } = computeMixerFixtureStepRows(f, fxIdx, st.state[fxIdx], prevSt ? prevSt.state[fxIdx] : null);
+      const { scans, items } = computeMixerFixtureStepRows(f, fxIdx, st.state[fxIdx], prevSt ? prevSt.state[fxIdx] : null);
       const filtered = items.filter((it) => {
         if (isDelta) return it.changed;
         if (mixerGuide.hideZero) return it.v > 0;
         return true;
       });
-      const head = `• SCAN ${scanNum} · L${fxIdx + 1} ${getProfileShortName(getFixtureProfile(f))} (Add ${addrStr}):`;
-      lines.push(head);
+      const scanLbl = scans.length > 1 ? `SCAN ${scans[0]}–${scans[scans.length - 1]}` : `SCAN ${scans[0]}`;
+      lines.push(`• ${scanLbl} · L${fxIdx + 1} ${getProfileShortName(getFixtureProfile(f))} (Add ${addrStr}):`);
       if (!filtered.length) {
         lines.push(isDelta ? "    (Tetap — tidak perlu diubah)" : "    (Semua 0 / Gelap)");
         return;
       }
       if (useScan) {
-        const pageA = filtered.filter((x) => x.page === "A");
-        const pageB = filtered.filter((x) => x.page === "B");
         const fmtIt = (x) => `F${x.faderOnPage} ${x.fn}=${x.v}${x.hint ? "(" + x.hint + ")" : ""}${isDelta && x.prevV !== null ? " [dari " + x.prevV + "]" : ""}`;
-        if (pageA.length) lines.push("    Page A: " + pageA.map(fmtIt).join(" | "));
-        if (pageB.length) lines.push("    Page B: " + pageB.map(fmtIt).join(" | "));
+        const usedScans = Array.from(new Set(filtered.map((x) => x.scanNum))).sort((a, b) => a - b);
+        usedScans.forEach((sc) => {
+          const pfx = usedScans.length > 1 ? `SCAN ${sc} · ` : "";
+          const pageA = filtered.filter((x) => x.scanNum === sc && x.page === "A");
+          const pageB = filtered.filter((x) => x.scanNum === sc && x.page === "B");
+          if (pageA.length) lines.push(`    ${pfx}Page A: ` + pageA.map(fmtIt).join(" | "));
+          if (pageB.length) lines.push(`    ${pfx}Page B: ` + pageB.map(fmtIt).join(" | "));
+        });
       } else {
         const fmtD = (x) => `Ch${x.ch} ${x.fn}=${x.v}${x.hint ? "(" + x.hint + ")" : ""}${isDelta && x.prevV !== null ? " [dari " + x.prevV + "]" : ""}`;
         lines.push("    " + filtered.map(fmtD).join(" | "));
@@ -1003,11 +1108,20 @@ function renderMixerGuideModal() {
     fxSplitBar.classList.toggle("hidden", !canSplit);
   }
 
-  // Step counter & done checkbox
+  if ($("#btnMgResetSplit")) {
+    const isBaked = !!(mixerGuide.bakedStepsOverride && mixerGuide.bakedStepsOverride.btnId === btn.id);
+    $("#btnMgResetSplit").classList.toggle("hidden", !isBaked);
+  }
+  // Step counter, mixer SPEED/CROSS hint & done checkbox
   const doneKey = `${mixerGuide.selectedIdx}:${mixerGuide.stepIdx}`;
   const isDone = !!mixerGuide.checkedSteps[doneKey];
   if ($("#mgStepTitle")) {
-    $("#mgStepTitle").textContent = `STEP ${mixerGuide.stepIdx + 1} / ${steps.length} · Fade ${curStep.time}s · Tahan ${curStep.hold ?? 0}s`;
+    const fTxt = Number(curStep.time || 0).toFixed(curStep.time % 1 === 0 ? 1 : 2);
+    const hTxt = Number(curStep.hold ?? 0).toFixed((curStep.hold ?? 0) % 1 === 0 ? 1 : 2);
+    $("#mgStepTitle").textContent = `STEP ${mixerGuide.stepIdx + 1} / ${steps.length} · Fade ${fTxt}s · Tahan ${hTxt}s`;
+  }
+  if ($("#mgMixerTimingHint")) {
+    $("#mgMixerTimingHint").textContent = formatMixerTimingHint(btn, curStep);
   }
   if ($("#btnMgPrev")) $("#btnMgPrev").disabled = mixerGuide.stepIdx <= 0;
   if ($("#btnMgNext")) $("#btnMgNext").disabled = mixerGuide.stepIdx >= steps.length - 1;
@@ -1024,7 +1138,7 @@ function renderMixerGuideModal() {
     const f = state.fx[fxIdx];
     if (!f) return;
     const addrStr = String(f.addr).padStart(3, "0");
-    const { scanNum, items } = computeMixerFixtureStepRows(f, fxIdx, curStep.state[fxIdx], prevStep ? prevStep.state[fxIdx] : null);
+    const { scans, items } = computeMixerFixtureStepRows(f, fxIdx, curStep.state[fxIdx], prevStep ? prevStep.state[fxIdx] : null);
     const filtered = items.filter((it) => {
       if (isDelta) return it.changed;
       if (mixerGuide.hideZero) return it.v > 0;
@@ -1034,10 +1148,11 @@ function renderMixerGuideModal() {
     const card = document.createElement("div");
     card.className = "p-2.5 rounded-xl border t-panel-2 space-y-1.5" + (isDone ? " opacity-70" : "");
 
+    const scanHdrLbl = scans.length > 1 ? `SCAN ${scans[0]}–${scans[scans.length - 1]}` : `SCAN ${scans[0]}`;
     const head = document.createElement("div");
     head.className = "flex flex-wrap items-center justify-between gap-1.5 pb-1 border-t-0 border-b t-line";
     head.innerHTML =
-      `<span class="text-xs font-bold t-ink">🎛 SCAN ${scanNum} · L${fxIdx + 1} ${getProfileShortName(getFixtureProfile(f))}</span>` +
+      `<span class="text-xs font-bold t-ink">🎛 ${scanHdrLbl} · L${fxIdx + 1} ${getProfileShortName(getFixtureProfile(f))}</span>` +
       `<span class="text-[10.5px] font-mono px-1.5 py-0.5 rounded t-bg border t-line" style="color:var(--cyan)">Add ${addrStr}</span>`;
     card.appendChild(head);
 
@@ -1077,8 +1192,12 @@ function renderMixerGuideModal() {
     };
 
     if (useScan) {
-      renderGroupRows("Page A (Fader 1–8)", filtered.filter((x) => x.page === "A"));
-      renderGroupRows("Page B (Fader 9–16)", filtered.filter((x) => x.page === "B"));
+      const usedScans = Array.from(new Set(filtered.map((x) => x.scanNum))).sort((a, b) => a - b);
+      usedScans.forEach((sc) => {
+        const pfx = usedScans.length > 1 ? `SCAN ${sc} · ` : "";
+        renderGroupRows(`${pfx}Page A (Fader 1–8)`, filtered.filter((x) => x.scanNum === sc && x.page === "A"));
+        renderGroupRows(`${pfx}Page B (Fader 9–16)`, filtered.filter((x) => x.scanNum === sc && x.page === "B"));
+      });
     } else {
       renderGroupRows("", filtered);
     }
