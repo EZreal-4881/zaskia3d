@@ -24,9 +24,9 @@ registerEncyGroup([
   {
     id: "ind_layers", cat: "indikator", tab: "indikator", badge: "TAB INDIKATOR",
     title: "Radar Prioritas Layer (Lepas Layer 1 Klik)",
-    aliases: "tab indikator radar prioritas layer pengendali lampu lepas matikan silang x",
+    aliases: "tab indikator radar prioritas layer pengendali lampu lepas matikan silang x blind edit highlight hl",
     front: "Menunjukkan daftar lengkap seluruh lapisan pengendali lampu dari prioritas tertinggi ke terendah beserta tombol [[r:✕]] untuk langsung mematikannya.",
-    when: "Saat bingung fitur apa yang sedang menahan lampu (misal lupa mematikan Test Raw, Look Instan, Warna Override, atau Cue).",
+    when: "Saat bingung fitur apa yang sedang menahan lampu (misal lupa mematikan Test Raw, Blind Edit, Highlight, Look Instan, Warna Override, atau Cue).",
     effect: "Lapisan yang sedang aktif menyala lampu hijau lengkap dengan detailnya (misal nama Cue atau Look). Ketuk [[r:✕]] di baris tersebut untuk langsung melepas tanpa perlu mencari tab asalnya.",
     safety: "Alat paling cepat di situasi darurat panggung jika tampilan lampu tidak sesuai dengan fader manualmu.",
     related: ["sol_layers", "ind_beams", "m_blackout_master"]

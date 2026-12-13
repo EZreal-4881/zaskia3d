@@ -738,6 +738,25 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false) {
     }
   }
 
+  // LAYER 4.8: Programmer Highlight (HL · Non-Destruktif · Terpilih Putih Terang, Lainnya Padam)
+  if (typeof faderHighlight !== "undefined" && faderHighlight && !mixerPreviewSnap) {
+    if (sel && sel.has(i)) {
+      out.dim = 255;
+      dimMul = 1;
+      out.strobe = 0;
+      if (f.type === "beam") {
+        out.col = wheelWhiteDmx;
+        out.gobo = 0; out.prism = 0; out.prot = 0; out.prism2 = 0; out.fx = 0;
+      } else {
+        out.r = 255; out.g = 255; out.b = 255; out.w = 255;
+        if (f.type === "strobe") out.macro = 0;
+      }
+    } else {
+      out.dim = 0;
+      dimMul = 0;
+    }
+  }
+
   // LAYER 5: Safe Lamp / Motor Reset 5-sec Pulse
   if (f.type === "beam" && safeCmdOverride.active) {
     if (safeCmdOverride.key === "reset") out.reset = safeCmdOverride.value;

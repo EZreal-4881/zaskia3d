@@ -579,7 +579,16 @@ function bindEvents() {
     bindHoldAction(btn, 3000, () => triggerSafeBeamCmd(btn.dataset.cmd), btn.querySelector(".hold-fill"));
   });
 
-  // TAB 2: KONTROL FADER SELECTION & AIM
+  // TAB 2: TAB FADER PRO (PROGRAMMER BAR · DECK 3-IN-1 · 3 MODE FADER · FAN/REL · POPOVER · COPY)
+  if ($("#btnSelPrev")) $("#btnSelPrev").onclick = () => stepFixtureSelection(-1);
+  if ($("#btnSelNext")) $("#btnSelNext").onclick = () => stepFixtureSelection(1);
+  if ($("#btnFaderHighlight")) $("#btnFaderHighlight").onclick = () => toggleFaderHighlight();
+  if ($("#btnFaderBlind")) $("#btnFaderBlind").onclick = () => toggleFaderBlind();
+  if ($("#btnCopyAttrOpen")) $("#btnCopyAttrOpen").onclick = openCopyAttrModal;
+  if ($("#btnCopyAttrClose")) $("#btnCopyAttrClose").onclick = closeCopyAttrModal;
+  if ($("#copyAttrModal")) $("#copyAttrModal").onclick = (e) => { if (e.target === $("#copyAttrModal")) closeCopyAttrModal(); };
+  if ($("#btnCopyAttrRun")) $("#btnCopyAttrRun").onclick = executeCopyAttributes;
+
   $$(".sel-quick").forEach((btn) => {
     btn.onclick = () => {
       const q = btn.dataset.q;
@@ -625,10 +634,120 @@ function bindEvents() {
     syncSelectionUI(); syncChaseUI(); renderSplitColorSelects(); persist(true);
     showToast(`★ Grup "${nm.trim()}" disimpan (bisa di-Pin ke Tab Custom & dipakai di Chase/Split)!`, "ok");
   };
-  $("#btnMirrorPan").onclick = () => { state.mirrorPan = !state.mirrorPan; syncMasterBarUI(); persist(); };
-  $$(".aim-quick").forEach((btn) => {
-    btn.onclick = () => applyPosPalette({ preset: btn.dataset.aim });
+
+  // Deck Flip 3-in-1 (Posisi X-Y / Warna / Palette)
+  $$(".fader-deck-tab").forEach((b) => {
+    b.onclick = () => {
+      faderDeckTab = b.dataset.dtab || "pos";
+      syncFaderProUI();
+    };
   });
+  $$(".fader-col-sub").forEach((b) => {
+    b.onclick = () => {
+      faderColorSub = b.dataset.csub || "swatch";
+      syncFaderProUI();
+    };
+  });
+  if ($("#btnFaderXyFine")) {
+    $("#btnFaderXyFine").onclick = () => {
+      faderXyFine = !faderXyFine;
+      syncFaderProUI();
+    };
+  }
+  if ($("#btnMirrorPan")) $("#btnMirrorPan").onclick = () => { state.mirrorPan = !state.mirrorPan; syncMasterBarUI(); persist(); };
+  if ($("#btnFlipHead")) {
+    $("#btnFlipHead").onclick = () => {
+      const beams = Array.from(sel).filter((i) => state.fx[i] && state.fx[i].type === "beam");
+      if (!beams.length) { showToast("Pilih minimal 1 lampu Beam untuk Flip Head 180°.", "warn"); return; }
+      pushUndo();
+      stopPlayback(false);
+      beams.forEach((bi) => flipBeamHead180(state.fx[bi]));
+      syncFadersAndRig(); markDmxDirty(); persist();
+      showToast(`🔄 Flip Head 180° diterapkan ke ${beams.length} Beam (arah sorotan tetap sama).`, "ok");
+    };
+  }
+  $$(".fader-kelvin-btn").forEach((b) => {
+    b.onclick = () => applyKelvinPreset(b.dataset.kelvin);
+  });
+  setupFaderXyPadEvents();
+  setupFaderHsiEvents();
+
+  // Fader View Mode, Relative, Fan/Align, Attribute Bank & Dimmer Bank All
+  $$(".fader-view-btn").forEach((b) => {
+    b.onclick = () => {
+      faderViewMode = b.dataset.fview || "rows";
+      renderedFaderMode = "";
+      syncFaderProUI();
+      syncFadersAndRig();
+    };
+  });
+  if ($("#btnFaderRel")) {
+    $("#btnFaderRel").onclick = () => {
+      faderRelMode = !faderRelMode;
+      syncFaderProUI();
+      showToast(faderRelMode ? "± Mode Relatif ON — formasi kipas/silang tetap terjaga saat geser fader." : "Mode Absolut aktif.");
+    };
+  }
+  $$(".fader-fan-btn").forEach((b) => {
+    b.onclick = () => {
+      faderFanMode = b.dataset.fan || "off";
+      syncFaderProUI();
+      if (faderFanMode !== "off" && sel.size < 2) {
+        showToast("Pilih ≥ 2 lampu agar efek Fan / Align terasa saat menggeser fader.", "info");
+      }
+    };
+  });
+  $$(".fader-attr-btn").forEach((b) => {
+    b.onclick = () => {
+      faderAttrBank = b.dataset.abank || "all";
+      renderedFaderMode = "";
+      syncFaderProUI();
+      syncFadersAndRig();
+    };
+  });
+  if ($("#btnDimBankAllFull")) {
+    $("#btnDimBankAllFull").onclick = () => {
+      pushUndo();
+      state.fx.forEach((f) => { f.dim = 255; });
+      triggerBeamFxRefresh(null, 150);
+      syncFadersAndRig(); markDmxDirty(); persist();
+    };
+  }
+  if ($("#btnDimBankAllZero")) {
+    $("#btnDimBankAllZero").onclick = () => {
+      pushUndo();
+      state.fx.forEach((f) => { f.dim = 0; });
+      syncFadersAndRig(); markDmxDirty(); persist();
+    };
+  }
+
+  // Precision DMX Numeric Popover Events
+  if ($("#faderPrecClose")) $("#faderPrecClose").onclick = closeFaderPrecisionPopover;
+  if ($("#faderPrecModal")) $("#faderPrecModal").onclick = (e) => { if (e.target === $("#faderPrecModal")) closeFaderPrecisionPopover(); };
+  $$(".fprec-preset").forEach((b) => {
+    b.onclick = () => commitFaderPrecisionValue(Number(b.dataset.val), true);
+  });
+  $$(".fprec-step").forEach((b) => {
+    b.onclick = () => {
+      const inp = $("#faderPrecValInp");
+      const cur = Number((inp && inp.value) || 0);
+      commitFaderPrecisionValue(clamp(cur + Number(b.dataset.delta || 0), 0, 255), false);
+    };
+  });
+  if ($("#faderPrecApply")) {
+    $("#faderPrecApply").onclick = () => {
+      const inp = $("#faderPrecValInp");
+      commitFaderPrecisionValue(inp ? Number(inp.value) : 0, true);
+    };
+  }
+  if ($("#faderPrecValInp")) {
+    $("#faderPrecValInp").onkeydown = (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        commitFaderPrecisionValue(Number(e.target.value), true);
+      }
+    };
+  }
 
   // TAB 3: POLA 3-TIPE PRO (60 BEAM · 20 PAR LED · 20 STROBE) & CHASE PRO
   const getActiveFxCfg = () => (fxActiveTab === "par" ? state.ppPar : (fxActiveTab === "strobe" ? state.ppStrobe : state.pp));
@@ -1645,6 +1764,16 @@ function bindEvents() {
         closeEncyclopedia();
         return;
       }
+      if ($("#faderPrecModal") && !$("#faderPrecModal").classList.contains("hidden")) {
+        e.preventDefault();
+        closeFaderPrecisionPopover();
+        return;
+      }
+      if ($("#copyAttrModal") && !$("#copyAttrModal").classList.contains("hidden")) {
+        e.preventDefault();
+        closeCopyAttrModal();
+        return;
+      }
       if (typeof mixerGuide !== "undefined" && mixerGuide.open && typeof closeMixerGuideModal === "function") {
         e.preventDefault();
         closeMixerGuideModal();
@@ -1717,6 +1846,7 @@ function bindEvents() {
   });
 
   const onViewportResize = () => {
+    if (activeTab === "ctrl" && typeof syncFaderProUI === "function") syncFaderProUI();
     if (stageMode === "edit" && typeof syncEdit3DFoldUI === "function") syncEdit3DFoldUI();
     else {
       fitCanvas();
@@ -1843,7 +1973,8 @@ window.onload = function () {
   if (typeof syncEsp32ControlUI === "function") syncEsp32ControlUI();
   if (typeof bindEncyclopediaEvents === "function") bindEncyclopediaEvents();
   if (typeof updateAllFaderTracks === "function") updateAllFaderTracks();
-  pushSystemLog("Zaskia3D v7.6.0 (Tab FX & Chase Pro Final Build) siap digunakan.");
+  if (typeof syncFaderProUI === "function") syncFaderProUI();
+  pushSystemLog("Zaskia3D v7.7.0 (Tab Fader Pro Final Build) siap digunakan.");
   fitCanvas();
 
   fpsLastTime = performance.now();

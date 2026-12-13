@@ -248,6 +248,8 @@ function renderIndikatorTab(force = false) {
     const layers = [
       { id: "test",     name: "Test Raw 16CH",    on: !!testRaw.active,     detail: testRaw.active ? "Bypass semua mesin Live" : "Mati", clear: () => { testRaw.active = false; renderTestRawUI(); } },
       { id: "blackout", name: "BLACKOUT",         on: !!blackout,           detail: blackout ? "Semua Dimmer 0" : "Mati", clear: () => { blackout = false; syncMasterBarUI(); } },
+      { id: "blind",    name: "Blind Edit (Hold)",on: !!faderBlind,         detail: faderBlind ? "Art-Net tahan frame lama (3D edit)" : "Mati", clear: () => { if (typeof toggleFaderBlind === "function") toggleFaderBlind(false); } },
+      { id: "hl",       name: "Highlight (HL)",   on: !!faderHighlight,     detail: faderHighlight ? `Putih terang (${sel.size} lampu terpilih)` : "Mati", clear: () => { if (typeof toggleFaderHighlight === "function") toggleFaderHighlight(false); } },
       { id: "flash",    name: "Flash / Bump",     on: isFlashOn,            detail: isFlashOn ? "Ditahan aktif" : "Mati", clear: null },
       { id: "color",    name: "Warna Override",   on: !!liveOverride.color, detail: liveOverride.color ? `${liveOverride.color.kind}: ${liveOverride.color.key}` : "Mati", clear: () => { liveOverride.color = null; syncLiveOverrideUI(); } },
       { id: "look",     name: "Look Instan",      on: !!liveOverride.look,  detail: liveOverride.look ? (LOOK_LABELS[liveOverride.look] || liveOverride.look) : "Mati", clear: () => { if (typeof clearLiveLookOverride === "function") clearLiveLookOverride(false); else { liveOverride.look = null; syncLiveOverrideUI(); } } },

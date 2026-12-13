@@ -1014,3 +1014,54 @@ function drawFxMiniPath2D(tmSec) {
   }
 }
 
+
+/* ============================================================================
+   4C. TAB FADER PRO HELPERS: FAN/ALIGN FACTOR & FLIP HEAD 180° KINEMATICS (v7.7.0)
+   ============================================================================ */
+function computeFanAlignFactor(mode, rank, totalCount) {
+  const n = Math.max(1, totalCount);
+  if (n <= 1 || !mode || mode === "off") return 1;
+  const u = rank / (n - 1);          // 0 .. 1 (left -> right)
+  const norm = u * 2 - 1;            // -1 .. +1
+  if (mode === "out")  return norm;  // < > : center stays, outer spreads symmetrically
+  if (mode === "in")   return -norm; // > < : opposite / cross fan
+  if (mode === "ramp") return u;     // /   : linear ramp left -> right
+  if (mode === "arch") return 1 - Math.abs(norm); // ^ : center moves full, outer stays
+  return 1;
+}
+
+function flipBeamHead180(f) {
+  if (!f || f.type !== "beam") return false;
+  const panRange = Math.max(180, Number(f.panRange) || 540);
+  const tiltRange = Math.max(90, Number(f.tiltRange) || 270);
+  const halfPan = panRange * 0.5;
+  const halfTilt = tiltRange * 0.5;
+
+  const panDeg = ((clamp(f.pan, 0, 255) / 255) - 0.5) * panRange;
+  const tiltDeg = ((clamp(f.tilt, 0, 255) / 255) - 0.5) * tiltRange;
+
+  const candA = panDeg + 180;
+  const candB = panDeg - 180;
+  const validA = Math.abs(candA) <= halfPan + 0.01;
+  const validB = Math.abs(candB) <= halfPan + 0.01;
+
+  let nextPanDeg = panDeg;
+  if (validA && validB) {
+    nextPanDeg = Math.abs(candA) < Math.abs(candB) ? candA : candB;
+  } else if (validA) {
+    nextPanDeg = candA;
+  } else if (validB) {
+    nextPanDeg = candB;
+  } else {
+    // Fallback jika rentang Pan sangat kecil (< 360°)
+    nextPanDeg = panDeg >= 0 ? (panDeg - 180) : (panDeg + 180);
+  }
+
+  const nextTiltDeg = clamp(-tiltDeg, -halfTilt, halfTilt);
+  const rawPan = clamp(((nextPanDeg / panRange) + 0.5) * 255, 0, 255);
+  const rawTilt = clamp(((nextTiltDeg / tiltRange) + 0.5) * 255, 0, 255);
+  const lim = applyPanTiltLimiter(f, rawPan, rawTilt);
+  f.pan = Number(lim.pan.toFixed(2));
+  f.tilt = Number(lim.tilt.toFixed(2));
+  return true;
+}

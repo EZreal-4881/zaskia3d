@@ -1017,6 +1017,19 @@ let fxFrozen = false;
 let fxPhaseBaseSec = 0;
 let fxFrozenAtSec = 0;
 
+// Tab Fader Pro (v7.7.0) runtime state (non-persisted)
+let faderHighlight = false;
+let faderBlind = false;
+let faderRelMode = false;
+let faderFanMode = "off";      // "off" | "out" | "in" | "ramp" | "arch"
+let faderViewMode = "rows";    // "rows" | "console" | "dimbank"
+let faderAttrBank = "all";     // "all" | "dim" | "pos" | "col" | "beam" | "other"
+let faderDeckTab = "pos";      // "pos" | "col" | "pal"
+let faderColorSub = "swatch";  // "swatch" | "hsi"
+let faderXyFine = false;
+let faderDragSnap = null;
+let faderPrecTarget = null;    // { mode: "channel"|"dimbank", key?: string, fxIdx?: number, label: string }
+
 // Test Raw 16CH isolated state (Single-Gate Switch: NEVER mixes with Live Engine!)
 let testRaw = {
   active: false,

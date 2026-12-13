@@ -41,7 +41,7 @@ tailwind.config = {
       </button>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub ml-0.5">v7.6.0 · by Ipnu</span>
+          Zaskia3D <span class="brand-sub ml-0.5">v7.7.0 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
@@ -85,6 +85,8 @@ tailwind.config = {
         <div class="absolute top-2 left-2 flex flex-wrap items-center gap-1 pointer-events-none">
           <span id="blackoutBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-red-600 text-white shadow">BLACKOUT</span>
           <span id="testRawBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-amber-500 text-slate-950 shadow">TEST RAW 16CH</span>
+          <span id="blindBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-violet-600 text-white shadow">🕶 BLIND EDIT</span>
+          <span id="hlBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-amber-200 text-slate-950 shadow">💡 HIGHLIGHT</span>
           <span id="freezeBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-400 text-slate-950 shadow">❄ FREEZE</span>
           <span id="aimBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-500 text-slate-950 shadow">BIDIK: Y=<span id="aimBadgeY">1.6</span>m</span>
           <span id="patBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-400 text-amber-950 shadow">FX AKTIF</span>
@@ -1092,85 +1094,161 @@ tailwind.config = {
         <!-- ====================================================================
              TAB 2: KONTROL FADER MANUAL
              ==================================================================== -->
-        <div id="panel-ctrl" class="tab-panel hidden space-y-3.5">
-          <!-- Fixture Selector (Multi-Merek + Grup Bebas + Locate 1-Klik) -->
+        <div id="panel-ctrl" class="tab-panel hidden space-y-3">
+          <!-- BAR PROGRAMMER & TELEMETRI ATAS (RINGKAS · 1 SENTUH) -->
+          <div id="liveTelemetryBox" class="p-2 rounded-xl border t-panel-2 space-y-1.5">
+            <div class="flex flex-wrap items-center justify-between gap-1.5 text-[10.5px] font-mono">
+              <span id="telFixtureInfo" class="font-bold t-ink truncate">L1 · Beam</span>
+              <span id="telDmxPt" class="t-mute truncate">Pan 128.0 · Tilt 108.0</span>
+              <span id="telOptics" style="color:var(--cyan)" class="shrink-0">Jarak --m · Ø --m</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1 pt-1 border-t t-line">
+              <button id="btnSelPrev" type="button" class="btn btn-xs font-bold" data-pin-key="id:btnSelPrev" data-pin-label="‹ Lampu Prev" title="Pindah ke lampu sebelumnya">‹</button>
+              <button id="btnSelNext" type="button" class="btn btn-xs font-bold" data-pin-key="id:btnSelNext" data-pin-label="› Lampu Next" title="Pindah ke lampu berikutnya">›</button>
+              <button id="btnFaderHighlight" type="button" class="btn btn-xs btn-led font-semibold" aria-pressed="false" data-pin-key="id:btnFaderHighlight" data-pin-label="💡 Highlight (HL)" title="Nyalakan lampu terpilih putih terang &amp; padamkan lainnya sementara (non-destruktif)">💡 HL</button>
+              <button id="btnFaderBlind" type="button" class="btn btn-xs btn-led font-semibold" aria-pressed="false" data-pin-key="id:btnFaderBlind" data-pin-label="🕶 Blind Edit" title="Tahan output Art-Net fisik di frame terakhir saat edit di 3D (Blackout tetap tembus)">🕶 Blind</button>
+              <button id="btnLocateSel" type="button" class="btn btn-xs btn-cyan font-semibold" data-pin-key="id:btnLocateSel" data-pin-label="🎯 Locate" title="Reset lampu terpilih ke nilai awal bersih (Locate profil masing-masing)">🎯 Locate</button>
+              <button id="btnCopyAttrOpen" type="button" class="btn btn-xs ml-auto no-pin" title="Salin posisi/warna/efek dari lampu lain ke lampu terpilih">📋 Salin</button>
+            </div>
+          </div>
+
+          <!-- KARTU 1: PILIH LAMPU, MEREK & GRUP (PADAT) -->
           <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="ctrl_sel" data-card-title="💡 Pilih Lampu, Merek &amp; Grup">
             <div class="flex items-center justify-between flex-wrap gap-1">
-              <h2 class="text-xs font-bold uppercase tracking-wider t-mute">Pilih Lampu (<span id="selCountTxt">1</span> terpilih)</h2>
-              <div class="flex items-center gap-1">
-                <button id="btnLocateSel" class="btn btn-xs btn-cyan" data-pin-key="id:btnLocateSel" data-pin-label="🎯 Locate" title="Reset lampu terpilih ke nilai awal bersih (Locate profil masing-masing)">🎯 Locate</button>
-                <button id="btnSaveFxGroup" class="btn btn-xs no-pin" title="Simpan pilihan lampu sekarang jadi Grup Bebas (bisa di-Pin ke Tab Custom &amp; dipakai di Chase/Split)">★ + Grup</button>
-              </div>
+              <span class="text-[11px] font-bold uppercase tracking-wider t-mute">Terpilih: <strong id="selCountTxt" class="t-ink">1</strong> unit</span>
+              <button id="btnSaveFxGroup" type="button" class="btn btn-xs no-pin" title="Simpan pilihan lampu sekarang jadi Grup Bebas (bisa di-Pin ke Tab Custom &amp; dipakai di Chase/Split)">★ + Grup</button>
             </div>
-            <div class="flex flex-wrap gap-1">
-              <button class="btn btn-xs sel-quick" data-q="all">Semua</button>
-              <button class="btn btn-xs sel-quick" data-q="odd">Ganjil</button>
-              <button class="btn btn-xs sel-quick" data-q="even">Genap</button>
-              <button class="btn btn-xs sel-quick" data-q="outer">Luar (1,4)</button>
-              <button class="btn btn-xs sel-quick" data-q="inner">Dalam (2,3)</button>
-              <button class="btn btn-xs sel-quick" data-q="left">Kiri</button>
-              <button class="btn btn-xs sel-quick" data-q="right">Kanan</button>
-              <button class="btn btn-xs sel-quick" data-q="beam">Beam</button>
-              <button class="btn btn-xs sel-quick" data-q="par">Par</button>
-              <button class="btn btn-xs sel-quick" data-q="strobe">Strobe</button>
-              <button class="btn btn-xs sel-quick" data-q="inv">Balik</button>
-            </div>
+            <div id="fixtureChips" class="flex flex-wrap gap-1.5"></div>
             <div class="flex flex-wrap items-center gap-1 pt-1 border-t t-line">
               <span class="text-[10px] font-bold uppercase t-mute mr-0.5">Merek:</span>
               <div id="profileFilterChips" class="flex flex-wrap gap-1"></div>
               <div id="customGroupChips" class="flex flex-wrap gap-1"></div>
             </div>
-            <div id="fixtureChips" class="flex flex-wrap gap-1.5 pt-1 border-t t-line"></div>
+            <details id="selQuickDetails" class="ai-tuning-box">
+              <summary class="ai-tuning-summary" style="padding:5px 8px;font-size:10.5px">
+                <span>⚡ Saringan Cepat (Semua · Ganjil · Genap · Luar · Dalam · Tipe)</span>
+              </summary>
+              <div class="p-1.5 flex flex-wrap gap-1 border-t t-line">
+                <button type="button" class="btn btn-xs sel-quick" data-q="all">Semua</button>
+                <button type="button" class="btn btn-xs sel-quick" data-q="odd">Ganjil</button>
+                <button type="button" class="btn btn-xs sel-quick" data-q="even">Genap</button>
+                <button type="button" class="btn btn-xs sel-quick" data-q="outer">Luar (1,4)</button>
+                <button type="button" class="btn btn-xs sel-quick" data-q="inner">Dalam (2,3)</button>
+                <button type="button" class="btn btn-xs sel-quick" data-q="left">Kiri</button>
+                <button type="button" class="btn btn-xs sel-quick" data-q="right">Kanan</button>
+                <button type="button" class="btn btn-xs sel-quick" data-q="beam">Beam</button>
+                <button type="button" class="btn btn-xs sel-quick" data-q="par">Par</button>
+                <button type="button" class="btn btn-xs sel-quick" data-q="strobe">Strobe</button>
+                <button type="button" class="btn btn-xs sel-quick" data-q="inv">Balik</button>
+              </div>
+            </details>
           </div>
 
-          <!-- Live Optical & 16-bit DMX Telemetry Bar -->
-          <div id="liveTelemetryBox" class="px-2.5 py-2 rounded-xl border t-panel-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
-            <span id="telFixtureInfo" class="font-semibold">L1 · Beam</span>
-            <span id="telDmxPt" class="t-mute">Pan 128.0 · Tilt 108.0</span>
-            <span id="telOptics" style="color:var(--cyan)">Jarak --m · Ø --m</span>
-          </div>
-
-          <!-- Quick Aim & Mirror Pan -->
-          <div id="quickAimBox" class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="ctrl_aim" data-card-title="🎯 Bidik Cepat &amp; Mirror Pan">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="text-xs font-semibold t-mute">Bidik Cepat Beam (Y=<span id="aimQuickYLabel">1.6</span>m)</span>
-              <button id="btnMirrorPan" class="btn btn-xs btn-led" aria-pressed="false" title="Balik arah Pan sisi kanan secara simetris">⇄ Mirror Pan</button>
+          <!-- KARTU 2: DECK FLIP 3-IN-1 (🎯 POSISI X-Y ⇄ 🎨 WARNA HSI ⇄ 📌 PALETTE) -->
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="ctrl_deck" data-card-title="🎯 Deck Cepat: Posisi X-Y · Warna HSI · Palette">
+            <div class="grid grid-cols-3 gap-1.5">
+              <button type="button" class="btn btn-xs fader-deck-tab font-bold no-pin" data-dtab="pos" aria-pressed="true">🎯 Posisi X-Y</button>
+              <button type="button" class="btn btn-xs fader-deck-tab font-bold no-pin" data-dtab="col" aria-pressed="false">🎨 Warna</button>
+              <button type="button" class="btn btn-xs fader-deck-tab font-bold no-pin" data-dtab="pal" aria-pressed="false">📌 Palette</button>
             </div>
-            <div class="grid grid-cols-4 gap-1.5">
-              <button class="btn btn-sm aim-quick" data-aim="center">Tengah</button>
-              <button class="btn btn-sm aim-quick" data-aim="fan">Kipas</button>
-              <button class="btn btn-sm aim-quick" data-aim="cross">Silang</button>
-              <button class="btn btn-sm aim-quick" data-aim="audience">Penonton</button>
-            </div>
-          </div>
 
-          <!-- Quick Palettes (Position & Color Separate from Cue) -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="ctrl_pal" data-card-title="📌 Palette Cepat (Posisi &amp; Warna)">
-            <div class="flex flex-wrap items-center justify-between gap-1.5">
-              <span class="text-xs font-bold uppercase tracking-wider t-mute">Palette Cepat (Posisi &amp; Warna)</span>
-              <div class="flex gap-1">
-                <button id="btnSavePosPal" class="btn btn-xs btn-cyan">+ Posisi</button>
-                <button id="btnSaveColPal" class="btn btn-xs btn-acc">+ Warna</button>
+            <!-- PANE A: 2D PAN/TILT X-Y PAD + FINE + MIRROR + FLIP 180° -->
+            <div id="faderDeckPos" class="space-y-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button id="btnFaderXyFine" type="button" class="btn btn-xs btn-led" aria-pressed="false" data-pin-key="id:btnFaderXyFine" data-pin-label="🎯 X-Y Fine" title="Mode geser halus presisi mikro (0.1 DMX)">🔍 Fine</button>
+                <button id="btnMirrorPan" type="button" class="btn btn-xs btn-led" aria-pressed="false" data-pin-key="id:btnMirrorPan" data-pin-label="⇄ Mirror Pan" title="Balik arah Pan sisi kanan secara simetris">⇄ Mirror Pan</button>
+                <button id="btnFlipHead" type="button" class="btn btn-xs btn-cyan" data-pin-key="id:btnFlipHead" data-pin-label="🔄 Flip 180°" title="Putar Pan ±180° &amp; balik Tilt ke sudut sorotan ekuivalen saat motor mentok">🔄 Flip 180°</button>
+                <span id="faderXyReadout" class="text-[10.5px] font-mono t-mute ml-auto">P:127.5 · T:108.0</span>
+              </div>
+              <div id="faderXyWrap" class="fader-xy-wrap">
+                <canvas id="faderXyPad" class="fader-xy-canvas" height="148" aria-label="2D Pan/Tilt X-Y Pad"></canvas>
+                <div id="faderXyNoBeamHint" class="fader-xy-empty hidden">Pilih lampu tipe <strong>Beam</strong> untuk memakai 2D Pan/Tilt Pad (sudut Par/Strobe diatur di Tab Rig).</div>
               </div>
             </div>
-            <div class="space-y-1.5">
-              <div class="flex items-center gap-1.5 flex-wrap" id="posPaletteList"></div>
-              <div class="flex items-center gap-1.5 flex-wrap pt-1 border-t t-line" id="colPaletteList"></div>
+
+            <!-- PANE B: WARNA (SWATCH SEMANTIK ⇄ 2D HSI + KELVIN) -->
+            <div id="faderDeckCol" class="hidden space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-1.5">
+                <div class="flex items-center gap-1">
+                  <button type="button" class="btn btn-xs fader-col-sub no-pin" data-csub="swatch" aria-pressed="true">Swatch</button>
+                  <button type="button" class="btn btn-xs fader-col-sub no-pin" data-csub="hsi" aria-pressed="false">2D HSI + Kelvin</button>
+                </div>
+                <span id="activeColorLabel" class="text-[11px] font-mono t-mute truncate">Putih</span>
+              </div>
+              <div id="faderSwatchBox">
+                <div id="colorSwatches" class="flex flex-wrap gap-2"></div>
+              </div>
+              <div id="faderHsiBox" class="hidden space-y-2">
+                <canvas id="faderHsiCanvas" class="fader-hsi-canvas" height="108" aria-label="2D Color Picker HSI"></canvas>
+                <div class="grid grid-cols-4 gap-1">
+                  <button type="button" class="btn btn-xs fader-kelvin-btn no-pin" data-kelvin="2700">2700K</button>
+                  <button type="button" class="btn btn-xs fader-kelvin-btn no-pin" data-kelvin="3200">3200K</button>
+                  <button type="button" class="btn btn-xs fader-kelvin-btn no-pin" data-kelvin="5600">5600K</button>
+                  <button type="button" class="btn btn-xs fader-kelvin-btn no-pin" data-kelvin="8000">8000K</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- PANE C: PALETTE CEPAT (POSISI & WARNA) -->
+            <div id="faderDeckPal" class="hidden space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-1.5">
+                <span class="text-[11px] t-mute">Panggil posisi/warna terpisah dari Cue</span>
+                <div class="flex gap-1">
+                  <button id="btnSavePosPal" type="button" class="btn btn-xs btn-cyan no-pin">+ Posisi</button>
+                  <button id="btnSaveColPal" type="button" class="btn btn-xs btn-acc no-pin">+ Warna</button>
+                </div>
+              </div>
+              <div class="space-y-1.5">
+                <div class="flex items-center gap-1.5 flex-wrap" id="posPaletteList"></div>
+                <div class="flex items-center gap-1.5 flex-wrap pt-1 border-t t-line" id="colPaletteList"></div>
+              </div>
             </div>
           </div>
 
-          <!-- Quick Color Presets -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="ctrl_col" data-card-title="🎨 Preset Warna">
-            <div class="flex items-center justify-between mb-1.5">
-              <span class="text-xs font-bold uppercase tracking-wider t-mute" id="colorSectionTitle">Preset Warna (Color Wheel / RGBW)</span>
-              <span id="activeColorLabel" class="text-xs font-mono t-mute">Putih</span>
+          <!-- KARTU 3: FADER MANUAL PRO (3 MODE · FAN/ALIGN · ± REL · FILTER ATRIBUT · EFEK CEPAT) -->
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="ctrl_faders" data-card-title="🎚 Fader Manual Pro &amp; Efek Cepat">
+            <!-- Baris 1: Switch 3 Mode Tampilan + Mode Relatif + Fan/Align -->
+            <div class="flex flex-wrap items-center gap-1">
+              <button type="button" class="btn btn-xs fader-view-btn no-pin" data-fview="rows" aria-pressed="true" title="Tampilan slider horizontal standar">☰ Baris</button>
+              <button type="button" class="btn btn-xs fader-view-btn no-pin" data-fview="console" aria-pressed="false" title="Tampilan fader berdiri ala konsol fisik">▮▮ Konsol</button>
+              <button type="button" class="btn btn-xs fader-view-btn no-pin" data-fview="dimbank" aria-pressed="false" title="Bank Dimmer vertikal semua lampu (L1–Ln)">🎚 Bank Dim</button>
+              <button id="btnFaderRel" type="button" class="btn btn-xs btn-led ml-auto" aria-pressed="false" data-pin-key="id:btnFaderRel" data-pin-label="± Fader Relatif" title="Geser fader berdasarkan selisih (±) dari posisi masing-masing lampu agar formasi kipas tetap utuh">± Rel</button>
             </div>
-            <div id="colorSwatches" class="flex flex-wrap gap-2"></div>
-          </div>
 
-          <!-- Context-Aware DMX Faders (Semua channel aktif dari Profil muncul otomatis) -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="ctrl_faders" data-card-title="🎚 Fader Manual &amp; Efek Cepat">
-            <div class="space-y-1.5" id="liveFaders"></div>
+            <!-- Baris 2: Fan / Align Engine (Khusus Multi-Select) -->
+            <div id="faderFanBar" class="flex flex-wrap items-center gap-1 pt-1 border-t t-line">
+              <span class="text-[10px] font-bold uppercase t-mute mr-0.5">Fan:</span>
+              <button type="button" class="btn btn-xs fader-fan-btn no-pin" data-fan="off" aria-pressed="true">Off</button>
+              <button type="button" class="btn btn-xs fader-fan-btn no-pin" data-fan="out" aria-pressed="false" title="Fan Out: sebar simetris keluar dari tengah">&lt; &gt;</button>
+              <button type="button" class="btn btn-xs fader-fan-btn no-pin" data-fan="in" aria-pressed="false" title="Fan In: kumpul/silang ke tengah">&gt; &lt;</button>
+              <button type="button" class="btn btn-xs fader-fan-btn no-pin" data-fan="ramp" aria-pressed="false" title="Linear Ramp: bertingkat kiri ke kanan">/</button>
+              <button type="button" class="btn btn-xs fader-fan-btn no-pin" data-fan="arch" aria-pressed="false" title="Arch / V: tengah naik, pinggir diam">^</button>
+              <span class="text-[10px] t-mute ml-auto">Ketuk angka = Presisi</span>
+            </div>
+
+            <!-- Baris 3: Filter Kategori Atribut (Attribute Bank) -->
+            <div id="faderAttrBar" class="flex flex-wrap items-center gap-1 pt-1 border-t t-line">
+              <button type="button" class="btn btn-xs fader-attr-btn no-pin" data-abank="all" aria-pressed="true">Semua</button>
+              <button type="button" class="btn btn-xs fader-attr-btn no-pin" data-abank="dim" aria-pressed="false">Dim</button>
+              <button type="button" class="btn btn-xs fader-attr-btn no-pin" data-abank="pos" aria-pressed="false">Posisi</button>
+              <button type="button" class="btn btn-xs fader-attr-btn no-pin" data-abank="col" aria-pressed="false">Warna</button>
+              <button type="button" class="btn btn-xs fader-attr-btn no-pin" data-abank="beam" aria-pressed="false">Beam</button>
+              <button type="button" class="btn btn-xs fader-attr-btn no-pin" data-abank="other" aria-pressed="false">Lainnya</button>
+            </div>
+
+            <!-- Baris Khusus Bank Dimmer (Tampil hanya di Mode Bank Dim) -->
+            <div id="faderDimBankBar" class="hidden flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t t-line">
+              <span class="text-[10.5px] t-mute">Atur terang tiap unit langsung (ketuk Lx untuk pilih)</span>
+              <div class="flex items-center gap-1">
+                <button id="btnDimBankAllFull" type="button" class="btn btn-xs btn-acc no-pin">Semua 100%</button>
+                <button id="btnDimBankAllZero" type="button" class="btn btn-xs no-pin">Semua 0%</button>
+              </div>
+            </div>
+
+            <!-- Host Fader Adaptif (Baris / Konsol Vertikal / Bank Dimmer) -->
+            <div class="space-y-1.5 pt-1" id="liveFaders"></div>
+
+            <!-- Efek Cepat Gobo / Prisma / Kedip / Refresh FX -->
             <div class="space-y-2 pt-2 border-t t-line" id="quickFxPresets"></div>
           </div>
         </div>
@@ -2426,6 +2504,67 @@ tailwind.config = {
       <input id="encyAiInp" type="text" autocomplete="off" class="inp inp-sm flex-1 min-w-0 text-xs" placeholder="Tanya fitur atau masalah panggungmu...">
       <button id="btnEncyAiSend" type="button" class="btn btn-xs btn-cyan font-bold shrink-0">Kirim</button>
       <button id="btnEncyAiCancel" type="button" class="btn btn-xs btn-danger font-bold hidden shrink-0">■ Batal</button>
+    </div>
+  </div>
+</div>
+
+<!-- Precision DMX Numeric Popover Modal (Tab Fader Pro v7.7.0) -->
+<div id="faderPrecModal" class="plot-modal hidden" role="dialog" aria-modal="true" aria-label="Input Presisi Nilai DMX">
+  <div class="plot-card" style="max-width:340px">
+    <div class="px-3 py-2 border-b t-line flex items-center justify-between gap-2 t-elev">
+      <div class="min-w-0">
+        <h2 id="faderPrecTitle" class="text-xs font-bold truncate">Presisi DMX</h2>
+        <p id="faderPrecSub" class="text-[10px] t-mute truncate">Atur angka DMX eksak (0–255)</p>
+      </div>
+      <button id="faderPrecClose" type="button" class="btn btn-xs no-pin">✕</button>
+    </div>
+    <div class="p-3 space-y-2.5">
+      <div class="grid grid-cols-5 gap-1">
+        <button type="button" class="btn btn-xs font-mono fprec-preset no-pin" data-val="0">0</button>
+        <button type="button" class="btn btn-xs font-mono fprec-preset no-pin" data-val="64">64</button>
+        <button type="button" class="btn btn-xs font-mono fprec-preset no-pin" data-val="128">128</button>
+        <button type="button" class="btn btn-xs font-mono fprec-preset no-pin" data-val="192">192</button>
+        <button type="button" class="btn btn-xs font-mono fprec-preset no-pin" data-val="255">255</button>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button type="button" class="btn btn-xs font-mono fprec-step no-pin" data-delta="-10">-10</button>
+        <button type="button" class="btn btn-xs font-mono fprec-step no-pin" data-delta="-1">-1</button>
+        <input id="faderPrecValInp" type="number" min="0" max="255" step="0.5" value="0" class="inp inp-sm flex-1 font-mono text-center font-bold">
+        <button type="button" class="btn btn-xs font-mono fprec-step no-pin" data-delta="1">+1</button>
+        <button type="button" class="btn btn-xs font-mono fprec-step no-pin" data-delta="10">+10</button>
+      </div>
+      <button id="faderPrecApply" type="button" class="btn btn-sm btn-acc font-bold w-full no-pin">✓ Terapkan Nilai</button>
+    </div>
+  </div>
+</div>
+
+<!-- Copy Attributes Between Fixtures Modal (Tab Fader Pro v7.7.0) -->
+<div id="copyAttrModal" class="plot-modal hidden" role="dialog" aria-modal="true" aria-label="Salin Atribut Antar Lampu">
+  <div class="plot-card" style="max-width:390px">
+    <div class="px-3 py-2 border-b t-line flex items-center justify-between gap-2 t-elev">
+      <div class="min-w-0">
+        <h2 class="text-xs font-bold truncate">📋 Salin Atribut Antar Lampu</h2>
+        <p id="copyAttrTargetTxt" class="text-[10px] t-mute truncate">Target: Lampu terpilih</p>
+      </div>
+      <button id="btnCopyAttrClose" type="button" class="btn btn-xs no-pin">✕</button>
+    </div>
+    <div class="p-3 space-y-2.5 text-xs">
+      <label class="flex flex-col gap-1">
+        <span class="text-[11px] font-semibold t-mute">Ambil Nilai Dari Lampu Sumber:</span>
+        <select id="copyAttrSrcSel" class="inp inp-sm w-full font-semibold"></select>
+      </label>
+      <div class="p-2 rounded-lg t-bg border t-line space-y-1.5 text-[11.5px]">
+        <div class="text-[10px] font-bold uppercase tracking-wider t-mute">Pilih Bagian yang Disalin:</div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <label class="inline-flex items-center gap-1.5 cursor-pointer"><input id="chkCopyPos" type="checkbox" checked class="accent-amber-400"><span>Posisi (Pan/Tilt)</span></label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer"><input id="chkCopyMirror" type="checkbox" class="accent-cyan-400"><span>⇄ Mirror Pan</span></label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer"><input id="chkCopyCol" type="checkbox" checked class="accent-amber-400"><span>Warna (Wheel/RGBW)</span></label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer"><input id="chkCopyDim" type="checkbox" checked class="accent-amber-400"><span>Dimmer</span></label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer"><input id="chkCopyBeam" type="checkbox" checked class="accent-amber-400"><span>Gobo/Prisma/Optik</span></label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer"><input id="chkCopyOther" type="checkbox" class="accent-amber-400"><span>Strobe/Ring/Macro</span></label>
+        </div>
+      </div>
+      <button id="btnCopyAttrRun" type="button" class="btn btn-sm btn-cyan font-bold w-full no-pin">✓ Salin ke Lampu Terpilih</button>
     </div>
   </div>
 </div>

@@ -1,6 +1,6 @@
 "use strict";
 /* ============================================================================
-   Zaskia3D — ency/14-ai-helper.js: Asisten AI Ensiklopedia (v7.6.0)
+   Zaskia3D — ency/14-ai-helper.js: Asisten AI Ensiklopedia (v7.7.0)
    - Terintegrasi 1 Pintu ke Universal AI Hub (Gemini Native / OpenRouter.ai / Termux / Offline)
    - Animasi Proses Berpikir Ringan (Pure CSS Dots + Shimmer + Live Stepper & Timer)
    - Kotak Lipat "🧠 Proses Berpikir AI" (Reasoning asli / Konteks Rig & Kartu yang dibaca)
@@ -161,6 +161,8 @@ function buildEncyLiveSnapshot() {
   const activeLayers = [];
   if (testRaw && testRaw.active) activeLayers.push("Test Raw AKTIF (bypass mesin Live!)");
   if (blackout) activeLayers.push("BLACKOUT AKTIF");
+  if (typeof faderBlind !== "undefined" && faderBlind) activeLayers.push("Blind Edit AKTIF (Art-Net ditahan di frame lama!)");
+  if (typeof faderHighlight !== "undefined" && faderHighlight) activeLayers.push("Highlight (HL) AKTIF (terpilih putih terang, lainnya padam!)");
   if (liveOverride && liveOverride.color) activeLayers.push(`Warna Override (${liveOverride.color.key})`);
   if (liveOverride && liveOverride.look) activeLayers.push(`Look Instan (${LOOK_LABELS[liveOverride.look] || liveOverride.look})`);
   if (typeof cueSlots !== "undefined" && cueSlots.length) activeLayers.push(`Cue Aktif (${cueSlots.map((s) => s.curBtn ? s.curBtn.name : "").filter(Boolean).join(" + ")})`);
@@ -204,6 +206,14 @@ function runLocalSetupAudit() {
     oks.push("Output Test Raw mati (Mesin Live aktif).");
   }
 
+  if (typeof faderBlind !== "undefined" && faderBlind) {
+    issues.push("🟣 Blind Edit sedang AKTIF (output Art-Net fisik ditahan di frame lama, tidak mengikuti edit 3D).");
+    actions.push({ label: "Matikan Blind Edit", kind: "safe_act", act: "stop_blind" });
+  }
+  if (typeof faderHighlight !== "undefined" && faderHighlight) {
+    issues.push("🟡 Highlight (HL) sedang AKTIF (hanya lampu terpilih yang menyala putih terang).");
+    actions.push({ label: "Matikan Highlight", kind: "safe_act", act: "stop_hl" });
+  }
   if (blackout) {
     issues.push("🟠 BLACKOUT sedang aktif (semua cahaya dipaksa 0).");
     actions.push({ label: "Matikan Blackout", kind: "safe_act", act: "stop_blackout" });
@@ -304,6 +314,14 @@ function buildOfflineEncyAiAnswer(question, reasonNote = "") {
       liveHints.push("• Output Test Raw sedang AKTIF (mem-bypass Fader/Cue/FX). Matikan dulu!");
       actions.push({ label: "Matikan Test Raw", kind: "safe_act", act: "stop_test" });
     }
+    if (typeof faderBlind !== "undefined" && faderBlind) {
+      liveHints.push("• Blind Edit (🕶 Blind) sedang AKTIF — lampu fisik sengaja ditahan di frame lama sementara 3D bisa diedit.");
+      actions.push({ label: "Matikan Blind Edit", kind: "safe_act", act: "stop_blind" });
+    }
+    if (typeof faderHighlight !== "undefined" && faderHighlight) {
+      liveHints.push("• Highlight (💡 HL) sedang AKTIF — lampu non-terpilih dipadamkan sementara.");
+      actions.push({ label: "Matikan Highlight", kind: "safe_act", act: "stop_hl" });
+    }
     if (blackout) {
       liveHints.push("• BLACKOUT sedang aktif.");
       actions.push({ label: "Matikan Blackout", kind: "safe_act", act: "stop_blackout" });
@@ -370,7 +388,7 @@ function buildEncyAiSystemInstruction(topCards, liveSnap) {
   ).join("\n");
 
   return (
-    "Kamu adalah Asisten Ensiklopedia di dalam aplikasi Zaskia3D v7.6.0 (kontroler lighting panggung Android + ESP32 Art-Net DMX512). " +
+    "Kamu adalah Asisten Ensiklopedia di dalam aplikasi Zaskia3D v7.7.0 (kontroler lighting panggung Android + ESP32 Art-Net DMX512). " +
     "Jawab dalam Bahasa Indonesia yang santai, jelas, dan akurat. HANYA rujuk nama tab/tombol yang benar-benar ada di Zaskia3D. " +
     styleRule + "\n\n" +
     "KONDISI APLIKASI SAAT INI:\n" + liveSnap.summaryText + "\n\n" +
@@ -707,6 +725,10 @@ function executeEncyAiAction(act) {
       blackout = false;
       syncMasterBarUI();
       showToast("✓ BLACKOUT dimatikan.", "ok");
+    } else if (act.act === "stop_blind") {
+      if (typeof toggleFaderBlind === "function") toggleFaderBlind(false);
+    } else if (act.act === "stop_hl") {
+      if (typeof toggleFaderHighlight === "function") toggleFaderHighlight(false);
     } else if (act.act === "stop_look") {
       if (typeof clearLiveLookOverride === "function") clearLiveLookOverride(false);
       else { liveOverride.look = null; syncLiveOverrideUI(); }

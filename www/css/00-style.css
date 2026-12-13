@@ -2321,3 +2321,199 @@ input[type="range"].fader.eq16-band-slider::-moz-range-track {
   border: 1px solid var(--acc);
   color: var(--acc);
 }
+
+
+/* ============================================================================
+   Zaskia3D v7.7.0: Tab Fader Pro Final Build
+   (Programmer Bar, 2D X-Y Pad, HSI Canvas, Vertical Console Faders & Bank Dim)
+   ============================================================================ */
+.fader-val-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 44px;
+  padding: 2px 5px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+.fader-val-btn:hover, .fader-val-btn:active {
+  border-color: var(--cyan);
+  background: color-mix(in srgb, var(--cyan) 14%, var(--bg));
+}
+
+/* 2D Pan/Tilt X-Y Pad */
+.fader-xy-wrap {
+  position: relative;
+  width: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #0d0a15;
+}
+.fader-xy-canvas {
+  display: block;
+  width: 100%;
+  height: 148px;
+  touch-action: none;
+  cursor: crosshair;
+}
+.fader-xy-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 12px;
+  font-size: 11px;
+  color: var(--mute);
+  background: rgba(10, 8, 18, 0.86);
+}
+.fader-xy-empty.hidden { display: none; }
+
+/* 2D HSI Color Picker Canvas */
+.fader-hsi-canvas {
+  display: block;
+  width: 100%;
+  height: 108px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  touch-action: none;
+  cursor: crosshair;
+}
+
+/* Vertical Console Faders & Bank Dimmer Rack */
+.vfader-rack {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 2px 6px 2px;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.vfader-strip {
+  flex: 0 0 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 4px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  user-select: none;
+}
+.vfader-strip.is-selected {
+  border-color: var(--acc);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc) 35%, transparent);
+}
+.vfader-lbl {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--mute);
+  text-align: center;
+  line-height: 1.15;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vfader-hdr-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  padding: 2px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+.vfader-hdr-btn:active { background: var(--panel-2); }
+.vfader-track {
+  position: relative;
+  width: 34px;
+  height: 136px;
+  border-radius: 9px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  touch-action: none;
+  cursor: ns-resize;
+  overflow: visible;
+}
+.vfader-groove {
+  position: absolute;
+  left: 50%;
+  top: 8px;
+  bottom: 8px;
+  width: 4px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: var(--line);
+  pointer-events: none;
+}
+.vfader-fill {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  width: 5px;
+  height: 0%;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: var(--acc);
+  pointer-events: none;
+}
+.vfader-track.vcol-cyan .vfader-fill { background: var(--cyan); }
+.vfader-track.vcol-r .vfader-fill    { background: #ef4444; }
+.vfader-track.vcol-g .vfader-fill    { background: #22c55e; }
+.vfader-track.vcol-b .vfader-fill    { background: #3b82f6; }
+.vfader-track.vcol-w .vfader-fill    { background: #e2e8f0; }
+.vfader-cap {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  height: 14px;
+  bottom: 0%;
+  transform: translateY(50%);
+  border-radius: 4px;
+  background: linear-gradient(180deg, #f8fafc, #cbd5e1);
+  border: 1px solid #0f172a;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+.vfader-cap::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  top: 50%;
+  height: 2px;
+  transform: translateY(-50%);
+  background: #0f172a;
+  border-radius: 99px;
+}
+
+/* Highlight & Blind Button Active Tints */
+#btnFaderHighlight[aria-pressed="true"] {
+  background: #fde68a !important;
+  color: #1e1500 !important;
+  border-color: #fbbf24 !important;
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.55);
+}
+#btnFaderBlind[aria-pressed="true"] {
+  background: #7c3aed !important;
+  color: #ffffff !important;
+  border-color: #a78bfa !important;
+  box-shadow: 0 0 14px rgba(139, 92, 246, 0.65);
+}

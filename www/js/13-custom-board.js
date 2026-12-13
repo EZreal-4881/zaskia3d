@@ -175,7 +175,7 @@ function isCustomPinToggleable(pinKey) {
   if (kind === "id") {
     return ["btnLiveChaseQuick", "btnChaseToggle", "btnLiveMirrorQuick", "btnPatMirror", "btnLivePrismQuick",
       "btnAutoBusk", "btnMicBeat", "btnAiDirToggle", "btnAiBypassMc", "btnAiHybridToggle", "btnPatToggle", "btnPlayAll",
-      "btnCuePause", "btnMirrorPan", "btnBlackout", "btnFreeze", "btnBpmSync"].includes(arg);
+      "btnCuePause", "btnMirrorPan", "btnBlackout", "btnFreeze", "btnBpmSync", "btnFaderHighlight", "btnFaderBlind", "btnFaderRel", "btnFaderXyFine"].includes(arg);
   }
   return false;
 }
@@ -219,6 +219,10 @@ function isCustomPinActive(pinKey) {
     if (arg === "btnPlayAll") return cueSlots.some((s) => s && s.mode === "bank");
     if (arg === "btnCuePause") return cueSlots.some((s) => s && s.paused);
     if (arg === "btnMirrorPan") return !!state.mirrorPan;
+    if (arg === "btnFaderHighlight") return !!faderHighlight;
+    if (arg === "btnFaderBlind") return !!faderBlind;
+    if (arg === "btnFaderRel") return !!faderRelMode;
+    if (arg === "btnFaderXyFine") return !!faderXyFine;
   }
   return false;
 }

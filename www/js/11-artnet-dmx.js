@@ -24,6 +24,28 @@ function triggerBeamFxRefresh(indices = null, delayMs = 0) {
 }
 
 const dmxUniverse = new Uint8Array(512);
+const blindHoldUniverse = new Uint8Array(512);
+
+function toggleFaderBlind(forceState = null) {
+  const next = forceState !== null ? !!forceState : !faderBlind;
+  if (next === faderBlind) return;
+  if (next) {
+    if (testRaw && testRaw.active) {
+      showToast("Matikan Output Test Raw dulu sebelum memakai Blind Edit.", "warn");
+      return;
+    }
+    blindHoldUniverse.set(dmxUniverse);
+    faderBlind = true;
+    pushSystemLog("🕶 Blind Edit AKTIF — output Art-Net ditahan di frame terakhir.");
+    showToast("🕶 Blind Edit ON — edit bebas di 3D tanpa mengubah lampu panggung (Blackout tetap tembus).", "info");
+  } else {
+    faderBlind = false;
+    pushSystemLog("🕶 Blind Edit dimatikan — output Art-Net kembali LIVE.");
+    showToast("🕶 Blind Edit OFF — output Art-Net kembali LIVE.", "ok");
+  }
+  if (typeof syncFaderProUI === "function") syncFaderProUI();
+  if (typeof renderIndikatorTab === "function" && activeTab === "indikator") renderIndikatorTab(true);
+}
 const artNetPacket = new Uint8Array(530);
 let artNetSeq = 1;
 let artNetLastSendMs = 0;
@@ -176,6 +198,19 @@ function computeLiveDmxUniverse(tmSec) {
           if (v > 0) activeChCount++;
         }
       }
+    }
+    return activeChCount;
+  }
+
+  // GATE A2: BLIND EDIT HOLD (Tahan output DMX fisik di frame terakhir; BLACKOUT darurat tetap tembus!)
+  if (typeof faderBlind !== "undefined" && faderBlind) {
+    if (blackout) {
+      dmxUniverse.fill(0);
+      return 0;
+    }
+    dmxUniverse.set(blindHoldUniverse);
+    for (let k = 0; k < 512; k++) {
+      if (dmxUniverse[k] > 0) activeChCount++;
     }
     return activeChCount;
   }

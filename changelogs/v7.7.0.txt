@@ -1,0 +1,53 @@
+ZASKIA3D — CHANGELOG v7.7.0 (Tab Fader Pro Final Build)
+============================================================
+Versi UI       : v7.7.0
+Android Build  : 7.7.0 (70700)
+Tanggal        : 2026-12-14
+
+1. TATA LETAK FINAL TAB FADER (BAR PROGRAMMER + 3 KARTU RINGKAS)
+- Bar Programmer & Telemetri Atas: info unit aktif + Pan/Tilt 16-bit + optik
+  digabung dengan tombol cepat ‹ / › (loncat unit), 💡 HL (Highlight),
+  🕶 Blind (Blind Edit), 🎯 Locate, dan 📋 Salin (Copy Atribut).
+- Kartu Pilih Lampu lebih padat: chip lampu, Merek, dan ★ Grup langsung
+  terjangkau; 11 saringan cepat (Semua/Ganjil/Genap/Luar/Dalam/dll) dilipat
+  rapi dalam panel lipat tanpa menghilangkan dukungan Pin Tab Custom.
+- Peleburan tombol duplikat: 3 kartu lama (Bidik Cepat, Warna, Palette)
+  disatukan menjadi 1 Deck Flip 3-in-1 (🎯 Posisi ⇄ 🎨 Warna ⇄ 📌 Palette).
+
+2. HIGHLIGHT (HL), BLIND EDIT & COPY ATRIBUT ANTAR LAMPU
+- Highlight (💡 HL): layer non-destruktif yang menyalakan lampu terpilih
+  putih terang dan memadamkan lampu lain sementara tanpa merubah fader asli.
+- Blind Edit (🕶 Blind): membekukan output Art-Net ESP32 pada frame terakhir
+  sementara layar 3D, Tab Fader, Palette, dan penyimpanan Cue tetap bebas
+  diracik. BLACKOUT darurat tetap menembus Blind demi keamanan panggung.
+- Keduanya tampil otomatis di HUD 3D (💡 HIGHLIGHT / 🕶 BLIND EDIT) serta
+  Radar Prioritas Layer Tab Indikator lengkap dengan tombol lepas ✕ 1 klik.
+- Copy Atribut (📋 Salin): salin nilai dari lampu sumber ke lampu terpilih
+  dengan filter Posisi (+ opsi Mirror Pan), Warna, Dimmer, Gobo/Prisma, dan
+  channel lainnya (Undo 1 klik).
+
+3. DECK 3-IN-1: 2D PAN/TILT X-Y PAD, FLIP 180° & COLOR PICKER HSI + KELVIN
+- 2D Pan/Tilt X-Y Pad: gerakkan Pan & Tilt 1 jari (tetap jalan saat 3D Pause),
+  menampilkan posisi semua Beam terpilih serta kotak area Pan/Tilt Limiter.
+- Mode Fine: geser presisi mikro (~0.1 DMX) untuk membidik tepat ke target.
+- Tombol 🔄 Flip 180°: memutar Pan ±180° dan membalik Tilt ke arah sorotan
+  ekuivalen saat motor Moving Head mentok batas putaran.
+- Color Picker 2D HSI + 4 Preset Kelvin (2700K Warm, 3200K, 5600K Daylight,
+  8000K Cool) dengan auto-map Color Wheel lintas merek untuk Beam dan RGBW
+  langsung untuk Par LED / Strobe.
+
+4. FADER MANUAL PRO: 3 MODE TAMPILAN, FAN/ALIGN, ± REL & POPOVER PRESISI
+- 3 Mode Tampilan Fader: ☰ Baris (Horizontal), ▮▮ Konsol (Vertikal ala mixer
+  fisik), dan 🎚 Bank Dim (fader vertikal dimmer L1–Ln sejajar).
+- Filter Kategori Atribut (Semua | Dim | Posisi | Warna | Beam | Lainnya) —
+  seluruh channel termasuk Auto/Macro, Speed, Aux, Reset, dan Lamp tetap utuh.
+- Fan / Align Engine (< > Fan Out · > < Fan In · / Ramp · ^ Arch) dan Mode
+  Relatif (± Rel) agar formasi kipas/silang tidak rusak saat digeser bareng.
+- Popover Angka Presisi: ketuk angka DMX di fader mana saja untuk akses cepat
+  0 · 64 · 128 · 192 · 255, tombol -10/-1/+1/+10, dan input angka eksak.
+
+5. ENSIKLOPEDIA & ASISTEN AI v7.7.0
+- Deck kartu Ensiklopedia Tab Fader & Radar Layer Indikator diperbarui penuh
+  mencakup semua fitur Tab Fader Pro v7.7.0.
+- Asisten AI & Audit Setup Real-Time kini mendeteksi status Highlight & Blind
+  lengkap dengan tombol lepas cepat 1 klik.
