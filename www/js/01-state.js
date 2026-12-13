@@ -918,6 +918,8 @@ let state = {
   customGroups: [],
   patterns: [],
   pp: { type: "ballyhoo", size: 42, period: 4, beats: 4, spread: 25, rev: false, mirror: true },
+  ppPar: { type: "warm_breath", intensity: 100, period: 4, beats: 4, spread: 25, rev: false, colA: "#ff7a14", colB: "#00e5ff" },
+  ppStrobe: { type: "drop_mgun", intensity: 100, period: 2, beats: 2, spread: 25, rev: false, colA: "#ffffff", colB: "#00e5ff" },
   chase: makeDefaultChase(),
   palettes: makeDefaultPalettes(),
   ptLimit: { enabled: false, panMin: 20, panMax: 235, tiltMin: 25, tiltMax: 220 },
@@ -977,6 +979,10 @@ let activeTab = "live";
 let activeProfTab = "beam";
 let activeProfEditId = "builtin_redsun_271";
 let patTargets = null;
+let parPatActive = false;
+let strobePatActive = false;
+let fxActiveTab = "beam";
+let fxSubCat = { beam: "pop", par: "all", strobe: "all" };
 let chaseRunning = false;
 let liveLocked = false;
 let pause3D = false;
@@ -1026,7 +1032,10 @@ let liveOverride = {
 };
 
 // Synthesized Cue Runner (Non-Destructive Tombol Cue Mandiri + Bank Sequence + Dynamic FX + MIB + GO/Beat/Timer)
-let cueRunner = null; // { mode:"button"|"bank", bankId, btnId, btnIdx, stepIdx, stepT0Ms, paused, pauseStartMs, pausedByLook, lookPauseMs, beatCount, fromSnap, curOutput, progress, waitGo }
+let cueRunner = null; // Primary/latest active slot (backward-compatible mirror of cueSlots)
+let cueSlots = [];    // v7.5.0: Multi-slot parallel Cue runner (Beam / Par / Strobe can run simultaneously!)
+let cueReleaseTransitions = []; // Non-destructive smooth release transitions when a Cue turns OFF
+let mixerPreviewSnap = null;    // Temporary 3D preview when viewing a step in Mixer Guide Modal
 let cueViewEditMode = false;
 let cueDraftSteps = [];
 let lastTimecodeSec = -1;
@@ -1202,9 +1211,11 @@ function getActiveIdx() {
   return clamp(first, 0, state.fx.length - 1);
 }
 
-function snapAll(includeFx = false, sampleSec = activeNowSec, overrideBeamTargets = null, overrideChase = false) {
+function snapAll(includeFx = false, sampleSec = activeNowSec, overrideBeamTargets = null, overrideChase = false, overrideParFx = false, overrideStrobeFx = false) {
   const bTargets = overrideBeamTargets !== null ? overrideBeamTargets : patTargets;
   const fxTime = includeFx ? sampleSec : getFxTimeSec(sampleSec);
+  const pars = (overrideParFx || (includeFx && parPatActive)) ? getParIndicesSorted() : [];
+  const strobes = (overrideStrobeFx || (includeFx && strobePatActive)) ? getStrobeIndicesSorted() : [];
   return state.fx.map((f, i) => {
     const s = makeFixtureState(f);
     if (includeFx) {
@@ -1218,6 +1229,28 @@ function snapAll(includeFx = false, sampleSec = activeNowSec, overrideBeamTarget
           s.dim = Math.round(clamp(f.dim * ev.dimMul, 0, 255));
         }
       }
+      if (f.type === "par" && pars.length && typeof evalParPatternForFixture === "function") {
+        const rank = pars.indexOf(i);
+        if (rank >= 0) {
+          const ep = evalParPatternForFixture(i, rank, pars.length, fxTime, state.ppPar);
+          if (ep) {
+            s.dim = Math.round(clamp(Math.max(f.dim, 230) * ep.dimMul, 0, 255));
+            s.r = ep.r; s.g = ep.g; s.b = ep.b; s.w = ep.w;
+          }
+        }
+      }
+      if (f.type === "strobe" && strobes.length && typeof evalStrobePatternForFixture === "function") {
+        const rank = strobes.indexOf(i);
+        if (rank >= 0) {
+          const es = evalStrobePatternForFixture(i, rank, strobes.length, fxTime, state.ppStrobe);
+          if (es) {
+            s.dim = Math.round(clamp(Math.max(f.dim, 240) * es.dimMul, 0, 255));
+            s.r = es.r; s.g = es.g; s.b = es.b; s.w = es.w;
+            s.strobe = es.strobe;
+            s.macro = 0;
+          }
+        }
+      }
       if (chaseRunning || overrideChase) {
         const ch = evalChaseForFixture(i, fxTime, overrideChase);
         if (ch) {
@@ -1228,7 +1261,7 @@ function snapAll(includeFx = false, sampleSec = activeNowSec, overrideBeamTarget
             s.r = ch.rgbw[0];
             s.g = ch.rgbw[1];
             s.b = ch.rgbw[2];
-            s.w = (f.type === "par" || f.type === "strobe") ? ch.rgbw[3] : 0;
+            s.w = f.type === "par" ? ch.rgbw[3] : 0;
           }
         }
       }
@@ -1254,6 +1287,8 @@ function captureUndoSnapshot() {
     activeCustomPageId: state.activeCustomPageId,
     palettes: state.palettes,
     pp: state.pp,
+    ppPar: state.ppPar,
+    ppStrobe: state.ppStrobe,
     chase: state.chase,
     ptLimit: state.ptLimit,
     maxCh: state.maxCh,
@@ -1566,18 +1601,31 @@ function sanitizeProjectData(d) {
   });
 
   const patterns = (Array.isArray(d.patterns) ? d.patterns : [])
-    .filter((p) => p && typeof p === "object" && PATTERNS_DEF[p.type])
+    .filter((p) => {
+      if (!p || typeof p !== "object") return false;
+      const fk = p.fxKind || "beam";
+      if (fk === "par") return typeof PAR_PATTERNS_DEF !== "undefined" && !!PAR_PATTERNS_DEF[p.type];
+      if (fk === "strobe") return typeof STROBE_PATTERNS_DEF !== "undefined" && !!STROBE_PATTERNS_DEF[p.type];
+      return !!PATTERNS_DEF[p.type];
+    })
     .slice(0, 60)
-    .map((p, j) => ({
-      name: (typeof p.name === "string" && p.name.trim()) ? p.name.trim().slice(0, 32) : ("Pola " + (j + 1)),
-      type: p.type,
-      size: safeNum(p.size, 5, 127, 40),
-      period: safeNum(p.period, 0.5, 20, 4),
-      beats: safeNum(p.beats, 1, 32, 4),
-      spread: safeNum(p.spread, 0, 100, 0),
-      rev: !!p.rev,
-      mirror: !!p.mirror
-    }));
+    .map((p, j) => {
+      const fk = ["beam", "par", "strobe"].includes(p.fxKind) ? p.fxKind : "beam";
+      return {
+        name: (typeof p.name === "string" && p.name.trim()) ? p.name.trim().slice(0, 32) : ("Pola " + (j + 1)),
+        fxKind: fk,
+        type: p.type,
+        size: safeNum(p.size, 5, 127, 40),
+        intensity: safeNum(p.intensity, 10, 100, 100),
+        period: safeNum(p.period, 0.25, 20, fk === "strobe" ? 2 : 4),
+        beats: safeNum(p.beats, 0.5, 32, fk === "strobe" ? 2 : 4),
+        spread: safeNum(p.spread, 0, 100, 0),
+        rev: !!p.rev,
+        mirror: !!p.mirror,
+        colA: (typeof p.colA === "string" && /^#[0-9a-fA-F]{6}$/.test(p.colA)) ? p.colA : "#ffffff",
+        colB: (typeof p.colB === "string" && /^#[0-9a-fA-F]{6}$/.test(p.colB)) ? p.colB : "#00e5ff"
+      };
+    });
 
   const rawPp = (d.pp && typeof d.pp === "object") ? d.pp : {};
   const pp = {
@@ -1588,6 +1636,28 @@ function sanitizeProjectData(d) {
     spread: safeNum(rawPp.spread, 0, 100, 25),
     rev: !!rawPp.rev,
     mirror: rawPp.mirror !== undefined ? !!rawPp.mirror : true
+  };
+  const rawPpPar = (d.ppPar && typeof d.ppPar === "object") ? d.ppPar : {};
+  const ppPar = {
+    type: (typeof PAR_PATTERNS_DEF !== "undefined" && PAR_PATTERNS_DEF[rawPpPar.type]) ? rawPpPar.type : "warm_breath",
+    intensity: safeNum(rawPpPar.intensity, 10, 100, 100),
+    period: safeNum(rawPpPar.period, 0.4, 20, 4),
+    beats: safeNum(rawPpPar.beats, 0.5, 16, 4),
+    spread: safeNum(rawPpPar.spread, 0, 100, 25),
+    rev: !!rawPpPar.rev,
+    colA: (typeof rawPpPar.colA === "string" && /^#[0-9a-fA-F]{6}$/.test(rawPpPar.colA)) ? rawPpPar.colA : "#ff7a14",
+    colB: (typeof rawPpPar.colB === "string" && /^#[0-9a-fA-F]{6}$/.test(rawPpPar.colB)) ? rawPpPar.colB : "#00e5ff"
+  };
+  const rawPpStr = (d.ppStrobe && typeof d.ppStrobe === "object") ? d.ppStrobe : {};
+  const ppStrobe = {
+    type: (typeof STROBE_PATTERNS_DEF !== "undefined" && STROBE_PATTERNS_DEF[rawPpStr.type]) ? rawPpStr.type : "drop_mgun",
+    intensity: safeNum(rawPpStr.intensity, 10, 100, 100),
+    period: safeNum(rawPpStr.period, 0.25, 12, 2),
+    beats: safeNum(rawPpStr.beats, 0.5, 16, 2),
+    spread: safeNum(rawPpStr.spread, 0, 100, 25),
+    rev: !!rawPpStr.rev,
+    colA: (typeof rawPpStr.colA === "string" && /^#[0-9a-fA-F]{6}$/.test(rawPpStr.colA)) ? rawPpStr.colA : "#ffffff",
+    colB: (typeof rawPpStr.colB === "string" && /^#[0-9a-fA-F]{6}$/.test(rawPpStr.colB)) ? rawPpStr.colB : "#00e5ff"
   };
 
   const rawCh = (d.chase && typeof d.chase === "object") ? d.chase : {};
@@ -1684,14 +1754,22 @@ function sanitizeProjectData(d) {
           dynFx = {
             patActive: !!o.dynamicFx.patActive,
             pp: (o.dynamicFx.pp && typeof o.dynamicFx.pp === "object") ? Object.assign({}, pp, o.dynamicFx.pp) : null,
+            parPatActive: !!o.dynamicFx.parPatActive,
+            ppPar: (o.dynamicFx.ppPar && typeof o.dynamicFx.ppPar === "object") ? Object.assign({}, ppPar, o.dynamicFx.ppPar) : null,
+            strobePatActive: !!o.dynamicFx.strobePatActive,
+            ppStrobe: (o.dynamicFx.ppStrobe && typeof o.dynamicFx.ppStrobe === "object") ? Object.assign({}, ppStrobe, o.dynamicFx.ppStrobe) : null,
             chaseActive: !!o.dynamicFx.chaseActive,
             chase: (o.dynamicFx.chase && typeof o.dynamicFx.chase === "object") ? Object.assign({}, chase, o.dynamicFx.chase) : null
           };
         }
+        const rawTgt = typeof o.target === "string" ? o.target.trim().slice(0, 60) : "all";
+        const validTgt = (["all", "beam", "par", "strobe", "par_strobe"].includes(rawTgt) || rawTgt.startsWith("grp:") || rawTgt.startsWith("sel:")) ? rawTgt : "all";
         return {
           id: (typeof o.id === "string" && o.id.trim()) ? o.id.trim().slice(0, 40) : `cb_${bIdx}_${j}_${Date.now()}`,
           name: (typeof o.name === "string" && o.name.trim()) ? o.name.trim().slice(0, 36) : ("Tombol Cue " + (j + 1)),
           color: validColors.includes(o.color) ? o.color : "amber",
+          target: validTgt,
+          pressMode: o.pressMode === "flash" ? "flash" : "toggle",
           loop: o.loop !== undefined ? !!o.loop : true,
           trigger: ["timer", "beat", "go"].includes(o.trigger) ? o.trigger : "timer",
           beats: [1, 2, 4, 8].includes(Number(o.beats)) ? Number(o.beats) : 2,
@@ -1723,6 +1801,8 @@ function sanitizeProjectData(d) {
       id: "cb_mig_" + (j + 1),
       name: q.name,
       color: "amber",
+      target: "all",
+      pressMode: "toggle",
       loop: false,
       trigger: "timer",
       beats: 2,
@@ -1885,6 +1965,8 @@ function sanitizeProjectData(d) {
     customPresets,
     patterns,
     pp,
+    ppPar,
+    ppStrobe,
     chase,
     palettes,
     ptLimit,
@@ -1933,6 +2015,22 @@ function getBeamIndicesSorted() {
   return state.fx
     .map((f, i) => ({ f, i }))
     .filter(({ f }) => f.type === "beam")
+    .sort((a, b) => a.f.x - b.f.x || a.i - b.i)
+    .map((o) => o.i);
+}
+
+function getParIndicesSorted() {
+  return state.fx
+    .map((f, i) => ({ f, i }))
+    .filter(({ f }) => f.type === "par")
+    .sort((a, b) => a.f.x - b.f.x || a.i - b.i)
+    .map((o) => o.i);
+}
+
+function getStrobeIndicesSorted() {
+  return state.fx
+    .map((f, i) => ({ f, i }))
+    .filter(({ f }) => f.type === "strobe")
     .sort((a, b) => a.f.x - b.f.x || a.i - b.i)
     .map((o) => o.i);
 }

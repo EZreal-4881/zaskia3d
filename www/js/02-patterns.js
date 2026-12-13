@@ -69,8 +69,362 @@ const PATTERNS_DEF = {
   dg2:       ["Diagonal turun",          (p) => [Math.sin(p), -Math.sin(p)]],
   str:       ["Bintang 5",               (p) => { const r = 0.6 + 0.4 * Math.cos(5 * p); return [r * Math.cos(p), r * Math.sin(p)]; }],
   rnj:       ["Loncat acak",             (p) => { const k = Math.floor(phase01(p) * 6); return [hash01(k) * 2 - 1, hash01(k + 50) * 2 - 1]; }],
-  v8:        ["Angka 8 tegak",           (p) => [Math.sin(2 * p) * 0.6, Math.sin(p)]]
+  v8:        ["Angka 8 tegak",           (p) => [Math.sin(2 * p) * 0.6, Math.sin(p)]],
+  // --- 20 Pola Populer Beam Baru (v7.5.0 · Total 60 Pola Beam) ---
+  koploswing:["★ Koplo Kendang Swing",   (p) => { const u = phase01(p); const s = Math.sin(p) + 0.35 * Math.sin(3 * p); return [clamp(s * 0.85, -1, 1), -0.25 + 0.55 * Math.abs(Math.sin(2 * p)), u % 0.5 < 0.28 ? 1 : 0.42]; }],
+  sawerfan:  ["★ Dangdut Sawer Fan",     (p) => [Math.sin(p) * (0.45 + 0.55 * Math.abs(Math.cos(p * 0.5))), 0.15 + 0.55 * Math.cos(p)]],
+  dblcross:  ["★ Double Cross Pulse",    (p) => { const x = tri(p), y = tri(2 * p); const hit = 1 - Math.min(1, Math.abs(x) * 1.4); return [x, y * 0.75, 0.38 + 0.62 * hit]; }],
+  skyfount:  ["★ Sky Fountain",          (p) => { const u = phase01(p); if (u < 0.35) { const t = u / 0.35; return [0, 0.8 - 1.7 * t, 0.4 + 0.6 * t]; } const t = (u - 0.35) / 0.65; return [Math.sin(t * Math.PI) * 0.95, -0.9 + 1.7 * (t * t), 1 - 0.55 * t]; }],
+  lowsweep:  ["★ Stage Sweeper Low",     (p) => [Math.sin(p), 0.58 + 0.20 * Math.cos(2 * p)]],
+  diamond4:  ["★ Diamond Lock 4",        (p) => { const k = Math.floor(phase01(p + 1e-6) * 4) % 4; return [[0, -0.85], [0.95, 0], [0, 0.85], [-0.95, 0]][k]; }],
+  infwings:  ["★ Infinity Wings",        (p) => [Math.cos(p), 0.52 * Math.sin(2 * p)]],
+  lasercage: ["★ Laser Cage",            (p) => { const k = Math.floor(phase01(p) * 8) % 8; const pts = [[-0.9,-0.8],[-0.9,0.8],[-0.3,0.8],[-0.3,-0.8],[0.3,-0.8],[0.3,0.8],[0.9,0.8],[0.9,-0.8]]; return pts[k]; }],
+  penddrop:  ["★ Pendulum Drop",         (p) => { const s = Math.sin(p); return [Math.sign(s) * Math.pow(Math.abs(s), 0.65), -0.45 + 0.95 * (1 - Math.abs(s))]; }],
+  vortex:    ["★ Vortex Spin",           (p) => { const r = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(p)); return [r * Math.cos(3 * p), r * Math.sin(3 * p)]; }],
+  crowdwave: ["★ Crowd Wave",            (p) => [0.35 * Math.sin(p), 0.32 + 0.58 * Math.sin(p)]],
+  xclap:     ["★ X-Clap Snap",           (p) => { const u = phase01(p); const open = u < 0.45 ? 1 : -0.85; return [open, u < 0.45 ? -0.35 : 0.45, u < 0.22 || (u >= 0.45 && u < 0.67) ? 1 : 0.3]; }],
+  horizscan: ["★ Horizon Scan",          (p) => [Math.sin(p) * 0.95, 0.18 * Math.sin(2 * p)]],
+  vertsaw:   ["★ Vertical Saw",          (p) => { const u = phase01(p); if (u < 0.25) return [0, 0.9 - (u / 0.25) * 1.8, 1]; const t = (u - 0.25) / 0.75; return [0, -0.9 + t * 1.8, clamp(1 - t * 0.85, 0.1, 1)]; }],
+  catwalk:   ["★ Catwalk Chase",         (p) => [0.18 * Math.sin(2 * p), -0.65 + 1.45 * (0.5 + 0.5 * Math.sin(p))]],
+  trussbnc:  ["★ Truss Bounce",          (p) => [0.45 * tri(p), -0.85 + 1.7 * Math.abs(Math.sin(2 * p))]],
+  figsflow:  ["★ Figure-S Flow",         (p) => [0.75 * Math.sin(p) * Math.cos(p * 0.5), 0.75 * Math.cos(p)]],
+  sniper:    ["★ Random Sniper",         (p) => { const k = Math.floor(phase01(p) * 8); const sub = (phase01(p) * 8) % 1; return [hash01(k * 7.3) * 1.8 - 0.9, hash01(k * 13.7 + 19) * 1.6 - 0.8, sub < 0.72 ? 1 : 0.18]; }],
+  crownarch: ["★ Crown Arch",            (p) => { const x = tri(p); return [x, -0.75 + 0.85 * (1 - x * x) + 0.25 * Math.cos(3 * p)]; }],
+  finaleexp: ["★ Finale Explosion",      (p) => [Math.sin(p) * 0.98, Math.cos(2 * p) * 0.92, 0.45 + 0.55 * Math.abs(Math.sin(2 * p))]]
 };
+
+const BEAM_PAT_GROUPS = {
+  pop:  ["ballyhoo", "flyout", "dropslam", "cancan", "crowdscan", "fansweep", "koploswing", "sawerfan", "dblcross", "skyfount", "infwings", "crowdwave", "xclap", "finaleexp"],
+  hype: ["flyout", "dropslam", "beatkick", "snap2", "snap4", "cancan", "koploswing", "dblcross", "lasercage", "xclap", "vertsaw", "trussbnc", "sniper", "finaleexp", "crossx", "bnc", "rnj"],
+  slow: ["tiltwave", "skysearch", "fansweep", "lowsweep", "horizscan", "catwalk", "figsflow", "crownarch", "penddrop", "vwing", "circle", "eight", "sweep", "nod", "rand", "pen", "wav"],
+  geo:  ["circle", "eight", "v8", "fig8tilt", "helix", "diamond4", "vortex", "tria", "sq", "dia", "spi", "ros3", "ros2", "l32", "l34", "hrt", "zig", "stp", "plz", "dg1", "dg2", "str", "sawerfan", "skyfount", "infwings"]
+};
+
+/* ============================================================================
+   2B. 20 POPULAR PAR LED PATTERNS (WASH / DANGDUT-PARTY / COLOR EFFECTS)
+   ============================================================================ */
+function lerpRgb(c1, c2, t) {
+  const k = clamp(t, 0, 1);
+  return [
+    Math.round(c1[0] + (c2[0] - c1[0]) * k),
+    Math.round(c1[1] + (c2[1] - c1[1]) * k),
+    Math.round(c1[2] + (c2[2] - c1[2]) * k)
+  ];
+}
+
+const PAR_PATTERNS_DEF = {
+  // Halus / Wash
+  warm_breath:   { name: "Warm Breathing",        cat: "wash"  },
+  sunset_fade:   { name: "Sunset Fade",           cat: "wash"  },
+  ocean_wave:    { name: "Ocean Wave",            cat: "wash"  },
+  pastel_dream:  { name: "Pastel Dream",          cat: "wash"  },
+  fire_flicker:  { name: "Fire Flicker",          cat: "wash"  },
+  gold_shimmer:  { name: "Gold Shimmer",          cat: "wash"  },
+  center_pulse:  { name: "Center Spotlight Pulse",cat: "wash"  },
+  // Dangdut / Party
+  koplo_bounce:  { name: "Koplo Dual-Bounce",     cat: "party" },
+  odd_even_pun:  { name: "Odd-Even Punch",        cat: "party" },
+  wings_in:      { name: "Wings Wash In",         cat: "party" },
+  wings_out:     { name: "Wings Wash Out",        cat: "party" },
+  knight_scan:   { name: "Knight Rider Scan",     cat: "party" },
+  bass_pump:     { name: "Bass Dimmer Pump",      cat: "party" },
+  party_slam:    { name: "Party Color Slam",      cat: "party" },
+  // Efek Warna
+  rainbow_run:   { name: "Dangdut Rainbow Run",   cat: "color" },
+  police_flash:  { name: "Police Dual Flash",     cat: "color" },
+  sparkle_twin:  { name: "Sparkle Twinkle",       cat: "color" },
+  tri_carousel:  { name: "Tri-Color Carousel",    cat: "color" },
+  curtain_wipe:  { name: "Curtain Wipe L→R",      cat: "color" },
+  neon_cyber:    { name: "Neon Cyber Swap",       cat: "color" }
+};
+
+function getParEffectivePeriodSec(cfg = null) {
+  const c = cfg || (state && state.ppPar) || { period: 4, beats: 4 };
+  if (state.bpmSync) {
+    const beatSec = 60 / clamp(state.bpm, 40, 240);
+    return Math.max(0.25, (c.beats || 4) * beatSec);
+  }
+  return Math.max(0.4, c.period || 4);
+}
+
+function evalParPatternForFixture(fxIdx, rank, totalCount, tmSec, cfg = null) {
+  const c = cfg || (state && state.ppPar) || { type: "warm_breath", intensity: 100, period: 4, beats: 4, spread: 25, rev: false, colA: "#ff7a14", colB: "#00e5ff" };
+  const n = Math.max(1, totalCount);
+  const period = getParEffectivePeriodSec(c);
+  const dir = c.rev ? -1 : 1;
+  const spreadOff = ((c.spread || 0) / 100) * (rank / n);
+  const u = phase01(2 * Math.PI * (dir * (tmSec / period) + spreadOff));
+  const uSync = phase01(2 * Math.PI * (dir * (tmSec / period)));
+  const intScale = clamp((c.intensity ?? 100) / 100, 0.1, 1);
+  const cA = hexToRgb(c.colA || "#ff7a14");
+  const cB = hexToRgb(c.colB || "#00e5ff");
+  const tp = c.type || "warm_breath";
+
+  let r = cA[0], g = cA[1], b = cA[2], w = 0, dimMul = 1;
+
+  if (tp === "warm_breath") {
+    const br = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(u * Math.PI * 2));
+    r = 255; g = 185; b = 85; w = Math.round(180 * br); dimMul = br;
+  } else if (tp === "sunset_fade") {
+    const stops = [[255, 110, 15], [255, 25, 45], [155, 25, 235], [20, 75, 255]];
+    const pos = u * stops.length;
+    const i0 = Math.floor(pos) % stops.length;
+    const i1 = (i0 + 1) % stops.length;
+    [r, g, b] = lerpRgb(stops[i0], stops[i1], pos - Math.floor(pos));
+  } else if (tp === "ocean_wave") {
+    const k = 0.5 + 0.5 * Math.sin(u * Math.PI * 2);
+    [r, g, b] = lerpRgb([15, 65, 255], [0, 235, 255], k);
+    dimMul = 0.45 + 0.55 * k;
+  } else if (tp === "pastel_dream") {
+    const stops = [[255, 130, 200], [180, 120, 255], [110, 230, 255], [255, 210, 150]];
+    const pos = u * stops.length;
+    const i0 = Math.floor(pos) % stops.length;
+    const i1 = (i0 + 1) % stops.length;
+    [r, g, b] = lerpRgb(stops[i0], stops[i1], pos - Math.floor(pos));
+    w = 70;
+  } else if (tp === "fire_flicker") {
+    const tick = Math.floor(tmSec * (8 / Math.max(0.4, period * 0.5)));
+    const fl = 0.45 + 0.55 * hash01(tick * 19.7 + rank * 13.1);
+    [r, g, b] = lerpRgb([255, 30, 0], [255, 175, 10], fl);
+    dimMul = 0.5 + 0.5 * fl;
+  } else if (tp === "gold_shimmer") {
+    const k = 0.5 + 0.5 * Math.sin(u * Math.PI * 2 + rank * 1.7);
+    [r, g, b] = lerpRgb([255, 185, 20], [255, 245, 210], k);
+    w = Math.round(160 * k);
+    dimMul = 0.6 + 0.4 * k;
+  } else if (tp === "center_pulse") {
+    const centerDist = n > 1 ? Math.abs((rank / (n - 1)) * 2 - 1) : 0;
+    const pulse = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(uSync * Math.PI * 2));
+    const isCenter = centerDist <= 0.45;
+    [r, g, b] = isCenter ? cA : cB;
+    dimMul = isCenter ? (0.75 + 0.25 * pulse) : (0.25 + 0.45 * (1 - pulse));
+  } else if (tp === "koplo_bounce") {
+    const half = uSync < 0.5;
+    const useA = (rank % 2 === 0) ? half : !half;
+    [r, g, b] = useA ? cA : cB;
+    const beatEnv = 0.45 + 0.55 * Math.pow(Math.max(0, Math.sin(uSync * Math.PI * 4)), 2);
+    dimMul = beatEnv;
+  } else if (tp === "odd_even_pun") {
+    const step = Math.floor(uSync * 2) % 2;
+    const on = (rank % 2 === step);
+    [r, g, b] = on ? cA : cB;
+    dimMul = on ? 1.0 : 0.08;
+  } else if (tp === "wings_in" || tp === "wings_out") {
+    const halfN = Math.max(1, Math.ceil(n / 2));
+    const symR = Math.min(rank, n - 1 - rank);
+    const rawSlot = Math.floor(uSync * halfN) % halfN;
+    const slot = tp === "wings_in" ? rawSlot : (halfN - 1 - rawSlot);
+    const on = symR === slot;
+    [r, g, b] = on ? cA : cB;
+    dimMul = on ? 1.0 : 0.12;
+  } else if (tp === "knight_scan") {
+    const triPos = (uSync < 0.5 ? (uSync * 2) : (2 - uSync * 2)) * Math.max(0, n - 1);
+    const dist = Math.abs(rank - triPos);
+    const glow = clamp(1 - dist * 0.72, 0.06, 1);
+    [r, g, b] = lerpRgb(cB, cA, glow);
+    dimMul = glow;
+  } else if (tp === "bass_pump") {
+    const sub = (uSync * 2) % 1;
+    const env = sub < 0.2 ? (sub / 0.2) : Math.max(0.1, 1 - (sub - 0.2) / 0.65);
+    [r, g, b] = (Math.floor(uSync * 2) % 2 === 0) ? cA : cB;
+    dimMul = env;
+  } else if (tp === "party_slam") {
+    const tick = Math.floor(tmSec / Math.max(0.15, period / 4));
+    const hue = hash01(tick * 31.7 + rank * 3.1);
+    [r, g, b] = hslToRgb255(hue, 1, 0.5);
+    dimMul = 1;
+  } else if (tp === "rainbow_run") {
+    [r, g, b] = hslToRgb255(u, 1, 0.5);
+  } else if (tp === "police_flash") {
+    const left = rank < n / 2;
+    const phaseStep = Math.floor(uSync * 4) % 4;
+    const on = left ? (phaseStep === 0 || phaseStep === 1) : (phaseStep === 2 || phaseStep === 3);
+    const dbl = ((uSync * 8) % 1) < 0.55;
+    r = left ? 255 : 15; g = 10; b = left ? 20 : 255;
+    dimMul = (on && dbl) ? 1.0 : 0.04;
+  } else if (tp === "sparkle_twin") {
+    const tick = Math.floor(tmSec / Math.max(0.1, period / 8));
+    const p1 = Math.floor(hash01(tick * 27.3) * n);
+    const isHit = rank === p1;
+    [r, g, b] = isHit ? [255, 255, 255] : cA;
+    w = isHit ? 255 : 0;
+    dimMul = isHit ? 1.0 : 0.28;
+  } else if (tp === "tri_carousel") {
+    const triCols = [[255, 30, 30], [255, 220, 0], [25, 110, 255]];
+    const idx = (rank + Math.floor(uSync * 3)) % 3;
+    [r, g, b] = triCols[idx];
+  } else if (tp === "curtain_wipe") {
+    const prog = uSync * (n + 1);
+    const useA = rank < prog;
+    [r, g, b] = useA ? cA : cB;
+    dimMul = 0.85;
+  } else if (tp === "neon_cyber") {
+    const cyCols = [[0, 235, 255], [255, 25, 180], [145, 35, 255]];
+    const idx = (Math.floor(uSync * 6) + rank) % 3;
+    [r, g, b] = cyCols[idx];
+  }
+
+  return { dimMul: clamp(dimMul * intScale, 0, 1), r, g, b, w };
+}
+
+/* ============================================================================
+   2C. 20 POPULAR STROBE PATTERNS (HYPE / CHASE-SPARKLE / RGB-BLINDER · MACRO=0!)
+   ============================================================================ */
+const STROBE_PATTERNS_DEF = {
+  // Hype / Drop
+  drop_mgun:    { name: "Drop Machinegun",      cat: "hype"  },
+  buildup_rise: { name: "Build-Up Riser",       cat: "hype"  },
+  oddeven_can:  { name: "Odd-Even Cannon",      cat: "hype"  },
+  qbeat_hit:    { name: "Quarter Beat Hit",     cat: "hype"  },
+  sync_koplo:   { name: "Syncopated Koplo",     cat: "hype"  },
+  halfbar_stut: { name: "Half-Bar Stutter",     cat: "hype"  },
+  heartbeat2:   { name: "Heartbeat Double",     cat: "hype"  },
+  // Chase / Sparkle
+  wings_out:    { name: "Wings Burst Out",      cat: "chase" },
+  wings_in:     { name: "Wings Burst In",       cat: "chase" },
+  bolt_lr:      { name: "Running Bolt L→R",     cat: "chase" },
+  bolt_rl:      { name: "Running Bolt R→L",     cat: "chase" },
+  pingpong:     { name: "Ping-Pong Bolt",       cat: "chase" },
+  cam_flash:    { name: "Random Camera Flash",  cat: "chase" },
+  thunder:      { name: "Thunder Lightning",    cat: "chase" },
+  chaos_spark:  { name: "Full Chaos Sparkle",   cat: "chase" },
+  // RGB / Blinder
+  blinder_warm: { name: "Blinder Warm Glow",    cat: "rgb"   },
+  rgb_alt:      { name: "RGB Strobe Alternator",cat: "rgb"   },
+  police_split: { name: "Police Strobe Split",  cat: "rgb"   },
+  cyan_pink:    { name: "Cyan-Pink Club Hit",   cat: "rgb"   },
+  rainbow_run:  { name: "Rainbow Flash Run",    cat: "rgb"   }
+};
+
+function getStrobeEffectivePeriodSec(cfg = null) {
+  const c = cfg || (state && state.ppStrobe) || { period: 2, beats: 2 };
+  if (state.bpmSync) {
+    const beatSec = 60 / clamp(state.bpm, 40, 240);
+    return Math.max(0.18, (c.beats || 2) * beatSec);
+  }
+  return Math.max(0.25, c.period || 2);
+}
+
+function evalStrobePatternForFixture(fxIdx, rank, totalCount, tmSec, cfg = null) {
+  const c = cfg || (state && state.ppStrobe) || { type: "drop_mgun", intensity: 100, period: 2, beats: 2, spread: 25, rev: false, colA: "#ffffff", colB: "#00e5ff" };
+  const n = Math.max(1, totalCount);
+  const period = getStrobeEffectivePeriodSec(c);
+  const dir = c.rev ? -1 : 1;
+  const u = phase01(2 * Math.PI * (dir * (tmSec / period)));
+  const intScale = clamp((c.intensity ?? 100) / 100, 0.1, 1);
+  const cA = hexToRgb(c.colA || "#ffffff");
+  const cB = hexToRgb(c.colB || "#00e5ff");
+  const tp = c.type || "drop_mgun";
+
+  let r = cA[0], g = cA[1], b = cA[2], w = 0, dimMul = 0, strobe = 0;
+  const isWhiteA = (cA[0] > 235 && cA[1] > 235 && cA[2] > 235);
+
+  if (tp === "drop_mgun") {
+    const sub = (u * 8) % 1;
+    dimMul = sub < 0.42 ? 1 : 0;
+    w = isWhiteA ? 255 : 0;
+    strobe = 200;
+  } else if (tp === "buildup_rise") {
+    const freq = 2 + u * u * 16;
+    const on = ((u * freq) % 1) < 0.45;
+    dimMul = on ? (0.4 + 0.6 * u) : 0;
+    w = isWhiteA ? 255 : 0;
+    strobe = Math.round(40 + u * 200);
+  } else if (tp === "oddeven_can") {
+    const step = Math.floor(u * 4) % 2;
+    const on = (rank % 2 === step) && (((u * 4) % 1) < 0.55);
+    [r, g, b] = step === 0 ? cA : cB;
+    w = (step === 0 && isWhiteA) ? 255 : 0;
+    dimMul = on ? 1 : 0;
+  } else if (tp === "qbeat_hit") {
+    dimMul = u < 0.18 ? 1 : 0;
+    r = 255; g = 255; b = 255; w = 255;
+  } else if (tp === "sync_koplo") {
+    const hit1 = u < 0.12;
+    const hit2 = u >= 0.36 && u < 0.48;
+    const hit3 = u >= 0.72 && u < 0.85;
+    const on = hit1 || hit2 || hit3;
+    [r, g, b] = hit2 ? cB : cA;
+    w = (!hit2 && isWhiteA) ? 255 : 0;
+    dimMul = on ? 1 : 0;
+  } else if (tp === "halfbar_stut") {
+    const on = u < 0.48 && (((u * 12) % 1) < 0.45);
+    r = 255; g = 255; b = 255; w = 255;
+    dimMul = on ? 1 : 0;
+    strobe = on ? 220 : 0;
+  } else if (tp === "heartbeat2") {
+    const on = (u < 0.10) || (u >= 0.18 && u < 0.28);
+    [r, g, b] = cA;
+    w = isWhiteA ? 255 : 0;
+    dimMul = on ? 1 : 0;
+  } else if (tp === "wings_out" || tp === "wings_in") {
+    const halfN = Math.max(1, Math.ceil(n / 2));
+    const symR = Math.min(rank, n - 1 - rank);
+    const rawSlot = Math.floor(u * halfN) % halfN;
+    const slot = tp === "wings_in" ? rawSlot : (halfN - 1 - rawSlot);
+    dimMul = symR === slot ? 1 : 0;
+    w = isWhiteA ? 255 : 0;
+  } else if (tp === "bolt_lr" || tp === "bolt_rl") {
+    const slot = Math.floor(u * n) % n;
+    const target = tp === "bolt_lr" ? slot : (n - 1 - slot);
+    dimMul = rank === target ? 1 : 0;
+    w = isWhiteA ? 255 : 0;
+  } else if (tp === "pingpong") {
+    const span = Math.max(1, n * 2 - 2);
+    const k = Math.floor(u * span) % span;
+    const target = k < n ? k : (span - k);
+    dimMul = rank === target ? 1 : 0;
+    w = isWhiteA ? 255 : 0;
+  } else if (tp === "cam_flash") {
+    const tick = Math.floor(tmSec / Math.max(0.06, period / 14));
+    const pick = Math.floor(hash01(tick * 43.7) * n);
+    const on = rank === pick && hash01(tick * 17.3) > 0.32;
+    r = 255; g = 255; b = 255; w = 255;
+    dimMul = on ? 1 : 0;
+  } else if (tp === "thunder") {
+    const tick = Math.floor(tmSec / Math.max(0.08, period / 12));
+    const burst = hash01(tick * 91.1) > 0.72;
+    r = 210; g = 235; b = 255; w = 255;
+    dimMul = burst ? (0.65 + 0.35 * hash01(tick + rank * 11)) : 0;
+  } else if (tp === "chaos_spark") {
+    const tick = Math.floor(tmSec / Math.max(0.05, period / 18));
+    const on = hash01(tick * 59.3 + rank * 23.7) > 0.55;
+    [r, g, b] = hash01(tick + rank) > 0.5 ? cA : cB;
+    w = 0;
+    dimMul = on ? 1 : 0;
+    strobe = on ? 185 : 0;
+  } else if (tp === "blinder_warm") {
+    const fade = u < 0.25 ? 1 : clamp(1 - (u - 0.25) / 0.75, 0.08, 1);
+    r = 255; g = 195; b = 105; w = 180;
+    dimMul = fade;
+  } else if (tp === "rgb_alt") {
+    const step = Math.floor(u * 3) % 3;
+    const cols = [[255, 15, 15], [15, 255, 35], [20, 80, 255]];
+    [r, g, b] = cols[step];
+    w = 0; // W wajib 0 saat warna RGB!
+    dimMul = ((u * 6) % 1) < 0.55 ? 1 : 0;
+  } else if (tp === "police_split") {
+    const left = rank < n / 2;
+    const half = u < 0.5;
+    const on = (left ? half : !half) && (((u * 8) % 1) < 0.5);
+    r = left ? 255 : 0; g = 0; b = left ? 0 : 255; w = 0;
+    dimMul = on ? 1 : 0;
+  } else if (tp === "cyan_pink") {
+    const step = Math.floor(u * 4) % 2;
+    const isCyan = (rank + step) % 2 === 0;
+    [r, g, b] = isCyan ? [0, 235, 255] : [255, 30, 175];
+    w = 0;
+    dimMul = ((u * 8) % 1) < 0.5 ? 1 : 0;
+  } else if (tp === "rainbow_run") {
+    const slot = Math.floor(u * n) % n;
+    [r, g, b] = hslToRgb255((u + rank / n) % 1, 1, 0.5);
+    w = 0;
+    dimMul = rank === slot ? 1 : 0.08;
+  }
+
+  // SELALU macro: 0 agar Strobe tidak pernah terkunci simbol/huruf acak!
+  return { dimMul: clamp(dimMul * intScale, 0, 1), r, g, b, w, strobe, macro: 0 };
+}
 
 
 /* ============================================================================

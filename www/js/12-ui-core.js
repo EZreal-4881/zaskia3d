@@ -567,11 +567,6 @@ function renderProfileEditor() {
 
 function buildStaticUI() {
   renderColorSwatches();
-  const patSel = $("#patType");
-  if (patSel) {
-    patSel.innerHTML = "";
-    Object.entries(PATTERNS_DEF).forEach(([k, v]) => patSel.add(new Option(v[0], k)));
-  }
   renderPresetLibraryUI();
   renderProfileEditor();
   renderAutoShowTimeline();
@@ -863,79 +858,264 @@ function syncMasterBarUI() {
   updateAllFaderTracks();
 }
 
+const FX_SUBCAT_DEFS = {
+  beam: [
+    ["pop",  "★ Populer"],
+    ["hype", "⚡ Hype/Drop"],
+    ["slow", "🌊 Slow/Elegan"],
+    ["geo",  "🔷 Geometri"],
+    ["all",  "Semua (60)"]
+  ],
+  par: [
+    ["all",   "Semua (20)"],
+    ["wash",  "🌊 Halus/Wash"],
+    ["party", "🥁 Dangdut/Party"],
+    ["color", "🎨 Efek Warna"]
+  ],
+  strobe: [
+    ["all",   "Semua (20)"],
+    ["hype",  "⚡ Hype/Drop"],
+    ["chase", "✨ Chase/Sparkle"],
+    ["rgb",   "🌈 RGB/Blinder"]
+  ]
+};
+
+function getPatternListForFxTab(typeKey, catKey) {
+  if (typeKey === "par") {
+    return Object.entries(PAR_PATTERNS_DEF)
+      .filter(([, def]) => catKey === "all" || def.cat === catKey)
+      .map(([k, def]) => ({ key: k, name: def.name }));
+  }
+  if (typeKey === "strobe") {
+    return Object.entries(STROBE_PATTERNS_DEF)
+      .filter(([, def]) => catKey === "all" || def.cat === catKey)
+      .map(([k, def]) => ({ key: k, name: def.name }));
+  }
+  // Beam (60 pola)
+  const keys = (catKey === "all" || !BEAM_PAT_GROUPS[catKey])
+    ? Object.keys(PATTERNS_DEF)
+    : BEAM_PAT_GROUPS[catKey].filter((k) => PATTERNS_DEF[k]);
+  return keys.map((k) => ({ key: k, name: PATTERNS_DEF[k][0] }));
+}
+
 function syncPatternUI() {
-  $("#patType").value = state.pp.type;
-  $("#patSize").value = String(state.pp.size);
-  $("#patSizeOut").textContent = String(Math.round(state.pp.size));
+  const tp = fxActiveTab || "beam";
+  const beamRunning = !!(patTargets && patTargets.length > 0);
+  const anyFxRunning = beamRunning || parPatActive || strobePatActive;
+
+  // Update 3 Type Tabs & active green dots
+  $$(".fx-type-tab").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.fxtype === tp)));
+  if ($("#fxDotBeam"))   $("#fxDotBeam").classList.toggle("hidden", !beamRunning);
+  if ($("#fxDotPar"))    $("#fxDotPar").classList.toggle("hidden", !parPatActive);
+  if ($("#fxDotStrobe")) $("#fxDotStrobe").classList.toggle("hidden", !strobePatActive);
+
+  // Update HUD FX badge
+  const fxBadge = $("#patBadge");
+  if (fxBadge) {
+    fxBadge.classList.toggle("hidden", !anyFxRunning);
+    const activeNames = [beamRunning ? "BEAM" : "", parPatActive ? "PAR" : "", strobePatActive ? "STR" : ""].filter(Boolean);
+    if (activeNames.length) fxBadge.textContent = "FX: " + activeNames.join("+");
+  }
+
+  // Show Beam-only vs Color-only meta controls
+  if ($("#fxBeamMetaRow"))  $("#fxBeamMetaRow").classList.toggle("hidden", tp !== "beam");
+  if ($("#fxColorMetaRow")) $("#fxColorMetaRow").classList.toggle("hidden", tp === "beam");
+
+  // Render sub-category chips
+  const curCat = fxSubCat[tp] || (tp === "beam" ? "pop" : "all");
+  const subHost = $("#fxSubCatBar");
+  if (subHost) {
+    subHost.innerHTML = "";
+    (FX_SUBCAT_DEFS[tp] || []).forEach(([ck, lbl]) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn btn-xs no-pin";
+      b.setAttribute("aria-pressed", String(curCat === ck));
+      b.textContent = lbl;
+      b.onclick = () => { fxSubCat[tp] = ck; syncPatternUI(); };
+      subHost.appendChild(b);
+    });
+  }
+
+  // Active config object & active pattern key
+  const curCfg = tp === "par" ? state.ppPar : (tp === "strobe" ? state.ppStrobe : state.pp);
+  const curKey = curCfg.type;
+
+  // Render compact 2-column Pattern Picker Grid
+  const grid = $("#fxPatGrid");
+  if (grid) {
+    grid.innerHTML = "";
+    const items = getPatternListForFxTab(tp, curCat);
+    items.forEach(({ key, name }) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "fx-pat-btn no-pin" + (key === curKey ? " is-picked" : "");
+      b.textContent = name;
+      b.title = name;
+      b.onclick = () => {
+        curCfg.type = key;
+        syncPatternUI();
+        persist();
+      };
+      grid.appendChild(b);
+    });
+  }
+
+  // Update active pattern title, target info & toggle button
+  let activeTitle = "";
+  if (tp === "beam") activeTitle = (PATTERNS_DEF[curKey] && PATTERNS_DEF[curKey][0]) || curKey;
+  else if (tp === "par") activeTitle = (PAR_PATTERNS_DEF[curKey] && PAR_PATTERNS_DEF[curKey].name) || curKey;
+  else activeTitle = (STROBE_PATTERNS_DEF[curKey] && STROBE_PATTERNS_DEF[curKey].name) || curKey;
+  if ($("#fxActivePatName")) $("#fxActivePatName").textContent = activeTitle;
+
+  const isRunningTab = tp === "beam" ? beamRunning : (tp === "par" ? parPatActive : strobePatActive);
+  const runLbl = tp === "beam" ? "Pola Beam" : (tp === "par" ? "Pola Par" : "Pola Strobe");
+  if ($("#btnPatToggle")) {
+    $("#btnPatToggle").textContent = isRunningTab ? `■ Stop ${runLbl}` : `▶ Jalankan ${runLbl}`;
+    $("#btnPatToggle").setAttribute("aria-pressed", String(isRunningTab));
+  }
+
+  if ($("#patTargetInfo")) {
+    if (tp === "beam") {
+      $("#patTargetInfo").textContent = beamRunning
+        ? `Aktif di Beam: ${patTargets.map((i) => "L" + (i + 1)).join(", ")}`
+        : `Siap untuk ${getBeamIndicesSorted().length} unit Beam`;
+    } else if (tp === "par") {
+      const cnt = getParIndicesSorted().length;
+      $("#patTargetInfo").textContent = parPatActive ? `Aktif di ${cnt} Par LED (bisa bareng Beam!)` : `Siap untuk ${cnt} unit Par LED`;
+    } else {
+      const cnt = getStrobeIndicesSorted().length;
+      $("#patTargetInfo").textContent = strobePatActive ? `Aktif di ${cnt} Strobe (Macro=0 aman)` : `Siap untuk ${cnt} unit Strobe`;
+    }
+  }
+
+  // Update Sliders (Size / Intensity, Period / Beats, Spread)
+  const szInp = $("#patSize");
+  if (szInp) {
+    if (tp === "beam") {
+      if ($("#patSizeLabel")) $("#patSizeLabel").textContent = "Ukuran (DMX)";
+      szInp.min = "5"; szInp.max = "127"; szInp.step = "1";
+      szInp.value = String(state.pp.size);
+      if ($("#patSizeOut")) $("#patSizeOut").textContent = String(Math.round(state.pp.size));
+    } else {
+      if ($("#patSizeLabel")) $("#patSizeLabel").textContent = "Intensitas (%)";
+      szInp.min = "10"; szInp.max = "100"; szInp.step = "5";
+      szInp.value = String(curCfg.intensity ?? 100);
+      if ($("#patSizeOut")) $("#patSizeOut").textContent = Math.round(curCfg.intensity ?? 100) + "%";
+    }
+  }
 
   const perInp = $("#patPeriod");
-  if (state.bpmSync) {
-    $("#patPeriodLabel").textContent = "Siklus (ketukan)";
-    perInp.min = "1"; perInp.max = "16"; perInp.step = "1";
-    perInp.value = String(clamp(Math.round(state.pp.beats || 4), 1, 16));
-    $("#patPeriodOut").textContent = `${perInp.value} beat (${getEffectivePeriodSec().toFixed(1)}s)`;
+  if (perInp) {
+    if (state.bpmSync) {
+      $("#patPeriodLabel").textContent = "Siklus (ketukan)";
+      perInp.min = "1"; perInp.max = "16"; perInp.step = "1";
+      perInp.value = String(clamp(Math.round(curCfg.beats || 4), 1, 16));
+      const effSec = tp === "beam" ? getEffectivePeriodSec() : (tp === "par" ? getParEffectivePeriodSec() : getStrobeEffectivePeriodSec());
+      $("#patPeriodOut").textContent = `${perInp.value} beat (${effSec.toFixed(1)}s)`;
+    } else {
+      $("#patPeriodLabel").textContent = "Siklus (detik)";
+      perInp.min = tp === "strobe" ? "0.25" : "0.5";
+      perInp.max = tp === "strobe" ? "12" : "20";
+      perInp.step = tp === "strobe" ? "0.25" : "0.5";
+      perInp.value = String(curCfg.period || 4);
+      $("#patPeriodOut").textContent = Number(curCfg.period || 4).toFixed(tp === "strobe" ? 2 : 1) + "s";
+    }
+  }
+
+  if ($("#patSpread")) $("#patSpread").value = String(curCfg.spread || 0);
+  if ($("#patSpreadOut")) $("#patSpreadOut").textContent = Math.round(curCfg.spread || 0) + "%";
+
+  if (tp === "beam") {
+    if ($("#btnPatDir")) {
+      $("#btnPatDir").textContent = state.pp.rev ? "Arah: Mundur ←" : "Arah: Maju →";
+      $("#btnPatDir").setAttribute("aria-pressed", String(!!state.pp.rev));
+    }
+    const btnMir = $("#btnPatMirror");
+    if (btnMir) {
+      btnMir.setAttribute("aria-pressed", String(!!state.pp.mirror));
+      btnMir.textContent = state.pp.mirror ? "⇄ Mirror: ON" : "⇄ Mirror/Wings";
+    }
   } else {
-    $("#patPeriodLabel").textContent = "Siklus (detik)";
-    perInp.min = "0.5"; perInp.max = "20"; perInp.step = "0.5";
-    perInp.value = String(state.pp.period);
-    $("#patPeriodOut").textContent = Number(state.pp.period).toFixed(1) + "s";
+    if ($("#fxPatColA")) $("#fxPatColA").value = curCfg.colA || "#ffffff";
+    if ($("#fxPatColB")) $("#fxPatColB").value = curCfg.colB || "#00e5ff";
+    if ($("#btnFxColorDir")) {
+      $("#btnFxColorDir").textContent = curCfg.rev ? "Arah: Mundur ←" : "Arah: Maju →";
+      $("#btnFxColorDir").setAttribute("aria-pressed", String(!!curCfg.rev));
+    }
   }
 
-  $("#patSpread").value = String(state.pp.spread);
-  $("#patSpreadOut").textContent = Math.round(state.pp.spread) + "%";
-
-  const isRunning = !!patTargets && patTargets.length > 0;
-  $("#btnPatToggle").textContent = isRunning ? "Hentikan Pola" : "Jalankan Pola";
-  $("#btnPatToggle").setAttribute("aria-pressed", String(isRunning));
-  $("#patBadge").classList.toggle("hidden", !isRunning);
-
-  $("#btnPatDir").textContent = state.pp.rev ? "Arah: Mundur ←" : "Arah: Maju →";
-  $("#btnPatDir").setAttribute("aria-pressed", String(!!state.pp.rev));
-
-  const btnMir = $("#btnPatMirror");
-  if (btnMir) {
-    btnMir.setAttribute("aria-pressed", String(!!state.pp.mirror));
-    btnMir.textContent = state.pp.mirror ? "⇄ Mirror: ON" : "⇄ Mirror/Wings";
-  }
-
-  $("#patTargetInfo").textContent = isRunning
-    ? `Aktif pada Beam: ${patTargets.map((i) => "L" + (i + 1)).join(", ")}`
-    : "Target: Beam terpilih saat dijalankan";
-
+  // Saved Patterns List (compatible with Beam, Par & Strobe presets!)
   const ul = $("#patList");
-  ul.innerHTML = "";
-  if (!state.patterns.length) {
-    ul.innerHTML = '<li class="text-xs t-mute italic py-2">Belum ada preset pola tersimpan.</li>';
-    syncLiveQuickButtons();
-    return;
+  if (ul) {
+    ul.innerHTML = "";
+    if (!state.patterns.length) {
+      ul.innerHTML = '<li class="text-xs t-mute italic py-2">Belum ada preset pola tersimpan.</li>';
+    } else {
+      state.patterns.forEach((p, idx) => {
+        const li = document.createElement("li");
+        li.className = "flex flex-wrap items-center gap-2 p-2 rounded-xl border t-panel-2";
+        const info = document.createElement("div");
+        info.className = "flex-1 min-w-[120px]";
+        const fxKind = p.fxKind || "beam";
+        const pLabel = fxKind === "par"
+          ? ((PAR_PATTERNS_DEF[p.type] && PAR_PATTERNS_DEF[p.type].name) || p.type)
+          : (fxKind === "strobe"
+              ? ((STROBE_PATTERNS_DEF[p.type] && STROBE_PATTERNS_DEF[p.type].name) || p.type)
+              : ((PATTERNS_DEF[p.type] && PATTERNS_DEF[p.type][0]) || p.type));
+        info.innerHTML = `<div class="text-xs font-semibold"></div><div class="text-[11px] t-mute"></div>`;
+        info.firstChild.textContent = p.name;
+        info.lastChild.textContent = `[${fxKind.toUpperCase()}] ${pLabel} · ${p.period}s · Fase ${p.spread}%`;
+
+        const btnUse = document.createElement("button");
+        btnUse.className = "btn btn-xs btn-cyan"; btnUse.textContent = "Pakai";
+        btnUse.dataset.pinKey = "patpreset:" + idx;
+        btnUse.dataset.pinLabel = "Pola: " + p.name;
+        btnUse.onclick = () => {
+          fxActiveTab = fxKind;
+          if (fxKind === "par") {
+            state.ppPar = { type: p.type, intensity: p.intensity ?? 100, period: p.period, beats: p.beats || 4, spread: p.spread, rev: !!p.rev, colA: p.colA || state.ppPar.colA, colB: p.colB || state.ppPar.colB };
+          } else if (fxKind === "strobe") {
+            state.ppStrobe = { type: p.type, intensity: p.intensity ?? 100, period: p.period, beats: p.beats || 2, spread: p.spread, rev: !!p.rev, colA: p.colA || state.ppStrobe.colA, colB: p.colB || state.ppStrobe.colB };
+          } else {
+            state.pp = { type: p.type, size: p.size, period: p.period, beats: p.beats || 4, spread: p.spread, rev: !!p.rev, mirror: !!p.mirror };
+          }
+          persist(); syncPatternUI();
+          showToast(`Pola "${p.name}" diterapkan.`);
+        };
+        const btnDel = document.createElement("button");
+        btnDel.className = "btn btn-xs btn-danger no-pin"; btnDel.textContent = "Hapus";
+        btnDel.onclick = () => { state.patterns.splice(idx, 1); persist(); syncPatternUI(); };
+        li.append(info, btnUse, btnDel);
+        ul.appendChild(li);
+      });
+    }
   }
-
-  state.patterns.forEach((p, idx) => {
-    const li = document.createElement("li");
-    li.className = "flex flex-wrap items-center gap-2 p-2 rounded-xl border t-panel-2";
-    const info = document.createElement("div");
-    info.className = "flex-1 min-w-[120px]";
-    const pDef = PATTERNS_DEF[p.type] || PATTERNS_DEF.ballyhoo;
-    info.innerHTML = `<div class="text-xs font-semibold"></div><div class="text-[11px] t-mute"></div>`;
-    info.firstChild.textContent = p.name;
-    info.lastChild.textContent = `${pDef[0]} · Uk ${p.size} · ${p.period}s · Fase ${p.spread}%`;
-
-    const btnUse = document.createElement("button");
-    btnUse.className = "btn btn-xs btn-cyan"; btnUse.textContent = "Pakai";
-    btnUse.dataset.pinKey = "patpreset:" + idx;
-    btnUse.dataset.pinLabel = "Pola: " + p.name;
-    btnUse.onclick = () => {
-      state.pp = { type: p.type, size: p.size, period: p.period, beats: p.beats || 4, spread: p.spread, rev: !!p.rev, mirror: !!p.mirror };
-      persist(); syncPatternUI();
-      showToast(`Pola "${p.name}" diterapkan.`);
-    };
-    const btnDel = document.createElement("button");
-    btnDel.className = "btn btn-xs btn-danger no-pin"; btnDel.textContent = "Hapus";
-    btnDel.onclick = () => { state.patterns.splice(idx, 1); persist(); syncPatternUI(); };
-    li.append(info, btnUse, btnDel);
-    ul.appendChild(li);
-  });
   syncLiveQuickButtons();
+  updateAllFaderTracks();
+}
+
+function syncCueBuilderTargetOptions() {
+  const selEl = $("#cbTarget");
+  if (!selEl) return;
+  const prev = selEl.value || "all";
+  selEl.innerHTML = "";
+  [
+    ["all", "Semua Lampu"],
+    ["beam", "Beam Saja"],
+    ["par", "Par LED Saja"],
+    ["strobe", "Strobe Saja"],
+    ["par_strobe", "Par + Strobe"],
+    ["selected", "Lampu Terpilih Sekarang"]
+  ].forEach(([v, t]) => selEl.add(new Option(t, v)));
+  (state.customGroups || []).forEach((g) => selEl.add(new Option(`★ Grup: ${g.name} (${g.indices.length})`, "grp:" + g.id)));
+  selEl.value = Array.from(selEl.options).some((o) => o.value === prev) ? prev : "all";
+}
+
+function syncCueBuilderTriggerFields() {
+  const tr = ($("#cbTrigger") && $("#cbTrigger").value) || "timer";
+  if ($("#cbHoldWrap"))  $("#cbHoldWrap").classList.toggle("hidden", tr !== "timer");
+  if ($("#cbBeatsWrap")) $("#cbBeatsWrap").classList.toggle("hidden", tr !== "beat");
 }
 
 function renderCueDraftUI() {
@@ -960,11 +1140,36 @@ function renderCueDraftUI() {
   });
 }
 
+const cueEditSelectedStepMap = {}; // { [btnId]: stepIdx }
+
+function bindCueFlashButtonEvents(el, btnId) {
+  let holding = false;
+  const startHold = (e) => {
+    if (customPickMode) return;
+    e.preventDefault();
+    holding = true;
+    try { el.setPointerCapture(e.pointerId); } catch (err) {}
+    notifyAiOperatorOverride("cuebtn:" + btnId);
+    startCueButton(btnId, "button");
+  };
+  const endHold = () => {
+    if (!holding) return;
+    holding = false;
+    stopCueSlotByBtnId(btnId, true, true);
+  };
+  el.addEventListener("pointerdown", startHold);
+  el.addEventListener("pointerup", endHold);
+  el.addEventListener("pointercancel", endHold);
+  el.addEventListener("lostpointercapture", endHold);
+}
+
 function renderCueList() {
   const bk = getActiveCueBank();
   const btns = bk.buttons;
 
   if ($("#cueCountBadge")) $("#cueCountBadge").textContent = `(${btns.length})`;
+  syncCueBuilderTargetOptions();
+  syncCueBuilderTriggerFields();
 
   // Bank selector
   const bkSel = $("#cueBankSelect");
@@ -981,10 +1186,7 @@ function renderCueList() {
     $("#btnCueViewMode").setAttribute("aria-pressed", String(isEdit));
     $("#btnCueViewMode").classList.toggle("hidden", liveLocked);
   }
-  $$(".cue-edit-ctrl").forEach((el) => {
-    if (el.id === "cueBuilderCard") el.classList.toggle("hidden", liveLocked);
-    else el.classList.toggle("hidden", liveLocked);
-  });
+  $$(".cue-edit-ctrl").forEach((el) => el.classList.toggle("hidden", liveLocked));
 
   // Sync DMX Table Viewer source dropdown
   const dsrc = $("#dmxSource");
@@ -1003,16 +1205,18 @@ function renderCueList() {
 
   if (!btns.length) {
     host.className = "space-y-2";
-    host.innerHTML = '<div class="text-xs t-mute text-center py-5 rounded-xl border border-dashed t-line">Belum ada Tombol Cue di bank ini. Atur lampu (atau rekam beberapa step) lalu tekan <strong>💾 Simpan Jadi Tombol Cue</strong>.</div>';
+    host.innerHTML = '<div class="text-xs t-mute text-center py-5 rounded-xl border border-dashed t-line">Belum ada Tombol Cue di bank ini. Pakai <strong>⚡ Template</strong>, <strong>📥 Impor Cue</strong>, atau tekan <strong>💾 Simpan Jadi Tombol Cue</strong>.</div>';
     markDmxDirty();
     return;
   }
 
   if (!isEdit) {
-    // MODE LIVE: Grid 2 kolom tombol Cue besar siap pencet (Klik 1 ON, Klik 2 OFF!)
+    // MODE LIVE: Grid 2 kolom tombol Cue siap pencet (Multi-Target Paralel + Toggle/Flash!)
     host.className = "grid grid-cols-2 gap-2";
-    btns.forEach((btn, i) => {
-      const isRun = !!(cueRunner && cueRunner.btnId === btn.id);
+    btns.forEach((btn) => {
+      const slot = getCueSlotByBtnId(btn.id);
+      const isRun = !!slot;
+      const isFlash = btn.pressMode === "flash";
       const card = document.createElement("button");
       card.type = "button";
       card.className = `cue-pad-card tag-${btn.color || "amber"}${isRun ? " is-running" : ""}`;
@@ -1020,37 +1224,52 @@ function renderCueList() {
       card.dataset.pinKey = "cuebtn:" + btn.id;
       card.dataset.pinLabel = btn.name;
 
-      const trigIcon = btn.trigger === "go" ? "👆GO" : (btn.trigger === "beat" ? `🎵${btn.beats}B` : `⏱${btn.steps[0].time}s`);
-      const loopIcon = btn.loop ? "🔁" : "1×";
-      const fxTag = (btn.mask && btn.mask.fx && btn.dynamicFx && (btn.dynamicFx.patActive || btn.dynamicFx.chaseActive)) ? " · FX" : "";
+      const trigIcon = isFlash ? "⚡Tahan" : (btn.trigger === "go" ? "👆GO" : (btn.trigger === "beat" ? `🎵${btn.beats}B` : `⏱${btn.steps[0].time}s`));
+      const loopIcon = btn.steps.length > 1 ? (btn.loop ? "🔁" : "1×") : "";
+      const dfx = btn.dynamicFx;
+      const fxTag = (btn.mask && btn.mask.fx && dfx && (dfx.patActive || dfx.parPatActive || dfx.strobePatActive || dfx.chaseActive)) ? " · FX" : "";
       const stepTag = btn.steps.length > 1 ? `${btn.steps.length} Step` : "1 Look";
-      const tcTag = btn.timecodeSec !== null ? ` · @${btn.timecodeSec}s` : "";
-      const aiTagBadge = btn.aiTag ? ` · 🤖${btn.aiTag.toUpperCase()}` : "";
+      const tgtLbl = getCueTargetShortLabel(btn.target);
+
+      const topRow = document.createElement("div");
+      topRow.className = "flex items-center justify-between gap-1 w-full";
+      const led = document.createElement("span");
+      led.className = "led-dot";
+      led.style.marginBottom = "0";
+      led.setAttribute("aria-hidden", "true");
+      const tgtPill = document.createElement("span");
+      tgtPill.className = "cue-tgt-pill";
+      tgtPill.textContent = tgtLbl;
+      topRow.append(led, tgtPill);
 
       const titleDiv = document.createElement("div");
-      titleDiv.className = "text-xs font-bold truncate leading-tight";
-      titleDiv.textContent = btn.name;
+      titleDiv.className = "text-xs font-bold truncate leading-tight w-full mt-1";
+      titleDiv.textContent = (isFlash ? "⚡ " : "") + btn.name;
 
       const subDiv = document.createElement("div");
-      subDiv.className = "text-[10.5px] t-mute truncate mt-0.5 font-mono";
-      subDiv.textContent = `${loopIcon} ${stepTag} · ${trigIcon}${fxTag}${tcTag}${aiTagBadge}`;
+      subDiv.className = "text-[10.5px] t-mute truncate mt-0.5 font-mono w-full";
+      subDiv.textContent = `${loopIcon ? loopIcon + " " : ""}${stepTag} · ${trigIcon}${fxTag}`;
 
       const prog = document.createElement("div");
       prog.className = "cue-pad-prog";
-      prog.style.width = isRun ? Math.round((cueRunner.progress || 0) * 100) + "%" : "0%";
+      prog.style.width = isRun ? Math.round((slot.progress || 0) * 100) + "%" : "0%";
 
-      const led = document.createElement("span");
-      led.className = "led-dot";
-      led.setAttribute("aria-hidden", "true");
-      card.append(led, titleDiv, subDiv, prog);
-      card.onclick = () => toggleCueButton(btn.id);
+      card.append(topRow, titleDiv, subDiv, prog);
+      if (isFlash) {
+        bindCueFlashButtonEvents(card, btn.id);
+      } else {
+        card.onclick = () => toggleCueButton(btn.id);
+      }
       host.appendChild(card);
     });
   } else {
-    // MODE EDIT: Kartu pengaturan lengkap per Tombol Cue
+    // MODE EDIT: Pengaturan lengkap + Editor Per-Step (S1/S2/S3...) + Target + Flash + Panduan Mixer
     host.className = "space-y-2.5";
     btns.forEach((btn, i) => {
-      const isRun = !!(cueRunner && cueRunner.btnId === btn.id);
+      const isRun = isCueBtnRunning(btn.id);
+      const selStepIdx = clamp(cueEditSelectedStepMap[btn.id] || 0, 0, Math.max(0, btn.steps.length - 1));
+      cueEditSelectedStepMap[btn.id] = selStepIdx;
+
       const box = document.createElement("div");
       box.className = `cue-item tag-${btn.color || "amber"} space-y-2` + (isRun ? " is-playing" : "");
       box.style.borderLeftWidth = "4px";
@@ -1085,13 +1304,27 @@ function renderCueList() {
       bDn.onclick = () => moveCue(i, 1);
       r1.append(num, nmInp, colSel, bUp, bDn);
 
-      // Row 2: Loop per tombol, Trigger, Beats/Fade/Hold
+      // Row 2: Target Lampu, Mode Toggle/Flash, Loop, Trigger
       const r2 = document.createElement("div");
       r2.className = "flex flex-wrap items-center gap-1.5 text-[11px]";
 
+      const tgtSel = document.createElement("select");
+      tgtSel.className = "inp inp-sm font-semibold";
+      [["all","🎯 Semua"],["beam","💡 Beam"],["par","🌈 Par"],["strobe","⚡ Strobe"],["par_strobe","🌈+⚡ Par+Str"]].forEach(([v,t]) => tgtSel.add(new Option(t, v)));
+      (state.customGroups || []).forEach((g) => tgtSel.add(new Option("★ " + g.name, "grp:" + g.id)));
+      if ((btn.target || "").startsWith("sel:")) tgtSel.add(new Option("🎯 " + getCueTargetShortLabel(btn.target), btn.target));
+      tgtSel.value = Array.from(tgtSel.options).some((o) => o.value === (btn.target || "all")) ? (btn.target || "all") : "all";
+      tgtSel.onchange = (e) => { btn.target = e.target.value; persist(); renderCueList(); };
+
+      const modeSel = document.createElement("select");
+      modeSel.className = "inp inp-sm";
+      [["toggle","Toggle"],["flash","⚡ Flash"]].forEach(([v,t]) => modeSel.add(new Option(t, v)));
+      modeSel.value = btn.pressMode === "flash" ? "flash" : "toggle";
+      modeSel.onchange = (e) => { btn.pressMode = e.target.value; persist(); renderCueList(); renderCustomBoard(); };
+
       const lpBtn = document.createElement("button");
       lpBtn.className = "btn btn-xs no-pin" + (btn.loop ? " btn-acc" : "");
-      lpBtn.textContent = btn.loop ? "🔁 Loop: ON" : "1× Loop: OFF";
+      lpBtn.textContent = btn.loop ? "🔁 Loop" : "1×";
       lpBtn.onclick = () => { btn.loop = !btn.loop; persist(); renderCueList(); };
 
       const trSel = document.createElement("select");
@@ -1100,29 +1333,48 @@ function renderCueList() {
       trSel.value = btn.trigger || "timer";
       trSel.onchange = (e) => { btn.trigger = e.target.value; persist(); renderCueList(); };
 
-      const crvSel = document.createElement("select");
-      crvSel.className = "inp inp-sm";
-      [["smooth","Smooth"],["linear","Linear"],["snap","Snap"]].forEach(([v,t]) => crvSel.add(new Option(t, v)));
-      crvSel.value = btn.curve || "smooth";
-      crvSel.onchange = (e) => { btn.curve = e.target.value; persist(); };
-
-      const mibLbl = document.createElement("label");
-      mibLbl.className = "inline-flex items-center gap-1 cursor-pointer t-mute";
-      const mibChk = document.createElement("input");
-      mibChk.type = "checkbox"; mibChk.checked = !!btn.mib; mibChk.className = "accent-amber-400";
-      mibChk.onchange = (e) => { btn.mib = e.target.checked; persist(); };
-      mibLbl.append(mibChk, document.createTextNode("MIB"));
-
       const aiSel = document.createElement("select");
       aiSel.className = "inp inp-sm";
       [["","🤖 Off"],["intro","🤖 Intro"],["build","🤖 Build"],["drop","🤖 Drop"],["break","🤖 Break"],["mc","🤖 MC"]].forEach(([v,t]) => aiSel.add(new Option(t, v)));
       aiSel.value = btn.aiTag || "";
       aiSel.onchange = (e) => { btn.aiTag = e.target.value; persist(); };
-      r2.append(lpBtn, trSel, crvSel, mibLbl, aiSel);
 
-      // Row 3: Timing (Fade/Hold or Beats + Timecode)
-      const r3 = document.createElement("div");
-      r3.className = "flex flex-wrap items-center gap-1.5 text-[11px] t-mute";
+      r2.append(tgtSel, modeSel, lpBtn, trSel, aiSel);
+
+      // Row 3: Editor Per-Step (Chip S1, S2, S3... untuk Pratinjau, Timpa Step & Hapus Step!)
+      const rStep = document.createElement("div");
+      rStep.className = "p-1.5 rounded-lg t-bg border t-line space-y-1.5";
+      const chipBar = document.createElement("div");
+      chipBar.className = "flex flex-wrap items-center gap-1";
+      btn.steps.forEach((stItem, sIdx) => {
+        const sc = document.createElement("button");
+        sc.type = "button";
+        sc.className = "btn btn-xs cue-step-chip no-pin" + (sIdx === selStepIdx ? " is-sel" : "");
+        sc.textContent = `S${sIdx + 1}`;
+        sc.title = `Pilih Step ${sIdx + 1} (Fade ${stItem.time}s · Tahan ${stItem.hold ?? 0}s)`;
+        sc.onclick = () => {
+          cueEditSelectedStepMap[btn.id] = sIdx;
+          renderCueList();
+        };
+        chipBar.appendChild(sc);
+      });
+      const bAddSt = document.createElement("button");
+      bAddSt.type = "button";
+      bAddSt.className = "btn btn-xs btn-cyan cue-step-chip no-pin";
+      bAddSt.textContent = "+ Step";
+      bAddSt.onclick = () => {
+        pushUndo();
+        const ref = btn.steps[btn.steps.length - 1] || { time: 1.0, hold: 0.3 };
+        btn.steps.push({ time: ref.time, hold: ref.hold, state: snapAll(false) });
+        cueEditSelectedStepMap[btn.id] = btn.steps.length - 1;
+        persist(); renderCueList();
+        showToast(`Step S${btn.steps.length} ditambahkan ke "${btn.name}".`, "ok");
+      };
+      chipBar.appendChild(bAddSt);
+
+      const curStepObj = btn.steps[selStepIdx] || btn.steps[0];
+      const stepActRow = document.createElement("div");
+      stepActRow.className = "flex flex-wrap items-center gap-1.5 text-[11px] t-mute";
       const mkNum = (lbl, val, maxV, stepV, onV) => {
         const w = document.createElement("label");
         w.className = "inline-flex items-center gap-1";
@@ -1130,25 +1382,58 @@ function renderCueList() {
         ni.type = "number"; ni.min = "0"; ni.max = String(maxV); ni.step = String(stepV);
         ni.value = val === null ? "" : String(val);
         ni.className = "inp inp-sm w-14 font-mono text-center";
+        ni.style.minHeight = "24px";
         ni.onchange = (e) => { onV(e.target.value); persist(); };
         w.append(document.createTextNode(lbl), ni);
         return w;
       };
-      r3.append(
-        mkNum("Fade", btn.steps[0].time, 60, 0.1, (v) => { const n = safeNum(v, 0, 60, 1.2); btn.steps.forEach((s) => { s.time = n; }); }),
-        mkNum("Tahan", btn.steps[0].hold, 30, 0.1, (v) => { const n = safeNum(v, 0, 30, 0.3); btn.steps.forEach((s) => { s.hold = n; }); }),
-        mkNum("TC(s)", btn.timecodeSec, 3600, 0.5, (v) => { btn.timecodeSec = v === "" ? null : Math.max(0, Number(v) || 0); })
+      stepActRow.append(
+        mkNum(`S${selStepIdx + 1} Fade`, curStepObj.time, 60, 0.1, (v) => { curStepObj.time = safeNum(v, 0, 60, 1.0); }),
+        mkNum("Tahan", curStepObj.hold ?? 0.3, 30, 0.1, (v) => { curStepObj.hold = safeNum(v, 0, 30, 0.3); })
       );
       if (btn.trigger === "beat") {
         const bSel = document.createElement("select");
         bSel.className = "inp inp-sm font-mono";
-        [1,2,4,8].forEach((n) => bSel.add(new Option(n + "B", String(n))));
+        bSel.style.minHeight = "24px";
+        [1, 2, 4, 8].forEach((n) => bSel.add(new Option(n + "B", String(n))));
         bSel.value = String(btn.beats || 2);
         bSel.onchange = (e) => { btn.beats = Number(e.target.value) || 2; persist(); };
-        r3.append(bSel);
+        stepActRow.append(bSel);
       }
 
-      // Row 4: Actions (Test Play, +Step, Update, Duplicate, Delete)
+      const bUpdSt = document.createElement("button");
+      bUpdSt.type = "button";
+      bUpdSt.className = "btn btn-xs no-pin ml-auto";
+      bUpdSt.textContent = `Timpa S${selStepIdx + 1}`;
+      bUpdSt.title = `Simpan posisi lampu sekarang menimpa Step S${selStepIdx + 1}`;
+      bUpdSt.onclick = () => {
+        pushUndo();
+        btn.steps[selStepIdx].state = snapAll(false);
+        if (selStepIdx === 0 && btn.mask && btn.mask.fx) {
+          btn.dynamicFx = captureCurrentDynamicFxRecipe();
+        }
+        persist(); renderCueList();
+        showToast(`Step S${selStepIdx + 1} di "${btn.name}" diperbarui.`, "ok");
+      };
+      stepActRow.append(bUpdSt);
+
+      if (btn.steps.length > 1) {
+        const bDelSt = document.createElement("button");
+        bDelSt.type = "button";
+        bDelSt.className = "btn btn-xs btn-danger no-pin";
+        bDelSt.textContent = `× S${selStepIdx + 1}`;
+        bDelSt.onclick = () => {
+          pushUndo();
+          btn.steps.splice(selStepIdx, 1);
+          cueEditSelectedStepMap[btn.id] = Math.max(0, selStepIdx - 1);
+          persist(); renderCueList();
+          showToast(`Step S${selStepIdx + 1} dihapus.`, "info");
+        };
+        stepActRow.append(bDelSt);
+      }
+      rStep.append(chipBar, stepActRow);
+
+      // Row 4: Actions (Tes, Panduan Mixer, Ekspor Satuan, Duplikat, Hapus)
       const r4 = document.createElement("div");
       r4.className = "flex flex-wrap items-center gap-1 pt-1 border-t t-line";
 
@@ -1156,35 +1441,20 @@ function renderCueList() {
       bTest.className = "btn btn-xs btn-cyan";
       bTest.dataset.pinKey = "cuebtn:" + btn.id;
       bTest.dataset.pinLabel = btn.name;
-      bTest.textContent = isRun ? "■ Stop" : `▶ Tes (${btn.steps.length} Step)`;
+      bTest.textContent = isRun ? "■ Stop" : `▶ Tes (${btn.steps.length}S)`;
       bTest.onclick = () => toggleCueButton(btn.id);
 
-      const bAddSt = document.createElement("button");
-      bAddSt.className = "btn btn-xs no-pin";
-      bAddSt.textContent = "+ Step";
-      bAddSt.title = "Tambahkan posisi lampu saat ini sebagai step baru di tombol ini";
-      bAddSt.onclick = () => {
-        pushUndo();
-        const ref = btn.steps[btn.steps.length - 1] || { time: 1.2, hold: 0.3 };
-        btn.steps.push({ time: ref.time, hold: ref.hold, state: snapAll(false) });
-        persist(); renderCueList();
-        showToast(`Step #${btn.steps.length} ditambahkan ke "${btn.name}".`, "ok");
-      };
+      const bMix = document.createElement("button");
+      bMix.className = "btn btn-xs no-pin";
+      bMix.textContent = "📋 Mixer";
+      bMix.title = "Buka Panduan Input Manual ke Mixer untuk Cue ini";
+      bMix.onclick = () => openMixerGuideModal(btn.id);
 
-      const bUpd = document.createElement("button");
-      bUpd.className = "btn btn-xs no-pin";
-      bUpd.textContent = "Perbarui";
-      bUpd.onclick = () => {
-        pushUndo();
-        btn.steps[0].state = snapAll(false);
-        if (btn.mask && btn.mask.fx) {
-          btn.dynamicFx = (patTargets || chaseRunning)
-            ? { patActive: !!(patTargets && patTargets.length), pp: Object.assign({}, state.pp), chaseActive: !!chaseRunning, chase: Object.assign({}, state.chase) }
-            : null;
-        }
-        persist(); renderCueList();
-        showToast(`"${btn.name}" diperbarui.`, "ok");
-      };
+      const bExp1 = document.createElement("button");
+      bExp1.className = "btn btn-xs no-pin";
+      bExp1.textContent = "📤";
+      bExp1.title = "Ekspor tombol Cue ini saja (.json)";
+      bExp1.onclick = () => exportCueJson("single", btn.id);
 
       const bDup = document.createElement("button");
       bDup.className = "btn btn-xs no-pin";
@@ -1204,13 +1474,31 @@ function renderCueList() {
       bDel.textContent = "Hapus";
       bDel.onclick = () => deleteCue(i);
 
-      r4.append(bTest, bAddSt, bUpd, bDup, bDel);
-      box.append(r1, r2, r3, r4);
+      r4.append(bTest, bMix, bExp1, bDup, bDel);
+      box.append(r1, r2, rStep, r4);
       host.appendChild(box);
     });
   }
   markDmxDirty();
   syncCustomBoardActiveStates();
+}
+
+function captureCurrentDynamicFxRecipe() {
+  const hasBeam = !!(patTargets && patTargets.length);
+  const hasPar = !!parPatActive;
+  const hasStr = !!strobePatActive;
+  const hasCh = !!chaseRunning;
+  if (!hasBeam && !hasPar && !hasStr && !hasCh) return null;
+  return {
+    patActive: hasBeam,
+    pp: hasBeam ? Object.assign({}, state.pp) : null,
+    parPatActive: hasPar,
+    ppPar: hasPar ? Object.assign({}, state.ppPar) : null,
+    strobePatActive: hasStr,
+    ppStrobe: hasStr ? Object.assign({}, state.ppStrobe) : null,
+    chaseActive: hasCh,
+    chase: hasCh ? Object.assign({}, state.chase) : null
+  };
 }
 
 function moveCue(idx, delta) {
@@ -1227,7 +1515,7 @@ function deleteCue(idx) {
   const btn = bk.buttons[idx];
   if (!btn) return;
   pushUndo();
-  if (cueRunner && cueRunner.btnId === btn.id) stopPlayback(false);
+  if (isCueBtnRunning(btn.id)) stopCueSlotByBtnId(btn.id, false, false);
   bk.buttons.splice(idx, 1);
   persist(); renderCueList(); renderCustomBoard();
 }

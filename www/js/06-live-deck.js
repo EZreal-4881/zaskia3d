@@ -58,21 +58,27 @@ function applyQuickLook(lookKey) {
   // KLIK 2 PADA TOMBOL YANG SAMA -> OFF & OTOMATIS BALIK KE CUE / FX / FADER SEBELUMNYA!
   if (liveOverride.look === lookKey) {
     liveOverride.look = null;
-    if (cueRunner && cueRunner.pausedByLook) {
-      const pauseDur = Math.max(0, nowMs - cueRunner.lookPauseMs);
-      cueRunner.stepT0Ms += pauseDur;
-      cueRunner.lastBeatTickMs += pauseDur;
-      cueRunner.pausedByLook = false;
-    }
+    cueSlots.forEach((sl) => {
+      if (sl && sl.pausedByLook) {
+        const pauseDur = Math.max(0, nowMs - sl.lookPauseMs);
+        sl.stepT0Ms += pauseDur;
+        sl.lastBeatTickMs += pauseDur;
+        sl.pausedByLook = false;
+      }
+    });
     syncLiveOverrideUI();
     showToast(`${LOOK_LABELS[lookKey] || lookKey} OFF — kembali ke kondisi sebelumnya.`);
     return;
   }
 
   // KLIK 1 (ON) atau pindah antar-Look -> Pause Cue sementara tanpa mereset Fader/FX/Cue!
-  if (!liveOverride.look && cueRunner && !cueRunner.pausedByLook) {
-    cueRunner.pausedByLook = true;
-    cueRunner.lookPauseMs = nowMs;
+  if (!liveOverride.look && cueSlots.length) {
+    cueSlots.forEach((sl) => {
+      if (sl && !sl.pausedByLook) {
+        sl.pausedByLook = true;
+        sl.lookPauseMs = nowMs;
+      }
+    });
   }
   notifyAiOperatorOverride("look:" + lookKey);
   liveOverride.look = lookKey;

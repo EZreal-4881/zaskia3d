@@ -41,7 +41,7 @@ tailwind.config = {
       </button>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub ml-0.5">v7.4.2 · by Ipnu</span>
+          Zaskia3D <span class="brand-sub ml-0.5">v7.5.0 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
@@ -1176,69 +1176,93 @@ tailwind.config = {
         </div>
 
         <!-- ====================================================================
-             TAB 3: POLA (40 FX) & CHASE (BEAM / PAR / STROBE)
+             TAB 3: POLA 3-TIPE (60 BEAM · 20 PAR LED · 20 STROBE) & CHASE
              ==================================================================== -->
         <div id="panel-fx" class="tab-panel hidden space-y-3.5">
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2.5" data-card-id="fx_pat" data-card-title="🌀 Pola Gerakan Beam (40 FX)">
-          <div class="flex flex-wrap items-center gap-2">
-            <select id="patType" class="inp flex-1 min-w-[160px]" aria-label="Jenis pola gerakan"></select>
-            <button id="btnPatToggle" class="btn btn-acc btn-led" aria-pressed="false">Jalankan Pola</button>
-          </div>
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2.5" data-card-id="fx_pat" data-card-title="🌀 Pola Otomatis 3-Tipe (Beam · Par LED · Strobe)">
+            <!-- 3 Tab Tipe Pola Independen (Bisa Jalan Bersamaan!) -->
+            <div class="grid grid-cols-3 gap-1.5">
+              <button type="button" class="btn btn-xs fx-type-tab font-bold" data-fxtype="beam" aria-pressed="true">💡 Beam (60)<span id="fxDotBeam" class="fx-run-dot hidden"></span></button>
+              <button type="button" class="btn btn-xs fx-type-tab font-bold" data-fxtype="par" aria-pressed="false">🌈 Par (20)<span id="fxDotPar" class="fx-run-dot hidden"></span></button>
+              <button type="button" class="btn btn-xs fx-type-tab font-bold" data-fxtype="strobe" aria-pressed="false">⚡ Strobe (20)<span id="fxDotStrobe" class="fx-run-dot hidden"></span></button>
+            </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-2 p-2 rounded-xl border t-panel-2 text-xs">
-            <span class="t-mute" id="patTargetInfo">Target: Beam terpilih saat dijalankan</span>
-            <div class="flex items-center gap-1.5">
+            <!-- Baris Kontrol Aktifkan + Info Pola Terpilih -->
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="min-w-0 flex-1">
+                <div id="fxActivePatName" class="text-xs font-bold t-ink truncate">★ Ballyhoo (Konser)</div>
+                <div id="patTargetInfo" class="text-[10.5px] t-mute truncate">Target: Beam terpilih saat dijalankan</div>
+              </div>
+              <button id="btnPatToggle" class="btn btn-sm btn-acc btn-led font-bold shrink-0" aria-pressed="false">Jalankan Pola</button>
+            </div>
+
+            <!-- Sub-Kategori Chip + Grid Pola 2 Kolom (Tanpa Scroll Panjang!) -->
+            <div id="fxSubCatBar" class="flex flex-wrap items-center gap-1"></div>
+            <div id="fxPatGrid" class="fx-pat-grid thin-scroll"></div>
+
+            <!-- Opsi Arah & Mirror/Warna sesuai Tipe Aktif -->
+            <div id="fxBeamMetaRow" class="flex flex-wrap items-center justify-between gap-1.5 p-2 rounded-xl border t-line t-bg text-xs">
               <button id="btnPatDir" class="btn btn-xs" aria-pressed="false">Arah: Maju →</button>
               <button id="btnPatMirror" class="btn btn-xs btn-led" aria-pressed="false" title="Simetri Kiri–Kanan (Mirror Wings)">⇄ Mirror/Wings</button>
               <button id="btnPatApplySel" class="btn btn-xs" title="Terapkan pola ke Beam terpilih">Ke Pilihan</button>
             </div>
-          </div>
 
-          <!-- Pattern Parameters -->
-          <div class="space-y-2">
-            <div class="grid grid-cols-[105px_1fr_64px] items-center gap-2">
-              <label for="patSize" class="text-xs font-medium">Ukuran (DMX)</label>
-              <input id="patSize" type="range" min="5" max="127" step="1" class="fader">
-              <output id="patSizeOut" class="text-xs font-mono text-right t-mute">40</output>
+            <div id="fxColorMetaRow" class="hidden flex flex-wrap items-center gap-2 p-2 rounded-xl border t-line t-bg text-xs">
+              <label class="inline-flex items-center gap-1.5 text-[11px] t-mute">
+                <span>Warna A</span>
+                <input id="fxPatColA" type="color" value="#ff7a14" class="w-7 h-6 bg-transparent border-0 cursor-pointer">
+              </label>
+              <label class="inline-flex items-center gap-1.5 text-[11px] t-mute">
+                <span>Warna B</span>
+                <input id="fxPatColB" type="color" value="#00e5ff" class="w-7 h-6 bg-transparent border-0 cursor-pointer">
+              </label>
+              <button id="btnFxColorDir" class="btn btn-xs ml-auto" aria-pressed="false">Arah: Maju →</button>
             </div>
-            <div class="grid grid-cols-[105px_1fr_64px] items-center gap-2">
-              <label for="patPeriod" class="text-xs font-medium" id="patPeriodLabel">Siklus (detik)</label>
-              <input id="patPeriod" type="range" min="0.5" max="20" step="0.5" class="fader">
-              <output id="patPeriodOut" class="text-xs font-mono text-right t-mute">4.0s</output>
-            </div>
-            <div class="grid grid-cols-[105px_1fr_64px] items-center gap-2">
-              <label for="patSpread" class="text-xs font-medium">Selisih Fase</label>
-              <input id="patSpread" type="range" min="0" max="100" step="1" class="fader fader-cyan">
-              <output id="patSpreadOut" class="text-xs font-mono text-right t-mute">0%</output>
-            </div>
-          </div>
 
-          <!-- Save & Bake to Cue -->
-          <div class="p-2.5 rounded-xl border t-panel-2 flex flex-wrap items-center gap-2">
-            <button id="btnPatSave" class="btn btn-sm">Simpan Pola</button>
-            <div class="flex items-center gap-1.5 ml-auto">
-              <select id="bakeSteps" class="inp inp-sm font-mono" aria-label="Jumlah step cue">
-                <option value="8">8 Cue</option>
-                <option value="12" selected>12 Cue</option>
-                <option value="16">16 Cue</option>
-              </select>
-              <button id="btnPatBake" class="btn btn-cyan btn-sm">Jadikan Cue</button>
+            <!-- Parameter Pola Adaptif (Beam: Ukuran · Par/Strobe: Intensitas) -->
+            <div class="space-y-2">
+              <div class="grid grid-cols-[105px_1fr_64px] items-center gap-2">
+                <label for="patSize" id="patSizeLabel" class="text-xs font-medium">Ukuran (DMX)</label>
+                <input id="patSize" type="range" min="5" max="127" step="1" class="fader">
+                <output id="patSizeOut" class="text-xs font-mono text-right t-mute">42</output>
+              </div>
+              <div class="grid grid-cols-[105px_1fr_64px] items-center gap-2">
+                <label for="patPeriod" class="text-xs font-medium" id="patPeriodLabel">Siklus (detik)</label>
+                <input id="patPeriod" type="range" min="0.5" max="20" step="0.5" class="fader">
+                <output id="patPeriodOut" class="text-xs font-mono text-right t-mute">4.0s</output>
+              </div>
+              <div class="grid grid-cols-[105px_1fr_64px] items-center gap-2">
+                <label for="patSpread" class="text-xs font-medium">Selisih Fase</label>
+                <input id="patSpread" type="range" min="0" max="100" step="1" class="fader fader-cyan">
+                <output id="patSpreadOut" class="text-xs font-mono text-right t-mute">25%</output>
+              </div>
             </div>
-          </div>
+
+            <!-- Save & Bake to Cue (Mengikuti Tipe Tab Aktif: Beam / Par / Strobe!) -->
+            <div class="p-2 rounded-xl border t-line t-bg flex flex-wrap items-center gap-2">
+              <button id="btnPatSave" class="btn btn-xs">💾 Simpan Preset</button>
+              <div class="flex items-center gap-1.5 ml-auto">
+                <select id="bakeSteps" class="inp inp-sm font-mono" aria-label="Jumlah step cue">
+                  <option value="8">8 Step</option>
+                  <option value="12" selected>12 Step</option>
+                  <option value="16">16 Step</option>
+                </select>
+                <button id="btnPatBake" class="btn btn-cyan btn-xs font-bold">🍰 Jadikan Cue</button>
+              </div>
+            </div>
           </div>
 
           <!-- Saved Patterns List -->
           <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="fx_saved" data-card-title="💾 Preset Pola Tersimpan">
-            <h3 class="text-xs font-bold uppercase tracking-wider t-mute mb-1 hidden">Preset Pola Tersimpan</h3>
             <ul id="patList" class="space-y-1.5 list-none p-0 m-0"></ul>
           </div>
 
-          <!-- Dimmer FX & Color Chase (FIXED: Mendukung 4 Beam, Par LED & Strobe!) -->
+          <!-- Dimmer FX & Color Chase (Beam / Par / Strobe / Grup) -->
           <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="fx_chase" data-card-title="⚡ Dimmer FX &amp; Color Chase">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 class="text-xs font-bold uppercase tracking-wider t-ink">Dimmer FX &amp; Color Chase (Beam / Par / Strobe)</h3>
-                <p class="text-[11px] t-mute">Aktif di 4 Beam (otomatis cocokkan Color Wheel), Par LED, dan Strobe.</p>
+                <h3 class="text-xs font-bold uppercase tracking-wider t-ink">Dimmer FX &amp; Color Chase</h3>
+                <p class="text-[11px] t-mute">Mendukung Beam, Par LED, Strobe, maupun Grup Bebas.</p>
               </div>
               <button id="btnChaseToggle" class="btn btn-sm btn-acc btn-led" aria-pressed="false">Jalankan Chase</button>
             </div>
@@ -1247,7 +1271,7 @@ tailwind.config = {
               <label class="flex flex-col gap-1 text-[11px] t-mute">
                 <span>Target Lampu</span>
                 <select id="chaseTarget" class="inp inp-sm w-full">
-                  <option value="beam" selected>Beam Saja (4 Beam)</option>
+                  <option value="beam" selected>Beam Saja</option>
                   <option value="all">Semua Lampu</option>
                   <option value="both">Par LED + Strobe</option>
                   <option value="par">Par LED Saja</option>
@@ -1296,31 +1320,46 @@ tailwind.config = {
         </div>
 
         <!-- ====================================================================
-             TAB 4: CUE & AUTO-SHOW GENERATOR DARI FILE MUSIK
+             TAB 4: FINAL BUILD CUE (MULTI-TARGET · IMPOR · PANDUAN MIXER · AUTO-SHOW)
              ==================================================================== -->
-        <div id="panel-cue" class="tab-panel hidden space-y-4">
-          <!-- Synthesized Cue Bank + Tombol Cue Mandiri (Dynamic FX, GO/Beat/Timer, Partial Mask, MIB) -->
-          <div class="space-y-3">
-            <!-- Bank Selector + Mode Live/Edit -->
+        <div id="panel-cue" class="tab-panel hidden space-y-3.5">
+          <div class="space-y-2.5">
+            <!-- Bar Bank + Utilitas Ringkas (Bebas Tombol Dobel!) -->
             <div class="p-2.5 rounded-xl border t-panel-2 space-y-2">
               <div class="flex flex-wrap items-center gap-1.5">
-                <select id="cueBankSelect" class="inp inp-sm flex-1 min-w-[130px] font-semibold" aria-label="Pilih Bank Cue"></select>
+                <select id="cueBankSelect" class="inp inp-sm flex-1 min-w-[125px] font-semibold" aria-label="Pilih Bank Cue"></select>
                 <button id="btnCueAddBank" class="btn btn-xs no-pin cue-edit-ctrl" title="Buat Bank baru">+ Bank</button>
                 <button id="btnCueRenBank" class="btn btn-xs no-pin cue-edit-ctrl" title="Ubah nama Bank">✎</button>
                 <button id="btnCueDelBank" class="btn btn-xs btn-danger no-pin cue-edit-ctrl" title="Hapus Bank ini">×</button>
                 <button id="btnCueViewMode" class="btn btn-xs btn-cyan no-pin" aria-pressed="false" title="Ganti tampilan Live Tombol vs Edit">✎ Edit</button>
               </div>
 
-              <!-- Live Transport: Big GO, BACK, Pause, Stop, Putar Bank -->
+              <!-- Baris Utilitas: Panduan Mixer, Impor/Ekspor Cue, Template 1-Klik & Fade Massal -->
+              <div class="flex flex-wrap items-center gap-1.5 pt-1.5 border-t t-line">
+                <button id="btnOpenMixerGuide" type="button" class="btn btn-xs btn-cyan font-bold no-pin" title="Buka panduan input manual ke mixer fisik (Step 1 → Step 2 · SCAN Page A/B)">📋 Panduan Mixer</button>
+                <label class="btn btn-xs cursor-pointer no-pin cue-edit-ctrl" title="Impor file Cue (.json) — bisa tambah ke Bank tanpa hapus Cue lama, atau langsung buka Panduan Mixer">
+                  📥 Impor Cue
+                  <input id="impCueFile" type="file" accept=".json,.txt,application/json" class="hidden">
+                </label>
+                <button id="btnExportCueBank" type="button" class="btn btn-xs no-pin" title="Simpan Bank Cue ini sebagai file .json">📤 Ekspor</button>
+                <select id="cueTemplateSel" class="inp inp-sm text-[11px] no-pin cue-edit-ctrl" style="min-height:26px;padding:1px 6px" aria-label="Isi Template Bank Cepat">
+                  <option value="">⚡ Template...</option>
+                  <option value="koplo4">🥁 Paket Koplo (4 Beam)</option>
+                  <option value="formal4">🕊 Paket Formal (4 Beam)</option>
+                  <option value="parstrobe4">🌈 Paket Par + Strobe (4 Cue)</option>
+                </select>
+                <button id="btnCueBulkTime" class="btn btn-xs no-pin cue-edit-ctrl ml-auto" title="Ubah Fade &amp; Tahan semua tombol di Bank ini sekaligus">⏱ Massal</button>
+              </div>
+
+              <!-- Live Transport Bersih (Tanpa Fungsi Ganda!) -->
               <div class="grid grid-cols-4 gap-1.5 pt-1.5 border-t t-line">
                 <button id="btnCueGo" class="btn btn-sm btn-acc font-bold col-span-2" title="Lanjut step / Cue berikutnya (Manual GO)">▶ GO</button>
                 <button id="btnCueBack" class="btn btn-sm" title="Kembali ke step / Cue sebelumnya">⏮ BACK</button>
-                <button id="btnCuePause" class="btn btn-sm btn-led" aria-pressed="false" title="Jeda / Lanjutkan Cue">⏸ Jeda</button>
+                <button id="btnCuePause" class="btn btn-sm btn-led" aria-pressed="false" title="Jeda / Lanjutkan semua Cue aktif">⏸ Jeda</button>
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
-                <button id="btnPlayAll" class="btn btn-xs btn-cyan btn-led font-semibold">▶ Putar Bank</button>
-                <button id="btnCueStop" class="btn btn-xs btn-danger">■ Stop</button>
-                <button id="btnCueBulkTime" class="btn btn-xs no-pin cue-edit-ctrl" title="Ubah Fade &amp; Tahan semua tombol di Bank ini sekaligus">⏱ Fade Massal</button>
+                <button id="btnPlayAll" class="btn btn-xs btn-cyan btn-led font-semibold" title="Putar semua tombol di Bank ini berurutan">▶ Putar Bank</button>
+                <button id="btnCueStop" class="btn btn-xs btn-danger" title="Matikan semua slot Cue aktif (Beam, Par, Strobe)">■ Stop Semua</button>
                 <label class="inline-flex items-center gap-1 text-xs ml-auto cursor-pointer select-none">
                   <input type="checkbox" id="chkLoop" class="accent-amber-400">
                   <span>Loop Bank</span>
@@ -1331,7 +1370,7 @@ tailwind.config = {
             <!-- Progress Bar -->
             <div class="space-y-1">
               <div class="flex items-center justify-between text-xs">
-                <span id="cueStatus" class="t-mute truncate">Ketuk tombol Cue (Klik 1 ON · Klik 2 Balik).</span>
+                <span id="cueStatus" class="t-mute truncate">Ketuk Cue (Beam, Par &amp; Strobe bisa hidup bersamaan).</span>
                 <span id="cueProgressPct" class="font-mono t-mute shrink-0 ml-2"></span>
               </div>
               <div class="w-full h-1.5 rounded-full overflow-hidden" style="background:var(--line)">
@@ -1339,18 +1378,10 @@ tailwind.config = {
               </div>
             </div>
 
-            <!-- Pembuat Tombol Cue Mandiri (1 Cue / Rangkaian Multi-Step = 1 Tombol) -->
+            <!-- Pembuat Tombol Cue Mandiri (Ringkas + Target Lampu + Mode Toggle/Flash + Lanjutan Lipat) -->
             <div id="cueBuilderCard" class="p-2.5 rounded-xl border t-panel-2 space-y-2 cue-edit-ctrl" data-card-id="cue_builder" data-card-title="➕ Buat Tombol Cue Baru">
-              <div class="flex items-center justify-between gap-2">
-                <h3 class="text-xs font-bold uppercase tracking-wider t-ink">+ Buat Tombol Cue Baru</h3>
-                <label class="inline-flex items-center gap-1 text-xs cursor-pointer select-none">
-                  <input type="checkbox" id="cbLoop" checked class="accent-amber-400">
-                  <span>🔁 Loop Tombol</span>
-                </label>
-              </div>
-
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-                <input id="cbName" type="text" maxlength="36" placeholder="Nama tombol (mis: Sapu Kanan Kiri)" class="inp inp-sm sm:col-span-2 w-full">
+                <input id="cbName" type="text" maxlength="36" placeholder="Nama tombol (mis: Par Warm / Sapu Kanan)" class="inp inp-sm sm:col-span-2 w-full">
                 <select id="cbColor" class="inp inp-sm w-full" aria-label="Tag Warna Tombol">
                   <option value="amber">🟠 Amber</option>
                   <option value="cyan">🔵 Cyan</option>
@@ -1361,7 +1392,34 @@ tailwind.config = {
                 </select>
               </div>
 
-              <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px]">
+              <!-- Target Lampu & Mode Tombol (Toggle vs Flash) -->
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[11px]">
+                <label class="flex flex-col gap-0.5 t-mute">
+                  <span>Target Lampu</span>
+                  <select id="cbTarget" class="inp inp-sm w-full font-semibold">
+                    <option value="all" selected>Semua Lampu</option>
+                    <option value="beam">Beam Saja</option>
+                    <option value="par">Par LED Saja</option>
+                    <option value="strobe">Strobe Saja</option>
+                    <option value="par_strobe">Par + Strobe</option>
+                    <option value="selected">Lampu Terpilih</option>
+                  </select>
+                </label>
+                <label class="flex flex-col gap-0.5 t-mute">
+                  <span>Mode Tombol</span>
+                  <select id="cbPressMode" class="inp inp-sm w-full">
+                    <option value="toggle" selected>Toggle (Klik ON/OFF)</option>
+                    <option value="flash">⚡ Flash (Tekan-Tahan)</option>
+                  </select>
+                </label>
+                <label class="flex items-end pb-1.5 gap-1.5 text-xs cursor-pointer select-none col-span-2 sm:col-span-1">
+                  <input type="checkbox" id="cbLoop" checked class="accent-amber-400">
+                  <span>🔁 Loop Step</span>
+                </label>
+              </div>
+
+              <!-- Trigger & Waktu Dinamis (Kolom otomatis tampil sesuai jenis Trigger!) -->
+              <div class="grid grid-cols-3 gap-1.5 text-[11px]">
                 <label class="flex flex-col gap-0.5 t-mute">
                   <span>Trigger</span>
                   <select id="cbTrigger" class="inp inp-sm w-full">
@@ -1372,13 +1430,13 @@ tailwind.config = {
                 </label>
                 <label class="flex flex-col gap-0.5 t-mute" id="cbFadeWrap">
                   <span>Fade (dtk)</span>
-                  <input id="cbFade" type="number" min="0" max="60" step="0.1" value="1.2" class="inp inp-sm font-mono w-full">
+                  <input id="cbFade" type="number" min="0" max="60" step="0.1" value="1.0" class="inp inp-sm font-mono w-full">
                 </label>
                 <label class="flex flex-col gap-0.5 t-mute" id="cbHoldWrap">
                   <span>Tahan (dtk)</span>
                   <input id="cbHold" type="number" min="0" max="30" step="0.1" value="0.3" class="inp inp-sm font-mono w-full">
                 </label>
-                <label class="flex flex-col gap-0.5 t-mute" id="cbBeatsWrap">
+                <label class="hidden flex flex-col gap-0.5 t-mute" id="cbBeatsWrap">
                   <span>Tiap Beat</span>
                   <select id="cbBeats" class="inp inp-sm font-mono w-full">
                     <option value="1">1 Beat</option>
@@ -1389,40 +1447,46 @@ tailwind.config = {
                 </label>
               </div>
 
-              <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[11px]">
-                <label class="flex flex-col gap-0.5 t-mute">
-                  <span>Kurva Fade</span>
-                  <select id="cbCurve" class="inp inp-sm w-full">
-                    <option value="smooth">Smooth</option>
-                    <option value="linear">Linear</option>
-                    <option value="snap">Snap (0s)</option>
-                  </select>
-                </label>
-                <label class="flex flex-col gap-0.5 t-mute">
-                  <span>Pindah Col/Gobo</span>
-                  <select id="cbSnapAt" class="inp inp-sm font-mono w-full">
-                    <option value="0">0% (Awal)</option>
-                    <option value="0.5" selected>50% (Tengah)</option>
-                    <option value="1">100% (Akhir)</option>
-                  </select>
-                </label>
-                <label class="flex flex-col gap-0.5 t-mute col-span-2 sm:col-span-1">
-                  <span>Timecode Lagu (dtk)</span>
-                  <input id="cbTimecode" type="number" min="0" step="0.5" placeholder="Opsional" class="inp inp-sm font-mono w-full">
-                </label>
-              </div>
-
-              <!-- Partial Filter & MIB -->
-              <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-1 border-t t-line text-[11px] t-mute">
-                <span class="font-semibold t-ink">Simpan:</span>
-                <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="cbMaskPos" checked class="accent-amber-400"><span>Posisi</span></label>
-                <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="cbMaskCol" checked class="accent-amber-400"><span>Warna</span></label>
-                <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="cbMaskDim" checked class="accent-amber-400"><span>Dimmer</span></label>
-                <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="cbMaskGobo" checked class="accent-amber-400"><span>Gobo/Prisma</span></label>
-                <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="cbMaskFx" checked class="accent-amber-400"><span>FX Hidup</span></label>
-                <label class="inline-flex items-center gap-1 cursor-pointer select-none ml-auto"><input type="checkbox" id="cbMib" class="accent-amber-400"><span>MIB (Gelap)</span></label>
-                <label class="inline-flex items-center gap-1"><span>Tag AI:</span><select id="cbAiTag" class="inp inp-sm" style="min-height:24px;padding:1px 4px;font-size:11px"><option value="">Tidak</option><option value="intro">Intro/Verse</option><option value="build">Build-Up</option><option value="drop">Drop/Reff</option><option value="break">Break</option><option value="mc">MC</option></select></label>
-              </div>
+              <!-- Pengaturan Lanjutan (Dilipat agar form utama bersih & ringkas!) -->
+              <details id="cbAdvDetails" class="ai-tuning-box">
+                <summary class="ai-tuning-summary">
+                  <span>⚙ Pengaturan Lanjutan (Kurva · MIB · Filter Simpan · Timecode · AI)</span>
+                </summary>
+                <div class="p-2 space-y-2 border-t t-line text-[11px]">
+                  <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                    <label class="flex flex-col gap-0.5 t-mute">
+                      <span>Kurva Fade</span>
+                      <select id="cbCurve" class="inp inp-sm w-full">
+                        <option value="smooth">Smooth</option>
+                        <option value="linear">Linear</option>
+                        <option value="snap">Snap (0s)</option>
+                      </select>
+                    </label>
+                    <label class="flex flex-col gap-0.5 t-mute">
+                      <span>Pindah Col/Gobo</span>
+                      <select id="cbSnapAt" class="inp inp-sm font-mono w-full">
+                        <option value="0">0% (Awal)</option>
+                        <option value="0.5" selected>50% (Tengah)</option>
+                        <option value="1">100% (Akhir)</option>
+                      </select>
+                    </label>
+                    <label class="flex flex-col gap-0.5 t-mute col-span-2 sm:col-span-1">
+                      <span>Timecode Lagu (dtk)</span>
+                      <input id="cbTimecode" type="number" min="0" step="0.5" placeholder="Opsional" class="inp inp-sm font-mono w-full">
+                    </label>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-1 border-t t-line t-mute">
+                    <span class="font-semibold t-ink">Simpan:</span>
+                    <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="cbMaskPos" checked class="accent-amber-400"><span>Posisi</span></label>
+                    <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="cbMaskCol" checked class="accent-amber-400"><span>Warna</span></label>
+                    <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="cbMaskDim" checked class="accent-amber-400"><span>Dimmer</span></label>
+                    <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="cbMaskGobo" checked class="accent-amber-400"><span>Gobo/Prisma</span></label>
+                    <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="cbMaskFx" checked class="accent-amber-400"><span>FX Hidup</span></label>
+                    <label class="inline-flex items-center gap-1 cursor-pointer select-none ml-auto"><input type="checkbox" id="cbMib" class="accent-amber-400"><span>MIB (Gelap)</span></label>
+                    <label class="inline-flex items-center gap-1"><span>Tag AI:</span><select id="cbAiTag" class="inp inp-sm" style="min-height:24px;padding:1px 4px;font-size:11px"><option value="">Tidak</option><option value="intro">Intro/Verse</option><option value="build">Build-Up</option><option value="drop">Drop/Reff</option><option value="break">Break</option><option value="mc">MC</option></select></label>
+                  </div>
+                </div>
+              </details>
 
               <!-- Multi-step Draft Recorder + Save Button -->
               <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t t-line">
@@ -1431,7 +1495,6 @@ tailwind.config = {
                 <button id="btnSaveCue" class="btn btn-sm btn-acc font-bold ml-auto no-pin">💾 Simpan Jadi Tombol Cue</button>
               </div>
               <div id="cbDraftPreview" class="hidden flex flex-wrap gap-1 pt-1"></div>
-              <input type="checkbox" id="chkCaptureFx" checked class="hidden">
             </div>
 
             <!-- Cue Buttons Grid (Live Mode) / Cards (Edit Mode) -->
@@ -2058,6 +2121,78 @@ tailwind.config = {
     </div>
     <div class="p-3 overflow-auto thin-scroll">
       <canvas id="rigPlotCanvas" width="1200" height="860"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- Interactive Step-by-Step Mixer Manual Input Guide Modal (v7.5.0 · 0% RAM saat ditutup) -->
+<div id="mixerGuideModal" class="plot-modal hidden" role="dialog" aria-modal="true" aria-label="Panduan Input Manual Mixer Fisik">
+  <div class="plot-card" style="max-width:740px">
+    <div class="px-3.5 py-2.5 border-b t-line flex items-center justify-between gap-2 t-elev">
+      <div class="min-w-0">
+        <h2 class="text-sm font-bold truncate">📋 Panduan Input Manual ke Mixer Fisik</h2>
+        <p class="text-[11px] t-mute truncate">Ikuti per Step untuk menyalin Cue ke mixer DMX (Disco 240 / 192 / King Kong)</p>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="mgAddExternalBtn" type="button" class="btn btn-cyan btn-xs font-bold hidden">➕ Tambah ke Bank</button>
+        <button id="btnMgClose" type="button" class="btn btn-xs btn-acc font-bold">✕ Tutup</button>
+      </div>
+    </div>
+
+    <div class="p-3 space-y-2.5 overflow-y-auto thin-scroll">
+      <!-- 3 Langkah Singkat Cara Pakai di Mixer -->
+      <div class="px-2.5 py-2 rounded-lg t-bg border t-line text-[11px] t-mute leading-snug">
+        <strong class="t-ink">Cara cepat input di mixer:</strong>
+        <span style="color:var(--acc)">1)</span> Pencet tombol <strong>SCAN</strong> sesuai lampu →
+        <span style="color:var(--acc)">2)</span> Geser fader <strong>Page A / Page B</strong> sesuai angka di bawah →
+        <span style="color:var(--acc)">3)</span> Simpan ke Step/Scene mixer, centang selesai, lalu tekan <strong>Step Berikutnya</strong>.
+      </div>
+
+      <!-- Pilih Cue & Format Tampilan -->
+      <div class="flex flex-wrap items-center gap-1.5">
+        <select id="mgCueSelect" class="inp inp-sm flex-1 min-w-[160px] font-semibold" aria-label="Pilih Cue untuk panduan mixer"></select>
+        <button id="mgFmtScan" type="button" class="btn btn-xs" aria-pressed="true" title="Kelompokkan per SCAN &amp; Page A (F1-F8) / Page B (F9-F16)">SCAN Page A/B</button>
+        <button id="mgFmtDmx" type="button" class="btn btn-xs" aria-pressed="false" title="Tampilkan nomor Channel DMX 1-512 langsung">Ch DMX</button>
+      </div>
+
+      <!-- Filter Anti-Pusing + Pratinjau 3D + Ekspor -->
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] t-mute">
+        <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="chkMgHideZero" checked class="accent-amber-400"><span>Sembunyikan 0</span></label>
+        <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="chkMgDelta" checked class="accent-amber-400"><span>Hanya yang berubah (Step 2+)</span></label>
+        <button id="btnMgPreview3D" type="button" class="btn btn-xs btn-led ml-auto" aria-pressed="false" title="Lihat wujud asli Step ini di layar 3D &amp; lampu fisik">👁 Lihat di 3D</button>
+      </div>
+
+      <!-- Bar Pecah FX (Muncul otomatis jika Cue 1-step memakai FX Hidup) -->
+      <div id="mgFxSplitBar" class="hidden flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg t-panel-2 border t-line text-[11px]">
+        <span class="t-mute">Cue ini memakai <strong>FX Hidup</strong> — pecah jadi step panduan mixer:</span>
+        <div class="flex items-center gap-1">
+          <button type="button" class="btn btn-xs btn-cyan mg-fx-split-btn" data-steps="4">4 Step</button>
+          <button type="button" class="btn btn-xs btn-cyan mg-fx-split-btn" data-steps="8">8 Step</button>
+          <button type="button" class="btn btn-xs btn-cyan mg-fx-split-btn" data-steps="12">12 Step</button>
+        </div>
+      </div>
+
+      <!-- Navigasi Step-by-Step -->
+      <div class="flex flex-wrap items-center justify-between gap-2 p-2 rounded-xl t-elev border t-line">
+        <button id="btnMgPrev" type="button" class="btn btn-xs">‹ Sebelumnya</button>
+        <div class="text-center flex-1 min-w-[140px]">
+          <div id="mgStepTitle" class="text-xs font-bold font-mono t-ink">STEP 1 / 1</div>
+          <label class="inline-flex items-center gap-1 text-[10.5px] t-mute cursor-pointer select-none mt-0.5">
+            <input type="checkbox" id="chkMgStepDone" class="accent-emerald-400">
+            <span>✓ Tandai step ini sudah diinput ke mixer</span>
+          </label>
+        </div>
+        <button id="btnMgNext" type="button" class="btn btn-xs btn-acc font-bold">Berikutnya ›</button>
+      </div>
+
+      <!-- Kartu Input Fader per Lampu -->
+      <div id="mgStepCardsHost" class="space-y-2"></div>
+
+      <!-- Footer Salin & Simpan .txt -->
+      <div class="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t t-line">
+        <button id="btnMgCopyTxt" type="button" class="btn btn-xs">📋 Salin Teks</button>
+        <button id="btnMgSaveTxt" type="button" class="btn btn-xs btn-acc font-bold">⬇ Simpan Panduan (.txt)</button>
+      </div>
     </div>
   </div>
 </div>

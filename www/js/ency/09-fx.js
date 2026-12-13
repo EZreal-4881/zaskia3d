@@ -3,9 +3,9 @@
 registerEncyGroup([
   {
     id: "fx_patterns", cat: "fx", tab: "fx", badge: "TAB FX & CHASE",
-    title: "40 Pola Gerakan Beam (Ukuran · Siklus · Selisih Fase)",
+    title: "Pola 3-Tipe Terkelompok: 60 Beam · 20 Par LED · 20 Strobe",
     aliases: "tab fx pola gerakan 40 pattern ballyhoo flyout dropslam cancan crowdscan ukuran size siklus period selisih fase spread",
-    front: "Mesin gerak otomatis berisi [[c:40 pola panggung]] (10 pola konser utama + 30 bentuk geometris) yang menggerakkan Beam di sekitar posisi dasarnya.",
+    front: "Mesin gerak otomatis berisi [[c:100 pola panggung]] terbagi dalam 3 tab independen ([[c:60 Beam]], [[c:20 Par LED]], [[c:20 Strobe]]) yang bisa berjalan bersamaan dengan filter sub-kategori tanpa scroll panjang.",
     when: "Saat ingin Beam bergerak dinamis tanpa harus membuat puluhan langkah Cue manual.",
     effect: "[[a:Ukuran (DMX)]]: seberapa lebar ayunan. [[a:Siklus]]: durasi 1 putaran (detik atau ketukan bila Sync BPM aktif). [[a:Selisih Fase]]: jarak keterlambatan antar-lampu (0% kompak bersamaan, 25–50% bergelombang).",
     safety: "Jika [[a:Pan/Tilt Limiter]] aktif di Tab Rig, pola berukuran besar tetap aman dan otomatis tertahan di dalam batas area panggung.",

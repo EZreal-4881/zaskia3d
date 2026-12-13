@@ -379,6 +379,57 @@ function evalLookOverrideForBeam(fxIdx, f, lookKey, fxTime) {
  * Resolves the final non-destructive live output for fixture i (shared by 3D & DMX).
  * NEVER mutates state.fx sliders!
  */
+function resolveCueTargetIndices(targetStr) {
+  const t = String(targetStr || "all").trim();
+  const n = state.fx.length;
+  if (!t || t === "all") return state.fx.map((_, idx) => idx);
+  if (t === "beam") return getBeamIndicesSorted();
+  if (t === "par") return getParIndicesSorted();
+  if (t === "strobe") return getStrobeIndicesSorted();
+  if (t === "par_strobe") {
+    return state.fx
+      .map((fx, idx) => ({ fx, idx }))
+      .filter(({ fx }) => fx.type === "par" || fx.type === "strobe")
+      .sort((a, b) => a.fx.x - b.fx.x || a.idx - b.idx)
+      .map((o) => o.idx);
+  }
+  if (t.startsWith("grp:")) {
+    const grp = (state.customGroups || []).find((g) => g.id === t.slice(4));
+    if (grp) return grp.indices.filter((idx) => idx >= 0 && idx < n);
+    return [];
+  }
+  if (t.startsWith("sel:")) {
+    return t.slice(4).split(",").map((x) => Math.round(Number(x))).filter((idx) => Number.isInteger(idx) && idx >= 0 && idx < n);
+  }
+  return state.fx.map((_, idx) => idx);
+}
+
+function getCueTargetShortLabel(targetStr) {
+  const t = String(targetStr || "all").trim();
+  if (!t || t === "all") return "Semua";
+  if (t === "beam") return "Beam";
+  if (t === "par") return "Par";
+  if (t === "strobe") return "Strobe";
+  if (t === "par_strobe") return "Par+Str";
+  if (t.startsWith("grp:")) {
+    const grp = (state.customGroups || []).find((g) => g.id === t.slice(4));
+    return grp ? ("★" + grp.name.slice(0, 9)) : "Grup";
+  }
+  if (t.startsWith("sel:")) {
+    const cnt = resolveCueTargetIndices(t).length;
+    return `${cnt} Unit`;
+  }
+  return "Semua";
+}
+
+function findActiveCueSlotForFixture(fxIdx) {
+  for (let s = cueSlots.length - 1; s >= 0; s--) {
+    const sl = cueSlots[s];
+    if (sl && sl.curBtn && sl.targetSet && sl.targetSet.has(fxIdx)) return sl;
+  }
+  return null;
+}
+
 function computeEffectiveFixtureOutput(i, f, fxTime) {
   const prof = getFixtureProfile(f);
   const masterFactor = blackout ? 0 : (masterDim / 100);
@@ -396,22 +447,51 @@ function computeEffectiveFixtureOutput(i, f, fxTime) {
   };
   let dimMul = 1;
 
-  // Base Pattern FX + Base Chase (applied when no Look Override and no Cue Dynamic FX replacing it)
-  const cueBtnObj = (cueRunner && cueRunner.curBtn) ? cueRunner.curBtn : null;
+  // Check if an active Cue slot controls THIS specific fixture i
+  const fxCueSlot = !liveOverride.look ? findActiveCueSlotForFixture(i) : null;
+  const cueBtnObj = fxCueSlot ? fxCueSlot.curBtn : null;
   const cueReplacesFx = !!(cueBtnObj && cueBtnObj.mask && cueBtnObj.mask.fx && cueBtnObj.dynamicFx);
 
   // LAYER 1.5: AI Auto-Director (100% Offline, Non-Destruktif, Hormati 4 Izin Co-Pilot!)
-  const aiHasMotion = aiDir.active && state.aiDirector.auth.motion;
-  const aiHasDim = aiDir.active && state.aiDirector.auth.dim;
+  const aiAppliesHere = aiDir.active && !liveOverride.look && !fxCueSlot && (!prof || prof.followLookAi !== false);
+  const aiHasMotion = aiAppliesHere && state.aiDirector.auth.motion;
+  const aiHasDim = aiAppliesHere && state.aiDirector.auth.dim;
 
-  if (!liveOverride.look && !cueReplacesFx && !aiHasMotion) {
-    if (f.type === "beam" && patTargets && patTargets.length) {
+  // Base 3-Type Pattern FX (Beam 60 + Par LED 20 + Strobe 20) + Base Chase
+  if (!liveOverride.look && !cueReplacesFx) {
+    if (f.type === "beam" && !aiHasMotion && patTargets && patTargets.length) {
       const rank = patTargets.indexOf(i);
       if (rank >= 0) {
         const ev = evalBeamFxForFixture(i, rank, patTargets.length, fxTime);
         out.pan = clamp(out.pan + ev.panOff, 0, 255);
         out.tilt = clamp(out.tilt + ev.tiltOff, 0, 255);
         dimMul *= ev.dimMul;
+      }
+    }
+    if (f.type === "par" && !aiAppliesHere && parPatActive && typeof evalParPatternForFixture === "function") {
+      const pars = getParIndicesSorted();
+      const rank = pars.indexOf(i);
+      if (rank >= 0) {
+        const ep = evalParPatternForFixture(i, rank, pars.length, fxTime, state.ppPar);
+        if (ep) {
+          out.dim = Math.max(out.dim, 235);
+          dimMul *= ep.dimMul;
+          out.r = ep.r; out.g = ep.g; out.b = ep.b; out.w = ep.w;
+        }
+      }
+    }
+    if (f.type === "strobe" && !aiAppliesHere && strobePatActive && typeof evalStrobePatternForFixture === "function") {
+      const strs = getStrobeIndicesSorted();
+      const rank = strs.indexOf(i);
+      if (rank >= 0) {
+        const es = evalStrobePatternForFixture(i, rank, strs.length, fxTime, state.ppStrobe);
+        if (es) {
+          out.dim = Math.max(out.dim, 245);
+          dimMul *= es.dimMul;
+          out.r = es.r; out.g = es.g; out.b = es.b; out.w = es.w;
+          out.strobe = es.strobe;
+          out.macro = 0;
+        }
       }
     }
     if (chaseRunning && !aiHasDim) {
@@ -421,14 +501,15 @@ function computeEffectiveFixtureOutput(i, f, fxTime) {
         if (f.type === "beam" && ch.beamCol !== null) out.col = ch.beamCol;
         else if (f.type !== "beam" && ch.rgbw) {
           out.r = ch.rgbw[0]; out.g = ch.rgbw[1]; out.b = ch.rgbw[2];
-          if (f.type === "par" || f.type === "strobe") out.w = ch.rgbw[3];
+          if (f.type === "par") out.w = ch.rgbw[3];
+          else if (f.type === "strobe") out.w = 0;
         }
       }
     }
   }
 
   // Apply AI Auto-Director Layer (underneath User Cue / Look Instan / Color Override / Flash!)
-  if (aiDir.active && !liveOverride.look && !cueRunner && (!prof || prof.followLookAi !== false)) {
+  if (aiAppliesHere) {
     const aiOut = evalAiDirectorForFixture(i, f, fxTime);
     if (aiOut) {
       const auth = state.aiDirector.auth;
@@ -458,22 +539,31 @@ function computeEffectiveFixtureOutput(i, f, fxTime) {
     }
   }
 
-  // LAYER 2: Active Tombol Cue Mandiri / Bank Runner (Partial Mask + Dynamic FX!)
-  if (cueRunner && cueRunner.curOutput && cueRunner.curOutput[i] && !liveOverride.look) {
-    const cs = cueRunner.curOutput[i];
+  // LAYER 2: Active Multi-Slot Cue (Isolated by Target + Full Par/Strobe Channels + 3-Type Dynamic FX!)
+  if (fxCueSlot && fxCueSlot.curOutput && fxCueSlot.curOutput[i]) {
+    const cs = fxCueSlot.curOutput[i];
     const mk = (cueBtnObj && cueBtnObj.mask) ? cueBtnObj.mask : { pos: true, col: true, dim: true, gobo: true, fx: true };
-    if (mk.dim) { out.dim = cs.dim; out.strobe = Math.max(cs.strobe || 0, f.strobe || 0); }
+    if (mk.dim) {
+      out.dim = cs.dim;
+      out.strobe = cs.strobe ?? 0;
+    }
     if (mk.pos && f.type === "beam") { out.pan = cs.pan; out.tilt = cs.tilt; }
     if (mk.col) {
       if (f.type === "beam") out.col = cs.col;
       else { out.r = cs.r; out.g = cs.g; out.b = cs.b; out.w = cs.w; }
     }
-    if (mk.gobo && f.type === "beam") {
-      out.gobo = cs.gobo ?? 0; out.prism = cs.prism ?? 0; out.prot = cs.prot ?? 0; out.prism2 = cs.prism2 ?? 0;
-      out.zoom = cs.zoom ?? out.zoom; out.focus = cs.focus ?? out.focus; out.fx = cs.fx ?? 0;
-      out.ringDim = cs.ringDim ?? 0; out.ringCol = cs.ringCol ?? 0; out.ringFx = cs.ringFx ?? 0;
+    if (mk.gobo) {
+      if (f.type === "beam") {
+        out.gobo = cs.gobo ?? 0; out.prism = cs.prism ?? 0; out.prot = cs.prot ?? 0; out.prism2 = cs.prism2 ?? 0;
+        out.zoom = cs.zoom ?? out.zoom; out.focus = cs.focus ?? out.focus; out.fx = cs.fx ?? 0;
+        out.ringDim = cs.ringDim ?? 0; out.ringCol = cs.ringCol ?? 0; out.ringFx = cs.ringFx ?? 0;
+      } else {
+        out.macro = cs.macro ?? 0;
+        out.speed = cs.speed ?? 0;
+        out.aux1 = cs.aux1 ?? 0;
+      }
     }
-    // Dynamic FX recipe embedded inside this Cue Button!
+    // Dynamic FX recipe embedded inside this Cue Button (Beam, Par LED, Strobe & Chase)!
     if (cueReplacesFx) {
       const dfx = cueBtnObj.dynamicFx;
       if (dfx.patActive && dfx.pp && f.type === "beam") {
@@ -486,6 +576,32 @@ function computeEffectiveFixtureOutput(i, f, fxTime) {
           dimMul *= ev.dimMul;
         }
       }
+      if (dfx.parPatActive && dfx.ppPar && f.type === "par" && typeof evalParPatternForFixture === "function") {
+        const pars = getParIndicesSorted();
+        const rank = pars.indexOf(i);
+        if (rank >= 0) {
+          const ep = evalParPatternForFixture(i, rank, pars.length, fxTime, dfx.ppPar);
+          if (ep) {
+            out.dim = Math.max(out.dim, 235);
+            dimMul *= ep.dimMul;
+            out.r = ep.r; out.g = ep.g; out.b = ep.b; out.w = ep.w;
+          }
+        }
+      }
+      if (dfx.strobePatActive && dfx.ppStrobe && f.type === "strobe" && typeof evalStrobePatternForFixture === "function") {
+        const strs = getStrobeIndicesSorted();
+        const rank = strs.indexOf(i);
+        if (rank >= 0) {
+          const es = evalStrobePatternForFixture(i, rank, strs.length, fxTime, dfx.ppStrobe);
+          if (es) {
+            out.dim = Math.max(out.dim, 245);
+            dimMul *= es.dimMul;
+            out.r = es.r; out.g = es.g; out.b = es.b; out.w = es.w;
+            out.strobe = es.strobe;
+            out.macro = 0;
+          }
+        }
+      }
       if (dfx.chaseActive && dfx.chase) {
         const ch = evalCustomChaseForFixture(i, fxTime, dfx.chase);
         if (ch) {
@@ -493,10 +609,53 @@ function computeEffectiveFixtureOutput(i, f, fxTime) {
           if (f.type === "beam" && ch.beamCol !== null) out.col = ch.beamCol;
           else if (f.type !== "beam" && ch.rgbw) {
             out.r = ch.rgbw[0]; out.g = ch.rgbw[1]; out.b = ch.rgbw[2];
-            if (f.type === "par" || f.type === "strobe") out.w = ch.rgbw[3];
+            if (f.type === "par") out.w = ch.rgbw[3];
+            else if (f.type === "strobe") out.w = 0;
           }
         }
       }
+    }
+  } else if (!liveOverride.look && cueReleaseTransitions.length) {
+    // Smooth Release: blend gracefully from released Cue back to Layer 1 base output
+    const nowMs = activeNowMs || performance.now();
+    for (let rIdx = cueReleaseTransitions.length - 1; rIdx >= 0; rIdx--) {
+      const rel = cueReleaseTransitions[rIdx];
+      if (!rel || !rel.fromByFx || !rel.fromByFx[i]) continue;
+      const p = clamp((nowMs - rel.t0Ms) / Math.max(1, rel.durMs), 0, 1);
+      if (p < 1) {
+        const ease = p * p * (3 - 2 * p);
+        const a = rel.fromByFx[i];
+        out.dim = a.dim + (out.dim * dimMul - a.dim) * ease;
+        dimMul = 1;
+        if (f.type === "beam") {
+          out.pan = a.pan + (out.pan - a.pan) * ease;
+          out.tilt = a.tilt + (out.tilt - a.tilt) * ease;
+          if (p < 0.45) { out.col = a.col; out.gobo = a.gobo; out.prism = a.prism; out.prot = a.prot; }
+        } else {
+          out.r = a.r + (out.r - a.r) * ease;
+          out.g = a.g + (out.g - a.g) * ease;
+          out.b = a.b + (out.b - a.b) * ease;
+          out.w = a.w + (out.w - a.w) * ease;
+        }
+      }
+      break;
+    }
+  }
+
+  // LAYER 2.5: Temporary 3D Preview from Mixer Guide Modal ("👁 Lihat Step Ini di 3D")
+  if (mixerPreviewSnap && mixerPreviewSnap.state && mixerPreviewSnap.state[i] && (!mixerPreviewSnap.targetSet || mixerPreviewSnap.targetSet.has(i))) {
+    const ms = mixerPreviewSnap.state[i];
+    out.dim = ms.dim ?? out.dim;
+    out.strobe = ms.strobe ?? 0;
+    dimMul = 1;
+    if (f.type === "beam") {
+      out.pan = ms.pan ?? out.pan; out.tilt = ms.tilt ?? out.tilt; out.col = ms.col ?? out.col;
+      out.gobo = ms.gobo ?? 0; out.prism = ms.prism ?? 0; out.prot = ms.prot ?? 0; out.prism2 = ms.prism2 ?? 0;
+      out.zoom = ms.zoom ?? 0; out.focus = ms.focus ?? 128; out.fx = ms.fx ?? 0;
+      out.ringDim = ms.ringDim ?? 0; out.ringCol = ms.ringCol ?? 0; out.ringFx = ms.ringFx ?? 0;
+    } else {
+      out.r = ms.r ?? 0; out.g = ms.g ?? 0; out.b = ms.b ?? 0; out.w = ms.w ?? 0;
+      out.macro = ms.macro ?? 0; out.speed = ms.speed ?? 0; out.aux1 = ms.aux1 ?? 0;
     }
   }
 

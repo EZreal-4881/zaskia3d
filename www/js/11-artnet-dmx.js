@@ -385,7 +385,7 @@ function runBackgroundDmxStep() {
 
   activeNowMs = nowMs;
   activeNowSec = nowMs * 0.001;
-  if (cueRunner) tickPlayback(nowMs);
+  if (cueSlots.length || cueReleaseTransitions.length) tickPlayback(nowMs);
   if (smoothTrans) tickSmoothTransition(nowMs);
   tickAutoBusk(nowMs);
   tickMicBeat(nowMs);

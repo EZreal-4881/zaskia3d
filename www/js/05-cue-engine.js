@@ -1,11 +1,13 @@
 "use strict";
 /* ============================================================================
-   Zaskia3D — 05-cue-engine.js: Cue Banks, Synthesized Cue Runner, GO/Beat/Timer, MIB, Timecode & Smooth Trans
+   Zaskia3D — 05-cue-engine.js (v7.5.0 Final Build Tab Cue)
+   - Multi-Slot Parallel Cue Engine (Beam / Par LED / Strobe dapat hidup bersamaan!)
+   - Target Lampu per Cue + Mode Toggle vs Flash (Tekan-Tahan) + Smooth Release
+   - Full Par/Strobe Channel Playback (dim, r, g, b, w, strobe, macro, speed, aux1)
+   - Template Bank 1-Klik, Ekspor/Impor File Cue (.json · Append Non-Destruktif)
+   - Panduan Input Manual ke Mixer Fisik (Step-by-Step · SCAN Page A/B · Delta · 3D Preview · .txt)
    ============================================================================ */
 
-/* ============================================================================
-   8. SYNTHESIZED CUE ENGINE (BANKS + TOMBOL CUE MANDIRI + GO/BEAT/MIB) & TRANSITIONS
-   ============================================================================ */
 function getActiveCueBank() {
   if (!Array.isArray(state.cueBanks) || !state.cueBanks.length) {
     state.cueBanks = [{ id: "bank_main", name: "Bank 1 · Utama", buttons: [] }];
@@ -27,6 +29,18 @@ function findCueButtonAnywhere(btnId) {
   return null;
 }
 
+function isCueBtnRunning(btnId) {
+  return cueSlots.some((s) => s && s.btnId === btnId);
+}
+
+function getCueSlotByBtnId(btnId) {
+  return cueSlots.find((s) => s && s.btnId === btnId) || null;
+}
+
+function syncPrimaryCueRunnerRef() {
+  cueRunner = cueSlots.length ? cueSlots[cueSlots.length - 1] : null;
+}
+
 function cloneSnapStateArr(srcArr) {
   return state.fx.map((f, i) => {
     const s = (srcArr && srcArr[i]) ? srcArr[i] : makeFixtureState(f);
@@ -34,64 +48,138 @@ function cloneSnapStateArr(srcArr) {
   });
 }
 
-function captureCurrentLiveForCueFrom() {
-  if (cueRunner && cueRunner.curOutput) return cloneSnapStateArr(cueRunner.curOutput);
-  return snapAll(false);
+function captureCurrentLiveForCueFrom(targetSet = null) {
+  const fxTime = getFxTimeSec(activeNowSec);
+  return state.fx.map((f, i) => {
+    const sl = findActiveCueSlotForFixture(i);
+    if (sl && sl.curOutput && sl.curOutput[i]) {
+      return Object.assign({}, makeFixtureState(f), sl.curOutput[i]);
+    }
+    if (targetSet && targetSet.has(i) && typeof computeEffectiveFixtureOutput === "function") {
+      const eff = computeEffectiveFixtureOutput(i, f, fxTime);
+      return Object.assign({}, makeFixtureState(f), eff);
+    }
+    return makeFixtureState(f);
+  });
 }
 
-function stopPlayback(updateStatusMsg = true) {
-  if (play) play = null;
-  if (cueRunner) {
-    cueRunner = null;
-    if ($("#btnPlayAll")) {
-      $("#btnPlayAll").textContent = "▶ Putar Bank";
-      $("#btnPlayAll").setAttribute("aria-pressed", "false");
-    }
-    if ($("#btnCuePause")) {
-      $("#btnCuePause").textContent = "⏸ Jeda";
-      $("#btnCuePause").setAttribute("aria-pressed", "false");
-    }
-    if ($("#cueProgressBar")) $("#cueProgressBar").style.width = "0%";
-    if ($("#cueProgressPct")) $("#cueProgressPct").textContent = "";
-    if (updateStatusMsg && $("#cueStatus")) $("#cueStatus").textContent = "Cue dihentikan (kembali ke fader dasar).";
-    syncCueRunnerBadges();
-    renderCueList();
-    syncCustomBoardActiveStates();
-  }
+function queueSmoothReleaseForSlot(slot) {
+  if (!slot || !slot.curOutput) return;
+  const durMs = Math.round((state.transFadeSec || 0) * 1000);
+  if (durMs <= 20) return;
+  const fromByFx = {};
+  slot.targetIndices.forEach((i) => {
+    if (slot.curOutput[i]) fromByFx[i] = Object.assign({}, slot.curOutput[i]);
+  });
+  cueReleaseTransitions.push({
+    t0Ms: activeNowMs || performance.now(),
+    durMs,
+    fromByFx
+  });
+  if (cueReleaseTransitions.length > 8) cueReleaseTransitions.shift();
 }
 
 function syncCueRunnerBadges() {
   const b = $("#cueBtnBadge");
   if (b) {
-    const active = !!(cueRunner && cueRunner.curBtn);
-    b.classList.toggle("hidden", !active);
-    if (active) b.textContent = "CUE: " + cueRunner.curBtn.name.slice(0, 14);
+    const cnt = cueSlots.length;
+    b.classList.toggle("hidden", cnt === 0);
+    if (cnt === 1 && cueSlots[0].curBtn) {
+      b.textContent = "CUE: " + cueSlots[0].curBtn.name.slice(0, 14);
+    } else if (cnt > 1) {
+      b.textContent = `CUE (${cnt} AKTIF)`;
+    }
+  }
+  const hasBankMode = cueSlots.some((s) => s.mode === "bank");
+  if ($("#btnPlayAll")) {
+    $("#btnPlayAll").setAttribute("aria-pressed", String(hasBankMode));
+  }
+  const anyPaused = cueSlots.some((s) => s.paused);
+  if ($("#btnCuePause")) {
+    $("#btnCuePause").textContent = anyPaused ? "▶ Lanjut" : "⏸ Jeda";
+    $("#btnCuePause").setAttribute("aria-pressed", String(anyPaused));
+  }
+}
+
+function stopCueSlotByBtnId(btnId, useSmoothRelease = true, updateStatusMsg = true) {
+  const idx = cueSlots.findIndex((s) => s.btnId === btnId);
+  if (idx < 0) return;
+  const removed = cueSlots.splice(idx, 1)[0];
+  if (useSmoothRelease) queueSmoothReleaseForSlot(removed);
+  syncPrimaryCueRunnerRef();
+  syncCueRunnerBadges();
+  if (!cueSlots.length) {
+    if ($("#cueProgressBar")) $("#cueProgressBar").style.width = "0%";
+    if ($("#cueProgressPct")) $("#cueProgressPct").textContent = "";
+    if (updateStatusMsg && $("#cueStatus")) $("#cueStatus").textContent = `Cue "${removed.curBtn.name}" dimatikan.`;
+  } else if (updateStatusMsg && $("#cueStatus")) {
+    $("#cueStatus").textContent = `▶ Aktif (${cueSlots.length}): ${cueSlots.map((s) => s.curBtn.name).join(" + ")}`;
+  }
+  renderCueList();
+  syncCustomBoardActiveStates();
+}
+
+function stopPlayback(updateStatusMsg = true, useSmoothRelease = true) {
+  if (play) play = null;
+  if (cueSlots.length) {
+    if (useSmoothRelease) {
+      cueSlots.forEach((sl) => queueSmoothReleaseForSlot(sl));
+    } else {
+      cueReleaseTransitions = [];
+    }
+    cueSlots = [];
+    syncPrimaryCueRunnerRef();
+    syncCueRunnerBadges();
+    if ($("#cueProgressBar")) $("#cueProgressBar").style.width = "0%";
+    if ($("#cueProgressPct")) $("#cueProgressPct").textContent = "";
+    if (updateStatusMsg && $("#cueStatus")) $("#cueStatus").textContent = "Semua Cue dihentikan (kembali ke fader dasar).";
+    renderCueList();
+    syncCustomBoardActiveStates();
   }
 }
 
 function startCueButton(btnId, mode = "button", bankBtnIdx = 0, carryMs = 0, refNowMs = null) {
   const found = findCueButtonAnywhere(btnId);
   if (!found || !found.btn.steps || !found.btn.steps.length) {
-    stopPlayback();
     return;
   }
   const { bank, btn, idx } = found;
   const baseNow = Number.isFinite(refNowMs) ? refNowMs : (activeNowMs || performance.now());
-  const fromSnap = captureCurrentLiveForCueFrom();
+  const targetIndices = resolveCueTargetIndices(btn.target || "all");
+  const targetSet = new Set(targetIndices);
+  if (!targetIndices.length) {
+    showToast(`Tidak ada lampu yang cocok untuk target "${getCueTargetShortLabel(btn.target)}".`, "warn");
+    return;
+  }
+
+  const fromSnap = captureCurrentLiveForCueFrom(targetSet);
   lastCueIdx = idx;
 
-  // Jika Look Instan sedang aktif saat operator sengaja menekan Cue baru, lepaskan Look agar Cue langsung terlihat
+  // Lepaskan Look Instan jika operator sengaja menyalakan Cue baru
   if (liveOverride.look) {
     liveOverride.look = null;
     syncLiveOverrideUI();
   }
 
-  cueRunner = {
+  // Hentikan HANYA slot lama yang target lampunya bertabrakan (atau sesama bank runner)!
+  // Slot dengan target berbeda (misal Beam vs Par vs Strobe) TETAP hidup bersamaan!
+  cueSlots = cueSlots.filter((sl) => {
+    if (mode === "bank" && sl.mode === "bank") return false;
+    if (sl.btnId === btn.id) return false;
+    for (let k = 0; k < targetIndices.length; k++) {
+      if (sl.targetSet && sl.targetSet.has(targetIndices[k])) return false;
+    }
+    return true;
+  });
+
+  const newSlot = {
     mode,
     bankId: bank.id,
     btnId: btn.id,
     btnIdx: mode === "bank" ? bankBtnIdx : idx,
     curBtn: btn,
+    targetIndices,
+    targetSet,
     stepIdx: 0,
     stepT0Ms: baseNow - clamp(carryMs, 0, 50),
     paused: false,
@@ -106,24 +194,17 @@ function startCueButton(btnId, mode = "button", bankBtnIdx = 0, carryMs = 0, ref
     waitGo: false
   };
 
-  if ($("#btnPlayAll")) {
-    const isBank = mode === "bank";
-    $("#btnPlayAll").textContent = isBank ? "■ Stop Bank" : "▶ Putar Bank";
-    $("#btnPlayAll").setAttribute("aria-pressed", String(isBank));
-  }
-  if ($("#btnCuePause")) {
-    $("#btnCuePause").textContent = "⏸ Jeda";
-    $("#btnCuePause").setAttribute("aria-pressed", "false");
-  }
+  cueSlots.push(newSlot);
+  syncPrimaryCueRunnerRef();
   syncCueRunnerBadges();
   renderCueList();
   syncCustomBoardActiveStates();
 }
 
 function toggleCueButton(btnId) {
-  if (!(cueRunner && cueRunner.btnId === btnId)) notifyAiOperatorOverride("cuebtn:" + btnId);
-  if (cueRunner && cueRunner.btnId === btnId) {
-    stopPlayback(true);
+  if (!isCueBtnRunning(btnId)) notifyAiOperatorOverride("cuebtn:" + btnId);
+  if (isCueBtnRunning(btnId)) {
+    stopCueSlotByBtnId(btnId, true, true);
     return;
   }
   startCueButton(btnId, "button");
@@ -144,57 +225,60 @@ function startCue(index) {
   startCueBank(index || 0);
 }
 
-function advanceCueRunnerStep(nowMs, carryMs = 0) {
-  if (!cueRunner || !cueRunner.curBtn) return;
-  const btn = cueRunner.curBtn;
+function advanceCueSlotStep(slot, nowMs, carryMs = 0) {
+  if (!slot || !slot.curBtn) return;
+  const btn = slot.curBtn;
   const steps = btn.steps || [];
-  const nextStep = cueRunner.stepIdx + 1;
+  const nextStep = slot.stepIdx + 1;
 
   if (nextStep < steps.length) {
-    cueRunner.fromSnap = cloneSnapStateArr(cueRunner.curOutput);
-    cueRunner.stepIdx = nextStep;
-    cueRunner.stepT0Ms = nowMs - clamp(carryMs, 0, 50);
-    cueRunner.waitGo = false;
-    cueRunner.beatAccum = 0;
-    cueRunner.lastBeatTickMs = nowMs;
+    slot.fromSnap = cloneSnapStateArr(slot.curOutput);
+    slot.stepIdx = nextStep;
+    slot.stepT0Ms = nowMs - clamp(carryMs, 0, 50);
+    slot.waitGo = false;
+    slot.beatAccum = 0;
+    slot.lastBeatTickMs = nowMs;
     renderCueList();
     return;
   }
 
-  // Akhir dari semua step pada tombol ini
-  if (cueRunner.mode === "button") {
+  if (slot.mode === "button") {
     if (btn.loop && steps.length > 1) {
-      cueRunner.fromSnap = cloneSnapStateArr(cueRunner.curOutput);
-      cueRunner.stepIdx = 0;
-      cueRunner.stepT0Ms = nowMs - clamp(carryMs, 0, 50);
-      cueRunner.waitGo = false;
-      cueRunner.beatAccum = 0;
-      cueRunner.lastBeatTickMs = nowMs;
+      slot.fromSnap = cloneSnapStateArr(slot.curOutput);
+      slot.stepIdx = 0;
+      slot.stepT0Ms = nowMs - clamp(carryMs, 0, 50);
+      slot.waitGo = false;
+      slot.beatAccum = 0;
+      slot.lastBeatTickMs = nowMs;
       return;
     }
     if (steps.length === 1) {
-      // Tombol 1-step tetap menyala (latch) sampai diklik ke-2 kali untuk OFF (non-destruktif)
-      cueRunner.waitGo = true;
+      slot.waitGo = true;
       return;
     }
-    // Multi-step dengan Loop OFF -> selesai 1x lalu mati otomatis kembali ke kondisi sebelumnya
     const doneName = btn.name;
-    stopPlayback(false);
+    stopCueSlotByBtnId(btn.id, true, false);
     if ($("#cueStatus")) $("#cueStatus").textContent = `Selesai (1×): ${doneName}`;
     return;
   }
 
-  // Mode Bank Sequence: pindah ke tombol berikutnya di Bank
-  const bk = state.cueBanks.find((b) => b.id === cueRunner.bankId) || getActiveCueBank();
-  const nextBtnIdx = cueRunner.btnIdx + 1;
+  // Mode Bank Sequence
+  const bk = state.cueBanks.find((b) => b.id === slot.bankId) || getActiveCueBank();
+  const nextBtnIdx = slot.btnIdx + 1;
   if (nextBtnIdx < bk.buttons.length) {
     startCueButton(bk.buttons[nextBtnIdx].id, "bank", nextBtnIdx, carryMs, nowMs);
   } else if ($("#chkLoop") && $("#chkLoop").checked && bk.buttons.length > 0) {
     startCueButton(bk.buttons[0].id, "bank", 0, carryMs, nowMs);
   } else {
-    stopPlayback(false);
+    stopCueSlotByBtnId(btn.id, true, false);
     if ($("#cueStatus")) $("#cueStatus").textContent = "Semua tombol di Bank selesai diputar.";
   }
+}
+
+// Kompatibilitas untuk Live Mic Beat (memajukan semua slot aktif)
+function advanceCueRunnerStep(nowMs, carryMs = 0) {
+  const snapshot = cueSlots.slice();
+  snapshot.forEach((sl) => advanceCueSlotStep(sl, nowMs, carryMs));
 }
 
 function cueGoNext() {
@@ -212,11 +296,11 @@ function cueGoNext() {
   if (cueRunner.paused) toggleCuePause();
   const btn = cueRunner.curBtn;
   if (btn && btn.steps.length > 1 && cueRunner.stepIdx + 1 < btn.steps.length) {
-    advanceCueRunnerStep(nowMs, 0);
+    advanceCueSlotStep(cueRunner, nowMs, 0);
     return;
   }
   if (cueRunner.mode === "button" && btn && btn.loop && btn.steps.length > 1) {
-    advanceCueRunnerStep(nowMs, 0);
+    advanceCueSlotStep(cueRunner, nowMs, 0);
     return;
   }
   const nextIdx = (cueRunner.btnIdx + 1) % bk.buttons.length;
@@ -245,57 +329,57 @@ function cueGoBack() {
 }
 
 function toggleCuePause() {
-  if (!cueRunner) return;
+  if (!cueSlots.length) return;
   const nowMs = activeNowMs || performance.now();
-  if (!cueRunner.paused) {
-    cueRunner.paused = true;
-    cueRunner.pauseStartMs = nowMs;
-  } else {
-    const dt = Math.max(0, nowMs - cueRunner.pauseStartMs);
-    cueRunner.stepT0Ms += dt;
-    cueRunner.lastBeatTickMs += dt;
-    cueRunner.paused = false;
-  }
-  if ($("#btnCuePause")) {
-    $("#btnCuePause").textContent = cueRunner.paused ? "▶ Lanjut" : "⏸ Jeda";
-    $("#btnCuePause").setAttribute("aria-pressed", String(cueRunner.paused));
-  }
+  const wantPause = !cueSlots.some((s) => s.paused);
+  cueSlots.forEach((sl) => {
+    if (wantPause && !sl.paused) {
+      sl.paused = true;
+      sl.pauseStartMs = nowMs;
+    } else if (!wantPause && sl.paused) {
+      const dt = Math.max(0, nowMs - sl.pauseStartMs);
+      sl.stepT0Ms += dt;
+      sl.lastBeatTickMs += dt;
+      sl.paused = false;
+    }
+  });
+  syncCueRunnerBadges();
   syncCustomBoardActiveStates();
 }
 
 function onCueExternalBeatHit(nowMs) {
-  if (!cueRunner || cueRunner.paused || cueRunner.pausedByLook || !cueRunner.curBtn) return;
-  const btn = cueRunner.curBtn;
-  if (btn.trigger !== "beat") return;
-  cueRunner.beatAccum = (cueRunner.beatAccum || 0) + 1;
-  if (cueRunner.beatAccum >= (btn.beats || 2)) {
-    cueRunner.beatAccum = 0;
-    advanceCueRunnerStep(nowMs, 0);
-  }
+  if (!cueSlots.length) return;
+  cueSlots.slice().forEach((sl) => {
+    if (!sl || sl.paused || sl.pausedByLook || !sl.curBtn) return;
+    if (sl.curBtn.trigger !== "beat") return;
+    sl.beatAccum = (sl.beatAccum || 0) + 1;
+    if (sl.beatAccum >= (sl.curBtn.beats || 2)) {
+      sl.beatAccum = 0;
+      advanceCueSlotStep(sl, nowMs, 0);
+    }
+  });
 }
 
-function tickPlayback(nowMs) {
-  if (!cueRunner || !cueRunner.curBtn) return;
-  if (cueRunner.paused || cueRunner.pausedByLook) return;
-
-  const btn = cueRunner.curBtn;
-  const step = btn.steps[cueRunner.stepIdx];
-  if (!step) { stopPlayback(false); return; }
+function tickSingleCueSlot(sl, nowMs) {
+  if (!sl || !sl.curBtn || sl.paused || sl.pausedByLook) return;
+  const btn = sl.curBtn;
+  const step = btn.steps[sl.stepIdx];
+  if (!step) { stopCueSlotByBtnId(btn.id, false, false); return; }
 
   const rawDurMs = btn.curve === "snap" ? 0 : Math.max(0, step.time) * 1000;
-  const elapsed = Math.max(0, nowMs - cueRunner.stepT0Ms);
+  const elapsed = Math.max(0, nowMs - sl.stepT0Ms);
   const p = rawDurMs > 0 ? clamp(elapsed / rawDurMs, 0, 1) : 1;
   const ease = btn.curve === "linear" ? p : (btn.curve === "snap" ? 1 : (p * p * (3 - 2 * p)));
   const snapAt = Number.isFinite(Number(btn.snapAt)) ? Number(btn.snapAt) : 0.5;
   const snapped = snapAt <= 0 ? true : (snapAt >= 1 ? p >= 1 : p >= snapAt);
 
   for (let i = 0; i < state.fx.length; i++) {
+    if (sl.targetSet && !sl.targetSet.has(i)) continue;
     const f = state.fx[i];
-    const a = cueRunner.fromSnap[i] || makeFixtureState(f);
+    const a = sl.fromSnap[i] || makeFixtureState(f);
     const b = step.state[i] || a;
-    const out = cueRunner.curOutput[i] || (cueRunner.curOutput[i] = makeFixtureState(f));
+    const out = sl.curOutput[i] || (sl.curOutput[i] = makeFixtureState(f));
 
-    // Move-In-Black (MIB): jika mulai gelap & target terang, gerak Pan/Tilt saat masih gelap (0..60%), buka Dimmer di 60..100%
     const useMib = !!(btn.mib && f.type === "beam" && a.dim <= 3 && b.dim > 3 && rawDurMs > 80);
     const ptEase = useMib ? clamp(p / 0.6, 0, 1) : ease;
     const dimEase = useMib ? clamp((p - 0.6) / 0.4, 0, 1) : ease;
@@ -323,54 +407,71 @@ function tickPlayback(nowMs) {
         out.col = (a.col + (((b.col - a.col + 384) % 256) - 128) * ease + 256) % 256;
       }
     } else {
-      out.r = a.r + ((b.r ?? 255) - a.r) * ease;
-      out.g = a.g + ((b.g ?? 255) - a.g) * ease;
-      out.b = a.b + ((b.b ?? 255) - a.b) * ease;
+      // Full Par LED & Strobe playback (termasuk macro, speed, aux1!)
+      out.r = a.r + ((b.r ?? 0) - a.r) * ease;
+      out.g = a.g + ((b.g ?? 0) - a.g) * ease;
+      out.b = a.b + ((b.b ?? 0) - a.b) * ease;
       out.w = a.w + ((b.w ?? 0) - a.w) * ease;
+      out.macro = snapped ? (b.macro ?? 0) : (a.macro ?? 0);
+      out.speed = snapped ? (b.speed ?? 0) : (a.speed ?? 0);
+      out.aux1  = snapped ? (b.aux1 ?? 0)  : (a.aux1 ?? 0);
     }
   }
 
-  cueRunner.progress = p;
-  if (nowMs - lastUiTick >= 100 || p >= 1) {
-    lastUiTick = nowMs;
-    const pct = Math.round(p * 100);
-    const stepTag = btn.steps.length > 1 ? ` [${cueRunner.stepIdx + 1}/${btn.steps.length}]` : "";
-    const trigTag = btn.trigger === "go" && p >= 1 ? " · Tunggu GO" : (btn.trigger === "beat" ? ` · ${btn.beats}B` : "");
-    if ($("#cueStatus")) $("#cueStatus").textContent = `▶ ${btn.name}${stepTag}${trigTag}`;
-    if ($("#cueProgressPct")) $("#cueProgressPct").textContent = pct + "%";
-    if ($("#cueProgressBar")) $("#cueProgressBar").style.width = pct + "%";
+  sl.progress = p;
+  if (nowMs - lastUiTick >= 95 || p >= 1) {
     const cardProg = document.querySelector(`.cue-pad-card[data-cuebtn-id="${btn.id}"] .cue-pad-prog`);
-    if (cardProg) cardProg.style.width = pct + "%";
+    if (cardProg) cardProg.style.width = Math.round(p * 100) + "%";
   }
 
-  // Trigger advance rules
   if (btn.trigger === "go") {
-    if (p >= 1) cueRunner.waitGo = true;
+    if (p >= 1) sl.waitGo = true;
     return;
   }
 
   if (btn.trigger === "beat") {
-    // Jika Live Mic Beat aktif, beat dipicu langsung oleh hentakan bass di onCueExternalBeatHit()
     if (!micBeat.active) {
       const beatMs = (60000 / clamp(state.bpm, 40, 240)) / Math.max(0.25, fxSpeedMul);
       const targetMs = beatMs * (btn.beats || 2);
-      if (nowMs - cueRunner.lastBeatTickMs >= targetMs) {
-        const carry = (nowMs - cueRunner.lastBeatTickMs) - targetMs;
-        advanceCueRunnerStep(nowMs, carry);
+      if (nowMs - sl.lastBeatTickMs >= targetMs) {
+        const carry = (nowMs - sl.lastBeatTickMs) - targetMs;
+        advanceCueSlotStep(sl, nowMs, carry);
       }
     }
     return;
   }
 
-  // Timer trigger
   const holdMs = Math.max(0, step.hold ?? 0.3) * 1000;
   if (elapsed >= rawDurMs + holdMs) {
     const carryMs = elapsed - (rawDurMs + holdMs);
-    if (btn.steps.length === 1 && cueRunner.mode === "button") {
-      // Single-step button remains latched until user clicks it again to turn OFF
-      return;
-    }
-    advanceCueRunnerStep(nowMs, carryMs);
+    if (btn.steps.length === 1 && sl.mode === "button") return;
+    advanceCueSlotStep(sl, nowMs, carryMs);
+  }
+}
+
+function tickPlayback(nowMs) {
+  // Prune finished smooth-release transitions
+  if (cueReleaseTransitions.length) {
+    cueReleaseTransitions = cueReleaseTransitions.filter((r) => (nowMs - r.t0Ms) < r.durMs);
+  }
+  if (!cueSlots.length) return;
+
+  const snapList = cueSlots.slice();
+  for (let s = 0; s < snapList.length; s++) {
+    tickSingleCueSlot(snapList[s], nowMs);
+  }
+
+  syncPrimaryCueRunnerRef();
+  if (cueRunner && (nowMs - lastUiTick >= 95 || cueRunner.progress >= 1)) {
+    lastUiTick = nowMs;
+    const btn = cueRunner.curBtn;
+    const pct = Math.round((cueRunner.progress || 0) * 100);
+    const stepTag = btn.steps.length > 1 ? ` [${cueRunner.stepIdx + 1}/${btn.steps.length}]` : "";
+    const multiTag = cueSlots.length > 1 ? ` (+${cueSlots.length - 1} lain)` : "";
+    const trigTag = btn.trigger === "go" && cueRunner.progress >= 1 ? " · Tunggu GO" : (btn.trigger === "beat" ? ` · ${btn.beats}B` : "");
+    if ($("#cueStatus")) $("#cueStatus").textContent = `▶ ${btn.name}${stepTag}${trigTag}${multiTag}`;
+    if ($("#cueProgressPct")) $("#cueProgressPct").textContent = pct + "%";
+    if ($("#cueProgressBar")) $("#cueProgressBar").style.width = pct + "%";
   }
 }
 
@@ -388,9 +489,6 @@ function tickCueTimecode() {
   lastTimecodeSec = cur;
 }
 
-/**
- * Transisi halus (Smooth 0.8s / 1.8s) atau instan (Snap 0s) untuk Palette & Look Instan
- */
 function transitionFixturesTo(targetsMap) {
   const durMs = Math.round((state.transFadeSec || 0) * 1000);
   if (durMs <= 20) {
@@ -440,3 +538,553 @@ function tickSmoothTransition(nowMs) {
   }
 }
 
+/* ============================================================================
+   8B. TEMPLATE BANK 1-KLIK & EKSPOR / IMPOR FILE CUE (.JSON · APPEND SAFE)
+   ============================================================================ */
+function buildParStrobeStepState(parRgbw, parDim, strRgbw, strDim, strSpeed = 0) {
+  return state.fx.map((origF, idx) => {
+    const f = makeFixtureState(origF);
+    if (origF.type === "par") {
+      f.dim = parDim;
+      const col = Array.isArray(parRgbw[0]) ? parRgbw[idx % parRgbw.length] : parRgbw;
+      f.r = col[0]; f.g = col[1]; f.b = col[2]; f.w = col[3] ?? 0;
+      f.strobe = 0; f.macro = 0;
+    } else if (origF.type === "strobe") {
+      f.dim = strDim;
+      f.r = strRgbw[0]; f.g = strRgbw[1]; f.b = strRgbw[2]; f.w = strRgbw[3] ?? 0;
+      f.strobe = strSpeed; f.macro = 0;
+    }
+    return f;
+  });
+}
+
+function applyCueTemplatePack(packKey) {
+  if (guardLiveLocked("Isi Template Cue")) return;
+  const bk = getActiveCueBank();
+  let newBtns = [];
+
+  if (packKey === "koplo4" && typeof materializeAiCueSpecsToButtons === "function") {
+    newBtns = materializeAiCueSpecsToButtons([
+      { name: "Intro Koplo",    pos: "fan",      dim: 195, colorA: "biru",   colorB: "cyan",  split: "inout",   pattern: "tiltwave", gobo: 85,  fxPeriod: 5.5, aiTag: "intro", tagColor: "cyan"   },
+      { name: "Verse Asik",     pos: "fan",      dim: 235, colorA: "kuning", colorB: "putih", split: "inout",   pattern: "koploswing", prism: 125, gobo: 40, fxPeriod: 3.4, aiTag: "build", tagColor: "amber" },
+      { name: "Reff Drop",      pos: "audience", dim: 255, colorA: "merah",  colorB: "putih", split: "oddeven", pattern: "flyout",   chaseMode: "wings_out", prism: 210, gobo: 130, fxPeriod: 1.8, aiTag: "drop", tagColor: "rose" },
+      { name: "Break Kendang",  pos: "cross",    dim: 175, colorA: "ungu",   colorB: "pink",  split: "lr",      gobo: 85, fade: 0.5, aiTag: "break", tagColor: "violet" }
+    ]);
+    newBtns.forEach((b) => { b.target = "beam"; b.pressMode = "toggle"; });
+  } else if (packKey === "formal4" && typeof materializeAiCueSpecsToButtons === "function") {
+    newBtns = materializeAiCueSpecsToButtons([
+      { name: "MC / Sambutan",  pos: "center", dim: 215, colorA: "putih",  colorB: "warm",  split: "inout", zoom: 65, fade: 1.5, aiTag: "mc",    tagColor: "emerald" },
+      { name: "Foto / Cerah",   pos: "fan",    dim: 255, colorA: "warm",   colorB: "putih", split: "inout", zoom: 85, fade: 1.2, aiTag: "intro", tagColor: "amber"   },
+      { name: "Slow Romantis",  pos: "fan",    dim: 190, colorA: "biru",   colorB: "cyan",  split: "inout", pattern: "figsflow", gobo: 85, prism: 45, fxPeriod: 6.2, fade: 1.8, aiTag: "intro", tagColor: "cyan" },
+      { name: "Asik Formal",    pos: "fan",    dim: 225, colorA: "kuning", colorB: "putih", split: "lr",    pattern: "fansweep", prism: 45, fxPeriod: 4.5, fade: 1.5, aiTag: "drop",  tagColor: "amber" }
+    ]);
+    newBtns.forEach((b) => { b.target = "beam"; b.pressMode = "toggle"; });
+  } else if (packKey === "parstrobe4") {
+    const mkPs = (idSuf, name, color, target, pressMode, steps, dynFx = null) => ({
+      id: "cb_tpl_" + idSuf + "_" + Date.now() + "_" + Math.floor(Math.random() * 999),
+      name, color, target, pressMode, loop: true, trigger: "timer", beats: 2, curve: "smooth",
+      mib: false, snapAt: 0.5, timecodeSec: null, aiTag: "",
+      mask: { pos: false, col: true, dim: true, gobo: true, fx: !!dynFx },
+      dynamicFx: dynFx,
+      steps
+    });
+    newBtns = [
+      mkPs("ps1", "Par Warm Cerah", "amber", "par", "toggle", [
+        { time: 1.0, hold: 0.5, state: buildParStrobeStepState([255, 205, 110, 180], 235, [0, 0, 0, 0], 0) }
+      ]),
+      mkPs("ps2", "Par Koplo Bounce", "cyan", "par", "toggle", [
+        { time: 0.5, hold: 0.5, state: buildParStrobeStepState([[255, 20, 40, 0], [0, 220, 255, 0]], 255, [0, 0, 0, 0], 0) },
+        { time: 0.5, hold: 0.5, state: buildParStrobeStepState([[0, 220, 255, 0], [255, 20, 40, 0]], 255, [0, 0, 0, 0], 0) }
+      ]),
+      mkPs("ps3", "Par+Str Drop Hype", "rose", "par_strobe", "toggle", [
+        { time: 0.3, hold: 0.4, state: buildParStrobeStepState([255, 20, 40, 0], 255, [255, 255, 255, 255], 255, 190) },
+        { time: 0.3, hold: 0.4, state: buildParStrobeStepState([25, 100, 255, 0], 255, [0, 225, 255, 0], 255, 160) }
+      ]),
+      mkPs("ps4", "⚡ Flash Strobe Putih", "slate", "strobe", "flash", [
+        { time: 0.0, hold: 0.2, state: buildParStrobeStepState([0, 0, 0, 0], 0, [255, 255, 255, 255], 255, 220) }
+      ])
+    ];
+  }
+
+  if (!newBtns.length) return;
+  pushUndo();
+  newBtns.forEach((b) => bk.buttons.push(b));
+  persist(true);
+  renderCueList();
+  showToast(`⚡ ${newBtns.length} Cue template ditambahkan ke ${bk.name}! (Bisa di-Undo)`, "ok");
+}
+
+function exportCueJson(scope = "bank", singleBtnId = null) {
+  const bk = getActiveCueBank();
+  let buttons = [];
+  let title = bk.name;
+  if (scope === "single" && singleBtnId) {
+    const f = findCueButtonAnywhere(singleBtnId);
+    if (!f) { showToast("Tombol Cue tidak ditemukan.", "warn"); return; }
+    buttons = [f.btn];
+    title = f.btn.name;
+  } else {
+    buttons = bk.buttons || [];
+  }
+  if (!buttons.length) {
+    showToast("Belum ada Tombol Cue untuk diekspor.", "warn");
+    return;
+  }
+  const payload = {
+    app: "zaskia3d_cue",
+    v: 750,
+    exportedAt: new Date().toISOString(),
+    bankName: title,
+    rigSummary: state.fx.map((f, i) => ({
+      l: i + 1,
+      type: f.type,
+      addr: f.addr,
+      profileId: f.profileId,
+      name: getProfileShortName(getFixtureProfile(f))
+    })),
+    buttons
+  };
+  const safeName = title.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 28) || "cue";
+  const stamp = new Date().toISOString().slice(0, 10);
+  saveToZaskiaFolder("Proyek", `zaskia3d-cue_${safeName}_${stamp}.json`, JSON.stringify(payload, null, 2), "application/json");
+}
+
+function sanitizeImportedCueButton(rawBtn, fallbackIdx = 0) {
+  const o = (rawBtn && typeof rawBtn === "object") ? rawBtn : {};
+  const validColors = ["amber", "cyan", "emerald", "rose", "violet", "slate"];
+  const rawSteps = (Array.isArray(o.steps) && o.steps.length) ? o.steps : [{ time: 1.0, hold: 0.3, state: [] }];
+  const steps = rawSteps.slice(0, 48).map((st) => {
+    const stArr = Array.isArray(st && st.state) ? st.state : [];
+    const mappedState = state.fx.map((m, i) => {
+      const s = (stArr[i] && typeof stArr[i] === "object") ? stArr[i] : {};
+      return Object.assign({}, makeFixtureState(m), s);
+    });
+    return {
+      time: safeNum(st && st.time, 0, 60, 1.0),
+      hold: safeNum(st && st.hold, 0, 30, 0.3),
+      state: mappedState
+    };
+  });
+  const mk = (o.mask && typeof o.mask === "object") ? o.mask : {};
+  const rawTgt = typeof o.target === "string" ? o.target.trim().slice(0, 60) : "all";
+  const validTgt = (["all", "beam", "par", "strobe", "par_strobe"].includes(rawTgt) || rawTgt.startsWith("grp:") || rawTgt.startsWith("sel:")) ? rawTgt : "all";
+
+  return {
+    id: "cb_imp_" + Date.now() + "_" + fallbackIdx + "_" + Math.floor(Math.random() * 9999),
+    name: (typeof o.name === "string" && o.name.trim()) ? o.name.trim().slice(0, 36) : ("Cue Impor " + (fallbackIdx + 1)),
+    color: validColors.includes(o.color) ? o.color : "cyan",
+    target: validTgt,
+    pressMode: o.pressMode === "flash" ? "flash" : "toggle",
+    loop: o.loop !== undefined ? !!o.loop : true,
+    trigger: ["timer", "beat", "go"].includes(o.trigger) ? o.trigger : "timer",
+    beats: [1, 2, 4, 8].includes(Number(o.beats)) ? Number(o.beats) : 2,
+    curve: ["smooth", "linear", "snap"].includes(o.curve) ? o.curve : "smooth",
+    mib: !!o.mib,
+    snapAt: [0, 0.5, 1].includes(Number(o.snapAt)) ? Number(o.snapAt) : 0.5,
+    timecodeSec: (o.timecodeSec !== null && o.timecodeSec !== "" && Number.isFinite(Number(o.timecodeSec))) ? Math.max(0, Number(o.timecodeSec)) : null,
+    aiTag: ["", "intro", "build", "drop", "break", "mc"].includes(o.aiTag) ? o.aiTag : "",
+    mask: {
+      pos: mk.pos !== undefined ? !!mk.pos : true,
+      col: mk.col !== undefined ? !!mk.col : true,
+      dim: mk.dim !== undefined ? !!mk.dim : true,
+      gobo: mk.gobo !== undefined ? !!mk.gobo : true,
+      fx: mk.fx !== undefined ? !!mk.fx : true
+    },
+    dynamicFx: (o.dynamicFx && typeof o.dynamicFx === "object") ? JSON.parse(JSON.stringify(o.dynamicFx)) : null,
+    steps
+  };
+}
+
+function parseImportedCueJson(rawText) {
+  let parsed;
+  try { parsed = JSON.parse(rawText); } catch (e) { throw new Error("File bukan JSON yang valid."); }
+  let rawBtns = [];
+  if (parsed && parsed.app === "zaskia3d_cue" && Array.isArray(parsed.buttons)) {
+    rawBtns = parsed.buttons;
+  } else if (parsed && Array.isArray(parsed.cueBanks)) {
+    parsed.cueBanks.forEach((b) => { if (Array.isArray(b.buttons)) rawBtns.push(...b.buttons); });
+  } else if (parsed && Array.isArray(parsed.buttons)) {
+    rawBtns = parsed.buttons;
+  } else if (parsed && Array.isArray(parsed.steps)) {
+    rawBtns = [parsed];
+  } else if (Array.isArray(parsed)) {
+    rawBtns = parsed;
+  }
+  if (!rawBtns.length) throw new Error("Tidak ditemukan data Tombol Cue di dalam file JSON ini.");
+  return rawBtns.slice(0, 64).map((b, idx) => sanitizeImportedCueButton(b, idx));
+}
+
+function appendImportedCueButtonsToActiveBank(buttons) {
+  if (!Array.isArray(buttons) || !buttons.length) return 0;
+  const bk = getActiveCueBank();
+  pushUndo();
+  buttons.forEach((b, idx) => {
+    const copy = sanitizeImportedCueButton(b, idx);
+    bk.buttons.push(copy);
+  });
+  persist(true);
+  renderCueList();
+  return buttons.length;
+}
+
+/* ============================================================================
+   8C. PANDUAN INPUT MANUAL KE MIXER FISIK (STEP-BY-STEP · SCAN PAGE A/B · DELTA)
+   ============================================================================ */
+const mixerGuide = {
+  open: false,
+  sourceButtons: [],   // Buttons available in dropdown (Bank cues OR imported external cues)
+  isExternalImport: false,
+  selectedIdx: 0,
+  stepIdx: 0,
+  format: "scan",      // "scan" (SCAN + Page A/B) | "dmx" (Ch 1-512)
+  hideZero: true,
+  deltaOnly: true,     // From Step 2+, highlight & filter only changed channels
+  preview3d: false,
+  bakedStepsOverride: null, // Optional temporary split steps for 1-step dynamicFx cue
+  checkedSteps: {}     // { "btnIdx:stepIdx": true }
+};
+
+function getMixerGuideActiveCue() {
+  return mixerGuide.sourceButtons[mixerGuide.selectedIdx] || null;
+}
+
+function getMixerGuideSteps(btn) {
+  if (!btn) return [];
+  if (mixerGuide.bakedStepsOverride && mixerGuide.bakedStepsOverride.btnId === btn.id) {
+    return mixerGuide.bakedStepsOverride.steps;
+  }
+  return Array.isArray(btn.steps) ? btn.steps : [];
+}
+
+function bakeDynamicFxForMixerPreview(btn, stepCount = 8) {
+  if (!btn || !btn.dynamicFx) return;
+  const dfx = btn.dynamicFx;
+  const tgtSet = new Set(resolveCueTargetIndices(btn.target || "all"));
+  const period = dfx.patActive && dfx.pp
+    ? (state.bpmSync ? (dfx.pp.beats || 4) * (60 / state.bpm) : (dfx.pp.period || 4))
+    : (dfx.parPatActive && dfx.ppPar ? getParEffectivePeriodSec(dfx.ppPar)
+    : (dfx.strobePatActive && dfx.ppStrobe ? getStrobeEffectivePeriodSec(dfx.ppStrobe) : getChasePeriodSec()));
+  const baseState = (btn.steps && btn.steps[0] && btn.steps[0].state) ? btn.steps[0].state : snapAll(false);
+  const beams = getBeamIndicesSorted();
+  const pars = getParIndicesSorted();
+  const strs = getStrobeIndicesSorted();
+
+  const outSteps = [];
+  for (let k = 0; k < stepCount; k++) {
+    const tSample = (k / stepCount) * period;
+    const stArr = state.fx.map((f, i) => {
+      const s = Object.assign({}, makeFixtureState(f), baseState[i] || {});
+      if (!tgtSet.has(i)) return s;
+      let dimMul = 1;
+      if (dfx.patActive && dfx.pp && f.type === "beam") {
+        const r = beams.indexOf(i);
+        if (r >= 0) {
+          const ev = evalCustomPatternForFixture(i, r, beams.length, tSample, dfx.pp);
+          const lim = applyPanTiltLimiter(f, clamp(s.pan + ev.panOff, 0, 255), clamp(s.tilt + ev.tiltOff, 0, 255));
+          s.pan = lim.pan; s.tilt = lim.tilt; dimMul *= ev.dimMul;
+        }
+      }
+      if (dfx.parPatActive && dfx.ppPar && f.type === "par") {
+        const r = pars.indexOf(i);
+        if (r >= 0) {
+          const ep = evalParPatternForFixture(i, r, pars.length, tSample, dfx.ppPar);
+          if (ep) { s.dim = Math.max(s.dim, 235); dimMul *= ep.dimMul; s.r = ep.r; s.g = ep.g; s.b = ep.b; s.w = ep.w; }
+        }
+      }
+      if (dfx.strobePatActive && dfx.ppStrobe && f.type === "strobe") {
+        const r = strs.indexOf(i);
+        if (r >= 0) {
+          const es = evalStrobePatternForFixture(i, r, strs.length, tSample, dfx.ppStrobe);
+          if (es) { s.dim = Math.max(s.dim, 245); dimMul *= es.dimMul; s.r = es.r; s.g = es.g; s.b = es.b; s.w = es.w; s.strobe = es.strobe; s.macro = 0; }
+        }
+      }
+      if (dfx.chaseActive && dfx.chase) {
+        const ch = evalCustomChaseForFixture(i, tSample, dfx.chase);
+        if (ch) {
+          dimMul *= ch.dimMul;
+          if (f.type === "beam" && ch.beamCol !== null) s.col = ch.beamCol;
+          else if (f.type !== "beam" && ch.rgbw) { s.r = ch.rgbw[0]; s.g = ch.rgbw[1]; s.b = ch.rgbw[2]; s.w = f.type === "par" ? ch.rgbw[3] : 0; }
+        }
+      }
+      s.dim = Math.round(clamp(s.dim * dimMul, 0, 255));
+      return s;
+    });
+    outSteps.push({ time: Number((period / stepCount).toFixed(2)), hold: 0, state: stArr });
+  }
+  mixerGuide.bakedStepsOverride = { btnId: btn.id, steps: outSteps };
+  mixerGuide.stepIdx = 0;
+  renderMixerGuideModal();
+  showToast(`FX dipecah jadi ${stepCount} Step khusus panduan mixer (Cue asli tidak berubah).`, "ok");
+}
+
+function getMixerChannelHint(f, row) {
+  if (f.type === "beam" && row.k === "col") {
+    const slot = resolveBeamWheelSlot(row.v, getFixtureProfile(f));
+    return slot ? slot.name : "";
+  }
+  if (f.type === "beam" && row.k === "gobo") {
+    const g = GOBO_SLOTS[resolveBeamGoboIndex(row.v)];
+    return g ? g.name : "";
+  }
+  if (row.k === "strobe") {
+    const prof = getFixtureProfile(f);
+    if (prof && prof.shutter && row.v === prof.shutter.open) return "Open";
+    if (prof && prof.shutter && row.v === prof.shutter.closed) return "Tutup";
+  }
+  return "";
+}
+
+function computeMixerFixtureStepRows(f, fxIdx, stepState, prevStepState) {
+  const curRows = getFixtureChannels(f, fxIdx, stepState);
+  const prevMap = new Map();
+  if (prevStepState) {
+    getFixtureChannels(f, fxIdx, prevStepState).forEach((r) => prevMap.set(r.ch, r.v));
+  }
+  const scanNum = Math.floor((f.addr - 1) / 16) + 1;
+  const items = curRows.map((r) => {
+    const localFader = ((r.ch - 1) % 16) + 1;
+    const page = localFader <= 8 ? "A" : "B";
+    const faderOnPage = localFader <= 8 ? localFader : (localFader - 8);
+    const prevV = prevMap.has(r.ch) ? prevMap.get(r.ch) : null;
+    const changed = prevV === null ? true : (prevV !== r.v);
+    const hint = getMixerChannelHint(f, r);
+    return {
+      ch: r.ch,
+      localFader,
+      page,
+      faderOnPage,
+      fn: r.fn,
+      v: r.v,
+      prevV,
+      changed,
+      hint
+    };
+  });
+  return { scanNum, items };
+}
+
+function syncMixerPreviewTo3D() {
+  if (!mixerGuide.open || !mixerGuide.preview3d) {
+    mixerPreviewSnap = null;
+    return;
+  }
+  const btn = getMixerGuideActiveCue();
+  const steps = getMixerGuideSteps(btn);
+  const st = steps[mixerGuide.stepIdx];
+  if (!btn || !st) { mixerPreviewSnap = null; return; }
+  mixerPreviewSnap = {
+    state: st.state,
+    targetSet: new Set(resolveCueTargetIndices(btn.target || "all"))
+  };
+}
+
+function openMixerGuideModal(initialBtnId = null, externalButtons = null) {
+  if (Array.isArray(externalButtons) && externalButtons.length) {
+    mixerGuide.sourceButtons = externalButtons;
+    mixerGuide.isExternalImport = true;
+    mixerGuide.selectedIdx = 0;
+  } else {
+    const bk = getActiveCueBank();
+    if (!bk.buttons.length) {
+      showToast("Bank Cue masih kosong — buat atau impor file Cue dulu.", "warn");
+      return;
+    }
+    mixerGuide.sourceButtons = bk.buttons;
+    mixerGuide.isExternalImport = false;
+    const fIdx = initialBtnId ? bk.buttons.findIndex((b) => b.id === initialBtnId) : 0;
+    mixerGuide.selectedIdx = fIdx >= 0 ? fIdx : 0;
+  }
+  mixerGuide.stepIdx = 0;
+  mixerGuide.bakedStepsOverride = null;
+  mixerGuide.checkedSteps = {};
+  mixerGuide.preview3d = false;
+  mixerGuide.open = true;
+  mixerPreviewSnap = null;
+
+  const modal = $("#mixerGuideModal");
+  if (modal) modal.classList.remove("hidden");
+  renderMixerGuideModal();
+}
+
+function closeMixerGuideModal() {
+  mixerGuide.open = false;
+  mixerGuide.preview3d = false;
+  mixerPreviewSnap = null;
+  const modal = $("#mixerGuideModal");
+  if (modal) modal.classList.add("hidden");
+  const body = $("#mgStepCardsHost");
+  if (body) body.innerHTML = "";
+}
+
+function buildMixerGuideTextExport() {
+  const btn = getMixerGuideActiveCue();
+  if (!btn) return "";
+  const steps = getMixerGuideSteps(btn);
+  const targetIndices = resolveCueTargetIndices(btn.target || "all");
+  const useScan = mixerGuide.format === "scan";
+
+  const lines = [];
+  lines.push(`PANDUAN INPUT MANUAL MIXER — Zaskia3D`);
+  lines.push(`Cue    : ${btn.name} (${steps.length} Step · Target: ${getCueTargetShortLabel(btn.target)})`);
+  lines.push(`Format : ${useScan ? "SCAN + Page A (F1-F8) / Page B (F9-F16)" : "Channel DMX Langsung"}`);
+  lines.push(`======================================================`);
+
+  steps.forEach((st, sIdx) => {
+    const prevSt = sIdx > 0 ? steps[sIdx - 1] : null;
+    const isDelta = sIdx > 0 && mixerGuide.deltaOnly;
+    lines.push(`\n[STEP ${sIdx + 1} / ${steps.length}]  Fade: ${st.time}s | Tahan: ${st.hold ?? 0}s${isDelta ? "  (Yang berubah saja)" : ""}`);
+
+    targetIndices.forEach((fxIdx) => {
+      const f = state.fx[fxIdx];
+      if (!f) return;
+      const addrStr = String(f.addr).padStart(3, "0");
+      const { scanNum, items } = computeMixerFixtureStepRows(f, fxIdx, st.state[fxIdx], prevSt ? prevSt.state[fxIdx] : null);
+      const filtered = items.filter((it) => {
+        if (isDelta) return it.changed;
+        if (mixerGuide.hideZero) return it.v > 0;
+        return true;
+      });
+      const head = `• SCAN ${scanNum} · L${fxIdx + 1} ${getProfileShortName(getFixtureProfile(f))} (Add ${addrStr}):`;
+      lines.push(head);
+      if (!filtered.length) {
+        lines.push(isDelta ? "    (Tetap — tidak perlu diubah)" : "    (Semua 0 / Gelap)");
+        return;
+      }
+      if (useScan) {
+        const pageA = filtered.filter((x) => x.page === "A");
+        const pageB = filtered.filter((x) => x.page === "B");
+        const fmtIt = (x) => `F${x.faderOnPage} ${x.fn}=${x.v}${x.hint ? "(" + x.hint + ")" : ""}${isDelta && x.prevV !== null ? " [dari " + x.prevV + "]" : ""}`;
+        if (pageA.length) lines.push("    Page A: " + pageA.map(fmtIt).join(" | "));
+        if (pageB.length) lines.push("    Page B: " + pageB.map(fmtIt).join(" | "));
+      } else {
+        const fmtD = (x) => `Ch${x.ch} ${x.fn}=${x.v}${x.hint ? "(" + x.hint + ")" : ""}${isDelta && x.prevV !== null ? " [dari " + x.prevV + "]" : ""}`;
+        lines.push("    " + filtered.map(fmtD).join(" | "));
+      }
+    });
+  });
+
+  return lines.join("\n") + "\n";
+}
+
+function renderMixerGuideModal() {
+  if (!mixerGuide.open) return;
+  const selEl = $("#mgCueSelect");
+  if (selEl) {
+    selEl.innerHTML = "";
+    mixerGuide.sourceButtons.forEach((b, i) => {
+      selEl.add(new Option(`${i + 1}. ${b.name} (${getCueTargetShortLabel(b.target)} · ${b.steps.length} Step)`, String(i)));
+    });
+    selEl.value = String(clamp(mixerGuide.selectedIdx, 0, Math.max(0, mixerGuide.sourceButtons.length - 1)));
+  }
+
+  const btn = getMixerGuideActiveCue();
+  if (!btn) return;
+  const steps = getMixerGuideSteps(btn);
+  mixerGuide.stepIdx = clamp(mixerGuide.stepIdx, 0, Math.max(0, steps.length - 1));
+  const curStep = steps[mixerGuide.stepIdx];
+  const prevStep = mixerGuide.stepIdx > 0 ? steps[mixerGuide.stepIdx - 1] : null;
+  const isDelta = mixerGuide.stepIdx > 0 && mixerGuide.deltaOnly;
+
+  // Toggle buttons state
+  if ($("#mgAddExternalBtn")) $("#mgAddExternalBtn").classList.toggle("hidden", !mixerGuide.isExternalImport);
+  if ($("#mgFmtScan")) $("#mgFmtScan").setAttribute("aria-pressed", String(mixerGuide.format === "scan"));
+  if ($("#mgFmtDmx"))  $("#mgFmtDmx").setAttribute("aria-pressed", String(mixerGuide.format === "dmx"));
+  if ($("#chkMgHideZero")) $("#chkMgHideZero").checked = !!mixerGuide.hideZero;
+  if ($("#chkMgDelta"))    $("#chkMgDelta").checked = !!mixerGuide.deltaOnly;
+  if ($("#btnMgPreview3D")) {
+    $("#btnMgPreview3D").setAttribute("aria-pressed", String(mixerGuide.preview3d));
+    $("#btnMgPreview3D").textContent = mixerGuide.preview3d ? "👁 Pratinjau 3D: ON" : "👁 Lihat di 3D";
+  }
+
+  // Show FX Split helper if 1-step Cue has dynamicFx
+  const fxSplitBar = $("#mgFxSplitBar");
+  if (fxSplitBar) {
+    const canSplit = !!(btn.dynamicFx && (btn.dynamicFx.patActive || btn.dynamicFx.parPatActive || btn.dynamicFx.strobePatActive || btn.dynamicFx.chaseActive));
+    fxSplitBar.classList.toggle("hidden", !canSplit);
+  }
+
+  // Step counter & done checkbox
+  const doneKey = `${mixerGuide.selectedIdx}:${mixerGuide.stepIdx}`;
+  const isDone = !!mixerGuide.checkedSteps[doneKey];
+  if ($("#mgStepTitle")) {
+    $("#mgStepTitle").textContent = `STEP ${mixerGuide.stepIdx + 1} / ${steps.length} · Fade ${curStep.time}s · Tahan ${curStep.hold ?? 0}s`;
+  }
+  if ($("#btnMgPrev")) $("#btnMgPrev").disabled = mixerGuide.stepIdx <= 0;
+  if ($("#btnMgNext")) $("#btnMgNext").disabled = mixerGuide.stepIdx >= steps.length - 1;
+  if ($("#chkMgStepDone")) $("#chkMgStepDone").checked = isDone;
+
+  // Build easy-to-read cards per fixture in Target
+  const host = $("#mgStepCardsHost");
+  if (!host) return;
+  host.innerHTML = "";
+  const targetIndices = resolveCueTargetIndices(btn.target || "all");
+  const useScan = mixerGuide.format === "scan";
+
+  targetIndices.forEach((fxIdx) => {
+    const f = state.fx[fxIdx];
+    if (!f) return;
+    const addrStr = String(f.addr).padStart(3, "0");
+    const { scanNum, items } = computeMixerFixtureStepRows(f, fxIdx, curStep.state[fxIdx], prevStep ? prevStep.state[fxIdx] : null);
+    const filtered = items.filter((it) => {
+      if (isDelta) return it.changed;
+      if (mixerGuide.hideZero) return it.v > 0;
+      return true;
+    });
+
+    const card = document.createElement("div");
+    card.className = "p-2.5 rounded-xl border t-panel-2 space-y-1.5" + (isDone ? " opacity-70" : "");
+
+    const head = document.createElement("div");
+    head.className = "flex flex-wrap items-center justify-between gap-1.5 pb-1 border-t-0 border-b t-line";
+    head.innerHTML =
+      `<span class="text-xs font-bold t-ink">🎛 SCAN ${scanNum} · L${fxIdx + 1} ${getProfileShortName(getFixtureProfile(f))}</span>` +
+      `<span class="text-[10.5px] font-mono px-1.5 py-0.5 rounded t-bg border t-line" style="color:var(--cyan)">Add ${addrStr}</span>`;
+    card.appendChild(head);
+
+    if (!filtered.length) {
+      const empty = document.createElement("div");
+      empty.className = "text-[11px] t-mute italic";
+      empty.textContent = isDelta
+        ? "✓ Sama seperti Step sebelumnya — biarkan fader tetap."
+        : "Semua fader 0 (lampu padam di step ini).";
+      card.appendChild(empty);
+      host.appendChild(card);
+      return;
+    }
+
+    const renderGroupRows = (titleTxt, rowList) => {
+      if (!rowList.length) return;
+      if (titleTxt) {
+        const sub = document.createElement("div");
+        sub.className = "text-[10px] font-bold uppercase tracking-wider t-mute pt-0.5";
+        sub.textContent = titleTxt;
+        card.appendChild(sub);
+      }
+      const grid = document.createElement("div");
+      grid.className = "grid grid-cols-1 sm:grid-cols-2 gap-1";
+      rowList.forEach((x) => {
+        const pill = document.createElement("div");
+        pill.className = "flex items-center justify-between gap-2 px-2 py-1 rounded-lg t-bg border t-line text-[11px] font-mono";
+        const keyTxt = useScan ? `F${x.faderOnPage}` : `Ch${x.ch}`;
+        const prevTxt = (isDelta && x.prevV !== null) ? `<span class="t-mute text-[10px] mr-1">${x.prevV}→</span>` : "";
+        const hintTxt = x.hint ? ` <span class="text-[10px]" style="color:var(--acc)">(${x.hint})</span>` : "";
+        pill.innerHTML =
+          `<span class="truncate"><strong style="color:var(--cyan)">${keyTxt}</strong> ${x.fn}${hintTxt}</span>` +
+          `<span class="shrink-0 font-bold t-ink">${prevTxt}${x.v}</span>`;
+        grid.appendChild(pill);
+      });
+      card.appendChild(grid);
+    };
+
+    if (useScan) {
+      renderGroupRows("Page A (Fader 1–8)", filtered.filter((x) => x.page === "A"));
+      renderGroupRows("Page B (Fader 9–16)", filtered.filter((x) => x.page === "B"));
+    } else {
+      renderGroupRows("", filtered);
+    }
+
+    host.appendChild(card);
+  });
+
+  syncMixerPreviewTo3D();
+}

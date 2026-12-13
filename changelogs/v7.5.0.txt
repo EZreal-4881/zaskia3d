@@ -1,0 +1,49 @@
+ZASKIA3D — CHANGELOG v7.5.0 (Final Build Tab Cue & Sistem Pola 3-Tipe: 100 Pola + Multi-Target Paralel + Panduan Mixer)
+=======================================================================================================================
+Versi UI       : v7.5.0
+Android Build  : 7.5.0 (70500)
+Tanggal        : 2026-12-13
+
+1. FINAL BUILD TAB CUE (MULTI-TARGET PARALEL, EDITOR PER-STEP, FLASH & UI RINGKAS)
+- Target Lampu per Tombol Cue + Multi-Slot Paralel:
+  Setiap Tombol Cue kini punya target (Semua, Beam Saja, Par LED Saja, Strobe
+  Saja, Par + Strobe, Lampu Terpilih, atau Grup Bebas). Cue dengan target
+  berbeda (mis. Cue Beam + Cue Par LED + Cue Strobe) dapat menyala bersamaan
+  tanpa saling mematikan.
+- Kanal Penuh Par LED & Strobe di Playback Cue:
+  Melengkapi pemutaran kanal macro, speed, dan aux1 selain dim, R, G, B, W,
+  dan strobe.
+- Mode Tombol Toggle vs Flash (Tekan-Tahan) + Smooth Release:
+  Cue bertipe Flash menyala selama ditahan (berlaku juga saat di-Pin ke Tab
+  Custom). Saat Cue dimatikan, cahaya kembali halus mengikuti Snap/Smooth di
+  Bar Master tanpa merusak fader dasar.
+- Editor Per-Step (Chip S1, S2, S3...) di Mode Edit Cue:
+  Pilih, ubah Fade/Tahan, timpa ulang, atau hapus step tertentu tanpa rekam
+  ulang seluruh tombol Cue.
+- Perapihan UI Tab Cue (Bebas Duplikat):
+  Menghapus elemen lama ganda, memisahkan fungsi "Putar Bank" vs "Stop Semua",
+  menampilkan kolom waktu dinamis sesuai Trigger, dan melipat opsi lanjutan
+  ke dalam panel lipat Pengaturan Lanjutan + tambah Template Bank 1-Klik.
+
+2. IMPOR / EKSPOR FILE CUE (.JSON) & PANDUAN INPUT MANUAL MIXER (STEP-BY-STEP)
+- Ekspor & Impor Cue (.json) secara append non-destruktif (tidak menimpa Cue
+  lama dan bisa di-Undo 1 klik), dengan opsi langsung buka di Panduan Mixer.
+- Modal Panduan Input Manual ke Mixer Fisik:
+  - 3 langkah singkat di atas + navigasi Step 1 -> Step 2 + centang progres.
+  - Format SCAN + Page A (F1-F8) / Page B (F9-F16) atau Ch DMX Langsung.
+  - Sembunyikan nilai 0, mode "Hanya Yang Berubah (Delta)" mulai Step 2+,
+    otomatis hanya menampilkan unit sesuai Target Cue, tombol Pecah FX (4/8/12
+    Step), tombol "Lihat di 3D", serta Salin Teks & Simpan Panduan (.txt).
+
+3. SISTEM POLA 3-TIPE TERKELOMPOK (100 POLA TOTAL TANPA SCROLL PANJANG)
+- Tab FX & Chase kini dibagi menjadi 3 tab tipe pola independen yang bisa
+  berjalan bersamaan dengan filter sub-kategori + grid 2 kolom:
+  - Beam (60 Pola): 40 pola lama utuh + 20 pola populer baru.
+  - Par LED (20 Pola): 20 pola wash, dangdut/party, dan efek warna.
+  - Strobe (20 Pola): 20 pola hype/drop, chase/sparkle, dan RGB/blinder
+    (otomatis menjaga Macro=0 & W=0 pada warna RGB).
+- Jadikan Cue (Bake to Cue) & FX Hidup otomatis mendukung semua 3 tipe pola.
+
+4. CATATAN INSTALASI
+- Update APK web saja — langsung timpa di atas v7.4.2 TANPA uninstall dan
+  TANPA flash ulang ESP32. Info Aplikasi berubah ke 7.5.0 (70500).

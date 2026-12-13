@@ -682,7 +682,7 @@ function addFixture(cloneFromActive = false, cloneCueFromIdx = -1) {
 function deleteActiveFixture() {
   if (guardLiveLocked("Hapus Lampu")) return;
   if (state.fx.length <= 1) { showToast("Minimal harus ada 1 lampu di panggung.", "warn"); return; }
-  stopPlayback(false); patTargets = null;
+  stopPlayback(false, false); patTargets = null; parPatActive = false; strobePatActive = false;
   const idx = getActiveIdx();
   state.fx.splice(idx, 1);
   if (Array.isArray(state.customGroups)) {
@@ -701,7 +701,7 @@ function deleteActiveFixture() {
 function applyStagePreset(presetKey) {
   if (guardLiveLocked("Ganti Preset Rig")) return;
   const backup = JSON.parse(JSON.stringify({ fx: state.fx, cues: state.cues, cueBanks: state.cueBanks }));
-  stopPlayback(false); patTargets = null;
+  stopPlayback(false, false); patTargets = null; parPatActive = false; strobePatActive = false;
   const yTruss = Number((state.stage.trussH - 0.15).toFixed(1));
   const zBack = Number((-(state.stage.depth / 2 - 0.5)).toFixed(1));
   const zFront = Number(Math.max(0.5, state.stage.depth / 2 - 1.5).toFixed(1));
@@ -799,7 +799,7 @@ function importProjectJson(rawText) {
   const clean = sanitizeProjectData(parsed);
   if (!clean) return { ok: false, msg: "Data lampu di dalam JSON kosong atau rusak." };
 
-  stopPlayback(false); patTargets = null; chaseRunning = false; undoStack = []; redoStack = [];
+  stopPlayback(false, false); patTargets = null; parPatActive = false; strobePatActive = false; chaseRunning = false; undoStack = []; redoStack = [];
   state = clean; sel = new Set([0]);
   renderedFaderMode = "";
   rebuildStageEnvironment(); rebuild3D(); renderColorSwatches(); renderPresetLibraryUI(); renderProfileEditor();

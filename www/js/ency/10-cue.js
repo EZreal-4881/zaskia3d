@@ -25,7 +25,7 @@ registerEncyGroup([
     id: "cue_builder_steps", cat: "cue", tab: "cue", badge: "TAB CUE",
     title: "Pembuat Tombol Cue Mandiri & Rekam Multi-Step",
     aliases: "tab cue buat tombol cue baru rekam step multi step loop tombol simpan cue",
-    front: "Menyimpan 1 tampilan diam maupun rangkaian banyak langkah ([[a:Step 1 → Step 2 → Step 3...]]) ke dalam [[g:1 Tombol Cue Mandiri]].",
+    front: "Menyimpan 1 tampilan/banyak step ke [[g:1 Tombol Cue Mandiri]] lengkap dengan [[a:Target Lampu]] (Beam/Par/Strobe/Grup — bisa hidup paralel!), mode [[a:Toggle / ⚡Flash]], [[a:Editor Per-Step (S1/S2/S3)]], [[a:Impor Cue (.json)]], dan [[a:📋 Panduan Input Mixer]].",
     when: "Saat ingin membuat tombol rangkaian sendiri—misalnya Step 1 sorot kiri biru, Step 2 sorot kanan cyan—yang langsung jalan bolak-balik saat ditekan.",
     effect: "Atur lampu di Tab Fader, tekan [[a:+ Rekam Step]], ubah posisi lampu lagi, tekan [[a:+ Rekam Step]], beri nama, centang [[a:🔁 Loop Tombol]] bila ingin berulang terus, lalu tekan [[a:💾 Simpan Jadi Tombol Cue]].",
     safety: "Jika hanya ingin 1 tampilan tetap (1 Look), cukup langsung atur lampu lalu tekan [[a:💾 Simpan Jadi Tombol Cue]] tanpa perlu menekan + Rekam Step.",

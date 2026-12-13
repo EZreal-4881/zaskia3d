@@ -116,6 +116,8 @@ function materializeAiCueSpecsToButtons(specs) {
       id: "cb_ai_" + Date.now() + "_" + idx + "_" + Math.floor(Math.random() * 999),
       name: String(sp.name || ("AI Cue " + (idx + 1))).trim().slice(0, 36),
       color: validColors.includes(sp.tagColor) ? sp.tagColor : (sp.aiTag === "drop" ? "rose" : (sp.aiTag === "mc" ? "emerald" : "cyan")),
+      target: ["all", "beam", "par", "strobe", "par_strobe"].includes(sp.target) ? sp.target : "all",
+      pressMode: sp.pressMode === "flash" ? "flash" : "toggle",
       loop: sp.loop !== undefined ? !!sp.loop : true,
       trigger: ["timer", "beat", "go"].includes(sp.trigger) ? sp.trigger : "timer",
       beats: [1, 2, 4, 8].includes(Number(sp.beats)) ? Number(sp.beats) : 2,

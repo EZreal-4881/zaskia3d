@@ -2183,3 +2183,75 @@ input[type="range"].fader.eq16-band-slider::-moz-range-track {
     overflow-y: auto;
   }
 }
+
+
+/* ============================================================================
+   Zaskia3D v7.5.0: Pattern 3-Type Compact Grid, Cue Target Badges & Step Chips
+   ============================================================================ */
+.fx-run-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #22c55e;
+  box-shadow: 0 0 7px #22c55e;
+  margin-left: 3px;
+}
+.fx-pat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  max-height: 175px;
+  overflow-y: auto;
+  padding: 2px;
+}
+.fx-pat-btn {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+  min-height: 30px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+.fx-pat-btn:hover { border-color: var(--acc); }
+.fx-pat-btn.is-picked {
+  background: color-mix(in srgb, var(--acc) 22%, var(--panel-2));
+  border-color: var(--acc);
+  color: var(--ink);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc) 45%, transparent);
+}
+.cue-tgt-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 700;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--cyan);
+}
+.cue-step-chip {
+  min-height: 24px !important;
+  padding: 1px 7px !important;
+  font-size: 10.5px !important;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+}
+.cue-step-chip.is-sel {
+  background: var(--cyan);
+  color: var(--cyan-ink);
+  border-color: var(--cyan);
+  font-weight: 700;
+}

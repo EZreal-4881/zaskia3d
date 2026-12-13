@@ -1,6 +1,6 @@
 "use strict";
 /* ============================================================================
-   Zaskia3D — ency/14-ai-helper.js: Asisten AI Ensiklopedia (v7.4.2)
+   Zaskia3D — ency/14-ai-helper.js: Asisten AI Ensiklopedia (v7.5.0)
    - Terintegrasi 1 Pintu ke Universal AI Hub (Gemini Native / OpenRouter.ai / Termux / Offline)
    - Animasi Proses Berpikir Ringan (Pure CSS Dots + Shimmer + Live Stepper & Timer)
    - Kotak Lipat "🧠 Proses Berpikir AI" (Reasoning asli / Konteks Rig & Kartu yang dibaca)
@@ -163,9 +163,9 @@ function buildEncyLiveSnapshot() {
   if (blackout) activeLayers.push("BLACKOUT AKTIF");
   if (liveOverride && liveOverride.color) activeLayers.push(`Warna Override (${liveOverride.color.key})`);
   if (liveOverride && liveOverride.look) activeLayers.push(`Look Instan (${LOOK_LABELS[liveOverride.look] || liveOverride.look})`);
-  if (cueRunner && cueRunner.curBtn) activeLayers.push(`Cue Aktif (${cueRunner.curBtn.name})`);
+  if (typeof cueSlots !== "undefined" && cueSlots.length) activeLayers.push(`Cue Aktif (${cueSlots.map((s) => s.curBtn ? s.curBtn.name : "").filter(Boolean).join(" + ")})`);
   if (aiDir && aiDir.active) activeLayers.push(`AI Auto-Director (${aiDir.manualPhase ? "LOCK " : ""}${aiDir.phase}, ${aiDir.isPhoneSpeaker ? "SpeakerHP, " : ""}Gain=${Number((state.aiDirector && state.aiDirector.audioGain) ?? 1).toFixed(1)}x, EQ16=${((state.aiDirector && state.aiDirector.eq16Gains) || []).filter((x) => Math.abs(x) >= 0.1).length}b, AutoFreeze=${state.aiDirector.autoFreeze ? "ON" : "OFF"})`);
-  if (patTargets && patTargets.length) activeLayers.push(`FX Pola (${state.pp.type})`);
+  if ((patTargets && patTargets.length) || parPatActive || strobePatActive) activeLayers.push(`FX Pola (${[patTargets && patTargets.length ? "B:" + state.pp.type : "", parPatActive ? "P:" + state.ppPar.type : "", strobePatActive ? "S:" + state.ppStrobe.type : ""].filter(Boolean).join("+")})`);
   if (chaseRunning) activeLayers.push("Chase AKTIF");
 
   const dmxCheck = (typeof analyzeDmxChannels === "function") ? analyzeDmxChannels(state.fx) : { conflictCount: 0, overflowCount: 0 };
@@ -370,7 +370,7 @@ function buildEncyAiSystemInstruction(topCards, liveSnap) {
   ).join("\n");
 
   return (
-    "Kamu adalah Asisten Ensiklopedia di dalam aplikasi Zaskia3D v7.4.2 (kontroler lighting panggung Android + ESP32 Art-Net DMX512). " +
+    "Kamu adalah Asisten Ensiklopedia di dalam aplikasi Zaskia3D v7.5.0 (kontroler lighting panggung Android + ESP32 Art-Net DMX512). " +
     "Jawab dalam Bahasa Indonesia yang santai, jelas, dan akurat. HANYA rujuk nama tab/tombol yang benar-benar ada di Zaskia3D. " +
     styleRule + "\n\n" +
     "KONDISI APLIKASI SAAT INI:\n" + liveSnap.summaryText + "\n\n" +

@@ -155,9 +155,19 @@ function executeCustomPin(pinKey) {
   if (kind === "patpreset") {
     const p = state.patterns[Number(arg)];
     if (p) {
-      state.pp = { type: p.type, size: p.size, period: p.period, beats: p.beats || 4, spread: p.spread, rev: !!p.rev, mirror: !!p.mirror };
-      const beams = getBeamIndicesSorted();
-      if (beams.length) patTargets = beams;
+      const fk = p.fxKind || "beam";
+      fxActiveTab = fk;
+      if (fk === "par") {
+        state.ppPar = { type: p.type, intensity: p.intensity ?? 100, period: p.period, beats: p.beats || 4, spread: p.spread, rev: !!p.rev, colA: p.colA || state.ppPar.colA, colB: p.colB || state.ppPar.colB };
+        parPatActive = true;
+      } else if (fk === "strobe") {
+        state.ppStrobe = { type: p.type, intensity: p.intensity ?? 100, period: p.period, beats: p.beats || 2, spread: p.spread, rev: !!p.rev, colA: p.colA || state.ppStrobe.colA, colB: p.colB || state.ppStrobe.colB };
+        strobePatActive = true;
+      } else {
+        state.pp = { type: p.type, size: p.size, period: p.period, beats: p.beats || 4, spread: p.spread, rev: !!p.rev, mirror: !!p.mirror };
+        const beams = getBeamIndicesSorted();
+        if (beams.length) patTargets = beams;
+      }
       persist(); syncPatternUI();
     }
     return;
@@ -194,7 +204,7 @@ function isCustomPinActive(pinKey) {
   if (kind === "look") return liveOverride.look === arg;
   if (kind === "pair") return !!(liveOverride.color && liveOverride.color.kind === "pair" && liveOverride.color.key === arg);
   if (kind === "split") return !!(liveOverride.color && liveOverride.color.kind === "split" && liveOverride.color.key === arg);
-  if (kind === "cuebtn") return !!(cueRunner && cueRunner.btnId === arg);
+  if (kind === "cuebtn") return isCueBtnRunning(arg);
   if (kind === "fxpad") return arg !== "stop" && !!(patTargets && patTargets.length && state.pp.type === arg);
   if (kind === "fxgrp") {
     const grp = (state.customGroups || []).find((g) => g.id === arg);
@@ -213,9 +223,9 @@ function isCustomPinActive(pinKey) {
     if (arg === "btnAiDirToggle") return !!aiDir.active;
     if (arg === "btnAiBypassMc") return !!(state.aiDirector && state.aiDirector.bypassMc);
     if (arg === "btnAiHybridToggle") return !!(state.aiDirector && state.aiDirector.hybridEnabled);
-    if (arg === "btnPatToggle") return !!(patTargets && patTargets.length);
-    if (arg === "btnPlayAll") return !!(cueRunner && cueRunner.mode === "bank");
-    if (arg === "btnCuePause") return !!(cueRunner && cueRunner.paused);
+    if (arg === "btnPatToggle") return !!((patTargets && patTargets.length) || parPatActive || strobePatActive);
+    if (arg === "btnPlayAll") return cueSlots.some((s) => s && s.mode === "bank");
+    if (arg === "btnCuePause") return cueSlots.some((s) => s && s.paused);
     if (arg === "btnMirrorPan") return !!state.mirrorPan;
   }
   return false;
@@ -319,10 +329,15 @@ function renderCustomBoard() {
         tile.appendChild(t2);
       }
 
-      tile.onclick = () => {
-        executeCustomPin(item.pinKey);
-        syncCustomBoardActiveStates();
-      };
+      const cueFlashFound = item.pinKey.startsWith("cuebtn:") ? findCueButtonAnywhere(item.pinKey.slice(7)) : null;
+      if (cueFlashFound && cueFlashFound.btn && cueFlashFound.btn.pressMode === "flash") {
+        bindCueFlashButtonEvents(tile, cueFlashFound.btn.id);
+      } else {
+        tile.onclick = () => {
+          executeCustomPin(item.pinKey);
+          syncCustomBoardActiveStates();
+        };
+      }
       grid.appendChild(tile);
     } else {
       const card = document.createElement("div");
