@@ -1489,7 +1489,7 @@ function mountMonitor3DOverlay() {
       `<div class="flex flex-wrap items-center gap-1">` +
         `<button id="btnMonOrbit" type="button" class="btn btn-xs" aria-pressed="false">↻ Orbit</button>` +
         `<button id="btnMonLabels" type="button" class="btn btn-xs" aria-pressed="false">🏷 Label</button>` +
-        `<button id="btnMonLabelCh" type="button" class="btn btn-xs" aria-pressed="false" title="Tampilkan urutan Channel DMX pada label lampu 3D (contoh: L1 · Ch1-16)">🔢 +Ch</button>` +
+        `<button id="btnMonLabelCh" type="button" class="btn btn-xs" aria-pressed="false" title="Tampilkan Address DMX pada label lampu 3D (contoh: L1 Add 001)">🔢 +Ch</button>` +
         `<select id="monQualitySel" class="inp inp-sm font-mono" style="min-height:26px;padding:1px 5px;font-size:10.5px" title="Kualitas Render 3D">` +
           `<option value="low">3D: Hemat</option>` +
           `<option value="med">3D: Standar</option>` +
@@ -1512,7 +1512,7 @@ function mountMonitor3DOverlay() {
     refreshFixture3DLabels();
     syncMonitor3DOverlayUI();
     persist();
-    showToast(state.stage.labelShowCh ? "🔢 Info urutan Ch DMX ditampilkan di label 3D." : "Label 3D kembali ke nomor lampu (L1–L16).");
+    showToast(state.stage.labelShowCh ? "🔢 Label 3D: tampilkan Address (contoh: L1 Add 001)." : "Label 3D kembali ke nomor lampu (L1–L16).");
   };
   $("#monQualitySel").value = (state.stage && state.stage.quality3d) || "med";
   $("#monQualitySel").onchange = (e) => {
@@ -1559,7 +1559,7 @@ function mountEdit3DOverlay() {
         `<span class="text-xs font-bold text-white truncate">✎ Studio Edit 3D</span>` +
         `<button id="btnE3dWorklight" type="button" class="btn btn-xs" aria-pressed="${edit3dWorklight}">💡 Terang</button>` +
         `<button id="btnE3dSnap" type="button" class="btn btn-xs" aria-pressed="${edit3dSnap}">🧲 0.25m</button>` +
-        `<button id="btnE3dLabelCh" type="button" class="btn btn-xs" aria-pressed="${!!(state.stage && state.stage.labelShowCh)}" title="Tampilkan urutan Channel DMX di label lampu 3D (L1 · Ch1-16)">🔢 +Ch</button>` +
+        `<button id="btnE3dLabelCh" type="button" class="btn btn-xs" aria-pressed="${!!(state.stage && state.stage.labelShowCh)}" title="Tampilkan Address DMX pada label lampu 3D (contoh: L1 Add 001)">🔢 +Ch</button>` +
       `</div>` +
       `<div class="flex items-center gap-1 shrink-0">` +
         `<button type="button" class="btn btn-xs e3d-cam-btn" data-cam="foh">FOH</button>` +
@@ -1598,7 +1598,7 @@ function mountEdit3DOverlay() {
     $("#btnE3dLabelCh").setAttribute("aria-pressed", String(!!state.stage.labelShowCh));
     refreshFixture3DLabels();
     persist();
-    showToast(state.stage.labelShowCh ? "🔢 Urutan Ch DMX aktif pada label lampu 3D." : "Info Ch DMX disembunyikan.");
+    showToast(state.stage.labelShowCh ? "🔢 Label 3D: tampilkan Address (contoh: L1 Add 001)." : "Info Address disembunyikan.");
   };
   $("#btnE3dFold").onclick = () => {
     edit3dDrawerFolded = !edit3dDrawerFolded;

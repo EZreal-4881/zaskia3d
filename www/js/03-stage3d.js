@@ -46,6 +46,8 @@ let _spotQuat = null;
 let _vNorm = null;
 let _vMaj = null;
 let _vMin = null;
+let _camRight = null;
+let _camUp = null;
 let _rayHit = { hit: false, dist: 16, x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, surface: "none" };
 let _rayHit2 = { hit: false, dist: 16, x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, surface: "none" };
 
@@ -56,8 +58,12 @@ const cam = {
   targetTh: 0.28,
   targetPh: 1.04,
   targetR: 13.5,
+  lookX: 0,
   lookY: 1.5,
-  targetLookY: 1.5
+  lookZ: 0,
+  targetLookX: 0,
+  targetLookY: 1.5,
+  targetLookZ: 0
 };
 
 /* ============================================================================
@@ -239,7 +245,7 @@ function createLedWallTexture(briPct = 35) {
 
 function createFixtureLabelTexture(text, colorCss = "#ffb347", wide = false) {
   const cv = document.createElement("canvas");
-  const W = wide ? 256 : 128;
+  const W = wide ? 192 : 128;
   const H = 48;
   cv.width = W; cv.height = H;
   const ctx = cv.getContext("2d");
@@ -252,7 +258,7 @@ function createFixtureLabelTexture(text, colorCss = "#ffb347", wide = false) {
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = "#ffffff";
-  ctx.font = wide ? "bold 18px JetBrains Mono, monospace" : "bold 20px JetBrains Mono, monospace";
+  ctx.font = wide ? "bold 19px JetBrains Mono, monospace" : "bold 20px JetBrains Mono, monospace";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(text, W / 2, 25);
@@ -267,11 +273,8 @@ function getFixture3DLabelSpec(f, i) {
   if (!showCh) {
     return { text: `L${i + 1}`, color: lblCol, wide: false, sx: 0.75, sy: 0.28 };
   }
-  const fp = typeof getFixtureFootprint === "function" ? getFixtureFootprint(f) : 16;
-  const chStart = Math.round(f.addr || 1);
-  const chEnd = chStart + Math.max(1, fp) - 1;
-  const chTxt = fp > 1 ? `Ch${chStart}-${chEnd}` : `Ch${chStart}`;
-  return { text: `L${i + 1} · ${chTxt}`, color: lblCol, wide: true, sx: 1.50, sy: 0.28 };
+  const addrStr = String(clamp(Math.round(f.addr || 1), 1, 512)).padStart(3, "0");
+  return { text: `L${i + 1} Add ${addrStr}`, color: lblCol, wide: true, sx: 1.12, sy: 0.28 };
 }
 
 function refreshFixture3DLabels() {
@@ -954,6 +957,8 @@ function initThree() {
   _vNorm = new THREE.Vector3();
   _vMaj = new THREE.Vector3();
   _vMin = new THREE.Vector3();
+  _camRight = new THREE.Vector3();
+  _camUp = new THREE.Vector3();
 
   sharedTex = {
     beam: createBeamCanvasTexture(),
@@ -1568,6 +1573,35 @@ function update3D(tmSec, dtSec) {
 /* ============================================================================
    CAMERA CONTROLS (6 PRESETS + AUTO-ORBIT + PNG CAPTURE)
    ============================================================================ */
+function clampCameraFocus() {
+  const st = state.stage || {};
+  const maxX = Math.max(8, (st.width || 10) * 0.85);
+  const cwExtra = (st.catwalk && typeof getCatwalkDims === "function") ? getCatwalkDims(st).cwLen : 0;
+  const maxZ = Math.max(8, (st.depth || 8) * 0.85 + cwExtra);
+  const maxY = Math.max(9, (st.trussH || 5.5) + 3.5);
+  cam.targetLookX = clamp(cam.targetLookX, -maxX, maxX);
+  cam.targetLookY = clamp(cam.targetLookY, 0.2, maxY);
+  cam.targetLookZ = clamp(cam.targetLookZ, -maxZ, maxZ);
+}
+
+function panCameraFocusByScreenDelta(panDx, panDy, viewHeightPx) {
+  if (!hasWebGL || !camera || !_camRight || !_camUp) return;
+  camera.updateMatrixWorld();
+  _camRight.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+  _camUp.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+  const h = Math.max(200, viewHeightPx || 360);
+  const worldPerPx = (2 * cam.r * Math.tan(camera.fov * 0.5 * DEG2RAD)) / h;
+  const moveX = -panDx * worldPerPx;
+  const moveY =  panDy * worldPerPx;
+  cam.targetLookX += _camRight.x * moveX + _camUp.x * moveY;
+  cam.targetLookY += _camRight.y * moveX + _camUp.y * moveY;
+  cam.targetLookZ += _camRight.z * moveX + _camUp.z * moveY;
+  clampCameraFocus();
+  cam.lookX = cam.targetLookX;
+  cam.lookY = cam.targetLookY;
+  cam.lookZ = cam.targetLookZ;
+}
+
 function updateCamera() {
   if (!hasWebGL || !camera) return;
   if (monitorAutoOrbit && stageMode === "monitor") {
@@ -1576,12 +1610,14 @@ function updateCamera() {
   cam.th += (cam.targetTh - cam.th) * 0.16;
   cam.ph += (cam.targetPh - cam.ph) * 0.16;
   cam.r  += (cam.targetR  - cam.r)  * 0.16;
+  cam.lookX += (cam.targetLookX - cam.lookX) * 0.16;
   cam.lookY += (cam.targetLookY - cam.lookY) * 0.16;
+  cam.lookZ += (cam.targetLookZ - cam.lookZ) * 0.16;
 
   const sinPh = Math.sin(cam.ph);
   const cosPh = Math.cos(cam.ph);
-  const camX = cam.r * sinPh * Math.sin(cam.th);
-  const camZ = cam.r * sinPh * Math.cos(cam.th);
+  const camX = cam.lookX + cam.r * sinPh * Math.sin(cam.th);
+  const camZ = cam.lookZ + cam.r * sinPh * Math.cos(cam.th);
 
   // Hitung ketinggian lantai aman (menyesuaikan tinggi Deck / Catwalk agar kamera tidak tembus lantai)
   const st = state.stage || {};
@@ -1608,7 +1644,7 @@ function updateCamera() {
     effLookY = camY - dy;
   }
 
-  _camTarget.set(0, effLookY, 0);
+  _camTarget.set(cam.lookX, effLookY, cam.lookZ);
   camera.position.set(camX, camY, camZ);
   camera.lookAt(_camTarget);
 }
@@ -1628,6 +1664,8 @@ function setCameraPreset(preset) {
   const span = Math.max(state.stage.width, state.stage.depth);
   const dist = clamp(span * 1.35, 9.5, 28);
   const deckH = clamp(Number(state.stage.deckH) || 0, 0, 1.5);
+  cam.targetLookX = 0;
+  cam.targetLookZ = 0;
   cam.targetLookY = 1.5 + deckH * 0.6;
   if (preset === "foh") {
     cam.targetTh = 0; cam.targetPh = 1.24; cam.targetR = dist;
@@ -1667,17 +1705,36 @@ function setupCanvasInteractions() {
   const pointers = new Map();
   let movedDist = 0;
   let prevPinchDist = 0;
+  let prevPinchCenter = null;
+  let hadMultiTouch = false;
 
-  const getPinchDist = () => {
+  const getPinchMetrics = () => {
     const pts = Array.from(pointers.values());
-    return Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]);
+    const dx = pts[0][0] - pts[1][0];
+    const dy = pts[0][1] - pts[1][1];
+    return {
+      dist: Math.hypot(dx, dy),
+      cx: (pts[0][0] + pts[1][0]) * 0.5,
+      cy: (pts[0][1] + pts[1][1]) * 0.5
+    };
   };
 
   canvas.addEventListener("pointerdown", (e) => {
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, [e.clientX, e.clientY]);
-    movedDist = 0;
-    prevPinchDist = pointers.size === 2 ? getPinchDist() : 0;
+    if (pointers.size === 1) {
+      movedDist = 0;
+      hadMultiTouch = false;
+    }
+    if (pointers.size === 2) {
+      hadMultiTouch = true;
+      const m = getPinchMetrics();
+      prevPinchDist = m.dist;
+      prevPinchCenter = [m.cx, m.cy];
+    } else {
+      prevPinchDist = 0;
+      prevPinchCenter = null;
+    }
     if (monitorAutoOrbit) {
       monitorAutoOrbit = false;
       if (typeof syncMonitor3DOverlayUI === "function") syncMonitor3DOverlayUI();
@@ -1692,37 +1749,53 @@ function setupCanvasInteractions() {
     movedDist += Math.abs(dx) + Math.abs(dy);
 
     if (pointers.size === 1) {
-      cam.targetTh -= dx * 0.008;
-      cam.targetPh = clamp(cam.targetPh - dy * 0.008, 0.06, 2.82);
-      cam.th = cam.targetTh;
-      cam.ph = cam.targetPh;
+      // Desktop: klik kanan atau Shift+seret untuk geser fokus kamera
+      if ((e.buttons & 2) || e.shiftKey) {
+        panCameraFocusByScreenDelta(dx, dy, canvas.clientHeight);
+      } else {
+        cam.targetTh -= dx * 0.008;
+        cam.targetPh = clamp(cam.targetPh - dy * 0.008, 0.06, 2.82);
+        cam.th = cam.targetTh;
+        cam.ph = cam.targetPh;
+      }
     }
 
     pointers.set(e.pointerId, [e.clientX, e.clientY]);
 
     if (pointers.size === 2) {
-      const distNow = getPinchDist();
-      if (prevPinchDist > 0 && distNow > 0) {
-        cam.targetR = clamp(cam.targetR * (prevPinchDist / distNow), 4.0, 38);
+      const m = getPinchMetrics();
+      if (prevPinchDist > 0 && m.dist > 0) {
+        cam.targetR = clamp(cam.targetR * (prevPinchDist / m.dist), 2.5, 42);
         cam.r = cam.targetR;
       }
-      prevPinchDist = distNow;
+      if (prevPinchCenter) {
+        panCameraFocusByScreenDelta(m.cx - prevPinchCenter[0], m.cy - prevPinchCenter[1], canvas.clientHeight);
+      }
+      prevPinchDist = m.dist;
+      prevPinchCenter = [m.cx, m.cy];
     }
   });
 
   const endPointer = (e) => {
-    if (pointers.size === 1 && movedDist < 9 && e.type === "pointerup") {
+    if (pointers.size === 1 && !hadMultiTouch && movedDist < 9 && e.type === "pointerup") {
       handleStageTap(e);
     }
     pointers.delete(e.pointerId);
-    prevPinchDist = pointers.size === 2 ? getPinchDist() : 0;
+    if (pointers.size === 2) {
+      const m = getPinchMetrics();
+      prevPinchDist = m.dist;
+      prevPinchCenter = [m.cx, m.cy];
+    } else {
+      prevPinchDist = 0;
+      prevPinchCenter = null;
+    }
   };
   canvas.addEventListener("pointerup", endPointer);
   canvas.addEventListener("pointercancel", endPointer);
 
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
-    cam.targetR = clamp(cam.targetR * (1 + e.deltaY * 0.001), 4.0, 38);
+    cam.targetR = clamp(cam.targetR * (1 + e.deltaY * 0.001), 2.5, 42);
   }, { passive: false });
 }
 

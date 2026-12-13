@@ -1332,10 +1332,16 @@ function bindEvents() {
 
   const onViewportResize = () => {
     if (stageMode === "edit" && typeof syncEdit3DFoldUI === "function") syncEdit3DFoldUI();
-    else fitCanvas();
+    else {
+      fitCanvas();
+      setTimeout(fitCanvas, 120);
+    }
   };
   window.addEventListener("resize", onViewportResize);
-  window.addEventListener("orientationchange", () => setTimeout(onViewportResize, 160));
+  window.addEventListener("orientationchange", () => {
+    setTimeout(onViewportResize, 120);
+    setTimeout(onViewportResize, 280);
+  });
 }
 
 /* ============================================================================
@@ -1447,7 +1453,7 @@ window.onload = function () {
   if (typeof syncEsp32ControlUI === "function") syncEsp32ControlUI();
   if (typeof bindEncyclopediaEvents === "function") bindEncyclopediaEvents();
   if (typeof updateAllFaderTracks === "function") updateAllFaderTracks();
-  pushSystemLog("Zaskia3D v7.4.1 (Stage Studio 3D Final: Landscape 70/30 Edit 3D + Label Urutan Ch DMX + Kamera Bebas Lihat Atap) siap digunakan.");
+  pushSystemLog("Zaskia3D v7.4.2 (Stage Studio 3D Final: Landscape 50/50 UI Utama + Zoom/Pan 2 Jari Fleksibel + Label L1 Add 001) siap digunakan.");
   fitCanvas();
 
   fpsLastTime = performance.now();

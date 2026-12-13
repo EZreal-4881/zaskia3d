@@ -1,0 +1,33 @@
+ZASKIA3D — CHANGELOG v7.4.2 (Final Polish 3D: Zoom+Pan 2 Jari Fleksibel, Label L1 Add 001 & Landscape 50/50 UI Utama)
+====================================================================================================================
+Versi UI       : v7.4.2
+Android Build  : 7.4.2 (70402)
+Tanggal        : 2026-12-13
+
+1. KAMERA 3D ZOOM & PAN 2 JARI FLEKSIBEL (TIDAK TERKUNCI DI TENGAH)
+- Menambahkan titik fokus kamera bebas (lookX, lookY, lookZ) dengan batas
+  area aman sesuai ukuran panggung sehingga zoom bisa diarahkan ke lampu
+  pojok, tiang truss, maupun atap.
+- Gestur 2 jari kini berfungsi ganda sekaligus: cubit untuk Zoom (hingga
+  jarak dekat 2.5m) dan geser 2 jari untuk memindahkan titik fokus layar.
+- Mengetuk preset kamera (FOH, Atas, Smp, 3D, Penonton, Belakang) otomatis
+  mengembalikan titik fokus kembali ke tengah panggung.
+- Tetap mempertahankan kamera bebas mendongak lihat atap & anti-kunci di
+  lantai dari v7.4.1.
+
+2. FORMAT LABEL ADDRESS 3D RINGKAS ("L1 Add 001")
+- Menyingkat tampilan sakelar "+Ch" di Monitor Live 3D & Studio Edit 3D
+  menjadi 3 digit alamat DMX aktif (contoh: "L1 Add 001", "L2 Add 017",
+  "L3 Add 033") dengan ukuran sprite lebih ramping agar tidak bertumpuk.
+
+3. SPLIT LANDSCAPE 50/50 DI UI UTAMA UNTUK SEMUA HP (>= 560px)
+- Membuka aturan layout 2 kolom kiri-kanan pada orientasi Landscape mulai
+  lebar 560px ke atas (tidak lagi mensyaratkan lebar 1024px), dengan
+  pembagian seimbang 50% kiri (3D + Bar Master) dan 50% kanan (Tab Kontrol).
+- Tombol lipat Bar Master (ikon gerigi) tetap tersedia di Landscape HP agar
+  layar 3D di kiri bisa penuh dari atas ke bawah saat Bar Master dilipat.
+- Studio Edit 3D tetap memakai split 70/30 (70% 3D · 30% Panel Fitur).
+
+4. CATATAN INSTALASI
+- Update APK web saja — langsung timpa di atas v7.4.1 TANPA uninstall dan
+  TANPA flash ulang ESP32. Info Aplikasi berubah ke 7.4.2 (70402).
