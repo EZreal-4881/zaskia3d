@@ -783,29 +783,16 @@ function sanitizeImportedCueButton(rawBtn, fallbackIdx = 0) {
     const strOn = !!(d.strobePatActive && d.ppStrobe && typeof d.ppStrobe === "object");
     const chOn  = !!(d.chaseActive && d.chase && typeof d.chase === "object");
     if (patOn || parOn || strOn || chOn) {
-      const cHex = (v, fb) => (typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v)) ? v : fb;
-      const cDir = (v, rev) => ["fwd", "rev", "bounce"].includes(v) ? v : (rev ? "rev" : "fwd");
-      const cBlk = (v) => [1, 2, 4].includes(Number(v)) ? Number(v) : 1;
-      const cGrp = (v) => [0, 2, 3, 4].includes(Number(v)) ? Number(v) : 0;
-      const ppImpSz = patOn ? safeNum(d.pp.size, 5, 127, 42) : 42;
       cleanDynFx = {
         patActive: patOn,
         pp: patOn ? {
           type: PATTERNS_DEF[d.pp.type] ? d.pp.type : "ballyhoo",
-          size: ppImpSz,
-          panSize: safeNum(d.pp.panSize, 0, 127, ppImpSz),
-          tiltSize: safeNum(d.pp.tiltSize, 0, 127, ppImpSz),
-          rotate: Math.round(safeNum(d.pp.rotate, 0, 360, 0)),
+          size: safeNum(d.pp.size, 5, 127, 42),
           period: safeNum(d.pp.period, 0.5, 20, 4),
           beats: safeNum(d.pp.beats, 1, 32, 4),
           spread: safeNum(d.pp.spread, 0, 100, 25),
-          rev: cDir(d.pp.dirMode, !!d.pp.rev) === "rev",
-          dirMode: cDir(d.pp.dirMode, !!d.pp.rev),
-          mirror: d.pp.mirror !== undefined ? !!d.pp.mirror : true,
-          block: cBlk(d.pp.block),
-          group: cGrp(d.pp.group),
-          shuffle: !!d.pp.shuffle,
-          shuffleSeed: Math.max(1, Math.round(safeNum(d.pp.shuffleSeed, 1, 999999, 1)))
+          rev: !!d.pp.rev,
+          mirror: d.pp.mirror !== undefined ? !!d.pp.mirror : true
         } : null,
         parPatActive: parOn,
         ppPar: parOn ? {
@@ -814,15 +801,9 @@ function sanitizeImportedCueButton(rawBtn, fallbackIdx = 0) {
           period: safeNum(d.ppPar.period, 0.4, 20, 4),
           beats: safeNum(d.ppPar.beats, 0.5, 16, 4),
           spread: safeNum(d.ppPar.spread, 0, 100, 25),
-          rev: cDir(d.ppPar.dirMode, !!d.ppPar.rev) === "rev",
-          dirMode: cDir(d.ppPar.dirMode, !!d.ppPar.rev),
-          mirror: !!d.ppPar.mirror,
-          block: cBlk(d.ppPar.block),
-          group: cGrp(d.ppPar.group),
-          shuffle: !!d.ppPar.shuffle,
-          shuffleSeed: Math.max(1, Math.round(safeNum(d.ppPar.shuffleSeed, 1, 999999, 1))),
-          colA: cHex(d.ppPar.colA, "#ff7a14"),
-          colB: cHex(d.ppPar.colB, "#00e5ff")
+          rev: !!d.ppPar.rev,
+          colA: (typeof d.ppPar.colA === "string" && /^#[0-9a-fA-F]{6}$/.test(d.ppPar.colA)) ? d.ppPar.colA : "#ff7a14",
+          colB: (typeof d.ppPar.colB === "string" && /^#[0-9a-fA-F]{6}$/.test(d.ppPar.colB)) ? d.ppPar.colB : "#00e5ff"
         } : null,
         strobePatActive: strOn,
         ppStrobe: strOn ? {
@@ -831,32 +812,17 @@ function sanitizeImportedCueButton(rawBtn, fallbackIdx = 0) {
           period: safeNum(d.ppStrobe.period, 0.25, 12, 2),
           beats: safeNum(d.ppStrobe.beats, 0.5, 16, 2),
           spread: safeNum(d.ppStrobe.spread, 0, 100, 25),
-          rev: cDir(d.ppStrobe.dirMode, !!d.ppStrobe.rev) === "rev",
-          dirMode: cDir(d.ppStrobe.dirMode, !!d.ppStrobe.rev),
-          mirror: !!d.ppStrobe.mirror,
-          block: cBlk(d.ppStrobe.block),
-          group: cGrp(d.ppStrobe.group),
-          shuffle: !!d.ppStrobe.shuffle,
-          shuffleSeed: Math.max(1, Math.round(safeNum(d.ppStrobe.shuffleSeed, 1, 999999, 1))),
-          colA: cHex(d.ppStrobe.colA, "#ffffff"),
-          colB: cHex(d.ppStrobe.colB, "#00e5ff")
+          rev: !!d.ppStrobe.rev,
+          colA: (typeof d.ppStrobe.colA === "string" && /^#[0-9a-fA-F]{6}$/.test(d.ppStrobe.colA)) ? d.ppStrobe.colA : "#ffffff",
+          colB: (typeof d.ppStrobe.colB === "string" && /^#[0-9a-fA-F]{6}$/.test(d.ppStrobe.colB)) ? d.ppStrobe.colB : "#00e5ff"
         } : null,
         chaseActive: chOn,
         chase: chOn ? {
           target: ["beam", "all", "both", "par", "strobe"].includes(d.chase.target) ? d.chase.target : "all",
           dimMode: ["none", "chase_lr", "chase_rl", "wings_in", "wings_out", "odd_even", "sparkle"].includes(d.chase.dimMode) ? d.chase.dimMode : "chase_lr",
-          waveform: ["snap", "smooth", "meteor", "ramp"].includes(d.chase.waveform) ? d.chase.waveform : "snap",
-          width: Math.round(safeNum(d.chase.width, 15, 85, 35)),
-          floor: Math.round(safeNum(d.chase.floor, 0, 60, 0)),
-          dirMode: cDir(d.chase.dirMode, false),
-          block: cBlk(d.chase.block),
-          shuffle: !!d.chase.shuffle,
-          shuffleSeed: Math.max(1, Math.round(safeNum(d.chase.shuffleSeed, 1, 999999, 1))),
-          colMode: ["none", "swap2", "swap3", "swap4", "rainbow"].includes(d.chase.colMode) ? d.chase.colMode : "none",
-          colA: cHex(d.chase.colA, "#ffffff"),
-          colB: cHex(d.chase.colB, "#00e5ff"),
-          colC: cHex(d.chase.colC, "#ffb347"),
-          colD: cHex(d.chase.colD, "#ff2ea6"),
+          colMode: ["none", "swap2", "rainbow"].includes(d.chase.colMode) ? d.chase.colMode : "none",
+          colA: (typeof d.chase.colA === "string" && /^#[0-9a-fA-F]{6}$/.test(d.chase.colA)) ? d.chase.colA : "#ffffff",
+          colB: (typeof d.chase.colB === "string" && /^#[0-9a-fA-F]{6}$/.test(d.chase.colB)) ? d.chase.colB : "#00e5ff",
           period: safeNum(d.chase.period, 0.2, 16, 2),
           beats: safeNum(d.chase.beats, 0.5, 16, 2)
         } : null

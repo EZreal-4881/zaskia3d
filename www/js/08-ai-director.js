@@ -554,9 +554,10 @@ function evalAiDirectorForFixture(i, f, fxTime) {
   const slowOverride = isAiSlowBalladOverride();
   const allowFatigueRest = (tun.fatigueAutoRest !== false) && !aiDir.manualPhase;
 
+  const deckH = clamp(Number((state.stage && state.stage.deckH) || 0), 0, 1.5);
   const calcAim = (tx, ty, tz) => {
     const tmp = Object.assign({}, f);
-    aimFixtureAtPoint(tmp, tx, ty, tz);
+    aimFixtureAtPoint(tmp, tx, ty + deckH, tz);
     return { pan: tmp.pan, tilt: tmp.tilt };
   };
 

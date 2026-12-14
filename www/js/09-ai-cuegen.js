@@ -43,14 +43,16 @@ function buildStepStatesFromAiSpec(spec) {
     const norm = n > 1 ? (r / (n - 1)) * 2 - 1 : 0;
 
     if (f.type === "beam" && r >= 0) {
-      if (pos === "center" || pos === "tengah") aimFixtureAtPoint(f, 0, state.aimY, halfD * 0.15);
-      else if (pos === "cross" || pos === "silang") aimFixtureAtPoint(f, -norm * halfW * 0.78, state.aimY, halfD * 0.25);
-      else if (pos === "audience" || pos === "penonton") aimFixtureAtPoint(f, f.x * 0.45, Math.max(1.2, state.aimY), halfD + 1.4);
+      const deckH = clamp(Number((state.stage && state.stage.deckH) || 0), 0, 1.5);
+      const tgtY = state.aimY + deckH;
+      if (pos === "center" || pos === "tengah") aimFixtureAtPoint(f, 0, tgtY, halfD * 0.15);
+      else if (pos === "cross" || pos === "silang") aimFixtureAtPoint(f, -norm * halfW * 0.78, tgtY, halfD * 0.25);
+      else if (pos === "audience" || pos === "penonton") aimFixtureAtPoint(f, f.x * 0.45, Math.max(1.2, state.aimY) + deckH, halfD + 1.4);
       else if (pos === "sky" || pos === "langit" || pos === "atas") aimFixtureAtPoint(f, f.x * 0.65, state.stage.trussH + 2.6, halfD + 2.5);
-      else if (pos === "left" || pos === "kiri") aimFixtureAtPoint(f, -halfW * 0.85, state.aimY, halfD * 0.35);
-      else if (pos === "right" || pos === "kanan") aimFixtureAtPoint(f, halfW * 0.85, state.aimY, halfD * 0.35);
+      else if (pos === "left" || pos === "kiri") aimFixtureAtPoint(f, -halfW * 0.85, tgtY, halfD * 0.35);
+      else if (pos === "right" || pos === "kanan") aimFixtureAtPoint(f, halfW * 0.85, tgtY, halfD * 0.35);
       else if (pos === "park" || pos === "netral") { f.pan = 127.5; f.tilt = 127.5; }
-      else aimFixtureAtPoint(f, norm * halfW * 0.85, state.aimY, halfD * 0.35);
+      else aimFixtureAtPoint(f, norm * halfW * 0.85, tgtY, halfD * 0.35);
 
       let useA = true;
       if (split === "inout") useA = (r === 0 || r === n - 1);

@@ -802,13 +802,21 @@ function renderCustomBoard() {
   pg.items.forEach((item, idx) => {
     const tintCls = item.color && item.color !== "default" ? ` tint-${item.color}` : "";
     const szKey = resolveCustomTileSize(item);
+    const active = isCustomPinActive(item.pinKey);
+
+    // Sinkronkan nama otomatis jika item adalah Tombol Cue yang baru diganti namanya (v7.5.3)
+    let displayLabel = item.label;
+    if (item.pinKey && item.pinKey.startsWith("cuebtn:") && typeof findCueButtonAnywhere === "function") {
+      const foundCue = findCueButtonAnywhere(item.pinKey.slice(7));
+      if (foundCue && foundCue.btn && foundCue.btn.name) displayLabel = foundCue.btn.name;
+    }
 
     if (!customEditMode) {
       // Ubin Label Seksi Pemisah Baris
       if (item.isSection) {
         const sec = document.createElement("div");
         sec.className = "custom-section-bar";
-        sec.textContent = item.label;
+        sec.textContent = displayLabel;
         grid.appendChild(sec);
         return;
       }
@@ -817,10 +825,10 @@ function renderCustomBoard() {
       tile.type = "button";
       const isMacro = item.pinKey.startsWith("macro:");
       const isToggle = isCustomPinToggleable(item.pinKey);
-      tile.className = `custom-tile sz-${szKey}${tintCls}${isToggle ? " is-toggle-tile" : ""}${isMacro ? " is-macro-tile" : ""}`;
+      tile.className = `custom-tile sz-${szKey}${tintCls}${isToggle ? " is-toggle-tile" : ""}${isMacro ? " is-macro-tile" : ""}${active ? " is-active" : ""}`;
       tile.dataset.pinKey = item.pinKey;
       tile.dataset.itemId = item.id;
-      tile.setAttribute("aria-pressed", String(isCustomPinActive(item.pinKey)));
+      tile.setAttribute("aria-pressed", String(active));
 
       if (isCustomPinToggleable(item.pinKey)) {
         const dot = document.createElement("span");
@@ -844,7 +852,7 @@ function renderCustomBoard() {
 
       const t1 = document.createElement("span");
       t1.className = "font-bold leading-tight text-center break-words max-w-full";
-      t1.textContent = item.label;
+      t1.textContent = displayLabel;
       tile.appendChild(t1);
 
       if (item.sub) {
@@ -878,7 +886,7 @@ function renderCustomBoard() {
       top.className = "flex items-center gap-1.5";
       const inp = document.createElement("input");
       inp.type = "text";
-      inp.value = item.label;
+      inp.value = displayLabel;
       inp.maxLength = 34;
       inp.className = "inp inp-sm flex-1 font-semibold";
       inp.onchange = (e) => {

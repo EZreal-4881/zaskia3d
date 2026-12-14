@@ -2716,7 +2716,7 @@ window.onload = function () {
   if (typeof syncRigProUI === "function") syncRigProUI();
   if (typeof syncCustomProBarUI === "function") syncCustomProBarUI();
   setInterval(() => { if (activeTab === "custom" && state.customShowInd !== false && typeof refreshCustomIndicatorStrip === "function") refreshCustomIndicatorStrip(false); }, 5000);
-  pushSystemLog("Zaskia3D v8.3.0 (Master Bar Pro · Urutan Tab Setup · Final Build) siap digunakan.");
+  pushSystemLog("Zaskia3D v8.3.1 (Final Build + Sync Penuh v7.5.3) siap digunakan.");
   if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {
     setTimeout(() => {
       if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {

@@ -1,0 +1,26 @@
+ZASKIA3D — CHANGELOG v8.3.1 (Sync Hotfix v7.5.3 + Fix Deck Aim AI)
+============================================================
+Versi UI       : v8.3.1
+Android Build  : 8.3.1 (80301)
+Tanggal        : 2026-12-14
+
+1. SINKRONISASI PENUH FILE v7.5.3 YANG SEMPAT TERLEWAT PUSH
+- Memastikan 5 file JS yang tidak tersentuh patch v7.6.0–v8.3.0 ikut
+  membawa seluruh perbaikan v7.5.3 (termasuk 28 perbaikan bug Tab Cue
+  Scan #1–#4 di 05-cue-engine.js):
+  • www/js/05-cue-engine.js
+  • www/js/07-audio-mic.js
+  • www/js/08-ai-director.js
+  • www/js/09-ai-cuegen.js
+  • www/js/16-encyclopedia.js
+- 06-live-deck.js sengaja TIDAK ditimpa agar Tab Live Pro (v7.8.0) tetap
+  utuh 100%, sedangkan 00-style.css dan index.html sudah terverifikasi
+  100% mengandung seluruh kode v7.5.3 di dalam v8.3.0.
+
+2. PERBAIKAN TAMBAHAN HASIL AUDIT v7.5.3 vs v8.3.0
+- 08-ai-director.js & 09-ai-cuegen.js: menyelaraskan tinggi Deck (deckH)
+  pada semua pemanggilan aimFixtureAtPoint() agar sorot AI Auto-Director
+  dan Cue hasil AI Cue Generator jatuh tepat sasaran di atas Deck.
+- 13-custom-board.js: mengembalikan 2 detail v7.5.3 (auto-sync label ubin
+  cuebtn: saat nama Cue diubah di Tab Cue + status class .is-active saat
+  render awal).
