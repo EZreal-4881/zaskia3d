@@ -41,7 +41,7 @@ tailwind.config = {
       </button>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub ml-0.5">v8.2.0 · by Ipnu</span>
+          Zaskia3D <span class="brand-sub ml-0.5">v8.3.0 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
@@ -58,7 +58,6 @@ tailwind.config = {
       <button id="btnUndo" class="btn btn-xs" disabled title="Urungkan (Ctrl+Z)" aria-label="Undo">↶</button>
       <button id="btnRedo" class="btn btn-xs" disabled title="Ulangi (Ctrl+Y)" aria-label="Redo">↷</button>
       <button id="btnAudioBar" class="btn btn-xs" aria-pressed="false" title="Pemutar Lagu MP3/WAV" aria-label="Pemutar Lagu">🎵</button>
-      <button id="btnOpenPlot" class="btn btn-xs hidden sm:inline-flex" title="Denah Rig 2D (Patch Plot)" aria-label="Denah Rig 2D">🗺</button>
       <span id="fpsBadge" class="hidden md:inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-mono t-panel-2 border t-line t-mute">-- FPS</span>
       <button id="btnMasterDrawer" class="lg:hidden btn btn-xs" aria-pressed="true" title="Tampilkan / Sembunyikan Bar Master">⚙</button>
       <button id="accentToggle" class="btn btn-xs" title="Ganti Aksen Konsol (Amber / Cyan Studio / Merah Malam)" aria-label="Ganti Aksen Konsol">
@@ -82,7 +81,7 @@ tailwind.config = {
         <canvas id="stageCanvas" aria-label="Simulasi panggung lampu 3D Zaskia3D"></canvas>
 
         <!-- Top-left HUD badges -->
-        <div class="absolute top-2 left-2 flex flex-wrap items-center gap-1 pointer-events-none">
+        <div class="stage-hud-badges absolute top-2 left-2 flex flex-wrap items-center gap-1 pointer-events-none">
           <span id="blackoutBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-red-600 text-white shadow">BLACKOUT</span>
           <span id="testRawBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-amber-500 text-slate-950 shadow">TEST RAW 16CH</span>
           <span id="blindBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-violet-600 text-white shadow">🕶 BLIND EDIT</span>
@@ -126,78 +125,85 @@ tailwind.config = {
         </div>
       </div>
 
-      <!-- MASTER BAR (Pinned below canvas, collapsible on small mobile) -->
-      <div id="masterBarWrap" class="p-2 rounded-xl border t-panel space-y-1.5">
-        <!-- Row 1: Blackout + Master Dimmer + Haze -->
+      <!-- MASTER BAR PRO FINAL BUILD (2 BARIS MANGGUNG + LACI LIPAT 🎛 ▾ · HEMAT ~28% LAYAR HP) -->
+      <div id="masterBarWrap" class="master-bar-pro p-2 rounded-xl border t-panel space-y-1.5">
+        <!-- Baris 1: BLACKOUT (Ketuk=Gelap · Tahan 1s=Panic Release) + Fader Konsol Master & Kabut -->
         <div class="flex flex-wrap items-center gap-2">
-          <button id="btnBlackout" class="btn btn-xs btn-led font-bold tracking-wide" aria-pressed="false">BLACKOUT</button>
+          <button id="btnBlackout" type="button" class="btn btn-xs btn-led hold-btn font-bold tracking-wide shrink-0" aria-pressed="false" data-pin-key="id:btnBlackout" data-pin-label="⬛ BLACKOUT" title="Ketuk: Padam seketika · Tahan 1 detik: Panic / Lepas Semua Layer">
+            <span class="hold-fill" id="blackoutHoldFill"></span>
+            <span class="relative">BLACKOUT</span>
+          </button>
 
-          <div class="flex items-center gap-1.5 flex-1 min-w-[120px]">
-            <label for="masterDim" class="text-[11px] font-medium t-mute shrink-0">Master</label>
-            <input id="masterDim" type="range" min="0" max="100" value="100" class="fader" aria-label="Master Dimmer">
-            <output id="masterDimOut" class="text-[11px] font-mono w-8 text-right">100%</output>
+          <div class="flex items-center gap-1.5 flex-1 min-w-[122px]">
+            <span class="text-[10.5px] font-semibold t-mute shrink-0">Master</span>
+            <div id="masterDimTrack" class="hfader-track flex-1" data-val="100" aria-label="Master Dimmer"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
+            <button id="masterDimOut" type="button" class="master-pct-btn font-mono no-pin" title="Ketuk untuk lompat cepat 100% · 50% · 0%">100%</button>
           </div>
 
-          <div class="flex items-center gap-1.5 flex-1 min-w-[105px]">
-            <label for="hazeSlider" class="text-[11px] font-medium t-mute shrink-0">Kabut</label>
-            <input id="hazeSlider" type="range" min="0" max="100" value="55" class="fader fader-cyan" aria-label="Kabut Haze">
-            <output id="hazeOut" class="text-[11px] font-mono w-8 text-right">55%</output>
+          <div class="flex items-center gap-1.5 flex-1 min-w-[106px]">
+            <span class="text-[10.5px] font-semibold t-mute shrink-0">Kabut</span>
+            <div id="hazeTrack" class="hfader-track hcol-cyan flex-1" data-val="55" aria-label="Kabut Haze Preview 3D"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
+            <button id="hazeOut" type="button" class="master-pct-btn font-mono no-pin" title="Ketuk untuk lompat cepat Kabut 55% · 100% · 0%">55%</button>
           </div>
         </div>
 
-        <!-- Row 2: Live Tempo, Speed Multiplier, Freeze, Sync Beat & Transition -->
+        <!-- Baris 2: 3 Tombol Momentary Flash (Bisa Di-Pin & Keyboard!) + Tap Beat LED / BPM / Sync / Freeze / Beat 1 + Laci 🎛 ▾ -->
         <div class="flex flex-wrap items-center justify-between gap-1 pt-1 border-t t-line">
-          <div class="flex items-center gap-1 flex-wrap">
-            <button id="btnTapBpm" class="btn btn-xs" title="Ketuk berulang sesuai irama lagu">Tap</button>
-            <input id="bpmInput" type="number" min="40" max="240" value="120" class="inp inp-sm w-12 text-center font-mono" style="min-height:27px;padding:2px 4px" aria-label="BPM Tempo">
-            <button id="btnBpmSync" class="btn btn-xs btn-led" aria-pressed="false" title="Sinkronkan pola &amp; chase ke BPM">Sync</button>
-            <button class="btn btn-xs spd-mul-btn" data-mul="0.5" aria-pressed="false" title="Kecepatan 0.5x (Pelan)">½×</button>
-            <button class="btn btn-xs spd-mul-btn" data-mul="1" aria-pressed="true" title="Kecepatan Normal 1x">1×</button>
-            <button class="btn btn-xs spd-mul-btn" data-mul="2" aria-pressed="false" title="Kecepatan 2x (Hype)">2×</button>
-            <button id="btnFreeze" class="btn btn-xs btn-led" aria-pressed="false" title="Tahan semua gerakan Beam di pose sekarang">❄ Freeze</button>
-            <button id="btnSyncBeat1" class="btn btn-xs" title="Reset fase FX &amp; Chase ke ketukan ke-1">↻ Beat 1</button>
+          <div class="flex items-center gap-1 flex-1 min-w-[175px]">
+            <button id="btnFlashBlinder" type="button" class="btn btn-xs flash-btn flex-1 font-bold" data-flash="blinder" data-pin-key="id:btnFlashBlinder" data-pin-label="⚡ Blinder" title="Tekan-tahan: Semua lampu putih penuh (Dim 255 + Shutter Open)">⚡ Blinder</button>
+            <button id="btnFlashStrobe" type="button" class="btn btn-xs flash-btn flex-1 font-bold" data-flash="strobe" data-pin-key="id:btnFlashStrobe" data-pin-label="⚡ Strobe Full" title="Tekan-tahan: Strobe cepat putih penuh, otomatis balik warna &amp; gobo asli saat dilepas">⚡ Strobe</button>
+            <button id="btnFlashBeamHit" type="button" class="btn btn-xs flash-btn flex-1 font-bold" data-flash="beamhit" data-pin-key="id:btnFlashBeamHit" data-pin-label="⚡ Beam Hit" title="Tekan-tahan: Hentakan Beam penuh tanpa kedip (Dim 255 + Open)">⚡ BeamHit</button>
           </div>
 
           <div class="flex items-center gap-1 flex-wrap">
-            <select id="transFadeSec" class="inp inp-sm font-mono" style="min-height:27px;padding:2px 5px;font-size:11px" title="Mode perpindahan Palette &amp; Look">
+            <button id="btnTapBpm" type="button" class="btn btn-xs" data-pin-key="id:btnTapBpm" data-pin-label="🥁 Tap BPM" title="Ketuk berulang sesuai irama lagu (LED berkedip mengikuti BPM)"><span id="bpmBeatLed" class="beat-led" aria-hidden="true"></span>Tap</button>
+            <input id="bpmInput" type="number" min="40" max="240" value="120" class="inp inp-sm w-11 text-center font-mono" style="min-height:26px;padding:1px 3px;font-size:11px" aria-label="BPM Tempo">
+            <button id="btnBpmSync" type="button" class="btn btn-xs btn-led" aria-pressed="false" data-pin-key="id:btnBpmSync" data-pin-label="🎵 BPM Sync" title="Sinkronkan pola &amp; chase ke BPM">Sync</button>
+            <button id="btnFreeze" type="button" class="btn btn-xs btn-led" aria-pressed="false" data-pin-key="id:btnFreeze" data-pin-label="❄ Freeze" title="Tahan semua gerakan Beam di pose sekarang">❄</button>
+            <button id="btnSyncBeat1" type="button" class="btn btn-xs" data-pin-key="id:btnSyncBeat1" data-pin-label="↻ Beat 1" title="Reset fase FX &amp; Chase ke ketukan ke-1">↻B1</button>
+            <button id="btnMasterToolsToggle" type="button" class="btn btn-xs btn-cyan font-bold no-pin" aria-pressed="false" title="Buka / Lipat Alat 3D, Kamera, Speed &amp; Transisi">🎛 ▾</button>
+          </div>
+        </div>
+
+        <!-- Laci Lipat: Alat 3D, Kamera, Speed Multiplier & Transisi (0 Ruang Saat Ditutup!) -->
+        <div id="masterToolsWrap" class="master-tools-drawer hidden pt-1.5 border-t t-line flex flex-wrap items-center justify-between gap-1.5">
+          <div class="flex items-center gap-1 flex-wrap">
+            <button type="button" class="btn btn-xs spd-mul-btn no-pin" data-mul="0.5" aria-pressed="false" title="Kecepatan 0.5x (Pelan)">½×</button>
+            <button type="button" class="btn btn-xs spd-mul-btn no-pin" data-mul="1" aria-pressed="true" title="Kecepatan Normal 1x">1×</button>
+            <button type="button" class="btn btn-xs spd-mul-btn no-pin" data-mul="2" aria-pressed="false" title="Kecepatan 2x (Hype)">2×</button>
+            <select id="transFadeSec" class="inp inp-sm font-mono no-pin" style="min-height:26px;padding:1px 5px;font-size:11px" title="Mode perpindahan Palette &amp; Look">
               <option value="0" selected>Snap 0s</option>
               <option value="0.8">Smooth 0.8s</option>
               <option value="1.8">Smooth 1.8s</option>
             </select>
-            <button class="btn btn-xs cam-preset" data-cam="foh">FOH</button>
-            <button class="btn btn-xs cam-preset" data-cam="top">Atas</button>
-            <button class="btn btn-xs cam-preset" data-cam="side">Smp</button>
-            <button class="btn btn-xs cam-preset" data-cam="3d">3D</button>
-            <button id="btnAimMode" class="btn btn-xs" aria-pressed="false" title="Ketuk panggung 3D untuk membidik">🎯</button>
-            <select id="aimHeightPreset" class="inp inp-sm font-mono hidden sm:inline-block" style="min-height:27px;padding:2px 4px;font-size:11px" aria-label="Tinggi target bidik">
+          </div>
+          <div class="flex items-center gap-1 flex-wrap">
+            <button type="button" class="btn btn-xs cam-preset no-pin" data-cam="foh">FOH</button>
+            <button type="button" class="btn btn-xs cam-preset no-pin" data-cam="audience">Penonton</button>
+            <button type="button" class="btn btn-xs cam-preset no-pin" data-cam="top">Atas</button>
+            <button type="button" class="btn btn-xs cam-preset no-pin" data-cam="side">Smp</button>
+            <button type="button" class="btn btn-xs cam-preset no-pin" data-cam="3d">3D</button>
+            <button id="btnAimMode" type="button" class="btn btn-xs no-pin" aria-pressed="false" title="Ketuk panggung 3D untuk membidik">🎯</button>
+            <select id="aimHeightPreset" class="inp inp-sm font-mono no-pin" style="min-height:26px;padding:1px 4px;font-size:11px" aria-label="Tinggi target bidik">
               <option value="0">Y:0.0m</option>
               <option value="1">Y:1.0m</option>
               <option value="1.6" selected>Y:1.6m</option>
               <option value="2.5">Y:2.5m</option>
             </select>
-            <button id="btnSimMotor" class="btn btn-xs hidden sm:inline-flex" aria-pressed="true" title="Simulasi kecepatan motor stepper">Motor</button>
+            <button id="btnSimMotor" type="button" class="btn btn-xs no-pin" aria-pressed="true" title="Simulasi kecepatan motor stepper">Motor</button>
           </div>
         </div>
 
-        <!-- Row 3: Momentary Flash / Bump Buttons (Tekan-Tahan, Kalibrasi Shutter) -->
-        <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t t-line">
-          <span class="text-[10px] font-bold uppercase tracking-wider t-mute shrink-0">Flash:</span>
-          <button class="btn btn-xs flash-btn flex-1" data-flash="blinder" title="Tekan-tahan: Semua lampu putih penuh (Dimmer 255 + Shutter Open)">⚡ Blinder</button>
-          <button class="btn btn-xs flash-btn flex-1" data-flash="strobe" title="Tekan-tahan: Strobe cepat putih penuh (Dimmer 255 + Putih + Strobe Fast), otomatis balik warna &amp; gobo asli saat dilepas">⚡ Strobe Full</button>
-          <button class="btn btn-xs flash-btn flex-1" data-flash="beamhit" title="Tekan-tahan: Hentakan Beam penuh tanpa kedip (Dimmer 255 + Shutter Open)">⚡ Beam Hit</button>
-        </div>
-
-        <!-- Collapsible Row 4: Local Audio Player (MP3/WAV) + Auto Show -->
+        <!-- Collapsible Row: Local Audio Player (MP3/WAV) + Auto Show (Bebas Tombol Tap Duplikat) -->
         <div id="audioBarWrap" class="hidden pt-1.5 border-t t-line space-y-1.5">
           <div class="flex flex-wrap items-center gap-1.5">
-            <label class="btn btn-xs btn-cyan cursor-pointer">
+            <label class="btn btn-xs btn-cyan cursor-pointer no-pin">
               📂 Lagu
               <input id="audioFileInp" type="file" accept="audio/mpeg,audio/wav,audio/ogg,audio/*,.mp3,.wav" class="hidden">
             </label>
-            <button id="btnAudioPlay" class="btn btn-xs btn-acc" disabled>▶ Putar</button>
-            <button id="btnAudioSyncCue" class="btn btn-xs" disabled title="Putar lagu + Cue">▶+Cue</button>
-            <button id="btnAudioSyncShow" class="btn btn-xs btn-cyan" disabled title="Putar lagu sinkron Timeline Show Otomatis">▶+AutoShow</button>
-            <button id="btnAudioTap" class="btn btn-xs" title="Tap BPM mengikuti lagu">Tap</button>
+            <button id="btnAudioPlay" type="button" class="btn btn-xs btn-acc no-pin" disabled>▶ Putar</button>
+            <button id="btnAudioSyncCue" type="button" class="btn btn-xs no-pin" disabled title="Putar lagu + Cue">▶+Cue</button>
+            <button id="btnAudioSyncShow" type="button" class="btn btn-xs btn-cyan no-pin" disabled title="Putar lagu sinkron Timeline Show Otomatis">▶+AutoShow</button>
             <span id="audioTrackName" class="text-[11px] t-mute truncate flex-1 min-w-[85px]">Belum ada lagu (MP3/WAV)</span>
             <span id="audioTime" class="text-[11px] font-mono t-mute shrink-0">00:00 / 00:00</span>
           </div>
@@ -210,17 +216,22 @@ tailwind.config = {
       </div>
     </section>
 
-    <!-- RIGHT / BOTTOM PANE: PINNED 7 CLEAN TABS + INDEPENDENTLY SCROLLABLE CONTROLS -->
+    <!-- RIGHT / BOTTOM PANE: 10 TABS ORDERED RIGHT->LEFT (SETUP -> PROGRAM -> MANGGUNG!) -->
     <section class="ctrl-pane rounded-xl border t-panel">
-      <!-- Tab Navigation (Pinned at top of control panel) -->
-      <nav class="tab-nav flex overflow-x-auto border-b t-line t-elev thin-scroll" role="tablist" aria-label="Panel kontrol Zaskia3D">
+      <!-- Tab Navigation (Kanan->Kiri: DMX -> Rig -> Test | Fader -> FX -> Cue -> Indikator | AI -> Live -> Custom) -->
+      <nav class="tab-nav flex items-stretch overflow-x-auto border-b t-line t-elev thin-scroll" role="tablist" aria-label="Panel kontrol Zaskia3D">
+        <!-- Fase 3: Siap Tempur & Manggung -->
         <button class="tab-btn" role="tab" data-tab="custom" aria-selected="false">⭐ Custom</button>
-        <button class="tab-btn" role="tab" data-tab="ai" aria-selected="false">🤖 AI</button>
         <button class="tab-btn" role="tab" data-tab="live" aria-selected="true">🎛 Live</button>
+        <button class="tab-btn" role="tab" data-tab="ai" aria-selected="false">🤖 AI</button>
+        <span class="tab-phase-sep" aria-hidden="true"></span>
+        <!-- Fase 2: Cek Pra-Acara & Programming Show -->
         <button class="tab-btn" role="tab" data-tab="indikator" aria-selected="false">📊 Indikator</button>
-        <button class="tab-btn" role="tab" data-tab="ctrl" aria-selected="false">Fader</button>
-        <button class="tab-btn" role="tab" data-tab="fx" aria-selected="false">FX &amp; Chase</button>
         <button class="tab-btn" role="tab" data-tab="cue" aria-selected="false">Cue <span id="cueCountBadge" class="ml-0.5 text-[10px] opacity-80">(0)</span></button>
+        <button class="tab-btn" role="tab" data-tab="fx" aria-selected="false">FX &amp; Chase</button>
+        <button class="tab-btn" role="tab" data-tab="ctrl" aria-selected="false">Fader</button>
+        <span class="tab-phase-sep" aria-hidden="true"></span>
+        <!-- Fase 1: Setup Awal Hardware (Mulai dari Paling Kanan!) -->
         <button class="tab-btn" role="tab" data-tab="test" id="tabBtnTest" aria-selected="false">🧪 Test</button>
         <button class="tab-btn" role="tab" data-tab="rig" aria-selected="false">Rig</button>
         <button class="tab-btn" role="tab" data-tab="dmx" aria-selected="false">DMX</button>
@@ -228,7 +239,7 @@ tailwind.config = {
 
       <!-- Sticky Banner saat Mode Pilih Tombol ke Tab Custom aktif -->
       <div id="pickModeBanner" class="hidden pick-mode-banner px-3 py-2 flex items-center justify-between gap-2 text-xs">
-        <span class="truncate">🎯 <strong>Mode Pilih:</strong> Ketuk tombol di tab AI / Live / Fader / FX / Cue untuk disematkan ke Custom.</span>
+        <span class="truncate">🎯 <strong>Mode Pilih:</strong> Ketuk tombol di Bar Master / Flash / AI / Live / Fader / FX / Cue untuk disematkan ke Custom.</span>
         <button id="btnPickModeDone" class="btn btn-xs btn-cyan shrink-0 no-pin">✓ Selesai</button>
       </div>
 

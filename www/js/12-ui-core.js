@@ -12,7 +12,13 @@ function switchTab(tabName) {
     return;
   }
   activeTab = tabName;
-  $$(".tab-btn").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tabName)));
+  $$(".tab-btn").forEach((b) => {
+    const isAct = b.dataset.tab === tabName;
+    b.setAttribute("aria-selected", String(isAct));
+    if (isAct && typeof b.scrollIntoView === "function") {
+      try { b.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" }); } catch (e) {}
+    }
+  });
   $$(".tab-panel").forEach((p) => p.classList.toggle("hidden", p.id !== "panel-" + tabName));
   const sc = $("#ctrlScroll");
   if (sc) sc.scrollTop = 0;
@@ -722,7 +728,7 @@ function buildContextFaders(fxType) {
       rfRow.className = "flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t t-line";
       const rfHint = document.createElement("span");
       rfHint.className = "text-[10.5px] t-mute";
-      rfHint.textContent = "v8.2.0 · Final Build Showboard Pro";
+      rfHint.textContent = "v8.3.0 · Final Build Pro";
       const rfBtn = document.createElement("button");
       rfBtn.type = "button";
       rfBtn.id = "btnBeamFxRefresh";
@@ -1377,10 +1383,14 @@ function syncLiveQuickButtons() {
 }
 
 function syncMasterBarUI() {
-  $("#masterDim").value = String(masterDim);
-  $("#masterDimOut").textContent = masterDim + "%";
-  $("#hazeSlider").value = String(state.haze);
-  $("#hazeOut").textContent = state.haze + "%";
+  if ($("#masterDimTrack") && typeof setHorizontalTrackVisual === "function") {
+    setHorizontalTrackVisual($("#masterDimTrack"), masterDim, 100);
+  }
+  if ($("#masterDimOut")) $("#masterDimOut").textContent = masterDim + "%";
+  if ($("#hazeTrack") && typeof setHorizontalTrackVisual === "function") {
+    setHorizontalTrackVisual($("#hazeTrack"), state.haze, 100);
+  }
+  if ($("#hazeOut")) $("#hazeOut").textContent = state.haze + "%";
   $("#bpmInput").value = String(state.bpm);
   $("#btnBpmSync").setAttribute("aria-pressed", String(state.bpmSync));
   $("#btnSimMotor").setAttribute("aria-pressed", String(state.simMotor));
@@ -1406,7 +1416,6 @@ function syncMasterBarUI() {
   $("#btnAimMode").setAttribute("aria-pressed", String(aimMode));
   $("#aimBadge").classList.toggle("hidden", !aimMode);
   $("#aimBadgeY").textContent = Number(state.aimY).toFixed(1);
-  if ($("#aimQuickYLabel")) $("#aimQuickYLabel").textContent = Number(state.aimY).toFixed(1);
   $("#aimHeightPreset").value = String(state.aimY);
   $("#stageCanvas").classList.toggle("aim-cursor", aimMode);
 

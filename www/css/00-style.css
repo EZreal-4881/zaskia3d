@@ -2991,16 +2991,16 @@ input[type="range"].fader.eq16-band-slider::-moz-range-track {
 .custom-board-grid.cols-3 .custom-tile {
   grid-column: span 1 !important;
 }
-.custom-board-grid.cols-2 .custom-tile.ct-size-4x1,
-.custom-board-grid.cols-2 .custom-tile.ct-size-4x2,
-.custom-board-grid.cols-3 .custom-tile.ct-size-4x1,
-.custom-board-grid.cols-3 .custom-tile.ct-size-4x2 {
+.custom-board-grid.cols-2 .custom-tile.sz-4x1,
+.custom-board-grid.cols-2 .custom-tile.sz-4x2,
+.custom-board-grid.cols-3 .custom-tile.sz-4x1,
+.custom-board-grid.cols-3 .custom-tile.sz-4x2 {
   grid-column: 1 / -1 !important;
 }
 
 .custom-tile {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--panel-2) 92%, #ffffff 8%), var(--panel-2));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 2px 6px rgba(0, 0, 0, 0.25);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(0, 0, 0, 0.08));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 2px 6px rgba(0, 0, 0, 0.26);
   transition: transform 0.08s ease, box-shadow 0.14s ease, border-color 0.14s ease;
 }
 .custom-tile:active,
@@ -3098,4 +3098,112 @@ input[type="range"].fader.eq16-band-slider::-moz-range-track {
   border-color: #a7f3d0 !important;
   box-shadow: 0 0 10px rgba(52, 211, 153, 0.85);
   transform: scale(0.93);
+}
+
+
+/* ============================================================================
+   Zaskia3D v8.3.0: Global .hidden Cascade Fixes, Master Bar Pro, Beat LED,
+   Tab Phase Separators, HUD Micro-Pills & Final Build UI Polish
+   ============================================================================ */
+/* 1. CRITICAL FIX: Prevent custom display rules in 00-style.css from overriding Tailwind .hidden! */
+.fx-run-dot.hidden,
+.perm-warn-dot.hidden,
+.ai-clip-badge.hidden,
+.ind-status-pill.hidden,
+.custom-ind-strip.hidden,
+.master-tools-drawer.hidden,
+.btn.hidden:not(.sm\:inline-flex):not(.md\:inline-flex):not(.lg\:inline-flex) {
+  display: none !important;
+}
+
+/* 2. Custom Board: Ensure .is-edit-mode stays clean vertical stack even when .cols-2/3/4 is present */
+.custom-board-grid.is-edit-mode {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px;
+}
+
+/* 3. Pin Picker visual outline also highlights pinnable Master Bar & Flash buttons! */
+body.pick-mode-active #masterBarWrap button:not(.no-pin) {
+  outline: 1.5px dashed var(--cyan);
+  outline-offset: 1px;
+}
+
+/* 4. Header & Main Console Shell Polish */
+.app-header {
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg-elev) 96%, #ffffff 4%), var(--bg));
+}
+.master-bar-pro {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--panel) 95%, #ffffff 5%), var(--panel));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 2px 8px rgba(0, 0, 0, 0.24);
+}
+.master-bar-pro .hfader-track {
+  height: 26px;
+}
+.master-pct-btn {
+  min-width: 38px;
+  min-height: 24px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.12s ease, transform 0.08s ease;
+}
+.master-pct-btn:active {
+  transform: scale(0.94);
+  border-color: var(--acc);
+}
+
+/* 5. BPM Tempo Beat LED inside Tap button */
+.beat-led {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  margin-right: 4px;
+  transition: background-color 0.05s ease, box-shadow 0.05s ease;
+}
+.beat-led.is-beat {
+  background: #38bdf8;
+  border-color: #e0f2fe;
+  box-shadow: 0 0 8px #38bdf8, 0 0 14px rgba(56, 189, 248, 0.8);
+}
+
+/* 6. Tab Navigation Phase Dividers & Glowing Active Indicator */
+.tab-phase-sep {
+  flex: none;
+  width: 1px;
+  margin: 6px 2px;
+  background: color-mix(in srgb, var(--ink) 20%, transparent);
+}
+.tab-btn {
+  position: relative;
+  padding: 8px 9px;
+  font-size: 11.5px;
+}
+.tab-btn[aria-selected="true"] {
+  font-weight: 700;
+  box-shadow: inset 0 -2px 0 var(--acc), inset 0 -8px 14px -10px color-mix(in srgb, var(--acc) 70%, transparent);
+}
+
+/* 7. 3D Stage Viewport Micro-Pill HUD Badges (compact, never blocks stage view) */
+.stage-hud-badges {
+  max-width: calc(100% - 170px);
+  max-height: 46px;
+  overflow: hidden;
+}
+.stage-hud-badges > span {
+  font-size: 9px !important;
+  padding: 1px 5px !important;
+  line-height: 1.3;
+  backdrop-filter: blur(4px);
 }

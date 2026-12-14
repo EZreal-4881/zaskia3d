@@ -328,16 +328,6 @@ function parseImportedPresetFile(filename, text) {
 }
 
 function renderPresetLibraryUI() {
-  const selEl = $("#presetSelect");
-  if (!selEl) return;
-  const prev = selEl.value;
-  selEl.innerHTML = "";
-  const all = getAllPresets();
-  all.forEach((p) => {
-    const tag = p.builtin ? "[Bawaan]" : "[Custom]";
-    selEl.add(new Option(`${tag} ${p.name} (${TYPE_META[p.type].label} ${p.footprint}ch)`, p.id));
-  });
-  if (all.some((p) => p.id === prev)) selEl.value = prev;
   updateHeaderMeta();
 }
 

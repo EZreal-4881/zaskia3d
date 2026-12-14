@@ -766,11 +766,17 @@ function closeDmxParkModal() {
   if ($("#dmxParkModal")) $("#dmxParkModal").classList.add("hidden");
 }
 
+function invalidateDmxMonGridCache() {
+  const g = $("#dmxLiveMonGrid");
+  if (g) g.dataset.sig = "";
+}
+
 function applyDmxPark(ch, val) {
   const c = clamp(Math.round(Number(ch) || 0), 1, 2048);
   if (!c) return;
   const v = clamp(Math.round(Number(val) || 0), 0, 255);
   dmxPark[c] = v;
+  invalidateDmxMonGridCache();
   syncDmxProUI();
   renderLiveDmxMonitor();
   renderDMX(true);
@@ -783,6 +789,7 @@ function releaseDmxPark(ch) {
   const c = Number(ch);
   if (dmxPark[c] !== undefined) {
     delete dmxPark[c];
+    invalidateDmxMonGridCache();
     syncDmxProUI();
     renderLiveDmxMonitor();
     renderDMX(true);
@@ -794,6 +801,7 @@ function releaseDmxPark(ch) {
 function clearAllDmxParks(showMsg = true) {
   const cnt = Object.keys(dmxPark || {}).length;
   dmxPark = {};
+  invalidateDmxMonGridCache();
   syncDmxProUI();
   renderLiveDmxMonitor();
   renderDMX(true);

@@ -151,10 +151,106 @@ function bindEvents() {
   // Tab Navigation
   $$(".tab-btn").forEach((btn) => { btn.onclick = () => switchTab(btn.dataset.tab); });
 
-  // Master Bar Controls
-  $("#btnBlackout").onclick = () => { blackout = !blackout; syncMasterBarUI(); };
-  $("#masterDim").oninput = (e) => { masterDim = Number(e.target.value); $("#masterDimOut").textContent = masterDim + "%"; };
-  $("#hazeSlider").oninput = (e) => { state.haze = Number(e.target.value); $("#hazeOut").textContent = state.haze + "%"; persist(); };
+  // Master Bar Pro Controls (BLACKOUT tap + 1s hold Panic Release · Console Faders · % Quick Presets · Drawer 🎛 ▾)
+  const performPanicFullRelease = () => {
+    stopPlayback(true, false);
+    if (typeof stopAllFxAndChase === "function") stopAllFxAndChase(true);
+    if (typeof stopAiDirector === "function" && aiDir && aiDir.active) stopAiDirector();
+    if (typeof autoBusk !== "undefined" && autoBusk.active) { autoBusk.active = false; syncAutoBuskUI(); }
+    if (typeof stopTestRawCompletely === "function" && testRaw && testRaw.active) stopTestRawCompletely(false);
+    if (typeof toggleFaderBlind === "function" && faderBlind) toggleFaderBlind(false);
+    if (typeof toggleFaderHighlight === "function" && faderHighlight) toggleFaderHighlight(false);
+    if (typeof clearLiveLookOverride === "function" && liveOverride.look) clearLiveLookOverride(false);
+    liveOverride.color = null;
+    if (typeof clearLiveOpticsOverride === "function") clearLiveOpticsOverride(false);
+    blackout = false;
+    fxFrozen = false;
+    syncMasterBarUI();
+    if (typeof syncLiveOverrideUI === "function") syncLiveOverrideUI();
+    syncPatternUI(); syncChaseUI(); syncFadersAndRig();
+    pushSystemLog("🧹 PANIC RELEASE: Semua FX, Chase, Cue, Override & Blind dilepas bersih.");
+    showToast("🧹 PANIC RELEASE — Semua FX, Cue, Override & Blackout dilepas bersih!", "ok");
+  };
+
+  const boBtn = $("#btnBlackout");
+  if (boBtn) {
+    let boTimer = null;
+    let boHoldFired = false;
+    const cancelBoHold = () => {
+      if (boTimer) { clearTimeout(boTimer); boTimer = null; }
+      boBtn.classList.remove("is-holding");
+    };
+    boBtn.addEventListener("pointerdown", (e) => {
+      if (customPickMode) return;
+      boHoldFired = false;
+      boBtn.classList.add("is-holding");
+      boTimer = setTimeout(() => {
+        boHoldFired = true;
+        boTimer = null;
+        boBtn.classList.remove("is-holding");
+        performPanicFullRelease();
+      }, 1000);
+    });
+    boBtn.addEventListener("pointerup", cancelBoHold);
+    boBtn.addEventListener("pointercancel", cancelBoHold);
+    boBtn.addEventListener("pointerleave", cancelBoHold);
+    boBtn.onclick = () => {
+      if (boHoldFired) { boHoldFired = false; return; }
+      blackout = !blackout;
+      syncMasterBarUI();
+    };
+  }
+
+  // Master Dimmer & Kabut Console Horizontal Faders + 1-Tap Quick Presets (100% / 50% / 0%)
+  if ($("#masterDimTrack") && typeof bindHorizontalFaderTrack === "function") {
+    bindHorizontalFaderTrack(
+      $("#masterDimTrack"), 100, false, null,
+      (v) => {
+        masterDim = clamp(Math.round(v), 0, 100);
+        setHorizontalTrackVisual($("#masterDimTrack"), masterDim, 100);
+        if ($("#masterDimOut")) $("#masterDimOut").textContent = masterDim + "%";
+      },
+      null
+    );
+  }
+  if ($("#masterDimOut")) {
+    $("#masterDimOut").onclick = () => {
+      masterDim = masterDim > 60 ? 50 : (masterDim > 0 ? 0 : 100);
+      syncMasterBarUI();
+      showToast(`Master Dimmer → ${masterDim}%`);
+    };
+  }
+  if ($("#hazeTrack") && typeof bindHorizontalFaderTrack === "function") {
+    bindHorizontalFaderTrack(
+      $("#hazeTrack"), 100, false, null,
+      (v) => {
+        state.haze = clamp(Math.round(v), 0, 100);
+        setHorizontalTrackVisual($("#hazeTrack"), state.haze, 100);
+        if ($("#hazeOut")) $("#hazeOut").textContent = state.haze + "%";
+        persist();
+      },
+      null
+    );
+  }
+  if ($("#hazeOut")) {
+    $("#hazeOut").onclick = () => {
+      state.haze = state.haze === 55 ? 100 : (state.haze > 55 ? 0 : 55);
+      syncMasterBarUI();
+      persist();
+    };
+  }
+
+  // Laci Lipat Alat 3D & Transisi (🎛 ▾)
+  if ($("#btnMasterToolsToggle")) {
+    $("#btnMasterToolsToggle").onclick = () => {
+      const box = $("#masterToolsWrap");
+      if (!box) return;
+      const hidden = box.classList.toggle("hidden");
+      $("#btnMasterToolsToggle").setAttribute("aria-pressed", String(!hidden));
+      $("#btnMasterToolsToggle").textContent = hidden ? "🎛 ▾" : "🎛 ▴";
+      setTimeout(fitCanvas, 50);
+    };
+  }
 
   // BPM Tap, Sync, Speed Multipliers, Freeze, Sync Beat 1, Transition
   $("#btnTapBpm").onclick = () => {
@@ -214,6 +310,7 @@ function bindEvents() {
       syncFlashBadge();
     };
     btn.addEventListener("pointerdown", (e) => {
+      if (customPickMode) return;
       e.preventDefault();
       try { btn.setPointerCapture(e.pointerId); } catch (err) {}
       setOn(true);
@@ -739,7 +836,7 @@ function bindEvents() {
     if (!customPickMode) return;
     const btnEl = e.target.closest("button");
     if (!btnEl) return;
-    const hostEl = btnEl.closest(".tab-panel, #masterBar, #flashBar");
+    const hostEl = btnEl.closest(".tab-panel, #masterBarWrap");
     if (!hostEl || !PINNABLE_PANEL_IDS.includes(hostEl.id)) return;
     if (btnEl.classList.contains("no-pin") || btnEl.classList.contains("safe-beam-cmd")) return;
 
@@ -1752,7 +1849,7 @@ function bindEvents() {
       else if (k === "front") Object.assign(state.ptLimit, { enabled: true,  panMin: 55,  panMax: 200, tiltMin: 60, tiltMax: 195 });
       else if (k === "sky")   Object.assign(state.ptLimit, { enabled: true,  panMin: 30,  panMax: 225, tiltMin: 10, tiltMax: 135 });
       else                    Object.assign(state.ptLimit, { enabled: false, panMin: 0,   panMax: 255, tiltMin: 0,  tiltMax: 255 });
-      syncMasterBarUI(); drawPtLimiterCanvas(); sendFailsafeConfigToEsp32(); persist(true);
+      syncFadersAndRig(); syncMasterBarUI(); drawPtLimiterCanvas(); sendFailsafeConfigToEsp32(); persist(true);
     };
   });
   if ($("#btnPtLimCapMin")) {
@@ -1763,7 +1860,7 @@ function bindEvents() {
       state.ptLimit.enabled = true;
       state.ptLimit.panMin = clamp(Math.round(f.pan), 0, Math.min(127, state.ptLimit.panMax - 10));
       state.ptLimit.tiltMin = clamp(Math.round(f.tilt), 0, Math.min(127, state.ptLimit.tiltMax - 10));
-      syncMasterBarUI(); drawPtLimiterCanvas(); sendFailsafeConfigToEsp32(); persist(true);
+      syncFadersAndRig(); syncMasterBarUI(); drawPtLimiterCanvas(); sendFailsafeConfigToEsp32(); persist(true);
       showToast(`📍 Batas Min diset dari L${getActiveIdx() + 1} (Pan ${state.ptLimit.panMin} · Tilt ${state.ptLimit.tiltMin}).`, "ok");
     };
   }
@@ -1775,7 +1872,7 @@ function bindEvents() {
       state.ptLimit.enabled = true;
       state.ptLimit.panMax = clamp(Math.round(f.pan), Math.max(128, state.ptLimit.panMin + 10), 255);
       state.ptLimit.tiltMax = clamp(Math.round(f.tilt), Math.max(128, state.ptLimit.tiltMin + 10), 255);
-      syncMasterBarUI(); drawPtLimiterCanvas(); sendFailsafeConfigToEsp32(); persist(true);
+      syncFadersAndRig(); syncMasterBarUI(); drawPtLimiterCanvas(); sendFailsafeConfigToEsp32(); persist(true);
       showToast(`📍 Batas Max diset dari L${getActiveIdx() + 1} (Pan ${state.ptLimit.panMax} · Tilt ${state.ptLimit.tiltMax}).`, "ok");
     };
   }
@@ -2241,11 +2338,11 @@ function bindEvents() {
     }
   };
   $("#audioVol").oninput = (e) => { if (audioEl) audioEl.volume = clamp(Number(e.target.value) / 100, 0, 1); };
-  $("#btnAudioTap").onclick = () => $("#btnTapBpm").click();
+  if ($("#btnAudioTap")) $("#btnAudioTap").onclick = () => $("#btnTapBpm").click();
 
   // 2D Rig Plot Modal & Save PNG to Documents/Zaskia3D/Denah/
   const openPlotModal = () => { renderRigPlot2D(); $("#plotModal").classList.remove("hidden"); };
-  $("#btnOpenPlot").onclick = openPlotModal;
+  if ($("#btnOpenPlot")) $("#btnOpenPlot").onclick = openPlotModal;
   $("#btnOpenPlotRig").onclick = openPlotModal;
   $("#btnPlotClose").onclick = () => $("#plotModal").classList.add("hidden");
   $("#plotModal").onclick = (e) => { if (e.target === $("#plotModal")) $("#plotModal").classList.add("hidden"); };
@@ -2535,6 +2632,15 @@ function animateLoop(nowMs) {
   if (activeTab === "indikator") {
     renderIndikatorTab(false);
   }
+  const beatLedEl = document.getElementById("bpmBeatLed");
+  if (beatLedEl) {
+    const bPhase = (((activeNowSec - fxPhaseBaseSec) * (clamp(state.bpm || 120, 40, 240) / 60)) % 1 + 1) % 1;
+    const isBeatOn = !fxFrozen && bPhase < 0.22;
+    if (beatLedEl.dataset.on !== (isBeatOn ? "1" : "0")) {
+      beatLedEl.dataset.on = isBeatOn ? "1" : "0";
+      beatLedEl.classList.toggle("is-beat", isBeatOn);
+    }
+  }
   if (typeof tickEsp32Monitor === "function") {
     tickEsp32Monitor(nowMs);
   }
@@ -2610,7 +2716,7 @@ window.onload = function () {
   if (typeof syncRigProUI === "function") syncRigProUI();
   if (typeof syncCustomProBarUI === "function") syncCustomProBarUI();
   setInterval(() => { if (activeTab === "custom" && state.customShowInd !== false && typeof refreshCustomIndicatorStrip === "function") refreshCustomIndicatorStrip(false); }, 5000);
-  pushSystemLog("Zaskia3D v8.2.0 (Tab Custom Pro · Keyboard BT/Type-C · Fix Sorot 3D) siap digunakan.");
+  pushSystemLog("Zaskia3D v8.3.0 (Master Bar Pro · Urutan Tab Setup · Final Build) siap digunakan.");
   if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {
     setTimeout(() => {
       if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {

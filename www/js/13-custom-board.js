@@ -6,7 +6,7 @@
 /* ============================================================================
    13B. TAB CUSTOM (UNIVERSAL SHORTCUT / PIN PICKER — NON-DESTRUKTIF)
    ============================================================================ */
-const PINNABLE_PANEL_IDS = ["panel-ai", "panel-live", "panel-ctrl", "panel-fx", "panel-cue", "masterBar", "flashBar"];
+const PINNABLE_PANEL_IDS = ["panel-ai", "panel-live", "panel-ctrl", "panel-fx", "panel-cue", "masterBarWrap"];
 
 function getActiveCustomPage() {
   if (!Array.isArray(state.customPages) || !state.customPages.length) {
@@ -31,6 +31,7 @@ function setCustomPickMode(on) {
   }
   const sc = $("#ctrlScroll");
   if (sc) sc.classList.toggle("pick-mode-active", customPickMode);
+  if (document.body) document.body.classList.toggle("pick-mode-active", customPickMode);
 }
 
 function extractPinInfoFromButton(btnEl) {
@@ -795,11 +796,11 @@ function renderCustomBoard() {
   if (!grid) return;
   if (empty) empty.classList.toggle("hidden", pg.items.length > 0);
 
-  grid.classList.toggle("is-editing", customEditMode);
+  grid.classList.toggle("is-edit-mode", customEditMode);
   grid.innerHTML = "";
 
   pg.items.forEach((item, idx) => {
-    const tintCls = item.color && item.color !== "default" ? ` custom-tint-${item.color}` : "";
+    const tintCls = item.color && item.color !== "default" ? ` tint-${item.color}` : "";
     const szKey = resolveCustomTileSize(item);
 
     if (!customEditMode) {
@@ -815,7 +816,8 @@ function renderCustomBoard() {
       const tile = document.createElement("button");
       tile.type = "button";
       const isMacro = item.pinKey.startsWith("macro:");
-      tile.className = `custom-tile ct-size-${szKey}${tintCls}${isMacro ? " is-macro-tile" : ""}`;
+      const isToggle = isCustomPinToggleable(item.pinKey);
+      tile.className = `custom-tile sz-${szKey}${tintCls}${isToggle ? " is-toggle-tile" : ""}${isMacro ? " is-macro-tile" : ""}`;
       tile.dataset.pinKey = item.pinKey;
       tile.dataset.itemId = item.id;
       tile.setAttribute("aria-pressed", String(isCustomPinActive(item.pinKey)));
@@ -934,8 +936,8 @@ function renderCustomBoard() {
         const dot = document.createElement("button");
         dot.type = "button";
         dot.className = "custom-color-dot no-pin" + ((item.color || "default") === cObj.key ? " is-picked" : "");
-        dot.style.background = cObj.css;
-        dot.title = cObj.name;
+        dot.style.background = cObj.hex;
+        dot.title = cObj.label;
         dot.onclick = () => { item.color = cObj.key; persist(); renderCustomBoard(); };
         colRow.appendChild(dot);
       });

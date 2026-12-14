@@ -1,0 +1,40 @@
+ZASKIA3D — CHANGELOG v8.3.0 (Master Bar Pro · Urutan Tab Setup · Fix 10 Bug UI)
+============================================================
+Versi UI       : v8.3.0
+Android Build  : 8.3.0 (80300)
+Tanggal        : 2026-12-14
+
+1. PERBAIKAN 10 BUG TAMPILAN & SINKRONISASI PATCH SEBELUMNYA
+- Fix global CSS `.hidden` cascade: tombol tersembunyi (Lepas Warna/Optik,
+  Batal Solo, Stop Tes, Lepas Park, Buka OTA, dll.), titik status (.fx-run-dot
+  & .perm-warn-dot), lencana CLIP/OTA, serta Strip Indikator Custom kini
+  benar-benar tersembunyi saat OFF.
+- Fix 5 bug Tab Custom (v8.2.0):
+  • Mode Atur kini memakai .is-edit-mode (susun vertikal rapi, tidak terjepit).
+  • 6 ukuran ubin (.sz-1x1 s.d. .sz-4x2) kembali berfungsi penuh.
+  • 8 warna ubin (.tint-*) dan 8 bulatan pemilih warna (cObj.hex & cObj.label)
+    kembali tampil cerah tanpa tertimpa gradien dasar.
+  • LED indikator pada ubin toggle (.is-toggle-tile) kembali sejajar.
+  • Pin Picker & Keyboard Shortcut kini tersambung penuh ke Bar Master & Flash
+    (#masterBarWrap, #btnFlashBlinder, #btnFlashStrobe, #btnFlashBeamHit).
+- Fix sinkronisasi angka Pan/Tilt Limiter di Tab Rig saat klik Preset atau
+  Ambil Min/Max, serta pembaruan langsung ikon Park di Monitor Live DMX.
+- Pembersihan tombol duplikat (ikon Denah di Header & Tap kedua di Audio Bar)
+  serta sisa referensi DOM lama (#presetSelect, #aimQuickYLabel).
+
+2. MASTER BAR & HEADER PRO FINAL BUILD (HEMAT ~28% RUANG HP)
+- Master Bar dipadatkan jadi 2 baris utama manggung + 1 Laci Lipat 🎛 ▾
+  untuk Alat 3D & Transisi (½×/1×/2×, Snap/Smooth, Kamera FOH/Penonton/
+  Atas/Smp/3D, 🎯 Bidik + tinggi Y, & Motor).
+- Fader Konsol Horizontal (directional touch lock) untuk Master & Kabut,
+  dilengkapi ketuk angka persen untuk lompat cepat (0% · 50% · 100%).
+- Tombol BLACKOUT ganda: ketuk singkat = gelap seketika; tahan 1 detik =
+  Panic / Full Release (melepas semua FX, Chase, Cue, Override & Blind Edit).
+- Lampu detak tempo (Beat LED) berkedip real-time di tombol Tap mengikuti BPM.
+
+3. URUTAN 10 TAB BARU (KANAN -> KIRI SESUAI ALUR SETUP SAMPAI SIAP TEMPUR)
+- Kiri ke Kanan: ⭐ Custom · 🎛 Live · 🤖 AI | 📊 Indikator · Cue · FX & Chase ·
+  Fader | 🧪 Test · Rig · DMX (setup mulai dari kanan DMX -> Rig -> Test ->
+  Fader -> FX -> Cue -> Indikator -> AI -> Live -> Custom di paling kiri).
+- Dilengkapi sekat pemisah 3 fase, garis aktif tab bercahaya, auto-scroll
+  tab aktif ke tengah layar HP, dan micro-pill HUD 3D yang lebih lega.
