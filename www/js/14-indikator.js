@@ -933,7 +933,10 @@ function syncIndHealthFlipUI() {
   $$(".ind-health-tab").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.ihtab === indHealthTab)));
   if ($("#indHealthPane")) $("#indHealthPane").classList.toggle("hidden", indHealthTab !== "health");
   if ($("#indPermsPane"))  $("#indPermsPane").classList.toggle("hidden", indHealthTab !== "perms");
+  if ($("#indKbdPane"))    $("#indKbdPane").classList.toggle("hidden", indHealthTab !== "kbd");
   if (indHealthTab === "perms") checkAppPermissionsUI(false);
+  if (indHealthTab === "kbd") mountIndKeyboardTester();
+  else unmountIndKeyboardTester();
 }
 
 function renderAppPermissionsList(st) {
@@ -1124,5 +1127,92 @@ async function openNativeAppSettings() {
     await plugin.openAppSettings();
   } catch (err) {
     showToast("Gagal membuka Info Aplikasi: " + (err.message || err), "bad");
+  }
+}
+
+
+/* ============================================================================
+   18F. TAB INDIKATOR FLIP: ⌨ TEST KEYBOARD FULL (LAZY MOUNT · 0% RAM SAAT TUTUP)
+   ============================================================================ */
+const KBD_FULL_ROWS = [
+  [
+    ["Escape", "ESC"], ["F1", "F1"], ["F2", "F2"], ["F3", "F3"], ["F4", "F4"], ["F5", "F5"], ["F6", "F6"],
+    ["F7", "F7"], ["F8", "F8"], ["F9", "F9"], ["F10", "F10"], ["F11", "F11"], ["F12", "F12"]
+  ],
+  [
+    ["Backquote", "`"], ["Digit1", "1"], ["Digit2", "2"], ["Digit3", "3"], ["Digit4", "4"], ["Digit5", "5"],
+    ["Digit6", "6"], ["Digit7", "7"], ["Digit8", "8"], ["Digit9", "9"], ["Digit0", "0"], ["Minus", "-"], ["Equal", "="], ["Backspace", "BS", "w-wide"]
+  ],
+  [
+    ["Tab", "TAB", "w-wide"], ["KeyQ", "Q"], ["KeyW", "W"], ["KeyE", "E"], ["KeyR", "R"], ["KeyT", "T"],
+    ["KeyY", "Y"], ["KeyU", "U"], ["KeyI", "I"], ["KeyO", "O"], ["KeyP", "P"], ["BracketLeft", "["], ["BracketRight", "]"]
+  ],
+  [
+    ["CapsLock", "CAP", "w-wide"], ["KeyA", "A"], ["KeyS", "S"], ["KeyD", "D"], ["KeyF", "F"], ["KeyG", "G"],
+    ["KeyH", "H"], ["KeyJ", "J"], ["KeyK", "K"], ["KeyL", "L"], ["Semicolon", ";"], ["Enter", "ENT", "w-wide"]
+  ],
+  [
+    ["ShiftLeft", "SHF", "w-wide"], ["KeyZ", "Z"], ["KeyX", "X"], ["KeyC", "C"], ["KeyV", "V"], ["KeyB", "B"],
+    ["KeyN", "N"], ["KeyM", "M"], ["Comma", ","], ["Period", "."], ["Slash", "/"], ["ArrowUp", "↑"]
+  ],
+  [
+    ["ControlLeft", "CTL"], ["AltLeft", "ALT"], ["Space", "SPACE", "w-space"], ["AltRight", "ALT"],
+    ["ArrowLeft", "←"], ["ArrowDown", "↓"], ["ArrowRight", "→"]
+  ]
+];
+
+function updateIndKbdDevStatus() {
+  const el = $("#indKbdDevTxt");
+  if (!el) return;
+  if (customKbdState.connected) {
+    el.textContent = `🟢 Terhubung: ${customKbdState.name || "Keyboard Fisik (BT / Type-C)"}`;
+  } else {
+    el.textContent = "⌨ Standby — Tekan tombol di keyboard BT / USB Type-C untuk uji";
+  }
+}
+
+function mountIndKeyboardTester() {
+  const host = $("#indKbdVisualHost");
+  if (!host) return;
+  kbdTestActive = true;
+  if (typeof pollNativeHardwareKeyboards === "function") pollNativeHardwareKeyboards(false);
+  updateIndKbdDevStatus();
+
+  const pg = typeof getActiveCustomPage === "function" ? getActiveCustomPage() : null;
+  const mappedCodes = new Set(((pg && pg.items) || []).map((it) => it.hotkey).filter(Boolean));
+
+  host.innerHTML = "";
+  KBD_FULL_ROWS.forEach((rowDef) => {
+    const rEl = document.createElement("div");
+    rEl.className = "kbd-vis-row";
+    rowDef.forEach(([code, lbl, cls]) => {
+      const kEl = document.createElement("div");
+      kEl.className = "kbd-key" + (cls ? " " + cls : "") + (mappedCodes.has(code) ? " is-mapped" : "");
+      kEl.dataset.kcode = code;
+      kEl.textContent = lbl;
+      rEl.appendChild(kEl);
+    });
+    host.appendChild(rEl);
+  });
+}
+
+function unmountIndKeyboardTester() {
+  if (!kbdTestActive) return;
+  kbdTestActive = false;
+  const host = $("#indKbdVisualHost");
+  if (host) host.innerHTML = ""; // 0% RAM saat ditutup!
+}
+
+function handleIndKbdTestKeyEvent(e, isDown) {
+  if (!kbdTestActive || activeTab !== "indikator" || indHealthTab !== "kbd") return;
+  const host = $("#indKbdVisualHost");
+  if (!host) return;
+  const keyEl = host.querySelector(`.kbd-key[data-kcode="${e.code}"]`);
+  if (keyEl) keyEl.classList.toggle("is-down", !!isDown);
+  if (isDown && $("#indKbdLastTxt")) {
+    const pg = typeof getActiveCustomPage === "function" ? getActiveCustomPage() : null;
+    const mapped = pg && pg.items ? pg.items.find((it) => it.hotkey === e.code) : null;
+    const mapNote = mapped ? ` → Pin: "${mapped.label}"` : " (belum di-mapping)";
+    $("#indKbdLastTxt").textContent = `Tombol: ${e.code} (${e.key})${mapNote}`;
   }
 }

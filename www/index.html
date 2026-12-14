@@ -41,7 +41,7 @@ tailwind.config = {
       </button>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub ml-0.5">v8.1.0 · by Ipnu</span>
+          Zaskia3D <span class="brand-sub ml-0.5">v8.2.0 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
@@ -238,29 +238,51 @@ tailwind.config = {
         <!-- ====================================================================
              TAB 0: CUSTOM SHOWBOARD (PIN SHORTCUT UNIVERSAL · NON-DESTRUKTIF)
              ==================================================================== -->
-        <div id="panel-custom" class="tab-panel hidden space-y-3.5">
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2">
+        <div id="panel-custom" class="tab-panel hidden space-y-2.5">
+          <!-- BAR ATAS CUSTOM PRO: HALAMAN · KEYBOARD · GRID · INDIKATOR MINIMALIS -->
+          <div class="p-2 rounded-xl border t-panel-2 space-y-1.5">
             <div class="flex flex-wrap items-center gap-1.5">
-              <select id="customPageSelect" class="inp inp-sm flex-1 min-w-[130px] font-semibold" aria-label="Halaman Custom"></select>
-              <button id="btnCustomAddPage" class="btn btn-xs no-pin custom-edit-ctrl" title="Buat halaman setup baru">+ Hal</button>
-              <button id="btnCustomRenPage" class="btn btn-xs no-pin custom-edit-ctrl" title="Ubah nama halaman">✎</button>
-              <button id="btnCustomDelPage" class="btn btn-xs btn-danger no-pin custom-edit-ctrl" title="Hapus halaman ini">×</button>
+              <select id="customPageSelect" class="inp inp-sm flex-1 min-w-[118px] font-bold no-pin" aria-label="Halaman Custom"></select>
+              <button id="btnCustomPageMenu" type="button" class="btn btn-xs no-pin custom-edit-ctrl" title="Tambah, duplikat, ganti nama, ekspor/impor, atau hapus halaman">⚙ Hal</button>
+              <button id="btnCustomKbdToggle" type="button" class="btn btn-xs btn-led font-bold no-pin" aria-pressed="true" title="Aktif/Matikan shortcut Keyboard Bluetooth &amp; USB Type-C">⌨ Kbd</button>
+              <button id="btnCustomColsCycle" type="button" class="btn btn-xs font-mono no-pin custom-edit-ctrl" title="Ubah jumlah kolom papan tombol (2 / 3 / 4 Kolom)">4 Kol</button>
+              <button id="btnCustomIndToggle" type="button" class="btn btn-xs no-pin" aria-pressed="true" title="Tampilkan / Sembunyikan strip indikator Keyboard &amp; ESP32">📊</button>
             </div>
-            <div class="flex flex-wrap items-center justify-between gap-1.5 pt-1.5 border-t t-line custom-edit-ctrl">
-              <button id="btnCustomPickMode" class="btn btn-xs btn-cyan font-semibold no-pin" aria-pressed="false">🎯 + Pilih Tombol</button>
-              <button id="btnCustomEditMode" class="btn btn-xs no-pin" aria-pressed="false">✎ Atur Susunan</button>
-              <span class="text-[10.5px] t-mute ml-auto">Tombol asli tetap utuh</span>
+
+            <!-- STRIP INDIKATOR MINIMALIS (1 BARIS TIPIS · BISA ON/OFF · 0 RUANG SAAT OFF) -->
+            <div id="customIndStrip" class="custom-ind-strip">
+              <button id="btnCustomKbdPill" type="button" class="custom-ind-pill no-pin" title="Status Keyboard Bluetooth / Type-C (ketuk untuk cek ulang koneksi native)">
+                <span id="customKbdDot" class="cind-dot is-idle"></span>
+                <span id="customKbdTxt" class="truncate">⌨ Siap</span>
+              </button>
+              <button id="btnCustomEspPill" type="button" class="custom-ind-pill no-pin" title="Sinyal Wi-Fi &amp; Latensi ESP32 (ketuk untuk Cek 1x)">
+                <span id="customEspDot" class="cind-dot"></span>
+                <span id="customEspTxt" class="truncate">📶 ESP32 · Cek</span>
+              </button>
             </div>
+
+            <!-- BARIS EDIT (OTOMATIS TERSEMBUNYI SAAT LIVE LOCK AKTIF) -->
+            <div class="flex flex-wrap items-center gap-1.5 pt-1.5 border-t t-line custom-edit-ctrl">
+              <button id="btnCustomPickMode" type="button" class="btn btn-xs btn-cyan font-bold no-pin" aria-pressed="false">🎯 + Pin</button>
+              <button id="btnCustomAddMacro" type="button" class="btn btn-xs btn-acc font-bold no-pin" title="Buat 1 ubin Macro untuk menjalankan 2–8 aksi sekaligus">⚡ + Macro</button>
+              <button id="btnCustomAddSection" type="button" class="btn btn-xs no-pin" title="Tambah label pemisah grup baris lebar penuh">▬ + Seksi</button>
+              <button id="btnCustomEditMode" type="button" class="btn btn-xs ml-auto no-pin" aria-pressed="false">✎ Atur</button>
+            </div>
+          </div>
+
+          <!-- BANNER REKAM SHORTCUT KEYBOARD (TAMPIL HANYA SAAT MEREKAM TOMBOL) -->
+          <div id="customKbdBindBanner" class="hidden px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center justify-between gap-2" style="background:rgba(56,189,248,0.16);border:1px solid var(--cyan);color:var(--cyan)">
+            <span id="customKbdBindTxt" class="truncate">🎹 Tekan 1 tombol di keyboard fisik (Bluetooth / Type-C)...</span>
+            <button id="btnCustomKbdBindCancel" type="button" class="btn btn-xs btn-danger shrink-0 no-pin">Batal</button>
           </div>
 
           <div id="customEmptyHint" class="p-4 rounded-xl border border-dashed t-line text-center space-y-2">
-            <p class="text-xs font-semibold">Tab Custom masih kosong</p>
-            <p class="text-[11px] t-mute">Tekan <strong>🎯 + Pilih Tombol</strong> lalu buka tab <strong>Live</strong>, <strong>Fader</strong>, <strong>FX &amp; Chase</strong>, atau <strong>Cue</strong> dan ketuk tombol mana saja (seperti MC, Slow Galau, Safe Park, atau Tombol Cue buatanmu) untuk ditaruh di sini.</p>
+            <p class="text-xs font-bold">Papan Custom Showboard Masih Kosong</p>
+            <p class="text-[11px] t-mute leading-relaxed">Tekan <strong>🎯 + Pin</strong> lalu ketuk tombol dari <strong>Bar Master</strong>, <strong>Live</strong>, <strong>Fader</strong>, <strong>FX</strong>, atau <strong>Cue</strong>. Kamu juga bisa membuat <strong>⚡ Macro</strong> multi-aksi dan memasang shortcut <strong>Keyboard Bluetooth / USB Type-C</strong> di mode <strong>✎ Atur</strong>.</p>
           </div>
 
-          <div id="customBoardGrid" class="custom-board-grid"></div>
+          <div id="customBoardGrid" class="custom-board-grid cols-4"></div>
         </div>
-
 
         <!-- ====================================================================
              TAB AI: AI AUTO-DIRECTOR (100% OFFLINE) & AI CUE GENERATOR (OFFLINE + GEMINI API)
@@ -1155,9 +1177,10 @@ tailwind.config = {
 
           <!-- 5. Flip 2-in-1: Kesehatan HP & Log ⇄ 🔐 Izin Aplikasi -->
           <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="ind_health" data-card-title="📱 Kesehatan HP, Log &amp; 🔐 Izin Aplikasi">
-            <div class="grid grid-cols-2 gap-1.5">
-              <button type="button" class="btn btn-xs ind-health-tab font-bold no-pin" data-ihtab="health" aria-pressed="true">📱 Kesehatan HP &amp; Log</button>
-              <button type="button" class="btn btn-xs ind-health-tab font-bold no-pin" data-ihtab="perms" aria-pressed="false">🔐 Izin Aplikasi<span id="indPermWarnDot" class="perm-warn-dot hidden"></span></button>
+            <div class="grid grid-cols-3 gap-1">
+              <button type="button" class="btn btn-xs ind-health-tab font-bold no-pin" data-ihtab="health" aria-pressed="true">📱 HP &amp; Log</button>
+              <button type="button" class="btn btn-xs ind-health-tab font-bold no-pin" data-ihtab="perms" aria-pressed="false">🔐 Izin<span id="indPermWarnDot" class="perm-warn-dot hidden"></span></button>
+              <button type="button" class="btn btn-xs ind-health-tab font-bold no-pin" data-ihtab="kbd" aria-pressed="false">⌨ Test Kbd</button>
             </div>
 
             <!-- PANE A: KESEHATAN HP, CEK RAM & LOG -->
@@ -1236,6 +1259,22 @@ tailwind.config = {
               <div class="pt-1.5 border-t t-line flex flex-wrap items-center justify-between gap-1.5 text-[10.5px] t-mute">
                 <span class="flex-1">Jika izin pernah ditolak permanen atau ingin kunci Autostart/Recent Apps:</span>
                 <button id="btnPermOpenSettings" type="button" class="btn btn-xs btn-cyan shrink-0 no-pin">⚙ Info Aplikasi</button>
+              </div>
+            </div>
+
+            <!-- PANE C: ⌨ TEST KEYBOARD FULL (0% RAM SAAT DITUTUP — LAZY MOUNT/UNMOUNT) -->
+            <div id="indKbdPane" class="hidden space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-1.5">
+                <div class="min-w-0 flex-1">
+                  <div id="indKbdDevTxt" class="text-[11px] font-bold t-ink truncate">⌨ Cek koneksi keyboard...</div>
+                  <div id="indKbdLastTxt" class="text-[10px] font-mono t-mute truncate">Tekan tombol apa saja di keyboard BT / Type-C</div>
+                </div>
+                <button id="btnIndKbdRefresh" type="button" class="btn btn-xs btn-cyan shrink-0 no-pin" title="Cek ulang perangkat keyboard fisik">↻ Cek</button>
+              </div>
+              <div id="indKbdVisualHost" class="kbd-vis-wrap"></div>
+              <div class="flex items-center justify-between text-[10px] t-mute">
+                <span>🟢 Tertekan · 🔵 Sudah di-mapping di halaman Custom aktif</span>
+                <span class="font-mono">0% RAM saat ditutup</span>
               </div>
             </div>
           </div>
@@ -2992,6 +3031,59 @@ tailwind.config = {
         </div>
       </div>
       <button id="btnCopyAttrRun" type="button" class="btn btn-sm btn-cyan font-bold w-full no-pin">✓ Salin ke Lampu Terpilih</button>
+    </div>
+  </div>
+</div>
+
+<!-- Tab Custom Pro Modals: Menu Halaman (Custom/) & Editor Macro Multi-Aksi (v8.2.0) -->
+<div id="customPageMenuModal" class="plot-modal hidden" role="dialog" aria-modal="true" aria-label="Kelola Halaman Custom">
+  <div class="plot-card" style="max-width:350px">
+    <div class="px-3 py-2 border-b t-line flex items-center justify-between gap-2 t-elev">
+      <h2 class="text-xs font-bold">⚙ Kelola Halaman Custom</h2>
+      <button id="btnCustomPageMenuClose" type="button" class="btn btn-xs no-pin">✕</button>
+    </div>
+    <div class="p-3 space-y-2 text-xs">
+      <div class="grid grid-cols-2 gap-1.5">
+        <button id="btnCustomAddPage" type="button" class="btn btn-xs btn-acc font-bold no-pin">+ Halaman Baru</button>
+        <button id="btnCustomDupPage" type="button" class="btn btn-xs btn-cyan font-semibold no-pin">📄 Duplikat Hal</button>
+        <button id="btnCustomRenPage" type="button" class="btn btn-xs no-pin">✎ Ganti Nama</button>
+        <button id="btnCustomDelPage" type="button" class="btn btn-xs btn-danger no-pin">🗑 Hapus Hal</button>
+      </div>
+      <div class="pt-2 border-t t-line space-y-1.5">
+        <div class="text-[10.5px] font-semibold t-mute">📁 Folder Documents/Zaskia3D/Custom/</div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button id="btnCustomExportPage" type="button" class="btn btn-xs btn-cyan font-semibold flex-1 no-pin">⬇ Ekspor Halaman</button>
+          <label class="btn btn-xs cursor-pointer flex-1 text-center no-pin">
+            📂 Impor File
+            <input id="impCustomPageFile" type="file" accept=".json,.txt,application/json" class="hidden">
+          </label>
+        </div>
+        <div id="customFolderList" class="space-y-1 max-h-[120px] overflow-auto thin-scroll"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="customMacroModal" class="plot-modal hidden" role="dialog" aria-modal="true" aria-label="Editor Macro Multi-Aksi">
+  <div class="plot-card" style="max-width:370px">
+    <div class="px-3 py-2 border-b t-line flex items-center justify-between gap-2 t-elev">
+      <h2 class="text-xs font-bold">⚡ Editor Ubin Macro (2–8 Aksi Sekaligus)</h2>
+      <button id="btnCustomMacroClose" type="button" class="btn btn-xs no-pin">✕</button>
+    </div>
+    <div class="p-3 space-y-2.5 text-xs">
+      <label class="flex flex-col gap-1 t-mute">
+        <span>Nama Ubin Macro</span>
+        <input id="customMacroName" type="text" maxlength="30" placeholder="mis: Reff Koplo Full" class="inp inp-sm w-full font-bold">
+      </label>
+      <div class="space-y-1">
+        <div class="text-[10.5px] font-semibold t-mute">Tambah Aksi ke Macro:</div>
+        <div class="flex items-center gap-1.5">
+          <select id="customMacroActionSel" class="inp inp-sm flex-1 text-[11px] no-pin"></select>
+          <button id="btnCustomMacroAddStep" type="button" class="btn btn-xs btn-cyan font-bold shrink-0 no-pin">+ Tambah</button>
+        </div>
+      </div>
+      <div id="customMacroStepsList" class="space-y-1 max-h-[150px] overflow-auto thin-scroll p-1.5 rounded-lg t-bg border t-line"></div>
+      <button id="btnCustomMacroSave" type="button" class="btn btn-sm btn-acc font-bold w-full no-pin">💾 Simpan Ubin Macro</button>
     </div>
   </div>
 </div>

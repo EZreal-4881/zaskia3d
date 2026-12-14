@@ -429,6 +429,7 @@ async function saveToZaskiaFolder(subfolder, filename, content, mimeType, isBase
       if (subfolder === "Proyek") refreshZaskiaFolderList("Proyek", "#folderProyekList");
       if (subfolder === "Preset") refreshZaskiaFolderList("Preset", "#presetFolderList");
       if (subfolder === "Rig") refreshZaskiaFolderList("Rig", "#rigFolderList");
+      if (subfolder === "Custom") refreshZaskiaFolderList("Custom", "#customFolderList");
       return true;
     } catch (err) {
       showToast("Gagal simpan ke folder native: " + (err.message || err), "warn");
@@ -503,6 +504,11 @@ async function refreshZaskiaFolderList(subfolder, containerSel) {
           } else if (subfolder === "Rig") {
             const res = importRigTemplateText(rf.content || "", item.name);
             showToast(res.msg, res.ok ? "ok" : "bad");
+          } else if (subfolder === "Custom") {
+            if (typeof importCustomPageJson === "function") {
+              const res = importCustomPageJson(rf.content || "", item.name);
+              showToast(res.msg, res.ok ? "ok" : "bad");
+            }
           }
         } catch (err) {
           showToast("Gagal membaca file: " + (err.message || err), "bad");
@@ -1858,13 +1864,15 @@ function applyPosPalette(pal) {
   if (pal.preset) {
     const n = targets.length;
     const halfW = state.stage.width / 2, halfD = state.stage.depth / 2;
+    const deckH = clamp(Number((state.stage && state.stage.deckH) || 0), 0, 1.5);
+    const tgtY = state.aimY + deckH;
     targets.forEach((idx, rank) => {
       const f = Object.assign({}, state.fx[idx]);
       const norm = n > 1 ? (rank / (n - 1)) * 2 - 1 : 0;
-      if (pal.preset === "center") aimFixtureAtPoint(f, 0, state.aimY, 0);
-      else if (pal.preset === "fan") aimFixtureAtPoint(f, norm * (halfW * 0.9), state.aimY, halfD * 0.35);
-      else if (pal.preset === "cross") aimFixtureAtPoint(f, -norm * (halfW * 0.78), state.aimY, halfD * 0.25);
-      else if (pal.preset === "audience") aimFixtureAtPoint(f, f.x * 0.45, Math.max(1.2, state.aimY), halfD + 1.5);
+      if (pal.preset === "center") aimFixtureAtPoint(f, 0, tgtY, 0);
+      else if (pal.preset === "fan") aimFixtureAtPoint(f, norm * (halfW * 0.9), tgtY, halfD * 0.35);
+      else if (pal.preset === "cross") aimFixtureAtPoint(f, -norm * (halfW * 0.78), tgtY, halfD * 0.25);
+      else if (pal.preset === "audience") aimFixtureAtPoint(f, f.x * 0.45, Math.max(1.2, state.aimY) + deckH, halfD + 1.5);
       else if (pal.preset === "sky") aimFixtureAtPoint(f, f.x * 0.7, state.stage.trussH + 3.2, halfD + 3.5);
       mapTo.set(idx, { pan: f.pan, tilt: f.tilt });
     });

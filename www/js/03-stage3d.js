@@ -1817,10 +1817,10 @@ function handleStageTap(e) {
   );
   _raycaster.setFromCamera(_ndc, camera);
 
-  // Mode Bidik Target (only outside Edit 3D)
+  // Mode Bidik Target (only outside Edit 3D) — Kunci titik (X,Z) tepat di permukaan panggung yg diketuk!
   if (aimMode && stageMode !== "edit") {
     const deckH = clamp(Number(state.stage.deckH) || 0, 0, 1.5);
-    _aimPlane.constant = -(state.aimY + deckH);
+    _aimPlane.constant = -deckH;
     const hit = _raycaster.ray.intersectPlane(_aimPlane, _hitPt);
     if (hit) {
       const maxX = state.stage.width / 2 + 2;
@@ -1846,10 +1846,10 @@ function handleStageTap(e) {
       }
 
       if (aimReticleGroup) {
-        aimReticleGroup.position.set(tx, 0, tz);
-        aimReticleRing.position.y = Math.max(0.04, state.aimY + deckH);
-        aimReticleStem.visible = (state.aimY + deckH) > 0.05;
-        aimReticleStem.scale.set(1, Math.max(0.01, state.aimY + deckH), 1);
+        aimReticleGroup.position.set(tx, deckH, tz);
+        aimReticleRing.position.y = Math.max(0.04, state.aimY);
+        aimReticleStem.visible = state.aimY > 0.05;
+        aimReticleStem.scale.set(1, Math.max(0.01, state.aimY), 1);
         aimReticleAlpha = 1.0;
         aimReticleGroup.visible = true;
       }

@@ -100,5 +100,15 @@ registerEncyGroup([
     effect: "Tekan [[a:⚡ Izinkan Semua]] (atau tombol [[a:Izinkan]] di tiap baris) untuk memunculkan dialog sistem langsung di atas Zaskia3D tanpa harus mencari di Pengaturan HP.",
     safety: "Jika suatu izin pernah ditolak permanen (*Jangan tanya lagi*) atau ingin mengunci Recent Apps/Autostart, gunakan pintasan [[a:⚙ Info Aplikasi]] di bagian bawah kartu.",
     related: ["dmx_artnet_bg", "ind_mic", "ind_ram"]
+  },
+  {
+    id: "ind_kbd_test", cat: "indikator", tab: "indikator", badge: "TAB INDIKATOR",
+    title: "⌨ Test Keyboard Full (0% RAM Saat Ditutup)",
+    aliases: "tab indikator test keyboard full bluetooth type c otg cek tombol e.code mapping custom",
+    front: "Kartu flip di dalam [[a:Kesehatan HP]] yang menampilkan [[a:visual keyboard lengkap]] untuk mengecek setiap tombol keyboard Bluetooth / USB Type-C secara real-time.",
+    when: "Saat baru menyambungkan keyboard fisik sebelum acara untuk memastikan semua tombol terbaca dan melihat tombol mana saja yang sudah ter-mapping di Tab Custom.",
+    effect: "Tombol yang ditekan menyala [[g:hijau]], tombol yang sudah di-mapping di halaman Custom aktif ditandai [[c:biru]], disertai kode fisik (`e.code`) dan nama perangkat keyboard native.",
+    safety: "[[g:0% beban RAM saat ditutup]]: visual keyboard hanya dibuat ketika flip ini dibuka dan langsung dihapus bersih dari memori begitu kamu pindah tab/flip lain.",
+    related: ["c_kbd_bt", "ind_perms", "ind_ram"]
   }
 ]);

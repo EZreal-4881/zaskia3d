@@ -1,0 +1,40 @@
+ZASKIA3D — CHANGELOG v8.2.0 (Tab Custom Pro · Keyboard BT/Type-C · Fix Sorot 3D)
+============================================================
+Versi UI       : v8.2.0
+Android Build  : 8.2.0 (80200)
+Tanggal        : 2026-12-14
+
+1. TAB CUSTOM SHOWBOARD PRO (KEYBOARD BLUETOOTH & USB TYPE-C)
+- Mapping Shortcut Keyboard Fisik (Bluetooth & kabel USB Type-C / OTG):
+  • Pakai kode tombol fisik (e.code) anti-CapsLock & anti-spam (!e.repeat).
+  • Otomatis mendukung mode tekan-tahan (Momentary: keydown=ON, keyup=OFF)
+    untuk Blinder, Strobe Full, Beam Hit, BO Hold, Build-Up, Drop Hit &
+    Cue Flash, serta tombol [ / ] untuk pindah halaman Custom.
+  • Tetap bekerja saat Live Lock aktif & otomatis diam saat mengetik teks.
+- Ubin Baru & Pin Picker Diperluas:
+  • ⚡ + Macro Multi-Aksi: 1 ubin (dan 1 tombol keyboard) menjalankan 2–8
+    perintah sekaligus (mis: Cue + Warna + Prisma + Chase).
+  • ▬ + Seksi: label pemisah baris lebar penuh agar grup tombol rapi.
+  • Pin Picker kini mencakup tombol Bar Master (BLACKOUT, Freeze, Beat 1,
+    Tap BPM, Blinder, Strobe Full, Beam Hit, Art-Net).
+- Strip Indikator Minimalis (Bisa ON/OFF · 0 Ruang Saat OFF):
+  • Status Keyboard Native + Deteksi Idle Sleep (🟢 Aktif · 🟡 Idle >3m ·
+    🔴 Putus/Sleep) berdampingan dengan Sinyal & Latensi ESP32 (RSSI + RTT).
+- Menu Halaman Ringkas (⚙ Hal) + Folder Khusus Documents/Zaskia3D/Custom/
+  (Tambah, Duplikat, Ganti Nama, Ekspor/Impor JSON Halaman, Hapus) + pilihan
+  kepadatan grid 2 / 3 / 4 Kolom + polesan visual ubin Final Build.
+
+2. TAB INDIKATOR — FLIP ⌨ TEST KEYBOARD FULL (0% RAM SAAT DITUTUP)
+- Kartu Kesehatan HP kini menjadi Flip 3-in-1 (📱 Kesehatan HP ⇄ 🔐 Izin ⇄
+  ⌨ Test Keyboard) dengan visual keyboard penuh yang menyala real-time,
+  menampilkan e.code, nama perangkat keyboard native, dan status mapping.
+- 0% beban RAM: visual keyboard hanya dibuat saat dibuka dan langsung
+  dihapus bersih dari DOM begitu kamu pindah tab/flip lain.
+
+3. PERBAIKAN BUG SOROT SINAR 3D & TOMBOL ARAH TERKAIT
+- Perbaikan parallax ketuk layar 3D: saat membidik titik di lantai panggung,
+  raycast kini mengunci koordinat (X, Z) tepat di permukaan panggung yang
+  diketuk lalu membidik ketinggian aimY di atas titik tersebut (nol meleset).
+- Sinkronisasi presisi offset lensa (_headPos) di aimFixtureAtPoint() serta
+  penyelarasan tinggi Deck (deckH) pada seluruh tombol arah (Pad Posisi
+  Tengah/Kipas/Silang/Penonton, Look MC/Foto/Slow, Drop Hit & Bracket).

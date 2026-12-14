@@ -402,9 +402,10 @@ function evalLookOverrideForFixture(fxIdx, f, lookKey, fxTime) {
   const halfD = state.stage.depth / 2;
   const findCol = (nm, fb) => mapColorNameToFixtureDmx(nm, prof, fb);
   const norm = beams.length > 1 ? (r / (beams.length - 1)) * 2 - 1 : 0;
+  const deckH = clamp(Number((state.stage && state.stage.deckH) || 0), 0, 1.5);
   const calcAim = (tx, ty, tz) => {
     const tmp = Object.assign({}, f);
-    aimFixtureAtPoint(tmp, tx, ty, tz);
+    aimFixtureAtPoint(tmp, tx, ty + deckH, tz);
     return { pan: tmp.pan, tilt: tmp.tilt };
   };
 
@@ -922,7 +923,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
     dimMul = 1;
     if (f.type === "beam") {
       const tmpAim = Object.assign({}, f);
-      aimFixtureAtPoint(tmpAim, f.x * 0.4, Math.max(1.2, state.aimY), (state.stage.depth / 2) + 1.4);
+      aimFixtureAtPoint(tmpAim, f.x * 0.4, Math.max(1.2, state.aimY) + clamp(Number((state.stage && state.stage.deckH) || 0), 0, 1.5), (state.stage.depth / 2) + 1.4);
       out.pan = tmpAim.pan;
       out.tilt = tmpAim.tilt;
       out.prism = 210;

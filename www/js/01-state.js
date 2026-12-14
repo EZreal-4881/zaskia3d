@@ -1029,7 +1029,10 @@ let state = {
   buskFadeSec: 0,
   customLooks: {},
   autoBuskFilter: { pat: true, col: true, opt: true, chase: true },
-  rigTemplates: []
+  rigTemplates: [],
+  customKbdEnabled: true,
+  customShowInd: true,
+  customCols: 4
 };
 
 // Runtime (non-persisted) state — single source of truth, zero duplicates
@@ -1149,6 +1152,10 @@ let dmxMonShowLabels = true;
 let indHealthTab = "health";    // "health" | "perms"
 let appPermsCache = null;
 let rigEditTab = "info";       // "info" | "pos" | "cal" (Tab Rig Pro v8.0.0)
+let customKbdBindItemId = null; // ID item ubin yang sedang merekam tombol keyboard
+let customKbdState = { nativeChecked: false, connected: false, name: "", lastKeyCode: "", lastKeyLabel: "", lastActivityMs: 0, heldCodes: new Set() };
+let customMacroEditId = null;
+let kbdTestActive = false;
 
 // Synthesized Cue Runner (Non-Destructive Tombol Cue Mandiri + Bank Sequence + Dynamic FX + MIB + GO/Beat/Timer)
 let cueRunner = null; // Primary/latest active slot (backward-compatible mirror of cueSlots)
@@ -2045,7 +2052,11 @@ function sanitizeProjectData(d) {
           sub: (typeof it.sub === "string") ? it.sub.trim().slice(0, 34) : "",
           color: ["default", "amber", "cyan", "emerald", "rose", "violet", "blue", "pink"].includes(it.color) ? it.color : "default",
           size: ["1x1", "2x1", "2x2", "1x2", "4x1", "4x2"].includes(it.size) ? it.size : (it.span2 ? "4x1" : "2x1"),
-          span2: !!it.span2
+          span2: !!it.span2,
+          hotkey: (typeof it.hotkey === "string") ? it.hotkey.trim().slice(0, 24) : "",
+          hotkeyLabel: (typeof it.hotkeyLabel === "string") ? it.hotkeyLabel.trim().slice(0, 10) : "",
+          isSection: !!it.isSection,
+          macroSteps: Array.isArray(it.macroSteps) ? it.macroSteps.slice(0, 8).filter((s) => s && typeof s.pinKey === "string" && s.pinKey.trim()).map((s) => ({ pinKey: s.pinKey.trim().slice(0, 80), label: String(s.label || s.pinKey).slice(0, 34) })) : []
         }));
       return {
         id: (typeof pObj.id === "string" && pObj.id.trim()) ? pObj.id.trim().slice(0, 36) : ("page_" + (pIdx + 1)),
@@ -2218,6 +2229,9 @@ function sanitizeProjectData(d) {
         chase: f.chase !== undefined ? !!f.chase : true
       };
     })(),
+    customKbdEnabled: d.customKbdEnabled !== undefined ? !!d.customKbdEnabled : true,
+    customShowInd: d.customShowInd !== undefined ? !!d.customShowInd : true,
+    customCols: [2, 3, 4].includes(Number(d.customCols)) ? Number(d.customCols) : 4,
     rigTemplates: (Array.isArray(d.rigTemplates) ? d.rigTemplates : []).slice(0, 24)
       .filter((t) => t && typeof t === "object" && Array.isArray(t.fx) && t.fx.length > 0)
       .map((t, tIdx) => ({

@@ -19,6 +19,9 @@ function switchTab(tabName) {
   if (tabName !== "indikator" && typeof ramMonitorActive !== "undefined" && ramMonitorActive) {
     stopRamMonitor(true);
   }
+  if (tabName !== "indikator" && typeof unmountIndKeyboardTester === "function") {
+    unmountIndKeyboardTester();
+  }
   if (tabName !== "cue" && typeof clearEditStepPreview === "function") {
     clearEditStepPreview();
   }
@@ -32,6 +35,7 @@ function switchTab(tabName) {
     if (typeof checkAppPermissionsUI === "function") checkAppPermissionsUI(false);
   } else if (tabName === "custom") {
     renderCustomBoard();
+    if (typeof refreshCustomIndicatorStrip === "function") refreshCustomIndicatorStrip(true);
   } else if (tabName === "ai") {
     syncAiDirectorUI();
     syncAiGenUI();
@@ -718,7 +722,7 @@ function buildContextFaders(fxType) {
       rfRow.className = "flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t t-line";
       const rfHint = document.createElement("span");
       rfHint.className = "text-[10.5px] t-mute";
-      rfHint.textContent = "v8.1.0 · Tab Test Pro Final Build";
+      rfHint.textContent = "v8.2.0 · Final Build Showboard Pro";
       const rfBtn = document.createElement("button");
       rfBtn.type = "button";
       rfBtn.id = "btnBeamFxRefresh";

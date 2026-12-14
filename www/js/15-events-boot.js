@@ -578,55 +578,169 @@ function bindEvents() {
 
   // TAB 0: CUSTOM SHOWBOARD & UNIVERSAL PIN PICKER (hanya dari Live, Fader, FX & Chase, Cue — Test/Rig/DMX tetap aktif normal!)
   $("#customPageSelect").onchange = (e) => { state.activeCustomPageId = e.target.value; persist(); renderCustomBoard(); };
+  if ($("#btnCustomPageMenu")) {
+    $("#btnCustomPageMenu").onclick = () => {
+      if (guardLiveLocked("Kelola Halaman Custom")) return;
+      if ($("#customPageMenuModal")) $("#customPageMenuModal").classList.remove("hidden");
+      refreshZaskiaFolderList("Custom", "#customFolderList");
+    };
+  }
+  if ($("#btnCustomPageMenuClose")) $("#btnCustomPageMenuClose").onclick = () => $("#customPageMenuModal").classList.add("hidden");
+  if ($("#customPageMenuModal")) $("#customPageMenuModal").onclick = (e) => { if (e.target === $("#customPageMenuModal")) $("#customPageMenuModal").classList.add("hidden"); };
+
   $("#btnCustomAddPage").onclick = () => {
     if (guardLiveLocked("Tambah Halaman Custom")) return;
-    const nm = prompt("Nama Halaman Custom Baru:", "Halaman " + (state.customPages.length + 1));
-    if (!nm || !nm.trim()) return;
-    const np = { id: "page_" + Date.now(), name: nm.trim().slice(0, 32), items: [] };
-    state.customPages.push(np);
-    state.activeCustomPageId = np.id;
-    persist(); renderCustomBoard();
+    if (state.customPages.length >= 12) { showToast("Maksimal 12 halaman Custom.", "warn"); return; }
+    const name = prompt("Nama Halaman Custom Baru (mis: Dangdut / Wedding):", "Halaman " + (state.customPages.length + 1));
+    if (!name || !name.trim()) return;
+    const pg = { id: "page_" + Date.now(), name: name.trim().slice(0, 26), items: [] };
+    state.customPages.push(pg);
+    state.activeCustomPageId = pg.id;
+    persist(true);
+    renderCustomBoard();
+    if ($("#customPageMenuModal")) $("#customPageMenuModal").classList.add("hidden");
   };
+  if ($("#btnCustomDupPage")) {
+    $("#btnCustomDupPage").onclick = () => {
+      if (guardLiveLocked("Duplikat Halaman Custom")) return;
+      if (state.customPages.length >= 12) { showToast("Maksimal 12 halaman Custom.", "warn"); return; }
+      const src = getActiveCustomPage();
+      const copy = { id: "page_" + Date.now(), name: (src.name + " (Copy)").slice(0, 26), items: JSON.parse(JSON.stringify(src.items)) };
+      state.customPages.push(copy);
+      state.activeCustomPageId = copy.id;
+      persist(true);
+      renderCustomBoard();
+      if ($("#customPageMenuModal")) $("#customPageMenuModal").classList.add("hidden");
+      showToast(`📄 Halaman "${src.name}" diduplikat!`, "ok");
+    };
+  }
   $("#btnCustomRenPage").onclick = () => {
-    if (guardLiveLocked("Ubah Nama Halaman")) return;
+    if (guardLiveLocked("Ganti Nama Halaman")) return;
     const pg = getActiveCustomPage();
-    const nm = prompt("Nama baru untuk halaman ini:", pg.name);
-    if (!nm || !nm.trim()) return;
-    pg.name = nm.trim().slice(0, 32);
-    persist(); renderCustomBoard();
+    const name = prompt("Ganti nama halaman Custom:", pg.name);
+    if (!name || !name.trim()) return;
+    pg.name = name.trim().slice(0, 26);
+    persist(true);
+    renderCustomBoard();
   };
   $("#btnCustomDelPage").onclick = () => {
     if (guardLiveLocked("Hapus Halaman")) return;
     if (state.customPages.length <= 1) { showToast("Minimal harus ada 1 halaman Custom.", "warn"); return; }
-    const idx = state.customPages.findIndex((p) => p.id === state.activeCustomPageId);
-    if (idx >= 0) state.customPages.splice(idx, 1);
+    const pg = getActiveCustomPage();
+    if (!confirm(`Hapus halaman "${pg.name}"? (Tombol asli di tab lain tetap aman.)`)) return;
+    state.customPages = state.customPages.filter((p) => p.id !== pg.id);
     state.activeCustomPageId = state.customPages[0].id;
-    persist(); renderCustomBoard();
+    persist(true);
+    renderCustomBoard();
+    if ($("#customPageMenuModal")) $("#customPageMenuModal").classList.add("hidden");
   };
-  $("#btnCustomPickMode").onclick = () => {
-    if (guardLiveLocked("Pilih Tombol")) return;
-    setCustomPickMode(!customPickMode);
-    if (customPickMode) {
-      customEditMode = false;
+  if ($("#btnCustomExportPage")) $("#btnCustomExportPage").onclick = exportActiveCustomPageToFolder;
+  if ($("#impCustomPageFile")) {
+    $("#impCustomPageFile").onchange = (e) => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => {
+        const res = importCustomPageJson(String(r.result || ""), f.name);
+        showToast(res.msg, res.ok ? "ok" : "bad");
+        if (res.ok && $("#customPageMenuModal")) $("#customPageMenuModal").classList.add("hidden");
+      };
+      r.readAsText(f);
+    };
+  }
+
+  // Baris Kontrol Custom Pro: Keyboard ON/OFF, Grid 2/3/4 Kol, Indikator ON/OFF, Macro, Seksi
+  if ($("#btnCustomKbdToggle")) {
+    $("#btnCustomKbdToggle").onclick = () => {
+      state.customKbdEnabled = !(state.customKbdEnabled !== false);
+      persist();
+      syncCustomProBarUI();
+      showToast(state.customKbdEnabled ? "⌨ Shortcut Keyboard BT / Type-C AKTIF." : "⌨ Shortcut Keyboard dimatikan.");
+    };
+  }
+  if ($("#btnCustomColsCycle")) {
+    $("#btnCustomColsCycle").onclick = () => {
+      const cur = [2, 3, 4].includes(Number(state.customCols)) ? Number(state.customCols) : 4;
+      state.customCols = cur === 4 ? 2 : (cur === 2 ? 3 : 4);
+      persist();
+      syncCustomProBarUI();
+    };
+  }
+  if ($("#btnCustomIndToggle")) {
+    $("#btnCustomIndToggle").onclick = () => {
+      state.customShowInd = !(state.customShowInd !== false);
+      persist();
+      syncCustomProBarUI();
+    };
+  }
+  if ($("#btnCustomKbdPill")) $("#btnCustomKbdPill").onclick = () => pollNativeHardwareKeyboards(true);
+  if ($("#btnCustomEspPill")) $("#btnCustomEspPill").onclick = () => { if (typeof pollEsp32StatusNow === "function") pollEsp32StatusNow(true); };
+  if ($("#btnCustomKbdBindCancel")) $("#btnCustomKbdBindCancel").onclick = cancelCustomKbdBind;
+
+  if ($("#btnCustomAddMacro")) $("#btnCustomAddMacro").onclick = () => openCustomMacroModal(null);
+  if ($("#btnCustomMacroClose")) $("#btnCustomMacroClose").onclick = () => $("#customMacroModal").classList.add("hidden");
+  if ($("#customMacroModal")) $("#customMacroModal").onclick = (e) => { if (e.target === $("#customMacroModal")) $("#customMacroModal").classList.add("hidden"); };
+  if ($("#btnCustomMacroAddStep")) {
+    $("#btnCustomMacroAddStep").onclick = () => {
+      if (customMacroDraftSteps.length >= 8) { showToast("Maksimal 8 aksi per ubin Macro.", "warn"); return; }
+      const selEl = $("#customMacroActionSel");
+      if (!selEl || !selEl.value) return;
+      const opt = selEl.options[selEl.selectedIndex];
+      customMacroDraftSteps.push({ pinKey: selEl.value, label: opt ? opt.textContent : selEl.value });
+      renderCustomMacroDraftList();
+    };
+  }
+  if ($("#btnCustomMacroSave")) $("#btnCustomMacroSave").onclick = saveCustomMacroModal;
+
+  if ($("#btnCustomAddSection")) {
+    $("#btnCustomAddSection").onclick = () => {
+      if (guardLiveLocked("Tambah Label Seksi")) return;
+      const nm = prompt("Nama Label Seksi Pemisah (mis: LAGU PELAN / REFF / DARURAT):", "REFF / DROP");
+      if (!nm || !nm.trim()) return;
+      const pg = getActiveCustomPage();
+      pg.items.push({
+        id: "sec_" + Date.now(),
+        pinKey: "sec:" + Date.now(),
+        label: nm.trim().slice(0, 34),
+        sub: "",
+        color: "default",
+        size: "4x1",
+        span2: true,
+        hotkey: "",
+        hotkeyLabel: "",
+        isSection: true,
+        macroSteps: []
+      });
+      persist(true);
       renderCustomBoard();
-      showToast("🎯 Mode Pilih AKTIF! Buka tab Live, Fader, FX, atau Cue lalu ketuk tombol yang mau disematkan.", "ok");
-    }
+    };
+  }
+
+  $("#btnCustomPickMode").onclick = () => {
+    if (guardLiveLocked("Mode Pilih Tombol")) return;
+    if (customEditMode) customEditMode = false;
+    setCustomPickMode(!customPickMode);
+    renderCustomBoard();
+    if (customPickMode) showToast("🎯 Mode Pilih AKTIF! Ketuk tombol dari Bar Master, Live, Fader, FX, atau Cue.", "ok");
   };
-  $("#btnPickModeDone").onclick = () => { setCustomPickMode(false); switchTab("custom"); };
+  if ($("#btnPickModeDone")) $("#btnPickModeDone").onclick = () => { setCustomPickMode(false); switchTab("custom"); };
   $("#btnCustomEditMode").onclick = () => {
-    if (guardLiveLocked("Atur Custom")) return;
+    if (guardLiveLocked("Atur Susunan Custom")) return;
     if (customPickMode) setCustomPickMode(false);
     customEditMode = !customEditMode;
     renderCustomBoard();
   };
 
+  if ($("#btnIndKbdRefresh")) $("#btnIndKbdRefresh").onclick = () => pollNativeHardwareKeyboards(true);
+
   // Capture-phase interceptor untuk Mode Pilih Tombol (NON-DESTRUKTIF: tombol asli tidak pernah hilang!)
-  $("#ctrlScroll").addEventListener("click", (e) => {
+  document.addEventListener("click", (e) => {
     if (!customPickMode) return;
     const btnEl = e.target.closest("button");
     if (!btnEl) return;
-    const panelEl = btnEl.closest(".tab-panel");
-    if (!panelEl || !PINNABLE_PANEL_IDS.includes(panelEl.id)) return;
+    const hostEl = btnEl.closest(".tab-panel, #masterBar, #flashBar");
+    if (!hostEl || !PINNABLE_PANEL_IDS.includes(hostEl.id)) return;
     if (btnEl.classList.contains("no-pin") || btnEl.classList.contains("safe-beam-cmd")) return;
 
     e.preventDefault();
@@ -1830,7 +1944,7 @@ function bindEvents() {
       null
     );
   });
-  $("#btnBracketCenter").onclick = () => { aimFixtureAtPoint(state.fx[getActiveIdx()], 0, state.aimY, 0); syncFadersAndRig(); persist(); };
+  $("#btnBracketCenter").onclick = () => { aimFixtureAtPoint(state.fx[getActiveIdx()], 0, state.aimY + clamp(Number((state.stage && state.stage.deckH) || 0), 0, 1.5), 0); syncFadersAndRig(); persist(); };
   $$(".rig-arrange-btn").forEach((b) => { b.onclick = () => autoArrangeFixtures(b.dataset.arr); });
 
   // Kalibrasi Fisik
@@ -2255,6 +2369,7 @@ function bindEvents() {
   $("#btnUndo").onclick = doUndo;
   $("#btnRedo").onclick = doRedo;
   window.addEventListener("keydown", (e) => {
+    if (typeof handleCustomHardwareKeyDown === "function" && handleCustomHardwareKeyDown(e)) return;
     if (e.key === "Escape") {
       if (typeof encyOpen !== "undefined" && encyOpen && typeof closeEncyclopedia === "function") {
         e.preventDefault();
@@ -2266,7 +2381,7 @@ function bindEvents() {
         closeFaderPrecisionPopover();
         return;
       }
-      const rigOpenModal = ["#rigAddModal", "#rigSwapModal", "#rigBatchModal"].find((s) => $(s) && !$(s).classList.contains("hidden"));
+      const rigOpenModal = ["#rigAddModal", "#rigSwapModal", "#rigBatchModal", "#customPageMenuModal", "#customMacroModal"].find((s) => $(s) && !$(s).classList.contains("hidden"));
       if (rigOpenModal) {
         e.preventDefault();
         $(rigOpenModal).classList.add("hidden");
@@ -2296,6 +2411,10 @@ function bindEvents() {
     if (e.target && ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) doRedo(); else doUndo(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); doRedo(); }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    if (typeof handleCustomHardwareKeyUp === "function") handleCustomHardwareKeyUp(e);
   });
 
   // Visibility handler: saat keluar aplikasi tanpa menutup (background), jalankan fallback JS timer
@@ -2489,7 +2608,9 @@ window.onload = function () {
   if (typeof syncIndHealthFlipUI === "function") syncIndHealthFlipUI();
   if (typeof checkAppPermissionsUI === "function") checkAppPermissionsUI(false);
   if (typeof syncRigProUI === "function") syncRigProUI();
-  pushSystemLog("Zaskia3D v8.1.0 (Tab Test Pro Final Build + Fix Kalibrasi) siap digunakan.");
+  if (typeof syncCustomProBarUI === "function") syncCustomProBarUI();
+  setInterval(() => { if (activeTab === "custom" && state.customShowInd !== false && typeof refreshCustomIndicatorStrip === "function") refreshCustomIndicatorStrip(false); }, 5000);
+  pushSystemLog("Zaskia3D v8.2.0 (Tab Custom Pro · Keyboard BT/Type-C · Fix Sorot 3D) siap digunakan.");
   if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {
     setTimeout(() => {
       if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {

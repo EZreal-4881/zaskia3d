@@ -20,6 +20,8 @@ import android.os.Process;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Base64;
+import android.hardware.input.InputManager;
+import android.view.InputDevice;
 import android.view.WindowManager;
 
 import com.getcapacitor.JSArray;
@@ -574,11 +576,56 @@ public class ArtNetPlugin extends Plugin {
     }
 
     // =========================================================================
+    // HARDWARE KEYBOARD DETECTOR (Bluetooth & USB Type-C OTG · v8.2.0)
+    // =========================================================================
+    @PluginMethod
+    public void getHardwareKeyboards(PluginCall call) {
+        Context ctx = getContext();
+        JSArray list = new JSArray();
+        boolean connected = false;
+        String primaryName = "";
+        if (ctx != null) {
+            try {
+                InputManager im = (InputManager) ctx.getSystemService(Context.INPUT_SERVICE);
+                int[] ids = (im != null) ? im.getInputDeviceIds() : InputDevice.getDeviceIds();
+                if (ids != null) {
+                    for (int id : ids) {
+                        InputDevice dev = (im != null) ? im.getInputDevice(id) : InputDevice.getDevice(id);
+                        if (dev == null || dev.isVirtual()) continue;
+                        int sources = dev.getSources();
+                        boolean isKbd = (sources & InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD;
+                        boolean hasAlpha = dev.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC;
+                        boolean isExt = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? dev.isExternal() : true;
+                        if (isKbd && hasAlpha && isExt) {
+                            connected = true;
+                            String nm = dev.getName() != null ? dev.getName() : "Hardware Keyboard";
+                            if (primaryName.isEmpty()) primaryName = nm;
+                            JSObject item = new JSObject();
+                            item.put("id", id);
+                            item.put("name", nm);
+                            list.put(item);
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("native", true);
+        ret.put("connected", connected);
+        ret.put("count", list.length());
+        ret.put("name", primaryName);
+        ret.put("devices", list);
+        call.resolve(ret);
+    }
+
+    // =========================================================================
     // DEDICATED FOLDER STORAGE: Internal Storage / Documents / Zaskia3D / ...
     // =========================================================================
     private String sanitizeSubfolder(String raw) {
         if ("Preset".equalsIgnoreCase(raw)) return "Preset";
         if ("Rig".equalsIgnoreCase(raw)) return "Rig";
+        if ("Custom".equalsIgnoreCase(raw)) return "Custom";
         if ("Denah".equalsIgnoreCase(raw)) return "Denah";
         return "Proyek";
     }
