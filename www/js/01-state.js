@@ -1085,11 +1085,23 @@ let faderPrecTarget = null;    // { mode: "channel"|"dimbank", key?: string, fxI
 // Test Raw 16CH isolated state (Single-Gate Switch: NEVER mixes with Live Engine!)
 let testRaw = {
   active: false,
-  targetMode: "0", // fixture index string or "all_beam" / "all_par" / "all_strobe"
-  scanFootprint: 0, // 0 = ikut profil lampu target, atau 8/12/16/20/24/32 untuk scan manual
-  mappedOffs: {},   // { [chNum]: "dim"|"pan"|... } Live Profile Mapper
+  autoOffOnLeave: true,
+  keepDimShutter: true,
+  applyAllSameType: true,
+  tab: "raw",          // "raw" | "rig" | "cal"
+  targetMode: "0",     // fixture index string or "all_beam" / "all_par" / "all_strobe"
+  scanFootprint: 0,    // 0 = ikut profil lampu target, atau 8/12/14/16/18/20/24/32 untuk scan manual
+  mappedOffs: {},      // { [chNum]: "dim"|"pan"|... } Live Profile Mapper
   mappedSampleSig: "",
-  values: new Array(32).fill(0)
+  values: new Array(32).fill(0),
+  soloCh: 0,           // 0 = off, 1..32 = active solo channel
+  calWheelIdx: 0,      // Selected Color Wheel slot index (0..9)
+  sweep: { active: false, ch: 1, speed: "med", val: 0, lastMs: 0 },
+  rigMode: "none",     // "none" | "walk" | "rgbw" | "motor" | "strobe" | "full" | "zero"
+  walkIdx: 0,
+  walkAuto: false,
+  walkSec: 2,
+  walkLastMs: 0
 };
 
 // Momentary Flash state with minimum 140ms hold so quick taps always fire UDP!

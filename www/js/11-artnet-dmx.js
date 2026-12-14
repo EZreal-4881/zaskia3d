@@ -196,9 +196,72 @@ function computeLiveDmxUniverse(tmSec) {
   dmxUniverse.fill(0);
   const maxLimit = clamp(Number(state.maxCh) || 256, 1, 2048);
 
-  // GATE A: TEST MANUAL RAW (ISOLATED — tidak dicampur DMX Park atau Live Engine)
+  // GATE A: TEST PRO ISOLATED (RAW / SWEEP / WALK TEST L1->Ln / 5 TES HARDWARE — tidak dicampur Live/Park!)
   if (testRaw.active && !liveLocked) {
     let activeChCount = 0;
+    if (testRaw.rigMode && testRaw.rigMode !== "none") {
+      if (testRaw.rigMode === "zero") return 0;
+      const phaseStep = Math.floor(tmSec / 1.2) % 4; // 0=R, 1=G, 2=B, 3=W
+      const rgbwTable = [
+        { name: "Merah", rgb: [255, 0, 0], w: 0 },
+        { name: "Hijau", rgb: [0, 255, 0], w: 0 },
+        { name: "Biru",  rgb: [0, 0, 255], w: 0 },
+        { name: "Putih", rgb: [255, 255, 255], w: 255 }
+      ];
+      const swPan = 127.5 + Math.sin(tmSec * 1.1) * 102;
+      const swTilt = 127.5 + Math.sin(tmSec * 0.75) * 95;
+      const strRamp = Math.round(((tmSec % 3.0) / 3.0) * 235) + 20;
+      const wi = clamp(testRaw.walkIdx || 0, 0, Math.max(0, state.fx.length - 1));
+
+      for (let i = 0; i < state.fx.length; i++) {
+        const f = state.fx[i];
+        const prof = getFixtureProfile(f);
+        const st = makeFixtureState(f);
+        st.strobe = 0; st.gobo = 0; st.prism = 0; st.prot = 0; st.zoom = 0;
+        if (f.type === "beam") { st.pan = prof.homePan ?? 127.5; st.tilt = prof.homeTilt ?? 108; }
+        if (f.type === "strobe") { st.macro = 0; st.speed = 0; }
+
+        let shutOv = "open";
+        if (testRaw.rigMode === "walk") {
+          const isMe = (i === wi);
+          st.dim = isMe ? 255 : 0;
+          shutOv = isMe ? "open" : "closed";
+          if (f.type === "beam") st.col = mapColorNameToFixtureDmx("Putih", prof, 0);
+          else { st.r = isMe ? 255 : 0; st.g = isMe ? 255 : 0; st.b = isMe ? 255 : 0; st.w = isMe ? 255 : 0; }
+        } else if (testRaw.rigMode === "rgbw") {
+          const curC = rgbwTable[phaseStep];
+          st.dim = 255;
+          if (f.type === "beam") st.col = mapColorNameToFixtureDmx(curC.name, prof, 0);
+          else { st.r = curC.rgb[0]; st.g = curC.rgb[1]; st.b = curC.rgb[2]; st.w = curC.w; }
+        } else if (testRaw.rigMode === "motor") {
+          if (f.type === "beam") {
+            st.dim = 255; st.pan = clamp(swPan, 15, 240); st.tilt = clamp(swTilt, 20, 235);
+            st.col = mapColorNameToFixtureDmx("Putih", prof, 0);
+          } else {
+            st.dim = 0; shutOv = "closed";
+          }
+        } else if (testRaw.rigMode === "strobe") {
+          st.dim = 255; st.strobe = strRamp; shutOv = null;
+          if (f.type === "beam") st.col = mapColorNameToFixtureDmx("Putih", prof, 0);
+          else { st.r = 255; st.g = 255; st.b = 255; st.w = 255; }
+        } else if (testRaw.rigMode === "full") {
+          st.dim = 255;
+          if (f.type === "beam") st.col = mapColorNameToFixtureDmx("Putih", prof, 0);
+          else { st.r = 255; st.g = 255; st.b = 255; st.w = 255; }
+        }
+
+        const rows = getFixtureChannels(f, i, st, shutOv);
+        for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+          const r = rows[rIdx];
+          if (r.ch >= 1 && r.ch <= maxLimit) {
+            dmxUniverse[r.ch - 1] = r.v;
+            if (r.v > 0) activeChCount++;
+          }
+        }
+      }
+      return activeChCount;
+    }
+
     const targets = getTestTargetIndices();
     for (let t = 0; t < targets.length; t++) {
       const f = state.fx[targets[t]];

@@ -1432,46 +1432,182 @@ function bindEvents() {
     persist();
   };
 
-  // TAB 5: TEST MANUAL RAW 16CH EVENTS
-  $("#btnTestRawToggle").onclick = () => {
-    if (guardLiveLocked("Test Raw")) return;
-    testRaw.active = !testRaw.active;
-    renderTestRawUI();
-    showToast(testRaw.active ? "🧪 Output Test Raw AKTIF — Mesin Live di-bypass." : "Output Test Raw dimatikan — Kembali ke Mesin Live.", testRaw.active ? "warn" : "ok");
-  };
-  $("#testTargetFx").onchange = (e) => { testRaw.targetMode = e.target.value; testRaw.mappedSampleSig = ""; renderTestRawUI(); };
-  if ($("#testScanFootprint")) $("#testScanFootprint").onchange = (e) => { testRaw.scanFootprint = Number(e.target.value) || 0; renderTestRawUI(); };
-  if ($("#btnTestSaveProfile")) $("#btnTestSaveProfile").onclick = saveLiveMappedProfileFromTest;
-  $("#btnTestResetZero").onclick = () => { testRaw.values.fill(0); renderTestRawUI(); };
-  $("#btnTestQuickLight").onclick = () => {
-    const sample = getTestTargetFixtureSample();
-    if (!sample) return;
-    const prof = getFixtureProfile(sample);
-    if (prof.offs.dim > 0) testRaw.values[prof.offs.dim - 1] = 255;
-    if (prof.offs.strobe > 0) testRaw.values[prof.offs.strobe - 1] = prof.shutter ? prof.shutter.open : 255;
-    if (prof.offs.pan > 0) testRaw.values[prof.offs.pan - 1] = 128;
-    if (prof.offs.tilt > 0) testRaw.values[prof.offs.tilt - 1] = 108;
-    renderTestRawUI();
-  };
-  const saveShutterFromTest = (field, labelTxt) => {
-    const sample = getTestTargetFixtureSample();
-    if (!sample) return;
-    const prof = getFixtureProfile(sample);
-    const shCh = Number(Object.entries(testRaw.mappedOffs).find(([, k]) => k === "strobe")?.[0] || prof.offs.strobe || 2);
-    const val = clamp(Math.round(testRaw.values[shCh - 1] || 0), 0, 255);
-    prof.shutter[field] = val;
-    if (field === "slow" || field === "fast") {
-      prof.shutter.invert = prof.shutter.slow > prof.shutter.fast;
-    }
-    renderProfileEditor();
-    sendFailsafeConfigToEsp32();
-    persist(true);
-    showToast(`✓ Kalibrasi ${prof.name}: ${labelTxt} = ${val} tersimpan!`, "ok");
-  };
-  $("#btnCalSaveOpen").onclick = () => saveShutterFromTest("open", "Open (Diam)");
+  // TAB 5: TAB TEST PRO FINAL BUILD (RAW CONSOLE · AUTO-SWEEP · WALK/CEK RIG · KALIBRASI AUTO-SYNC)
+  if ($("#btnTestRawToggle")) {
+    $("#btnTestRawToggle").onclick = () => {
+      if (guardLiveLocked("Output Test")) return;
+      if (testRaw.active) {
+        stopTestRawCompletely(true);
+      } else {
+        testRaw.active = true;
+        renderTestRawUI();
+        showToast("🧪 Output Test AKTIF — Mesin Live di-bypass.", "warn");
+      }
+    };
+  }
+  if ($("#chkTestAutoOff")) {
+    $("#chkTestAutoOff").onchange = (e) => { testRaw.autoOffOnLeave = e.target.checked; };
+  }
+  if ($("#testTargetFx")) {
+    $("#testTargetFx").onchange = (e) => {
+      testRaw.targetMode = e.target.value;
+      testRaw.mappedSampleSig = "";
+      testRaw.soloCh = 0;
+      renderTestRawUI();
+    };
+  }
+  if ($("#testScanFootprint")) {
+    $("#testScanFootprint").onchange = (e) => {
+      testRaw.scanFootprint = Number(e.target.value) || 0;
+      renderTestRawUI();
+    };
+  }
+
+  // Flip Deck 3-in-1 (Fader Raw / Cek Rig / Kalibrasi)
+  $$(".test-deck-tab").forEach((b) => {
+    b.onclick = () => {
+      testRaw.tab = b.dataset.tdtab || "raw";
+      syncTestProHeaderAndTabs();
+    };
+  });
+
+  // Pane A: Auto-Sweep, Tes Nyala, Reset 0, Jaga Dim/Shutter, Batal Solo
+  if ($("#testSweepCh")) {
+    $("#testSweepCh").onchange = (e) => {
+      testRaw.sweep.ch = clamp(Number(e.target.value) || 1, 1, 32);
+      testRaw.sweep.val = testRaw.values[testRaw.sweep.ch - 1] || 0;
+      renderTestRawUI();
+    };
+  }
+  if ($("#testSweepSpeed")) {
+    $("#testSweepSpeed").onchange = (e) => { testRaw.sweep.speed = e.target.value || "med"; };
+  }
+  if ($("#btnTestSweepToggle")) {
+    $("#btnTestSweepToggle").onclick = () => {
+      if (guardLiveLocked("Auto-Sweep")) return;
+      if (testRaw.sweep.active) {
+        testRaw.sweep.active = false;
+        renderTestRawUI();
+        showToast(`⏸ Sweep ditahan di Ch ${testRaw.sweep.ch} = DMX ${testRaw.values[testRaw.sweep.ch - 1] || 0}.`, "ok");
+      } else {
+        testRaw.active = true;
+        testRaw.rigMode = "none";
+        testRaw.walkAuto = false;
+        testRaw.sweep.active = true;
+        testRaw.sweep.val = testRaw.values[testRaw.sweep.ch - 1] || 0;
+        testRaw.sweep.lastMs = activeNowMs || performance.now();
+        renderTestRawUI();
+        showToast(`🔎 Auto-Sweep Ch ${testRaw.sweep.ch} (0→255) berjalan — tekan ⏸ Tahan saat lampu bereaksi!`, "info");
+      }
+    };
+  }
+  if ($("#btnTestResetZero")) {
+    $("#btnTestResetZero").onclick = () => {
+      testRaw.values.fill(0);
+      testRaw.soloCh = 0;
+      testRaw.sweep.active = false;
+      renderTestRawUI();
+    };
+  }
+  if ($("#btnTestSoloClear")) {
+    $("#btnTestSoloClear").onclick = () => { testRaw.soloCh = 0; renderTestRawUI(); };
+  }
+  if ($("#chkTestKeepDim")) {
+    $("#chkTestKeepDim").onchange = (e) => { testRaw.keepDimShutter = e.target.checked; };
+  }
+  if ($("#btnTestQuickLight")) {
+    $("#btnTestQuickLight").onclick = () => {
+      const sample = getTestTargetFixtureSample();
+      if (!sample) return;
+      const prof = getFixtureProfile(sample);
+      const dimCh = getMappedChannelForKey("dim", prof);
+      const shCh = getMappedChannelForKey("strobe", prof);
+      const panCh = getMappedChannelForKey("pan", prof);
+      const tiltCh = getMappedChannelForKey("tilt", prof);
+      if (dimCh > 0) testRaw.values[dimCh - 1] = 255;
+      if (shCh > 0) testRaw.values[shCh - 1] = prof.shutter ? prof.shutter.open : 255;
+      if (panCh > 0) testRaw.values[panCh - 1] = Math.round(prof.homePan ?? 128);
+      if (tiltCh > 0) testRaw.values[tiltCh - 1] = Math.round(prof.homeTilt ?? 108);
+      if (sample.type !== "beam") {
+        const rCh = getMappedChannelForKey("r", prof);
+        const gCh = getMappedChannelForKey("g", prof);
+        const bCh = getMappedChannelForKey("b", prof);
+        const wCh = getMappedChannelForKey("w", prof);
+        if (rCh > 0) testRaw.values[rCh - 1] = 255;
+        if (gCh > 0) testRaw.values[gCh - 1] = 255;
+        if (bCh > 0) testRaw.values[bCh - 1] = 255;
+        if (wCh > 0) testRaw.values[wCh - 1] = 255;
+      }
+      testRaw.rigMode = "none";
+      testRaw.walkAuto = false;
+      if (!testRaw.active && !liveLocked) testRaw.active = true;
+      renderTestRawUI();
+    };
+  }
+
+  // Pane B: Walk Test L1->Ln & 5 Tes Cepat Hardware
+  if ($("#btnTestWalkPrev")) $("#btnTestWalkPrev").onclick = () => stepTestWalk(-1);
+  if ($("#btnTestWalkNext")) $("#btnTestWalkNext").onclick = () => stepTestWalk(1);
+  if ($("#testWalkInterval")) {
+    $("#testWalkInterval").onchange = (e) => { testRaw.walkSec = clamp(Number(e.target.value) || 2, 1, 10); };
+  }
+  if ($("#btnTestWalkAuto")) {
+    $("#btnTestWalkAuto").onclick = () => {
+      if (guardLiveLocked("Auto Walk Test")) return;
+      if (testRaw.active && testRaw.rigMode === "walk" && testRaw.walkAuto) {
+        testRaw.walkAuto = false;
+        syncTestProHeaderAndTabs();
+      } else {
+        testRaw.active = true;
+        testRaw.sweep.active = false;
+        testRaw.rigMode = "walk";
+        testRaw.walkAuto = true;
+        testRaw.walkLastMs = activeNowMs || performance.now();
+        syncTestProHeaderAndTabs();
+        showToast("🚶 Auto Walk Test L1→Ln aktif!", "ok");
+      }
+    };
+  }
+  $$(".test-rig-mode-btn").forEach((b) => {
+    b.onclick = () => startTestRigMode(b.dataset.rmode);
+  });
+  if ($("#btnTestRigStop")) {
+    $("#btnTestRigStop").onclick = () => {
+      testRaw.rigMode = "none";
+      testRaw.walkAuto = false;
+      syncTestProHeaderAndTabs();
+    };
+  }
+
+  // Pane C: Kalibrasi Shutter, Soft Strobe Toggle, Color Wheel, Locate & Update/Save Profile
+  if ($("#btnCalSaveOpen"))   $("#btnCalSaveOpen").onclick   = () => saveShutterFromTest("open", "Open (Diam)");
   if ($("#btnCalSaveClosed")) $("#btnCalSaveClosed").onclick = () => saveShutterFromTest("closed", "Tutup (Closed)");
-  $("#btnCalSaveSlow").onclick = () => saveShutterFromTest("slow", "Strobe Pelan");
-  $("#btnCalSaveFast").onclick = () => saveShutterFromTest("fast", "Strobe Cepat");
+  if ($("#btnCalSaveSlow"))   $("#btnCalSaveSlow").onclick   = () => saveShutterFromTest("slow", "Strobe Pelan");
+  if ($("#btnCalSaveFast"))   $("#btnCalSaveFast").onclick   = () => saveShutterFromTest("fast", "Strobe Cepat");
+  if ($("#chkTestSoftStrobe")) {
+    $("#chkTestSoftStrobe").onchange = (e) => {
+      if (guardLiveLocked("Mode Strobe Profil")) { syncTestCalPaneUI(); return; }
+      const sample = getTestTargetFixtureSample();
+      if (!sample || sample.type !== "beam") return;
+      const prof = getFixtureProfile(sample);
+      if (!prof || !prof.shutter) return;
+      pushUndo();
+      prof.shutter.softStrobe = e.target.checked;
+      syncTestCalibrationToApp(prof, !!testRaw.applyAllSameType);
+      showToast(prof.shutter.softStrobe ? "Software Strobe Beam ON." : "Hardware Strobe Beam ON (pakai angka kalibrasi Pelan/Cepat).", "ok");
+    };
+  }
+  if ($("#testCalWheelSlot")) {
+    $("#testCalWheelSlot").onchange = (e) => {
+      testRaw.calWheelIdx = Number(e.target.value) || 0;
+      syncTestCalPaneUI();
+    };
+  }
+  if ($("#btnCalSaveWheel"))      $("#btnCalSaveWheel").onclick      = saveColorWheelSlotFromTest;
+  if ($("#btnCalSaveLocate"))     $("#btnCalSaveLocate").onclick     = saveLocateFromTest;
+  if ($("#chkTestApplyAllSame"))  $("#chkTestApplyAllSame").onchange = (e) => { testRaw.applyAllSameType = e.target.checked; };
+  if ($("#btnTestUpdateProfile")) $("#btnTestUpdateProfile").onclick = updateActiveProfileFromTest;
+  if ($("#btnTestSaveProfile"))   $("#btnTestSaveProfile").onclick   = saveLiveMappedProfileFromTest;
 
   // TAB 6: RIG PRO FINAL BUILD (v8.0.0 — Flip 3-in-1 · Console Faders · Template Rig · Limiter 2D)
   $$(".rig-edit-tab").forEach((b) => {
@@ -2256,6 +2392,7 @@ function animateLoop(nowMs) {
   tickSafeCmd(nowMs);
   tickAutoShowPlayback();
   tickCueTimecode();
+  if (typeof tickTestRawAutomation === "function") tickTestRawAutomation(nowMs);
 
   // Always compute final 512-byte DMX universe (Single-Gate: Test Raw OR Live) & send Art-Net UDP
   const activeChCount = computeLiveDmxUniverse(activeNowSec);
@@ -2352,7 +2489,7 @@ window.onload = function () {
   if (typeof syncIndHealthFlipUI === "function") syncIndHealthFlipUI();
   if (typeof checkAppPermissionsUI === "function") checkAppPermissionsUI(false);
   if (typeof syncRigProUI === "function") syncRigProUI();
-  pushSystemLog("Zaskia3D v8.0.0 (Tab Rig Pro Final Build) siap digunakan.");
+  pushSystemLog("Zaskia3D v8.1.0 (Tab Test Pro Final Build + Fix Kalibrasi) siap digunakan.");
   if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {
     setTimeout(() => {
       if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {

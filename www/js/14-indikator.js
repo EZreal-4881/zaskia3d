@@ -246,7 +246,7 @@ function renderIndikatorTab(force = false) {
     const fxActive = !!((patTargets && patTargets.length) || parPatActive || strobePatActive || chaseRunning || autoBusk.active);
     const cueNames = cueSlots.filter((s) => s && s.curBtn).map((s) => `${s.curBtn.name} (${getCueTargetShortLabel(s.curBtn.target)})`);
     const layers = [
-      { id: "test",     name: "Test Raw 16CH",    on: !!testRaw.active,     detail: testRaw.active ? "Bypass semua mesin Live" : "Mati", clear: () => { testRaw.active = false; renderTestRawUI(); } },
+      { id: "test",     name: "Test Pro (Isolasi)", on: !!testRaw.active,   detail: testRaw.active ? ((typeof getTestActiveModeLabel === "function" ? getTestActiveModeLabel() : "Aktif") + " · Bypass Live") : "Mati", clear: () => { if (typeof stopTestRawCompletely === "function") stopTestRawCompletely(false); else { testRaw.active = false; renderTestRawUI(); } } },
       { id: "blackout", name: "BLACKOUT",         on: !!blackout,           detail: blackout ? "Semua Dimmer 0" : "Mati", clear: () => { blackout = false; syncMasterBarUI(); } },
       { id: "blind",    name: "Blind Edit (Hold)",on: !!faderBlind,         detail: faderBlind ? "Art-Net tahan frame lama (3D edit)" : "Mati", clear: () => { if (typeof toggleFaderBlind === "function") toggleFaderBlind(false); } },
       { id: "park",     name: "🅿 DMX Channel Park", on: Object.keys(dmxPark || {}).length > 0, detail: Object.keys(dmxPark || {}).length > 0 ? `${Object.keys(dmxPark).length} Ch dikunci (kebal Blackout)` : "Mati", clear: () => { if (typeof clearAllDmxParks === "function") clearAllDmxParks(true); } },

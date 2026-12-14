@@ -1,0 +1,39 @@
+ZASKIA3D — CHANGELOG v8.1.0 (Tab Test Pro Final Build + Fix Kalibrasi)
+============================================================
+Versi UI       : v8.1.0
+Android Build  : 8.1.0 (80100)
+Tanggal        : 2026-12-14
+
+1. PERBAIKAN PERMANEN SINKRONISASI TAB TEST -> TAB FADER (5 FIX)
+- Auto-Sync penuh ke Tab Fader, 3D & DMX setiap kali menyimpan kalibrasi
+  (Shutter, Color Wheel, Locate, Perbarui Profil Aktif, atau Profil Baru):
+  cache fader langsung direset dan swatch warna langsung diperbarui.
+- Fix jebakan Software Strobe: menyimpan kalibrasi Strobe Pelan / Cepat
+  otomatis beralih ke Hardware Strobe agar rentang kalibrasi langsung
+  dipakai oleh fader Strobe di Tab Fader (tetap tersedia toggle Soft Strobe).
+- Perubahan dropdown Live Profile Mapper otomatis ikut disinkronkan ke
+  offset profil saat kalibrasi/perbarui disimpan.
+- Centang "Terapkan ke Semua Tipe Sama" (default ON) memastikan profil baru
+  atau hasil pembaruan langsung berlaku serempak ke L1–Ln bertipe sama.
+- Sakelar "Auto-Off saat Pindah Tab" (default ON) otomatis mematikan Output
+  Test Raw saat keluar menuju Tab Fader/Live/Cue agar tidak memblokir Live.
+
+2. TATA LETAK FINAL TAB TEST (1 BAR ISOLASI + 1 KARTU FLIP 3-IN-1)
+- Bar Isolasi Test Atas: tombol tunggal Aktifkan/Matikan Output Test,
+  Auto-Off pindah tab, Target Unit (mendukung Nama Label Custom & 2048 Ch),
+  serta pemilih Jumlah Scan Channel (Auto Profil / 8 s.d. 32 CH).
+- Pane A (🎛 Fader Raw & Sweep):
+  • Auto-Sweep / Channel Finder (0 -> 255 · Pelan/Sedang/Cepat · Tahan).
+  • Mode Solo Ch + centang "🔒 Jaga Dim & Shutter" agar lampu tidak padam
+    saat mengetes channel warna/gobo/prisma satu per satu.
+  • Kartu Fader Konsol Horizontal 2-baris lega (directional lock anti-scroll),
+    tombol cepat Solo / 0 / 255, tombol halus -1 / +1, dan Live Mapper.
+- Pane B (⚡ Cek Rig & Kabel):
+  • Walk Test L1 -> Ln (Manual Prev/Next & Auto jeda 1–5 dtk) untuk cek
+    kabel XLR dan verifikasi alamat DMX fisik sebelum acara.
+  • 5 Tes Cepat Hardware terisolasi: Siklus RGBW/Warna, Motor Pan/Tilt,
+    Tes Shutter/Strobe, Semua Full 100% (uji beban listrik), & Semua Gelap 0.
+- Pane C (🎯 Kalibrasi & Profil):
+  • Kalibrasi Shutter 1-Klik + toggle Hardware/Software Strobe.
+  • Kalibrasi Color Wheel 10 Warna langsung dari fader channel warna.
+  • Rekam 🎯 Nilai Locate, ✓ Perbarui Profil Aktif, & 💾 Simpan Profil Baru.

@@ -529,7 +529,7 @@ function setLiveLocked(locked) {
   liveLocked = !!locked;
   if (liveLocked) {
     if (stageMode === "edit" && typeof closeStage3DMode === "function") closeStage3DMode(false);
-    testRaw.active = false;
+    if (typeof stopTestRawCompletely === "function") stopTestRawCompletely(false); else testRaw.active = false;
     setCustomPickMode(false);
     customEditMode = false;
     cueViewEditMode = false;
@@ -590,6 +590,12 @@ function getTestScanFootprint(sampleFx) {
   return getFixtureFootprint(sampleFx);
 }
 
+function getMappedChannelForKey(key, profFallback) {
+  const found = Object.entries(testRaw.mappedOffs || {}).find(([, k]) => k === key);
+  if (found) return Number(found[0]) || 0;
+  return (profFallback && profFallback.offs && Number(profFallback.offs[key])) || 0;
+}
+
 function syncTestMapperFromSample(sampleFx, force = false) {
   if (!sampleFx) return;
   const prof = getFixtureProfile(sampleFx);
@@ -603,6 +609,92 @@ function syncTestMapperFromSample(sampleFx, force = false) {
   });
 }
 
+function stopTestRawCompletely(showMsg = false) {
+  const wasActive = !!testRaw.active;
+  testRaw.active = false;
+  testRaw.soloCh = 0;
+  testRaw.rigMode = "none";
+  testRaw.walkAuto = false;
+  if (testRaw.sweep) testRaw.sweep.active = false;
+  renderTestRawUI();
+  if (activeTab === "indikator" && typeof renderIndikatorTab === "function") renderIndikatorTab(true);
+  if (showMsg && wasActive) showToast("Output Test dimatikan — Kembali ke Mesin Live.", "ok");
+}
+
+function getTestActiveModeLabel() {
+  if (!testRaw.active) return "Standby";
+  if (testRaw.rigMode === "walk") return `Walk L${clamp(testRaw.walkIdx, 0, Math.max(0, state.fx.length - 1)) + 1}/${state.fx.length}`;
+  if (testRaw.rigMode === "rgbw") return "Cek Rig: RGBW";
+  if (testRaw.rigMode === "motor") return "Cek Rig: Motor P/T";
+  if (testRaw.rigMode === "strobe") return "Cek Rig: Strobe";
+  if (testRaw.rigMode === "full") return "Cek Rig: Full 100%";
+  if (testRaw.rigMode === "zero") return "Cek Rig: Gelap 0";
+  if (testRaw.sweep && testRaw.sweep.active) return `Sweep Ch ${testRaw.sweep.ch}`;
+  if (testRaw.soloCh > 0) return `Solo Ch ${testRaw.soloCh}`;
+  return "Raw Aktif";
+}
+
+// ============================================================================
+// CORE FIX v8.1.0: AUTO-SYNC PENUH HASIL KALIBRASI TAB TEST -> TAB FADER & 3D
+// ============================================================================
+function syncTestCalibrationToApp(prof, applyToAllSame = false) {
+  if (prof && applyToAllSame) {
+    state.fx.forEach((f) => {
+      if (f && f.type === prof.type) f.profileId = prof.id;
+    });
+  } else if (prof) {
+    getTestTargetIndices().forEach((idx) => {
+      if (state.fx[idx] && state.fx[idx].type === prof.type) state.fx[idx].profileId = prof.id;
+    });
+  }
+  ensureProfileBankIntegrity();
+  if (prof) {
+    activeProfTab = prof.type;
+    activeProfEditId = prof.id;
+  }
+  // Wajib kosongkan cache renderedFaderMode agar Tab Fader membangun ulang semua channel & warna!
+  renderedFaderMode = "";
+  renderPresetLibraryUI();
+  renderProfileEditor();
+  renderColorSwatches();
+  if (typeof renderLiveColorGrid === "function") renderLiveColorGrid();
+  syncSelectionUI();
+  syncFadersAndRig();
+  rebuild3D();
+  markDmxDirty();
+  sendFailsafeConfigToEsp32();
+  persist(true);
+  syncTestCalPaneUI();
+}
+
+function applyTestMapperIntoProfile(prof, sampleType, fp) {
+  if (!prof) return;
+  const newOffs = {};
+  Object.keys(makeDefaultOffsForType(sampleType)).forEach((k) => { newOffs[k] = 0; });
+  for (let ch = 1; ch <= fp; ch++) {
+    const key = testRaw.mappedOffs[ch];
+    if (key && key !== "none") newOffs[key] = ch;
+  }
+  prof.offs = newOffs;
+  prof.footprint = clamp(Math.round(fp || prof.footprint || 16), 1, 32);
+}
+
+function updateActiveProfileFromTest() {
+  if (guardLiveLocked("Perbarui Profil dari Test")) return;
+  const sample = getTestTargetFixtureSample();
+  if (!sample) return;
+  const prof = getFixtureProfile(sample);
+  if (!prof) return;
+  const fp = getTestScanFootprint(sample);
+  pushUndo();
+  applyTestMapperIntoProfile(prof, sample.type, fp);
+  testRaw.mappedSampleSig = `${sample.type}:${prof.id}`;
+  syncTestCalibrationToApp(prof, !!testRaw.applyAllSameType);
+  renderTestRawUI();
+  const scopeTxt = testRaw.applyAllSameType ? `semua ${TYPE_META[sample.type].label}` : "unit target";
+  showToast(`✓ Profil "${prof.name}" (${fp}CH) diperbarui & langsung sinkron ke Tab Fader (${scopeTxt})!`, "ok");
+}
+
 function saveLiveMappedProfileFromTest() {
   if (guardLiveLocked("Simpan Profil Test")) return;
   const sample = getTestTargetFixtureSample();
@@ -613,6 +705,7 @@ function saveLiveMappedProfileFromTest() {
   const name = prompt("Nama Profil Baru hasil Scan Tab Test:", defName);
   if (!name || !name.trim()) return;
 
+  pushUndo();
   const newOffs = {};
   Object.keys(makeDefaultOffsForType(sample.type)).forEach((k) => { newOffs[k] = 0; });
   for (let ch = 1; ch <= fp; ch++) {
@@ -627,35 +720,354 @@ function saveLiveMappedProfileFromTest() {
     builtin: false,
     footprint: fp,
     defaultAngle: profBase.defaultAngle || TYPE_META[sample.type].defaultAngle,
-    useColorWheel: sample.type === "beam" ? true : false,
+    useColorWheel: sample.type === "beam",
     lockDim255: false,
     antiResetNudge: false,
     followLookAi: true,
     shutter: Object.assign({}, profBase.shutter),
     offs: newOffs,
-    locate: makeDefaultLocateForType(sample.type),
+    locate: Object.assign({}, profBase.locate || makeDefaultLocateForType(sample.type)),
     wheel: sample.type === "beam" && profBase.wheel ? profBase.wheel.map((s) => Object.assign({}, s, { rgb: s.rgb.slice() })) : undefined
   });
 
-  // Terapkan langsung ke lampu target di Tab Test
-  const targets = getTestTargetIndices();
-  targets.forEach((idx) => {
-    if (state.fx[idx] && state.fx[idx].type === created.type) {
-      state.fx[idx].profileId = created.id;
-    }
-  });
-  ensureProfileBankIntegrity();
-  activeProfTab = created.type;
-  activeProfEditId = created.id;
-  renderedFaderMode = "";
-  renderPresetLibraryUI();
-  renderProfileEditor();
-  syncSelectionUI();
-  syncFadersAndRig();
+  testRaw.mappedSampleSig = `${created.type}:${created.id}`;
+  syncTestCalibrationToApp(created, !!testRaw.applyAllSameType);
   renderTestRawUI();
-  renderDMX(true);
-  persist(true);
-  showToast(`✓ Profil "${created.name}" (${fp}CH) tersimpan & diterapkan ke target tes!`, "ok");
+  const scopeTxt = testRaw.applyAllSameType ? `semua ${TYPE_META[created.type].label}` : "unit target";
+  showToast(`✓ Profil baru "${created.name}" (${fp}CH) tersimpan & diterapkan ke ${scopeTxt}!`, "ok");
+}
+
+function saveShutterFromTest(field, labelTxt) {
+  if (guardLiveLocked("Kalibrasi Shutter")) return;
+  const sample = getTestTargetFixtureSample();
+  if (!sample) return;
+  const prof = getFixtureProfile(sample);
+  if (!prof) return;
+  const shCh = getMappedChannelForKey("strobe", prof) || 2;
+  const val = clamp(Math.round(testRaw.values[shCh - 1] || 0), 0, 255);
+  pushUndo();
+  if (!prof.shutter) prof.shutter = cloneProfileObj({ type: sample.type }).shutter;
+  // Sinkronkan offset channel strobe jika operator baru saja mengubah Mapper di Tab Test!
+  if (shCh > 0 && prof.offs && prof.offs.strobe !== shCh) {
+    prof.offs.strobe = shCh;
+  }
+  prof.shutter[field] = val;
+  let extraMsg = "";
+  if (field === "slow" || field === "fast") {
+    prof.shutter.invert = prof.shutter.slow > prof.shutter.fast;
+    // FIX v8.1.0: Otomatis pakai Hardware Strobe agar hasil kalibrasi langsung dipakai Tab Fader!
+    if (prof.shutter.softStrobe || prof.shutter.rawMode) {
+      prof.shutter.softStrobe = false;
+      prof.shutter.rawMode = false;
+      extraMsg = " (otomatis pindah ke Hardware Strobe)";
+    }
+  }
+  syncTestCalibrationToApp(prof, !!testRaw.applyAllSameType);
+  showToast(`✓ ${prof.name}: ${labelTxt} = ${val}${extraMsg} — Tab Fader langsung diperbarui!`, "ok");
+}
+
+function saveColorWheelSlotFromTest() {
+  if (guardLiveLocked("Kalibrasi Color Wheel")) return;
+  const sample = getTestTargetFixtureSample();
+  if (!sample || sample.type !== "beam") { showToast("Kalibrasi Color Wheel khusus untuk lampu Beam.", "warn"); return; }
+  const prof = getFixtureProfile(sample);
+  if (!prof) return;
+  if (!Array.isArray(prof.wheel) || !prof.wheel.length) {
+    prof.wheel = DEFAULT_BEAM_WHEEL.map((s) => Object.assign({}, s, { rgb: s.rgb.slice() }));
+  }
+  const slotIdx = clamp(Math.round(Number(($("#testCalWheelSlot") && $("#testCalWheelSlot").value) || testRaw.calWheelIdx || 0)), 0, prof.wheel.length - 1);
+  const colCh = getMappedChannelForKey("col", prof) || 1;
+  const val = clamp(Math.round(testRaw.values[colCh - 1] || 0), 0, 255);
+
+  pushUndo();
+  if (colCh > 0 && prof.offs && prof.offs.col !== colCh) {
+    prof.offs.col = colCh;
+  }
+  prof.wheel[slotIdx].dmx = val;
+  syncTestCalibrationToApp(prof, !!testRaw.applyAllSameType);
+  showToast(`🎨 ${prof.name}: Warna "${prof.wheel[slotIdx].name}" = DMX ${val} — Swatch Fader & Live diperbarui!`, "ok");
+}
+
+function saveLocateFromTest() {
+  if (guardLiveLocked("Simpan Locate dari Test")) return;
+  const sample = getTestTargetFixtureSample();
+  if (!sample) return;
+  const prof = getFixtureProfile(sample);
+  if (!prof) return;
+  pushUndo();
+  if (!prof.locate) prof.locate = makeDefaultLocateForType(sample.type);
+  const fp = getTestScanFootprint(sample);
+  let count = 0;
+  for (let ch = 1; ch <= fp; ch++) {
+    const key = testRaw.mappedOffs[ch];
+    if (!key) continue;
+    const v = clamp(Math.round(testRaw.values[ch - 1] || 0), 0, 255);
+    if (prof.locate[key] !== undefined) {
+      prof.locate[key] = v;
+      count++;
+    }
+    if (sample.type === "beam" && key === "pan") prof.homePan = v;
+    if (sample.type === "beam" && key === "tilt") prof.homeTilt = v;
+  }
+  syncTestCalibrationToApp(prof, !!testRaw.applyAllSameType);
+  showToast(`🎯 Nilai Locate "${prof.name}" diperbarui (${count} channel) — siap dipakai di Tab Fader!`, "ok");
+}
+
+function setTestChannelValue(ch, val, stopSweepIfManual = false) {
+  const c = clamp(Math.round(Number(ch) || 1), 1, 32);
+  const v = clamp(Math.round(Number(val) || 0), 0, 255);
+  testRaw.values[c - 1] = v;
+  if (stopSweepIfManual && testRaw.sweep && testRaw.sweep.active && testRaw.sweep.ch === c) {
+    testRaw.sweep.active = false;
+    syncTestSweepBarUI();
+  }
+  const tr = document.getElementById("testRawTrack_" + c);
+  const out = document.getElementById("testRawOut_" + c);
+  if (tr && typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(tr, v, 255);
+  if (out) out.textContent = String(v);
+  syncTestCalReadoutsOnly();
+}
+
+function applyTestSoloChannel(ch) {
+  const c = clamp(Math.round(Number(ch) || 0), 0, 32);
+  if (c === 0 || testRaw.soloCh === c) {
+    testRaw.soloCh = 0;
+    renderTestRawUI();
+    return;
+  }
+  const sample = getTestTargetFixtureSample();
+  const prof = sample ? getFixtureProfile(sample) : null;
+  const dimCh = getMappedChannelForKey("dim", prof);
+  const shutCh = getMappedChannelForKey("strobe", prof);
+  const keepSet = new Set([c]);
+  if (testRaw.keepDimShutter) {
+    if (dimCh > 0) keepSet.add(dimCh);
+    if (shutCh > 0) keepSet.add(shutCh);
+  }
+  for (let i = 1; i <= 32; i++) {
+    if (!keepSet.has(i)) testRaw.values[i - 1] = 0;
+  }
+  if (testRaw.keepDimShutter) {
+    if (dimCh > 0 && testRaw.values[dimCh - 1] === 0) testRaw.values[dimCh - 1] = 255;
+    if (shutCh > 0 && prof && prof.shutter && prof.shutter.open > 0 && testRaw.values[shutCh - 1] === 0) {
+      testRaw.values[shutCh - 1] = prof.shutter.open;
+    }
+  }
+  if (testRaw.values[c - 1] === 0) testRaw.values[c - 1] = 128;
+  testRaw.soloCh = c;
+  testRaw.rigMode = "none";
+  testRaw.walkAuto = false;
+  if (!testRaw.active && !liveLocked) testRaw.active = true;
+  renderTestRawUI();
+  showToast(`🔍 Solo Ch ${c}${testRaw.keepDimShutter ? " (Dim & Shutter dijaga nyala)" : ""}.`);
+}
+
+function startTestRigMode(mode) {
+  if (guardLiveLocked("Cek Rig & Kabel")) return;
+  if (mode === "none" || testRaw.rigMode === mode) {
+    testRaw.rigMode = "none";
+    testRaw.walkAuto = false;
+    syncTestProHeaderAndTabs();
+    return;
+  }
+  testRaw.active = true;
+  testRaw.soloCh = 0;
+  if (testRaw.sweep) testRaw.sweep.active = false;
+  testRaw.rigMode = mode;
+  if (mode !== "walk") testRaw.walkAuto = false;
+  syncTestProHeaderAndTabs();
+}
+
+function stepTestWalk(delta) {
+  if (guardLiveLocked("Walk Test")) return;
+  if (!state.fx.length) return;
+  testRaw.active = true;
+  if (testRaw.sweep) testRaw.sweep.active = false;
+  testRaw.rigMode = "walk";
+  testRaw.walkIdx = ((testRaw.walkIdx + delta) % state.fx.length + state.fx.length) % state.fx.length;
+  testRaw.walkLastMs = activeNowMs || performance.now();
+  syncTestProHeaderAndTabs();
+}
+
+function tickTestRawAutomation(nowMs) {
+  if (!testRaw.active || liveLocked) return;
+
+  // 1. Auto-Sweep / Channel Finder (0 -> 255 -> 0 smooth loop)
+  if (testRaw.sweep && testRaw.sweep.active && testRaw.rigMode === "none") {
+    const dt = testRaw.sweep.lastMs > 0 ? clamp((nowMs - testRaw.sweep.lastMs) * 0.001, 0, 0.12) : 0.016;
+    testRaw.sweep.lastMs = nowMs;
+    const rate = testRaw.sweep.speed === "slow" ? 12 : (testRaw.sweep.speed === "fast" ? 56 : 28);
+    testRaw.sweep.val = (testRaw.sweep.val + rate * dt) % 256;
+    const vInt = clamp(Math.floor(testRaw.sweep.val), 0, 255);
+    if (testRaw.values[testRaw.sweep.ch - 1] !== vInt) {
+      setTestChannelValue(testRaw.sweep.ch, vInt, false);
+    }
+    if ($("#testSweepReadout")) {
+      $("#testSweepReadout").textContent = `Ch ${testRaw.sweep.ch} → DMX ${vInt}`;
+    }
+  }
+
+  // 2. Walk Test Auto Stepping (L1 -> Ln)
+  if (testRaw.rigMode === "walk" && testRaw.walkAuto && state.fx.length > 0) {
+    const waitMs = clamp(Number(testRaw.walkSec) || 2, 1, 10) * 1000;
+    if ((nowMs - (testRaw.walkLastMs || 0)) >= waitMs) {
+      testRaw.walkLastMs = nowMs;
+      testRaw.walkIdx = (testRaw.walkIdx + 1) % state.fx.length;
+      syncTestRigPaneUI();
+      syncTestModePillOnly();
+    }
+  }
+}
+
+function syncTestModePillOnly() {
+  const pill = $("#testModePill");
+  if (pill) {
+    pill.textContent = getTestActiveModeLabel();
+    pill.className = "ind-status-pill font-mono" + (testRaw.active ? " is-warn" : "");
+  }
+}
+
+function syncTestSweepBarUI() {
+  const swBtn = $("#btnTestSweepToggle");
+  if (swBtn) {
+    const on = !!(testRaw.sweep && testRaw.sweep.active);
+    swBtn.textContent = on ? "⏸ Tahan" : "▶ Sweep";
+    swBtn.setAttribute("aria-pressed", String(on));
+  }
+  if ($("#testDotSweep")) $("#testDotSweep").classList.toggle("hidden", !(testRaw.sweep && testRaw.sweep.active));
+  if ($("#testSweepReadout") && !(testRaw.sweep && testRaw.sweep.active)) {
+    const c = (testRaw.sweep && testRaw.sweep.ch) || 1;
+    $("#testSweepReadout").textContent = `Ch ${c} = ${testRaw.values[c - 1] || 0}`;
+  }
+  syncTestModePillOnly();
+}
+
+function syncTestRigPaneUI() {
+  const isRigOn = testRaw.active && testRaw.rigMode !== "none";
+  if ($("#testDotRig")) $("#testDotRig").classList.toggle("hidden", !isRigOn);
+  if ($("#btnTestRigStop")) $("#btnTestRigStop").classList.toggle("hidden", !isRigOn);
+  $$(".test-rig-mode-btn").forEach((b) => {
+    b.setAttribute("aria-pressed", String(testRaw.active && testRaw.rigMode === b.dataset.rmode));
+  });
+  if ($("#btnTestWalkAuto")) {
+    const wa = testRaw.active && testRaw.rigMode === "walk" && testRaw.walkAuto;
+    $("#btnTestWalkAuto").setAttribute("aria-pressed", String(wa));
+    $("#btnTestWalkAuto").textContent = wa ? "■ Stop Auto Walk" : "▶ Auto L1→Ln";
+  }
+  if ($("#testWalkInterval")) $("#testWalkInterval").value = String(testRaw.walkSec || 2);
+  if ($("#testWalkStatus")) {
+    if (testRaw.active && testRaw.rigMode === "walk" && state.fx.length) {
+      const wi = clamp(testRaw.walkIdx, 0, state.fx.length - 1);
+      const wf = state.fx[wi];
+      $("#testWalkStatus").textContent = `AKTIF: ${getFixtureDisplayName(wf, wi)} (${formatDmxChShort(wf.addr)}) menyala putih penuh!`;
+    } else {
+      $("#testWalkStatus").textContent = "Menyalakan lampu satu per satu putih penuh untuk cek urutan XLR.";
+    }
+  }
+  if ($("#testRigModeStatus")) {
+    const desc = {
+      rgbw:   "🌈 Siklus Merah → Hijau → Biru → Putih di seluruh lampu (cek LED mati & Color Wheel).",
+      motor:  "🔄 Semua Beam mengayun Pan/Tilt penuh ujung ke ujung secara serempak.",
+      strobe: "⚡ Uji respon kedip Shutter/Strobe dari pelan ke cepat di seluruh rig.",
+      full:   "💡 Semua lampu menyala putih penuh 100% — pantau kestabilan listrik / MCB genset.",
+      zero:   "🌑 Semua channel DMX dikirim 0 (gelap total)."
+    };
+    $("#testRigModeStatus").textContent = (testRaw.active && desc[testRaw.rigMode])
+      ? desc[testRaw.rigMode]
+      : "Menekan salah satu tes otomatis mengaktifkan Output Test terisolasi.";
+  }
+}
+
+function syncTestCalReadoutsOnly() {
+  const sample = getTestTargetFixtureSample();
+  if (!sample) return;
+  const prof = getFixtureProfile(sample);
+  const shCh = getMappedChannelForKey("strobe", prof) || 2;
+  const colCh = getMappedChannelForKey("col", prof) || 1;
+  if ($("#testShutterReadout")) {
+    $("#testShutterReadout").textContent = `Ch ${shCh} (Shutter) = ${testRaw.values[shCh - 1] || 0}`;
+  }
+  if ($("#testCalWheelReadout")) {
+    $("#testCalWheelReadout").textContent = `Ch ${colCh} (Color) = ${testRaw.values[colCh - 1] || 0}`;
+  }
+}
+
+function syncTestCalPaneUI() {
+  const sample = getTestTargetFixtureSample();
+  if (!sample) return;
+  const prof = getFixtureProfile(sample);
+  const sh = (prof && prof.shutter) || { open: 255, closed: 0, slow: 235, fast: 10, softStrobe: false };
+
+  if ($("#testCalProfInfo")) {
+    $("#testCalProfInfo").textContent = `Profil aktif: ${prof.name} (${prof.footprint}CH · ${TYPE_META[sample.type].label})`;
+  }
+  if ($("#chkTestSoftStrobe")) {
+    $("#chkTestSoftStrobe").checked = sh.softStrobe === true;
+    $("#chkTestSoftStrobe").disabled = sample.type !== "beam";
+  }
+  if ($("#testShutterSummary")) {
+    const modeTag = (sample.type === "beam" && sh.softStrobe) ? "Soft" : (sh.invert ? "HW-Inv" : "HW");
+    $("#testShutterSummary").textContent = `${modeTag} · O:${sh.open} C:${sh.closed ?? 0} S:${sh.slow} F:${sh.fast}`;
+  }
+  if ($("#chkTestApplyAllSame")) $("#chkTestApplyAllSame").checked = !!testRaw.applyAllSameType;
+
+  // Color Wheel Calibration box (only for Beam)
+  const wBox = $("#testCalWheelBox");
+  if (wBox) {
+    const isBeam = sample.type === "beam";
+    wBox.classList.toggle("hidden", !isBeam);
+    if (isBeam) {
+      const wheel = (Array.isArray(prof.wheel) && prof.wheel.length) ? prof.wheel : DEFAULT_BEAM_WHEEL;
+      const wSel = $("#testCalWheelSlot");
+      if (wSel) {
+        wSel.innerHTML = "";
+        wheel.forEach((sl, idx) => wSel.add(new Option(`${sl.name} (saat ini: DMX ${sl.dmx})`, String(idx))));
+        testRaw.calWheelIdx = clamp(testRaw.calWheelIdx || 0, 0, wheel.length - 1);
+        wSel.value = String(testRaw.calWheelIdx);
+      }
+      const wChips = $("#testCalWheelChips");
+      if (wChips) {
+        wChips.innerHTML = "";
+        wheel.forEach((sl, idx) => {
+          const chp = document.createElement("button");
+          chp.type = "button";
+          chp.className = "test-wheel-chip no-pin" + (idx === testRaw.calWheelIdx ? " is-picked" : "");
+          chp.innerHTML = `<span style="width:9px;height:9px;border-radius:3px;background:${sl.css};border:1px solid rgba(255,255,255,0.3)"></span><span>${sl.name.slice(0, 5)}:${sl.dmx}</span>`;
+          chp.onclick = () => {
+            testRaw.calWheelIdx = idx;
+            const colCh = getMappedChannelForKey("col", prof) || 1;
+            setTestChannelValue(colCh, sl.dmx, true);
+            syncTestCalPaneUI();
+          };
+          wChips.appendChild(chp);
+        });
+      }
+    }
+  }
+  syncTestCalReadoutsOnly();
+}
+
+function syncTestProHeaderAndTabs() {
+  const btn = $("#btnTestRawToggle");
+  if (btn) {
+    btn.textContent = testRaw.active ? "■ Matikan Output Test" : "▶ Aktifkan Output Test";
+    btn.setAttribute("aria-pressed", String(testRaw.active));
+  }
+  const badge = $("#testRawBadge");
+  if (badge) badge.classList.toggle("hidden", !testRaw.active);
+  if ($("#chkTestAutoOff")) $("#chkTestAutoOff").checked = !!testRaw.autoOffOnLeave;
+  if ($("#chkTestKeepDim")) $("#chkTestKeepDim").checked = !!testRaw.keepDimShutter;
+  if ($("#btnTestSoloClear")) $("#btnTestSoloClear").classList.toggle("hidden", !testRaw.soloCh);
+
+  $$(".test-deck-tab").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tdtab === testRaw.tab)));
+  if ($("#testPaneRaw")) $("#testPaneRaw").classList.toggle("hidden", testRaw.tab !== "raw");
+  if ($("#testPaneRig")) $("#testPaneRig").classList.toggle("hidden", testRaw.tab !== "rig");
+  if ($("#testPaneCal")) $("#testPaneCal").classList.toggle("hidden", testRaw.tab !== "cal");
+
+  syncTestSweepBarUI();
+  syncTestRigPaneUI();
+  syncTestCalPaneUI();
+  syncTestModePillOnly();
 }
 
 function renderTestRawUI() {
@@ -664,8 +1076,7 @@ function renderTestRawUI() {
     const prev = testRaw.targetMode;
     selEl.innerHTML = "";
     state.fx.forEach((f, i) => {
-      const pName = getProfileShortName(getFixtureProfile(f));
-      selEl.add(new Option(`L${i + 1} · ${pName} (Ch ${f.addr})`, String(i)));
+      selEl.add(new Option(`${getFixtureDisplayName(f, i)} (${formatDmxChShort(f.addr)})`, String(i)));
     });
     selEl.add(new Option("Semua Beam", "all_beam"));
     selEl.add(new Option("Semua Par LED", "all_par"));
@@ -678,85 +1089,152 @@ function renderTestRawUI() {
   const fpSel = $("#testScanFootprint");
   if (fpSel) fpSel.value = String(testRaw.scanFootprint || 0);
 
-  const btn = $("#btnTestRawToggle");
-  if (btn) {
-    btn.textContent = testRaw.active ? "■ Matikan Test Raw" : "▶ Aktifkan Output Test";
-    btn.setAttribute("aria-pressed", String(testRaw.active));
-  }
-  const badge = $("#testRawBadge");
-  if (badge) badge.classList.toggle("hidden", !testRaw.active);
-
   const sample = getTestTargetFixtureSample();
   if (!sample) return;
   const prof = getFixtureProfile(sample);
   const fp = getTestScanFootprint(sample);
   syncTestMapperFromSample(sample, false);
 
-  const shCh = Object.entries(testRaw.mappedOffs).find(([, k]) => k === "strobe")?.[0] || prof.offs.strobe || 2;
-  const ro = $("#testShutterReadout");
-  if (ro) ro.textContent = `Ch ${shCh} (Shutter) = ${testRaw.values[Number(shCh) - 1] || 0}`;
+  // Sync Auto-Sweep channel dropdown
+  const swSel = $("#testSweepCh");
+  if (swSel) {
+    const curSw = clamp((testRaw.sweep && testRaw.sweep.ch) || 1, 1, fp);
+    if (testRaw.sweep) testRaw.sweep.ch = curSw;
+    swSel.innerHTML = "";
+    for (let c = 1; c <= fp; c++) {
+      const mk = testRaw.mappedOffs[c];
+      const fnLbl = mk ? ` (${CHANNEL_LABELS[mk] || mk})` : "";
+      swSel.add(new Option(`Ch ${c}${fnLbl}`, String(c)));
+    }
+    swSel.value = String(curSw);
+  }
+  if ($("#testSweepSpeed") && testRaw.sweep) $("#testSweepSpeed").value = testRaw.sweep.speed || "med";
 
+  const shCh = getMappedChannelForKey("strobe", prof) || 2;
+  const colCh = getMappedChannelForKey("col", prof) || 1;
   const mapperKeys = Object.keys(makeDefaultOffsForType(sample.type));
   const host = $("#testRawFaders");
-  if (!host) return;
-  host.innerHTML = "";
+  if (host) {
+    host.innerHTML = "";
+    for (let ch = 1; ch <= fp; ch++) {
+      const isSolo = testRaw.soloCh === ch;
+      const isSwp = !!(testRaw.sweep && testRaw.sweep.active && testRaw.sweep.ch === ch);
+      const card = document.createElement("div");
+      card.className = "test-ch-card space-y-1.5" + (isSolo ? " is-solo" : "") + (isSwp ? " is-sweeping" : "");
 
-  for (let ch = 1; ch <= fp; ch++) {
-    const row = document.createElement("div");
-    row.className = "grid grid-cols-[108px_1fr_34px_92px] items-center gap-1.5 px-2 py-1 rounded-lg t-panel-2 border t-line";
+      const dmxNum = sample.addr + ch - 1;
+      const dmxTag = state.maxCh > 512 ? formatDmxChShort(dmxNum) : `D${dmxNum}`;
+      const mappedKey = testRaw.mappedOffs[ch] || "";
 
-    const dmxNum = sample.addr + ch - 1;
-    const mappedKey = testRaw.mappedOffs[ch] || "";
-    const lbl = document.createElement("label");
-    lbl.className = "text-[10.5px] font-medium truncate";
-    lbl.textContent = `Ch${ch} (D${dmxNum})`;
-    lbl.title = `Channel ${ch} · DMX ${dmxNum}`;
+      // Row 1: Ch label + Live Profile Mapper + Solo / 0 / 255
+      const rowTop = document.createElement("div");
+      rowTop.className = "flex flex-wrap items-center gap-1";
 
-    const inp = document.createElement("input");
-    inp.type = "range";
-    inp.min = "0";
-    inp.max = "255";
-    inp.step = "1";
-    inp.value = String(testRaw.values[ch - 1] || 0);
-    inp.className = "fader" + (ch === Number(shCh) ? " fader-cyan" : "");
+      const lbl = document.createElement("span");
+      lbl.className = "text-[11px] font-mono font-bold shrink-0";
+      lbl.style.minWidth = "78px";
+      lbl.textContent = `Ch${ch} (${dmxTag})`;
+      lbl.title = `Channel ${ch} · DMX ${dmxNum}`;
 
-    const out = document.createElement("output");
-    out.className = "text-[11px] font-mono text-right font-semibold";
-    out.textContent = inp.value;
+      const mapSel = document.createElement("select");
+      mapSel.className = "inp inp-sm font-mono text-[10px] flex-1 min-w-[92px] no-pin";
+      mapSel.style.cssText = "min-height:24px;padding:1px 4px";
+      mapSel.title = "Tandai fungsi channel untuk Live Profile Mapper";
+      mapSel.add(new Option("— Bebas", ""));
+      mapperKeys.forEach((k) => mapSel.add(new Option(CHANNEL_LABELS[k] || k, k)));
+      mapSel.value = mappedKey;
+      mapSel.onchange = (e) => {
+        const nextK = e.target.value;
+        if (nextK) {
+          Object.keys(testRaw.mappedOffs).forEach((cKey) => {
+            if (testRaw.mappedOffs[cKey] === nextK) delete testRaw.mappedOffs[cKey];
+          });
+          testRaw.mappedOffs[ch] = nextK;
+        } else {
+          delete testRaw.mappedOffs[ch];
+        }
+        renderTestRawUI();
+      };
 
-    const mapSel = document.createElement("select");
-    mapSel.className = "inp inp-sm font-mono text-[10px]";
-    mapSel.style.cssText = "min-height:24px;padding:1px 3px";
-    mapSel.title = "Tandai fungsi channel ini untuk Live Profile Mapper";
-    mapSel.add(new Option("— Bebas", ""));
-    mapperKeys.forEach((k) => mapSel.add(new Option(CHANNEL_LABELS[k] || k, k)));
-    mapSel.value = mappedKey;
-    mapSel.onchange = (e) => {
-      const nextK = e.target.value;
-      // Pastikan 1 fungsi tidak dobel di 2 channel
-      if (nextK) {
-        Object.keys(testRaw.mappedOffs).forEach((cKey) => {
-          if (testRaw.mappedOffs[cKey] === nextK) delete testRaw.mappedOffs[cKey];
-        });
-        testRaw.mappedOffs[ch] = nextK;
-      } else {
-        delete testRaw.mappedOffs[ch];
+      const btnSolo = document.createElement("button");
+      btnSolo.type = "button";
+      btnSolo.className = "btn btn-xs no-pin" + (isSolo ? " btn-acc font-bold" : "");
+      btnSolo.style.cssText = "min-height:24px;padding:0 6px;font-size:10px";
+      btnSolo.textContent = isSolo ? "★ Solo" : "🔍";
+      btnSolo.title = "Solo channel ini (nolkan lainnya sambil menjaga Dim & Shutter bila dicentang)";
+      btnSolo.onclick = () => applyTestSoloChannel(ch);
+
+      const btn0 = document.createElement("button");
+      btn0.type = "button";
+      btn0.className = "test-step-btn no-pin";
+      btn0.textContent = "0";
+      btn0.onclick = () => setTestChannelValue(ch, 0, true);
+
+      const btn255 = document.createElement("button");
+      btn255.type = "button";
+      btn255.className = "test-step-btn no-pin";
+      btn255.textContent = "255";
+      btn255.onclick = () => setTestChannelValue(ch, 255, true);
+
+      rowTop.append(lbl, mapSel, btnSolo, btn0, btn255);
+
+      // Row 2: Console Horizontal Fader + (-1 / +1) + DMX Value Readout
+      const rowBot = document.createElement("div");
+      rowBot.className = "grid grid-cols-[1fr_auto_auto_32px] items-center gap-1.5";
+
+      const isCyanCh = (ch === Number(shCh) || ch === Number(colCh));
+      const track = document.createElement("div");
+      track.id = "testRawTrack_" + ch;
+      track.className = "hfader-track" + (isCyanCh ? " hcol-cyan" : "");
+      track.innerHTML = '<div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div>';
+      const curV = clamp(Math.round(testRaw.values[ch - 1] || 0), 0, 255);
+      if (typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(track, curV, 255);
+
+      if (typeof bindHorizontalFaderTrack === "function") {
+        bindHorizontalFaderTrack(
+          track,
+          255,
+          false,
+          () => {
+            if (testRaw.rigMode !== "none") {
+              testRaw.rigMode = "none";
+              testRaw.walkAuto = false;
+              syncTestRigPaneUI();
+              syncTestModePillOnly();
+            }
+          },
+          (v) => setTestChannelValue(ch, v, true),
+          null
+        );
       }
-      renderTestRawUI();
-    };
 
-    inp.oninput = (e) => {
-      const v = clamp(Math.round(Number(e.target.value)), 0, 255);
-      testRaw.values[ch - 1] = v;
-      out.textContent = String(v);
-      if (ch === Number(shCh) && ro) ro.textContent = `Ch ${shCh} (Shutter) = ${v}`;
-    };
+      const btnMinus = document.createElement("button");
+      btnMinus.type = "button";
+      btnMinus.className = "test-step-btn no-pin";
+      btnMinus.textContent = "−";
+      btnMinus.title = "Turunkan 1 DMX";
+      btnMinus.onclick = () => setTestChannelValue(ch, (testRaw.values[ch - 1] || 0) - 1, true);
 
-    row.append(lbl, inp, out, mapSel);
-    host.appendChild(row);
+      const btnPlus = document.createElement("button");
+      btnPlus.type = "button";
+      btnPlus.className = "test-step-btn no-pin";
+      btnPlus.textContent = "+";
+      btnPlus.title = "Naikkan 1 DMX";
+      btnPlus.onclick = () => setTestChannelValue(ch, (testRaw.values[ch - 1] || 0) + 1, true);
+
+      const out = document.createElement("output");
+      out.id = "testRawOut_" + ch;
+      out.className = "text-[11px] font-mono text-right font-bold";
+      out.textContent = String(curV);
+
+      rowBot.append(track, btnMinus, btnPlus, out);
+      card.append(rowTop, rowBot);
+      host.appendChild(card);
+    }
   }
-}
 
+  syncTestProHeaderAndTabs();
+}
 
 /* ============================================================================
    14. RIG OPERATIONS, PALETTES, CHASE, AUDIO, 2D PLOT & EXPORT/IMPORT

@@ -22,6 +22,11 @@ function switchTab(tabName) {
   if (tabName !== "cue" && typeof clearEditStepPreview === "function") {
     clearEditStepPreview();
   }
+  if (tabName !== "test" && typeof testRaw !== "undefined" && testRaw.active && testRaw.autoOffOnLeave) {
+    if (typeof stopTestRawCompletely === "function") stopTestRawCompletely(false);
+    else testRaw.active = false;
+    showToast("🧪 Output Test otomatis dimatikan — kembali ke Mesin Live.", "ok");
+  }
   if (tabName === "indikator") {
     renderIndikatorTab(true);
     if (typeof checkAppPermissionsUI === "function") checkAppPermissionsUI(false);
@@ -713,7 +718,7 @@ function buildContextFaders(fxType) {
       rfRow.className = "flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t t-line";
       const rfHint = document.createElement("span");
       rfHint.className = "text-[10.5px] t-mute";
-      rfHint.textContent = "v8.0.0 · Tab Rig Pro Final Build";
+      rfHint.textContent = "v8.1.0 · Tab Test Pro Final Build";
       const rfBtn = document.createElement("button");
       rfBtn.type = "button";
       rfBtn.id = "btnBeamFxRefresh";

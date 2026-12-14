@@ -41,7 +41,7 @@ tailwind.config = {
       </button>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub ml-0.5">v8.0.0 · by Ipnu</span>
+          Zaskia3D <span class="brand-sub ml-0.5">v8.1.0 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
@@ -1897,59 +1897,184 @@ tailwind.config = {
         </div>
 
         <!-- ====================================================================
-             TAB 5: TEST MANUAL RAW 16CH (TERPISAH & TERKUNCI SAAT LOCK LIVE)
+             TAB 5: TEST PRO FINAL BUILD (1 BAR ISOLASI + 1 KARTU FLIP 3-IN-1)
              ==================================================================== -->
-        <div id="panel-test" class="tab-panel hidden space-y-3.5">
-          <div class="p-3 rounded-xl test-raw-banner space-y-2">
+        <div id="panel-test" class="tab-panel hidden space-y-3">
+
+          <!-- BAR ISOLASI TEST ATAS (SINGLE-GATE · ANTI-BENTROK LIVE · AUTO-OFF) -->
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 class="text-xs font-bold uppercase tracking-wider">Mode Test Manual Raw (0–255 Murni)</h2>
-                <p class="text-[11px] opacity-90">Saat aktif, mesin Live (FX, Chase, Cue, Flash) dibypass total agar tidak bentrok. Art-Net tetap bisa menyala.</p>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-xs font-bold t-ink">🧪 Test Manual &amp; Kalibrasi</span>
+                  <span id="testModePill" class="ind-status-pill font-mono">Standby</span>
+                </div>
+                <p class="text-[10.5px] t-mute truncate">Single-Gate terisolasi — bebas bentrok Cue/FX/Live.</p>
               </div>
-              <button id="btnTestRawToggle" class="btn btn-sm btn-acc font-bold" aria-pressed="false">▶ Aktifkan Output Test</button>
+              <button id="btnTestRawToggle" type="button" class="btn btn-sm btn-acc font-bold shrink-0 no-pin" aria-pressed="false">▶ Aktifkan Output Test</button>
             </div>
-            <div class="flex flex-wrap items-center gap-2 pt-1.5 border-t border-amber-500/30">
-              <label class="inline-flex items-center gap-1.5 text-xs">
-                <span>Target Tes:</span>
-                <select id="testTargetFx" class="inp inp-sm font-mono"></select>
-              </label>
-              <label class="inline-flex items-center gap-1 text-xs" title="Ubah jumlah channel scan untuk lampu baru / Strobo tanpa buku manual">
-                <span>Scan:</span>
-                <select id="testScanFootprint" class="inp inp-sm font-mono">
+            <div class="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-1.5 pt-1.5 border-t t-line items-center">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <select id="testTargetFx" class="inp inp-sm flex-1 min-w-[140px] font-semibold no-pin" aria-label="Target lampu tes"></select>
+                <select id="testScanFootprint" class="inp inp-sm font-mono no-pin" style="min-height:28px;font-size:11px" title="Jumlah channel fader yang di-scan (hingga 32CH)" aria-label="Jumlah channel scan">
                   <option value="0" selected>Auto Profil</option>
-                  <option value="8">8 CH</option>
-                  <option value="12">12 CH</option>
-                  <option value="14">14 CH</option>
-                  <option value="16">16 CH</option>
-                  <option value="18">18 CH</option>
-                  <option value="20">20 CH</option>
-                  <option value="24">24 CH</option>
-                  <option value="32">32 CH</option>
+                  <option value="8">Scan 8CH</option>
+                  <option value="12">Scan 12CH</option>
+                  <option value="14">Scan 14CH</option>
+                  <option value="16">Scan 16CH</option>
+                  <option value="18">Scan 18CH</option>
+                  <option value="20">Scan 20CH</option>
+                  <option value="24">Scan 24CH</option>
+                  <option value="32">Scan 32CH</option>
                 </select>
+              </div>
+              <label class="inline-flex items-center gap-1.5 text-[10.5px] t-mute cursor-pointer select-none shrink-0" title="Otomatis matikan Output Test saat pindah ke Tab Fader / Live / Cue agar tidak memblokir mesin Live">
+                <input type="checkbox" id="chkTestAutoOff" checked class="accent-cyan-400">
+                <span>Auto-Off pindah tab</span>
               </label>
-              <button id="btnTestResetZero" class="btn btn-xs">Reset Semua 0</button>
-              <button id="btnTestQuickLight" class="btn btn-xs btn-cyan">Tes Nyala (Dim+Open)</button>
-              <button id="btnTestSaveProfile" class="btn btn-xs btn-acc font-bold ml-auto" title="Simpan hasil tandai fungsi channel di bawah jadi Profil Lampu baru">💾 Simpan Jadi Profil Baru</button>
             </div>
           </div>
 
-          <!-- 1-Klik Kalibrasi Shutter dari Fader Raw -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="test_cal" data-card-title="⚙ Kalibrasi Cepat Shutter dari Hasil Tes">
-            <div class="flex flex-wrap items-center justify-between gap-1.5">
-              <span class="text-xs font-bold uppercase tracking-wider t-mute">Kalibrasi Cepat Shutter dari Hasil Tes</span>
-              <span id="testShutterReadout" class="text-xs font-mono" style="color:var(--cyan)">Ch 2 (Shutter) = 0</span>
+          <!-- KARTU 1: DECK FLIP 3-IN-1 (🎛 FADER RAW & SWEEP ⇄ ⚡ CEK RIG & KABEL ⇄ 🎯 KALIBRASI & PROFIL) -->
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2.5" data-card-id="test_suite" data-card-title="🧪 Deck Teknisi: Fader Raw · Cek Rig · Kalibrasi">
+            <div class="grid grid-cols-3 gap-1.5">
+              <button type="button" class="btn btn-xs test-deck-tab font-bold no-pin" data-tdtab="raw" aria-pressed="true">🎛 Fader Raw<span id="testDotSweep" class="fx-run-dot hidden"></span></button>
+              <button type="button" class="btn btn-xs test-deck-tab font-bold no-pin" data-tdtab="rig" aria-pressed="false">⚡ Cek Rig<span id="testDotRig" class="fx-run-dot hidden"></span></button>
+              <button type="button" class="btn btn-xs test-deck-tab font-bold no-pin" data-tdtab="cal" aria-pressed="false">🎯 Kalibrasi</button>
             </div>
-            <p class="text-[11px] t-mute">Geser fader channel Shutter di bawah sampai terlihat di Beam asli, lalu simpan angkanya:</p>
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-              <button id="btnCalSaveOpen" class="btn btn-xs btn-cyan">✓ Open (Diam)</button>
-              <button id="btnCalSaveClosed" class="btn btn-xs">✓ Tutup (Closed)</button>
-              <button id="btnCalSaveSlow" class="btn btn-xs">✓ Strobe Pelan</button>
-              <button id="btnCalSaveFast" class="btn btn-xs btn-acc">✓ Strobe Cepat</button>
+
+            <!-- PANE A: FADER RAW KONSOL 2-BARIS + AUTO-SWEEP + SOLO JAGA DIM/SHUTTER -->
+            <div id="testPaneRaw" class="space-y-2">
+              <!-- Bilah Auto-Sweep / Channel Finder (0 -> 255) -->
+              <div class="p-2 rounded-lg t-bg border t-line space-y-1.5">
+                <div class="flex flex-wrap items-center justify-between gap-1.5">
+                  <span class="text-[10.5px] font-bold t-ink">🔎 Auto-Sweep / Channel Finder (0→255)</span>
+                  <span id="testSweepReadout" class="text-[10.5px] font-mono t-mute">Standby</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <select id="testSweepCh" class="inp inp-sm font-mono flex-1 min-w-[96px] no-pin" style="min-height:26px;font-size:11px" aria-label="Channel Auto-Sweep"></select>
+                  <select id="testSweepSpeed" class="inp inp-sm font-mono no-pin" style="min-height:26px;font-size:11px" aria-label="Kecepatan Auto-Sweep">
+                    <option value="slow">Pelan</option>
+                    <option value="med" selected>Sedang</option>
+                    <option value="fast">Cepat</option>
+                  </select>
+                  <button id="btnTestSweepToggle" type="button" class="btn btn-xs btn-cyan font-bold shrink-0 no-pin" aria-pressed="false">▶ Sweep</button>
+                </div>
+              </div>
+
+              <!-- Baris Aksi Cepat Fader Raw -->
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button id="btnTestQuickLight" type="button" class="btn btn-xs btn-cyan font-semibold no-pin">💡 Tes Nyala</button>
+                <button id="btnTestResetZero" type="button" class="btn btn-xs no-pin">↺ Reset 0</button>
+                <button id="btnTestSoloClear" type="button" class="btn btn-xs btn-danger hidden no-pin">✕ Batal Solo</button>
+                <label class="inline-flex items-center gap-1 text-[10.5px] t-mute cursor-pointer select-none ml-auto" title="Saat menekan Solo pada channel warna/gobo/prisma, tetap pertahankan channel Dimmer &amp; Shutter agar lampu tidak padam">
+                  <input type="checkbox" id="chkTestKeepDim" checked class="accent-amber-400">
+                  <span>🔒 Jaga Dim &amp; Shut</span>
+                </label>
+              </div>
+
+              <!-- Daftar Kartu Fader Konsol Horizontal 2-Baris -->
+              <div id="testRawFaders" class="space-y-1.5"></div>
+            </div>
+
+            <!-- PANE B: ⚡ CEK RIG & KABEL (WALK TEST L1->Ln + 5 TES CEPAT HARDWARE) -->
+            <div id="testPaneRig" class="hidden space-y-2.5">
+              <!-- Walk Test L1 -> Ln -->
+              <div class="p-2.5 rounded-lg t-bg border t-line space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-1.5">
+                  <div>
+                    <div class="text-[11.5px] font-bold t-ink">🚶 Walk Test Kabel &amp; Alamat (L1 → Ln)</div>
+                    <p id="testWalkStatus" class="text-[10.5px] t-mute">Menyalakan lampu satu per satu putih penuh untuk cek urutan XLR.</p>
+                  </div>
+                  <select id="testWalkInterval" class="inp inp-sm font-mono no-pin" style="min-height:25px;font-size:10.5px" title="Jeda pindah otomatis antar lampu">
+                    <option value="1">1 dtk</option>
+                    <option value="2" selected>2 dtk</option>
+                    <option value="3">3 dtk</option>
+                    <option value="5">5 dtk</option>
+                  </select>
+                </div>
+                <div class="grid grid-cols-4 gap-1.5">
+                  <button id="btnTestWalkPrev" type="button" class="btn btn-xs no-pin">◀ Prev</button>
+                  <button id="btnTestWalkAuto" type="button" class="btn btn-xs btn-acc font-bold col-span-2 no-pin" aria-pressed="false">▶ Auto L1→Ln</button>
+                  <button id="btnTestWalkNext" type="button" class="btn btn-xs no-pin">Next ▶</button>
+                </div>
+              </div>
+
+              <!-- 5 Tes Cepat Hardware -->
+              <div class="p-2.5 rounded-lg t-bg border t-line space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11.5px] font-bold t-ink">⚡ 5 Tes Cepat Hardware Lapangan</span>
+                  <button id="btnTestRigStop" type="button" class="btn btn-xs btn-danger hidden no-pin">■ Stop Tes</button>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  <button type="button" class="btn btn-xs test-rig-mode-btn no-pin" data-rmode="rgbw" aria-pressed="false">🌈 Siklus RGBW</button>
+                  <button type="button" class="btn btn-xs test-rig-mode-btn no-pin" data-rmode="motor" aria-pressed="false">🔄 Motor Pan/Tilt</button>
+                  <button type="button" class="btn btn-xs test-rig-mode-btn no-pin" data-rmode="strobe" aria-pressed="false">⚡ Tes Strobe</button>
+                  <button type="button" class="btn btn-xs test-rig-mode-btn no-pin" data-rmode="full" aria-pressed="false">💡 Full 100% (MCB)</button>
+                  <button type="button" class="btn btn-xs test-rig-mode-btn sm:col-span-2 no-pin" data-rmode="zero" aria-pressed="false">🌑 Semua Gelap (0)</button>
+                </div>
+                <p id="testRigModeStatus" class="text-[10.5px] t-mute">Menekan salah satu tes otomatis mengaktifkan Output Test terisolasi.</p>
+              </div>
+            </div>
+
+            <!-- PANE C: 🎯 KALIBRASI SHUTTER, COLOR WHEEL, LOCATE & SIMPAN PROFIL -->
+            <div id="testPaneCal" class="hidden space-y-2.5">
+              <div id="testCalProfInfo" class="px-2 py-1.5 rounded-lg t-bg border t-line text-[11px] font-mono t-mute truncate">
+                Profil target: --
+              </div>
+
+              <!-- 1. Kalibrasi Shutter -->
+              <div class="p-2.5 rounded-lg t-bg border t-line space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-1.5">
+                  <span class="text-[11px] font-bold" style="color:var(--cyan)">⚡ Kalibrasi Shutter / Strobe</span>
+                  <span id="testShutterReadout" class="text-[11px] font-mono font-bold">Ch 2 = 0</span>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  <button id="btnCalSaveOpen" type="button" class="btn btn-xs btn-cyan font-semibold no-pin">✓ Open (Diam)</button>
+                  <button id="btnCalSaveClosed" type="button" class="btn btn-xs no-pin">✓ Tutup (Closed)</button>
+                  <button id="btnCalSaveSlow" type="button" class="btn btn-xs no-pin">✓ Strobe Pelan</button>
+                  <button id="btnCalSaveFast" type="button" class="btn btn-xs btn-acc font-semibold no-pin">✓ Strobe Cepat</button>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t t-line text-[10.5px]">
+                  <label class="inline-flex items-center gap-1.5 cursor-pointer select-none font-semibold" title="Jika ON, strobe Beam memakai buka-tutup software (mengabaikan angka Slow/Fast). Matikan untuk memakai kalibrasi Hardware Strobe.">
+                    <input type="checkbox" id="chkTestSoftStrobe" class="accent-amber-400">
+                    <span>Software Strobe Beam</span>
+                  </label>
+                  <span id="testShutterSummary" class="font-mono t-mute">O:255 C:0 S:235 F:10</span>
+                </div>
+              </div>
+
+              <!-- 2. Kalibrasi Color Wheel Langsung (Khusus Beam) -->
+              <div id="testCalWheelBox" class="p-2.5 rounded-lg t-bg border t-line space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-1.5">
+                  <span class="text-[11px] font-bold" style="color:var(--acc)">🎨 Kalibrasi Color Wheel (1-Klik)</span>
+                  <span id="testCalWheelReadout" class="text-[11px] font-mono font-bold">Ch 1 = 0</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <select id="testCalWheelSlot" class="inp inp-sm flex-1 min-w-[130px] font-semibold no-pin" aria-label="Pilih slot warna Color Wheel"></select>
+                  <button id="btnCalSaveWheel" type="button" class="btn btn-xs btn-acc font-bold shrink-0 no-pin">✓ Rekam Warna</button>
+                </div>
+                <div id="testCalWheelChips" class="flex flex-wrap gap-1"></div>
+              </div>
+
+              <!-- 3. Rekam Locate & Simpan / Perbarui Profil (Auto-Sync Tab Fader!) -->
+              <div class="p-2.5 rounded-lg t-bg border t-line space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-1.5">
+                  <span class="text-[11px] font-bold t-ink">💾 Sinkronisasi Profil &amp; Locate ke Tab Fader</span>
+                  <button id="btnCalSaveLocate" type="button" class="btn btn-xs btn-cyan font-semibold no-pin" title="Simpan nilai fader Raw sekarang sebagai nilai Locate profil">🎯 Simpan Locate</button>
+                </div>
+                <label class="inline-flex items-center gap-1.5 text-[11px] t-mute cursor-pointer select-none">
+                  <input type="checkbox" id="chkTestApplyAllSame" checked class="accent-cyan-400">
+                  <span>Terapkan profil ke <strong>semua lampu bertipe sama</strong> (L1–Ln)</span>
+                </label>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  <button id="btnTestUpdateProfile" type="button" class="btn btn-xs btn-cyan font-bold no-pin" title="Tulis pemetaan channel (Mapper) &amp; footprint langsung ke profil aktif sekarang">✓ Perbarui Profil Aktif</button>
+                  <button id="btnTestSaveProfile" type="button" class="btn btn-xs btn-acc font-bold no-pin" title="Simpan pemetaan channel sebagai profil merek baru di Bank Profil">💾 Simpan Profil Baru</button>
+                </div>
+                <p class="text-[10px] t-mute">Semua perubahan langsung menyegarkan Tab Fader, Color Swatch, 3D &amp; Failsafe ESP32.</p>
+              </div>
             </div>
           </div>
-
-          <!-- 16 Raw Channel Faders -->
-          <div id="testRawFaders" class="space-y-1.5"></div>
         </div>
 
         <!-- ====================================================================
