@@ -1473,7 +1473,10 @@ function bindEvents() {
   $("#btnCalSaveSlow").onclick = () => saveShutterFromTest("slow", "Strobe Pelan");
   $("#btnCalSaveFast").onclick = () => saveShutterFromTest("fast", "Strobe Cepat");
 
-  // TAB 6: RIG & PAN/TILT LIMITER (Dimensi & Custom Panggung kini di Studio ✎ Edit 3D!)
+  // TAB 6: RIG PRO FINAL BUILD (v8.0.0 — Flip 3-in-1 · Console Faders · Template Rig · Limiter 2D)
+  $$(".rig-edit-tab").forEach((b) => {
+    b.onclick = () => { rigEditTab = b.dataset.retab || "info"; syncRigProUI(); };
+  });
 
   const onPtLimChange = () => {
     state.ptLimit.enabled = $("#chkPtLimit").checked;
@@ -1481,6 +1484,8 @@ function bindEvents() {
     state.ptLimit.panMax = Math.round(safeNum($("#limPanMax").value, 128, 255, 235));
     state.ptLimit.tiltMin = Math.round(safeNum($("#limTiltMin").value, 0, 127, 25));
     state.ptLimit.tiltMax = Math.round(safeNum($("#limTiltMax").value, 128, 255, 220));
+    drawPtLimiterCanvas();
+    sendFailsafeConfigToEsp32();
     persist();
   };
   $("#chkPtLimit").onchange = onPtLimChange;
@@ -1489,24 +1494,134 @@ function bindEvents() {
   $("#limTiltMin").onchange = onPtLimChange;
   $("#limTiltMax").onchange = onPtLimChange;
 
-  $$(".rig-preset").forEach((btn) => { btn.onclick = () => applyStagePreset(btn.dataset.preset); });
-  $("#btnAddFx").onclick = () => addFixture(false);
-  $("#btnDupFx").onclick = () => addFixture(true);
-  if ($("#btnCloneFx")) $("#btnCloneFx").onclick = () => {
-    if (guardLiveLocked("Clone Cue Lampu")) return;
-    const listTxt = state.fx.map((fx, idx) => `${idx + 1}: L${idx + 1} (${getProfileShortName(getFixtureProfile(fx))})`).join(", ");
-    const ans = prompt(`Clone semua data Cue & profil dari nomor lampu berapa?
-(${listTxt})`, String(getActiveIdx() + 1));
-    if (ans === null) return;
-    const refIdx = Math.round(Number(ans)) - 1;
-    if (!Number.isInteger(refIdx) || refIdx < 0 || refIdx >= state.fx.length) {
-      showToast("Nomor lampu acuan tidak valid.", "warn");
-      return;
-    }
-    addFixture(false, refIdx);
-  };
-  $("#btnDelFx").onclick = () => deleteActiveFixture();
+  $$(".ptlim-preset").forEach((b) => {
+    b.onclick = () => {
+      const k = b.dataset.plim;
+      pushUndo();
+      if (k === "full")       Object.assign(state.ptLimit, { enabled: true,  panMin: 20,  panMax: 235, tiltMin: 25, tiltMax: 220 });
+      else if (k === "front") Object.assign(state.ptLimit, { enabled: true,  panMin: 55,  panMax: 200, tiltMin: 60, tiltMax: 195 });
+      else if (k === "sky")   Object.assign(state.ptLimit, { enabled: true,  panMin: 30,  panMax: 225, tiltMin: 10, tiltMax: 135 });
+      else                    Object.assign(state.ptLimit, { enabled: false, panMin: 0,   panMax: 255, tiltMin: 0,  tiltMax: 255 });
+      syncMasterBarUI(); drawPtLimiterCanvas(); sendFailsafeConfigToEsp32(); persist(true);
+    };
+  });
+  if ($("#btnPtLimCapMin")) {
+    $("#btnPtLimCapMin").onclick = () => {
+      const f = state.fx[getActiveIdx()];
+      if (!f || f.type !== "beam") { showToast("Pilih 1 lampu Beam dulu.", "warn"); return; }
+      pushUndo();
+      state.ptLimit.enabled = true;
+      state.ptLimit.panMin = clamp(Math.round(f.pan), 0, Math.min(127, state.ptLimit.panMax - 10));
+      state.ptLimit.tiltMin = clamp(Math.round(f.tilt), 0, Math.min(127, state.ptLimit.tiltMax - 10));
+      syncMasterBarUI(); drawPtLimiterCanvas(); sendFailsafeConfigToEsp32(); persist(true);
+      showToast(`📍 Batas Min diset dari L${getActiveIdx() + 1} (Pan ${state.ptLimit.panMin} · Tilt ${state.ptLimit.tiltMin}).`, "ok");
+    };
+  }
+  if ($("#btnPtLimCapMax")) {
+    $("#btnPtLimCapMax").onclick = () => {
+      const f = state.fx[getActiveIdx()];
+      if (!f || f.type !== "beam") { showToast("Pilih 1 lampu Beam dulu.", "warn"); return; }
+      pushUndo();
+      state.ptLimit.enabled = true;
+      state.ptLimit.panMax = clamp(Math.round(f.pan), Math.max(128, state.ptLimit.panMin + 10), 255);
+      state.ptLimit.tiltMax = clamp(Math.round(f.tilt), Math.max(128, state.ptLimit.tiltMin + 10), 255);
+      syncMasterBarUI(); drawPtLimiterCanvas(); sendFailsafeConfigToEsp32(); persist(true);
+      showToast(`📍 Batas Max diset dari L${getActiveIdx() + 1} (Pan ${state.ptLimit.panMax} · Tilt ${state.ptLimit.tiltMax}).`, "ok");
+    };
+  }
 
+  // Unit Lampu Actions (+Tambah Banyak, 🧬 Clone [leburan Duplikat+Clone], ⇄ Tukar, 💡 Kedip, ⇅ Urut X, 🗑 Hapus)
+  if ($("#btnAddFx")) $("#btnAddFx").onclick = openRigAddModal;
+  if ($("#btnCloneFx")) {
+    $("#btnCloneFx").onclick = () => {
+      if (guardLiveLocked("Clone Lampu")) return;
+      const listTxt = state.fx.map((fx, idx) => `${idx + 1}: ${getFixtureDisplayName(fx, idx)}`).join(", ");
+      const ans = prompt(`Clone profil & semua data Cue dari nomor lampu berapa?\n(${listTxt})`, String(getActiveIdx() + 1));
+      if (ans === null) return;
+      const refIdx = Math.round(Number(ans)) - 1;
+      if (!Number.isInteger(refIdx) || refIdx < 0 || refIdx >= state.fx.length) {
+        showToast("Nomor lampu acuan tidak valid.", "warn");
+        return;
+      }
+      addFixture(false, refIdx);
+    };
+  }
+  if ($("#btnSwapFx"))      $("#btnSwapFx").onclick = openRigSwapModal;
+  if ($("#btnRigIdentify")) $("#btnRigIdentify").onclick = () => { if (typeof triggerDmxUnitIdentify === "function") triggerDmxUnitIdentify(getActiveIdx()); };
+  if ($("#btnSortRigX"))    $("#btnSortRigX").onclick = sortFixturesLeftToRight;
+  if ($("#btnDelFx"))       $("#btnDelFx").onclick = () => deleteActiveFixture();
+
+  // Rig Add / Swap / Batch Modals
+  if ($("#btnRigAddClose"))   $("#btnRigAddClose").onclick = () => $("#rigAddModal").classList.add("hidden");
+  if ($("#rigAddModal"))      $("#rigAddModal").onclick = (e) => { if (e.target === $("#rigAddModal")) $("#rigAddModal").classList.add("hidden"); };
+  if ($("#rigAddType"))       $("#rigAddType").onchange = populateRigAddProfiles;
+  if ($("#rigAddProf"))       $("#rigAddProf").onchange = populateRigAddProfiles;
+  if ($("#btnRigAddConfirm")) {
+    $("#btnRigAddConfirm").onclick = () => {
+      const ok = addMultipleFixtures(
+        $("#rigAddType").value,
+        $("#rigAddProf").value,
+        Number($("#rigAddQty").value) || 1,
+        $("#rigAddLayout").value
+      );
+      if (ok) $("#rigAddModal").classList.add("hidden");
+    };
+  }
+
+  if ($("#btnRigSwapClose")) $("#btnRigSwapClose").onclick = () => $("#rigSwapModal").classList.add("hidden");
+  if ($("#rigSwapModal"))    $("#rigSwapModal").onclick = (e) => { if (e.target === $("#rigSwapModal")) $("#rigSwapModal").classList.add("hidden"); };
+  if ($("#btnRigSwapConfirm")) {
+    $("#btnRigSwapConfirm").onclick = () => {
+      const ok = swapFixtures(Number($("#rigSwapA").value), Number($("#rigSwapB").value), $("#rigSwapMode").value);
+      if (ok) $("#rigSwapModal").classList.add("hidden");
+    };
+  }
+
+  if ($("#btnRigBatchOpen"))  $("#btnRigBatchOpen").onclick = () => openRigBatchModal(false);
+  if ($("#btnRigBatchCal"))   $("#btnRigBatchCal").onclick = () => openRigBatchModal(true);
+  if ($("#btnRigBatchClose")) $("#btnRigBatchClose").onclick = () => $("#rigBatchModal").classList.add("hidden");
+  if ($("#rigBatchModal"))    $("#rigBatchModal").onclick = (e) => { if (e.target === $("#rigBatchModal")) $("#rigBatchModal").classList.add("hidden"); };
+  if ($("#btnRigBatchConfirm")) {
+    $("#btnRigBatchConfirm").onclick = () => {
+      const ok = applyBatchRigEdit($("#rigBatchScope").value, {
+        prof: !!$("#chkBatchProf").checked,
+        yz: !!$("#chkBatchYZ").checked,
+        angle: !!$("#chkBatchAngle").checked,
+        cal: !!$("#chkBatchCal").checked
+      });
+      if (ok) $("#rigBatchModal").classList.add("hidden");
+    };
+  }
+
+  // Template Rig Pribadi + Folder Khusus Documents/Zaskia3D/Rig/
+  if ($("#btnRigTplSave"))       $("#btnRigTplSave").onclick = saveRigTemplateLocal;
+  if ($("#btnRigTplExport"))     $("#btnRigTplExport").onclick = exportRigTemplateToFolder;
+  if ($("#btnRigFolderRefresh")) $("#btnRigFolderRefresh").onclick = () => refreshZaskiaFolderList("Rig", "#rigFolderList");
+  if ($("#impRigTplFile")) {
+    $("#impRigTplFile").onchange = (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      const r = new FileReader();
+      r.onload = () => {
+        const res = importRigTemplateText(String(r.result || ""), file.name);
+        showToast(res.msg, res.ok ? "ok" : "bad");
+      };
+      r.readAsText(file);
+    };
+  }
+
+  // Info & Merek: Nama Label Custom, Tipe, Profil, Alamat, Sudut Lensa
+  if ($("#fxLabelInp")) {
+    $("#fxLabelInp").oninput = (e) => {
+      const f = state.fx[getActiveIdx()];
+      if (!f) return;
+      f.label = String(e.target.value || "").slice(0, 18);
+      syncSelectionUI();
+      if (typeof refreshFixture3DLabels === "function") refreshFixture3DLabels();
+      persist();
+    };
+  }
   $("#fxTypeSelect").onchange = (e) => {
     if (guardLiveLocked("Ganti Tipe Lampu")) { syncFadersAndRig(); return; }
     pushUndo();
@@ -1526,47 +1641,82 @@ function bindEvents() {
     syncPatternUI();
     renderedFaderMode = ""; rebuild3D(); renderColorSwatches(); syncSelectionUI(); syncFadersAndRig(); renderTestRawUI(); markDmxDirty(); sendFailsafeConfigToEsp32(); persist();
   };
-  if ($("#fxProfileSelect")) $("#fxProfileSelect").onchange = (e) => {
-    const autoConv = $("#chkAutoConvertCue") ? $("#chkAutoConvertCue").checked : true;
-    assignProfileToSelectedFixtures(e.target.value, autoConv);
-  };
+  if ($("#fxProfileSelect")) {
+    $("#fxProfileSelect").onchange = (e) => {
+      const autoConv = $("#chkAutoConvertCue") ? $("#chkAutoConvertCue").checked : true;
+      assignProfileToSelectedFixtures(e.target.value, autoConv);
+    };
+  }
   $("#fxBeamAngle").onchange = (e) => {
     const val = safeNum(e.target.value, 1, 120, TYPE_META[state.fx[getActiveIdx()].type].defaultAngle);
     sel.forEach((i) => { state.fx[i].beamAngle = val; });
     e.target.value = String(val); syncFadersAndRig(); persist();
   };
-  [["posX", "x"], ["posY", "y"], ["posZ", "z"]].forEach(([id, key]) => {
-    $("#" + id).addEventListener("pointerdown", () => pushUndo());
-    $("#" + id).oninput = (e) => { state.fx[getActiveIdx()][key] = safeNum(e.target.value, Number(e.target.min), Number(e.target.max), 0); syncFadersAndRig(); persist(); };
-  });
   $("#posAddr").onchange = (e) => {
     if (guardLiveLocked("Ubah Alamat DMX")) { syncFadersAndRig(); return; }
     const f = state.fx[getActiveIdx()];
     f.addr = Math.round(safeNum(e.target.value, 1, state.maxCh, f.addr));
-    syncFadersAndRig(); if (typeof refreshFixture3DLabels === "function") refreshFixture3DLabels(); renderTestRawUI(); markDmxDirty(); persist();
+    e.target.value = String(f.addr);
+    syncFadersAndRig();
+    if (typeof refreshFixture3DLabels === "function") refreshFixture3DLabels();
+    renderTestRawUI(); markDmxDirty(); sendFailsafeConfigToEsp32(); persist();
   };
-  $("#brkPan").oninput = (e) => { state.fx[getActiveIdx()].pan = Number(e.target.value); syncFadersAndRig(); persist(); };
-  $("#brkTilt").oninput = (e) => { state.fx[getActiveIdx()].tilt = Number(e.target.value); syncFadersAndRig(); persist(); };
+
+  // Posisi 3D X / Y / Z (Fader Konsol Horizontal) + Bracket + Auto-Susun 4 Mode
+  [["posXTrack", "x", -7, 7], ["posYTrack", "y", 0.2, 8.5], ["posZTrack", "z", -6, 6]].forEach(([tid, key, defMn, defMx]) => {
+    const tr = $("#" + tid);
+    if (!tr || typeof bindHorizontalFaderTrack !== "function") return;
+    bindHorizontalFaderTrack(
+      tr,
+      1000,
+      false,
+      () => pushUndo(),
+      (vNorm) => {
+        const mn = Number(tr.dataset.min ?? defMn);
+        const mx = Number(tr.dataset.max ?? defMx);
+        const realVal = Number((mn + (vNorm / 1000) * (mx - mn)).toFixed(1));
+        state.fx[getActiveIdx()][key] = clamp(realVal, mn, mx);
+        syncFadersAndRig();
+        persist();
+      },
+      null
+    );
+  });
+  [["brkPanTrack", "pan"], ["brkTiltTrack", "tilt"]].forEach(([tid, key]) => {
+    const tr = $("#" + tid);
+    if (!tr || typeof bindHorizontalFaderTrack !== "function") return;
+    bindHorizontalFaderTrack(
+      tr,
+      255,
+      true,
+      () => pushUndo(),
+      (v) => { state.fx[getActiveIdx()][key] = v; syncFadersAndRig(); persist(); },
+      null
+    );
+  });
   $("#btnBracketCenter").onclick = () => { aimFixtureAtPoint(state.fx[getActiveIdx()], 0, state.aimY, 0); syncFadersAndRig(); persist(); };
+  $$(".rig-arrange-btn").forEach((b) => { b.onclick = () => autoArrangeFixtures(b.dataset.arr); });
+
+  // Kalibrasi Fisik
   $("#fxMount").onchange = (e) => {
-    const m = e.target.value === "standing" ? "standing" : "hanging";
-    const f = state.fx[getActiveIdx()]; f.mount = m;
-    if (m === "standing" && f.y > 2.5) f.y = 0.2;
-    else if (m === "hanging" && f.y < 1.5) f.y = Number((state.stage.trussH - 0.15).toFixed(1));
+    pushUndo();
+    const f = state.fx[getActiveIdx()];
+    f.mount = e.target.value === "standing" ? "standing" : "hanging";
+    if (f.mount === "standing" && f.y > 2.5) f.y = 0.3;
+    if (f.mount === "hanging" && f.y < 1.5) f.y = Number((state.stage.trussH - 0.15).toFixed(1));
     syncFadersAndRig(); persist();
   };
   $("#fxBaseYaw").onchange = (e) => { state.fx[getActiveIdx()].baseYaw = [0, 90, 180, 270].includes(Number(e.target.value)) ? Number(e.target.value) : 0; syncFadersAndRig(); persist(); };
-  $("#btnInvPan").onclick = () => { state.fx[getActiveIdx()].invertPan = !state.fx[getActiveIdx()].invertPan; syncFadersAndRig(); markDmxDirty(); persist(); };
-  $("#btnInvTilt").onclick = () => { state.fx[getActiveIdx()].invertTilt = !state.fx[getActiveIdx()].invertTilt; syncFadersAndRig(); markDmxDirty(); persist(); };
+  $("#btnInvPan").onclick = () => { state.fx[getActiveIdx()].invertPan = !state.fx[getActiveIdx()].invertPan; syncFadersAndRig(); persist(); };
+  $("#btnInvTilt").onclick = () => { state.fx[getActiveIdx()].invertTilt = !state.fx[getActiveIdx()].invertTilt; syncFadersAndRig(); persist(); };
   $("#fxPanRange").onchange = (e) => { state.fx[getActiveIdx()].panRange = safeNum(e.target.value, 180, 630, 540); syncFadersAndRig(); persist(); };
   $("#fxTiltRange").onchange = (e) => { state.fx[getActiveIdx()].tiltRange = safeNum(e.target.value, 90, 270, 270); syncFadersAndRig(); persist(); };
-  $("#fxPanTrim").onchange = (e) => { state.fx[getActiveIdx()].panTrim = safeNum(e.target.value, -30, 30, 0); syncFadersAndRig(); markDmxDirty(); persist(); };
-  $("#fxTiltTrim").onchange = (e) => { state.fx[getActiveIdx()].tiltTrim = safeNum(e.target.value, -30, 30, 0); syncFadersAndRig(); markDmxDirty(); persist(); };
+  $("#fxPanTrim").onchange = (e) => { state.fx[getActiveIdx()].panTrim = safeNum(e.target.value, -30, 30, 0); syncFadersAndRig(); persist(); };
+  $("#fxTiltTrim").onchange = (e) => { state.fx[getActiveIdx()].tiltTrim = safeNum(e.target.value, -30, 30, 0); syncFadersAndRig(); persist(); };
   $("#btnResetCal").onclick = () => {
-    const f = state.fx[getActiveIdx()];
-    f.mount = "hanging"; f.baseYaw = 0; f.invertPan = false; f.invertTilt = false; f.panRange = 540; f.tiltRange = 270; f.panTrim = 0; f.tiltTrim = 0;
-    f.beamAngle = TYPE_META[f.type].defaultAngle;
-    syncFadersAndRig(); markDmxDirty(); persist(); showToast("Kalibrasi lampu direset.");
+    pushUndo();
+    Object.assign(state.fx[getActiveIdx()], { mount: "hanging", baseYaw: 0, invertPan: false, invertTilt: false, panRange: 540, tiltRange: 270, panTrim: 0, tiltTrim: 0 });
+    syncFadersAndRig(); persist(); showToast("Kalibrasi lampu ini direset.");
   };
 
   // TAB 7: DMX PRO FINAL BUILD (FLIP CARDS · 2048CH · PATCH MAP · PARK · DIP · MERGE PRESET)
@@ -1980,6 +2130,12 @@ function bindEvents() {
         closeFaderPrecisionPopover();
         return;
       }
+      const rigOpenModal = ["#rigAddModal", "#rigSwapModal", "#rigBatchModal"].find((s) => $(s) && !$(s).classList.contains("hidden"));
+      if (rigOpenModal) {
+        e.preventDefault();
+        $(rigOpenModal).classList.add("hidden");
+        return;
+      }
       if ($("#dmxParkModal") && !$("#dmxParkModal").classList.contains("hidden")) {
         e.preventDefault();
         closeDmxParkModal();
@@ -2195,7 +2351,8 @@ window.onload = function () {
   if (typeof syncDmxProUI === "function") syncDmxProUI();
   if (typeof syncIndHealthFlipUI === "function") syncIndHealthFlipUI();
   if (typeof checkAppPermissionsUI === "function") checkAppPermissionsUI(false);
-  pushSystemLog("Zaskia3D v7.9.0 (Tab DMX Pro Final Build + ESP32 & Native BG) siap digunakan.");
+  if (typeof syncRigProUI === "function") syncRigProUI();
+  pushSystemLog("Zaskia3D v8.0.0 (Tab Rig Pro Final Build) siap digunakan.");
   if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {
     setTimeout(() => {
       if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {

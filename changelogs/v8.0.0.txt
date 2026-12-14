@@ -1,0 +1,41 @@
+ZASKIA3D — CHANGELOG v8.0.0 (Tab Rig Pro Final Build)
+============================================================
+Versi UI       : v8.0.0
+Android Build  : 8.0.0 (80000)
+Tanggal        : 2026-12-14
+
+1. BATAS UNIT DINAMIS KELIPATAN 16CH (MENGIKUTI BATAS DMX 256–2048 CH)
+- Batas paten 16 lampu kini diganti kapasitas blok dinamis kelipatan 16CH:
+  • Par/Strobe 8CH & Beam 16CH memakai 1 blok (16 Ch)
+  • Beam 20CH (Lunar 260 V2) memakai 2 blok (32 Ch)
+  • 256 Ch -> hingga 16 unit | 512 Ch -> 32 unit | 1024 Ch -> 64 unit |
+    2048 Ch -> 128 unit (dengan saran otomatis Hemat 3D/Pause saat >24 unit).
+
+2. TATA LETAK FINAL TAB RIG (1 BAR ATAS + 3 KARTU PADAT · BEBAS DUPLIKAT)
+- Bar Studio & Rig Atas: ringkasan dimensi panggung & kapasitas blok unit,
+  pintasan langsung ✎ Edit 3D dan 🗺 Denah 2D.
+- Kartu 1 (Unit Lampu & Aksi Cepat):
+  • Chip unit L1–Ln dengan dukungan Nama Label Custom (tampil di Tab Rig,
+    Tab Fader, 3D Label & Denah 2D PNG).
+  • + Tambah (1 hingga 16 unit sekaligus pilih Tipe, Merek & Formasi awal).
+  • 🧬 Clone (leburan Duplikat + Clone Cue), ⇄ Tukar 2 Unit (Alamat DMX /
+    Posisi 3D / Keduanya), 💡 Kedip 2 dtk, ⇅ Urut X (re-index L1–Ln kiri
+    ke kanan tanpa merusak Cue/Grup), dan 🗑 Hapus.
+- Kartu 2 — Deck Flip 3-in-1 (⚙ Info & Merek ⇄ 📐 Posisi & Susun ⇄ 🧭 Kalibrasi):
+  • 📋 Samakan ke... (Batch Edit): salin Merek, Tinggi Y/Z, Sudut Lensa,
+    atau Kalibrasi Fisik ke banyak lampu sekaligus.
+  • Fader Konsol Horizontal untuk koordinat X / Y / Z & sudut Bracket
+    Par/Strobe + 4 tombol 📐 Auto-Susun Rapi (Baris Truss · Lengkung Arc ·
+    Lantai Depan · Cermin X).
+- Kartu 3 — Pan/Tilt Limiter Visual 2D:
+  • Kanvas zona aman 2D real-time menampilkan kotak batas & titik posisi
+    Beam aktif, 4 preset cepat, plus tombol Ambil Min / Max dari Beam.
+
+3. TEMPLATE RIG PRIBADI & FOLDER KHUSUS Documents/Zaskia3D/Rig/
+- Preset Rig Pabrik yang jarang dipakai dihapus dan diganti dengan lipatan
+  💾 Template Rig Pribadi (kosong dari awal, simpan & muat paket alatmu
+  sendiri dalam 1 klik, aman Undo & terkunci saat Live Lock).
+- Penambahan folder khusus Documents/Zaskia3D/Rig/ di ArtNetPlugin.java
+  terpisah dari Proyek/ dan Preset/. Memuat template rig yang membawa
+  profil custom memakai jalur Merge Non-Destruktif (tidak menimpa preset
+  Beam/Par/Strobe lain di Tab DMX).

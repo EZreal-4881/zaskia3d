@@ -40,6 +40,10 @@ function switchTab(tabName) {
     if (typeof drawFxMiniPath2D === "function") { fxLast2dDrawMs = 0; drawFxMiniPath2D(activeNowSec); }
   } else if (tabName === "cue") {
     renderCueList();
+  } else if (tabName === "rig") {
+    if (typeof syncRigProUI === "function") syncRigProUI();
+    if (typeof drawPtLimiterCanvas === "function") drawPtLimiterCanvas();
+    refreshZaskiaFolderList("Rig", "#rigFolderList");
   } else if (tabName === "dmx") {
     renderDMX(true);
     if (typeof syncDmxProUI === "function") syncDmxProUI();
@@ -709,7 +713,7 @@ function buildContextFaders(fxType) {
       rfRow.className = "flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t t-line";
       const rfHint = document.createElement("span");
       rfHint.className = "text-[10.5px] t-mute";
-      rfHint.textContent = "v7.9.0 · Tab Fader Pro (Console + Raw 16CH)";
+      rfHint.textContent = "v8.0.0 · Tab Rig Pro Final Build";
       const rfBtn = document.createElement("button");
       rfBtn.type = "button";
       rfBtn.id = "btnBeamFxRefresh";
@@ -1070,7 +1074,11 @@ function syncSelectionUI() {
   sel = validSel;
 
   $("#selCountTxt").textContent = String(sel.size);
-  $("#rigCountLabel").textContent = `${state.fx.length} / ${MAX_FIXTURES}`;
+  const rigCap = getRigCapacitySummary();
+  if ($("#rigCountLabel")) {
+    $("#rigCountLabel").textContent = `${rigCap.count} Unit · ${rigCap.usedCh}/${rigCap.maxCh} Ch`;
+    $("#rigCountLabel").className = "ind-status-pill font-mono" + (rigCap.usedCh > rigCap.maxCh ? " is-bad" : (rigCap.remCh < 16 ? " is-warn" : " is-ok"));
+  }
 
   // Filter Pilih Lampu per Merek/Profil (otomatis tampil di Tab Fader)
   const brandHost = $("#profileFilterChips");
@@ -1158,9 +1166,8 @@ function syncSelectionUI() {
 
       const dot = document.createElement("span");
       dot.style.cssText = `width:8px;height:8px;border-radius:999px;background:${fixtureColorToCss(f)};border:1px solid rgba(0,0,0,0.3)`;
-      const pShort = getProfileShortName(getFixtureProfile(f)).split(" ")[0].slice(0, 7);
       const txt = document.createElement("span");
-      txt.textContent = `L${i + 1}·${pShort}`;
+      txt.textContent = getFixtureDisplayName(f, i);
 
       b.append(dot, txt);
       b.onclick = () => {
@@ -1272,7 +1279,7 @@ function syncFadersAndRig() {
     $("#limTiltMax").value = String(state.ptLimit.tiltMax);
   }
 
-  $("#rigActiveName").textContent = `Lampu ${idx + 1} (${getProfileShortName(actProf)})`;
+  if ($("#rigActiveName")) $("#rigActiveName").textContent = `${getFixtureDisplayName(f, idx)} · ${getProfileShortName(actProf)}`;
   $("#fxTypeSelect").value = f.type;
   const profSel = $("#fxProfileSelect");
   if (profSel) {
@@ -1284,18 +1291,34 @@ function syncFadersAndRig() {
     profSel.value = actProf.id;
   }
   $("#fxBeamAngle").value = String(f.beamAngle);
-  $("#posX").value = String(f.x);
-  $("#posXOut").textContent = Number(f.x).toFixed(1) + "m";
-  $("#posY").value = String(f.y);
-  $("#posYOut").textContent = Number(f.y).toFixed(1) + "m";
-  $("#posZ").value = String(f.z);
-  $("#posZOut").textContent = Number(f.z).toFixed(1) + "m";
+  if ($("#fxLabelInp") && document.activeElement !== $("#fxLabelInp")) {
+    $("#fxLabelInp").value = f.label || "";
+  }
+  const setPosTrack = (id, val, minFallback, maxFallback) => {
+    const tr = $("#" + id);
+    if (!tr || typeof setHorizontalTrackVisual !== "function") return;
+    const mn = Number(tr.dataset.min ?? minFallback);
+    const mx = Number(tr.dataset.max ?? maxFallback);
+    setHorizontalTrackVisual(tr, clamp(Number(val) - mn, 0, Math.max(0.1, mx - mn)), Math.max(0.1, mx - mn));
+  };
+  setPosTrack("posXTrack", f.x, -7, 7);
+  if ($("#posXOut")) $("#posXOut").textContent = Number(f.x).toFixed(1) + "m";
+  setPosTrack("posYTrack", f.y, 0.2, 8.5);
+  if ($("#posYOut")) $("#posYOut").textContent = Number(f.y).toFixed(1) + "m";
+  setPosTrack("posZTrack", f.z, -6, 6);
+  if ($("#posZOut")) $("#posZOut").textContent = Number(f.z).toFixed(1) + "m";
 
   const addrInp = $("#posAddr");
-  addrInp.max = String(state.maxCh);
-  addrInp.value = String(f.addr);
+  if (addrInp) {
+    addrInp.max = String(state.maxCh);
+    if (document.activeElement !== addrInp) addrInp.value = String(f.addr);
+  }
   const fp = getFixtureFootprint(f);
-  $("#addrFootprint").textContent = `Ch ${f.addr}–${f.addr + fp - 1}`;
+  if ($("#addrFootprint")) {
+    $("#addrFootprint").textContent = state.maxCh > 512
+      ? `${formatDmxChShort(f.addr)} (${fp}CH)`
+      : `Ch ${f.addr}–${f.addr + fp - 1}`;
+  }
 
   $("#fxMount").value = f.mount || "hanging";
   $("#fxBaseYaw").value = String(f.baseYaw || 0);
@@ -1312,11 +1335,12 @@ function syncFadersAndRig() {
     $("#fxPanTrim").value = String(f.panTrim || 0);
     $("#fxTiltTrim").value = String(f.tiltTrim || 0);
   } else {
-    $("#brkPan").value = String(f.pan);
-    $("#brkPanOut").textContent = Math.round(((f.pan / 255) - 0.5) * 540) + "°";
-    $("#brkTilt").value = String(f.tilt);
-    $("#brkTiltOut").textContent = Math.round(((f.tilt / 255) - 0.5) * 270) + "°";
+    if ($("#brkPanTrack") && typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual($("#brkPanTrack"), f.pan, 255);
+    if ($("#brkPanOut")) $("#brkPanOut").textContent = Math.round(((f.pan / 255) - 0.5) * 540) + "°";
+    if ($("#brkTiltTrack") && typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual($("#brkTiltTrack"), f.tilt, 255);
+    if ($("#brkTiltOut")) $("#brkTiltOut").textContent = Math.round(((f.tilt / 255) - 0.5) * 270) + "°";
   }
+  if (activeTab === "rig" && typeof drawPtLimiterCanvas === "function") drawPtLimiterCanvas();
 
   const liveDots = $$("#fixtureChips button span:first-child");
   const rigDots = $$("#rigChips button span:first-child");
@@ -3165,7 +3189,12 @@ function renderEdit3DDrawerBody() {
     bMirFx.textContent = "⇄ Mirror X (+Lampu)";
     bMirFx.title = "Duplikat lampu ini secara simetris di sisi kanan/kiri (-X)";
     bMirFx.onclick = () => {
-      if (state.fx.length >= MAX_FIXTURES) { showToast(`Maksimal ${MAX_FIXTURES} lampu tercapai.`, "warn"); return; }
+      const capM = getRigCapacitySummary();
+      const needM = getFixtureBlockSize(f);
+      if (state.fx.length >= MAX_FIXTURES || capM.usedCh + needM > capM.maxCh) {
+        showToast(`Kapasitas blok DMX penuh (${capM.usedCh}/${capM.maxCh} Ch). Naikkan batas channel di Tab DMX.`, "warn");
+        return;
+      }
       const maxEnd = state.fx.reduce((m, x) => Math.max(m, (x.addr || 1) + getFixtureFootprint(x) - 1), 0);
       const mirYaw = (360 - (f.baseYaw || 0)) % 360;
       const twin = Object.assign({}, f, {
@@ -3781,4 +3810,177 @@ function executeCopyAttributes() {
   markDmxDirty();
   persist();
   showToast(`📋 Atribut L${srcIdx + 1} disalin ke ${copied} lampu terpilih! (Bisa di-Undo)`, "ok");
+}
+
+
+/* ============================================================================
+   TAB RIG PRO FINAL BUILD UI (v8.0.0 — Flip 3-in-1 · Visual 2D Limiter · Modals)
+   ============================================================================ */
+function syncRigProUI() {
+  $$(".rig-edit-tab").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.retab === rigEditTab)));
+  if ($("#rigPaneInfo")) $("#rigPaneInfo").classList.toggle("hidden", rigEditTab !== "info");
+  if ($("#rigPanePos"))  $("#rigPanePos").classList.toggle("hidden", rigEditTab !== "pos");
+  if ($("#rigPaneCal"))  $("#rigPaneCal").classList.toggle("hidden", rigEditTab !== "cal");
+  $$(".rig-edit-ctrl").forEach((el) => el.classList.toggle("hidden", !!liveLocked));
+  renderRigTemplatesUI();
+  drawPtLimiterCanvas();
+}
+
+function renderRigTemplatesUI() {
+  const host = $("#rigTplList");
+  const sum = $("#rigTplSummary");
+  const list = Array.isArray(state.rigTemplates) ? state.rigTemplates : [];
+  if (sum) sum.textContent = `💾 Template Rig Pribadi (${list.length} tersimpan · Folder Zaskia3D/Rig/)`;
+  if (!host) return;
+  host.innerHTML = "";
+  if (!list.length) {
+    host.innerHTML = '<div class="text-[10.5px] t-mute italic">Belum ada Template Rig Pribadi. Susun lampumu lalu tekan "💾 Simpan Rig Ini".</div>';
+    return;
+  }
+  list.forEach((tpl) => {
+    const row = document.createElement("div");
+    row.className = "rig-tpl-row";
+    const info = document.createElement("div");
+    info.className = "min-w-0 flex-1";
+    info.innerHTML = `<div class="text-[11px] font-bold t-ink truncate">${tpl.name}</div><div class="text-[9.5px] font-mono t-mute">${tpl.fx.length} Unit · ${tpl.maxCh || 256} Ch${tpl.savedAt ? " · " + tpl.savedAt : ""}</div>`;
+    const acts = document.createElement("div");
+    acts.className = "flex items-center gap-1 shrink-0";
+    const bLoad = document.createElement("button");
+    bLoad.type = "button";
+    bLoad.className = "btn btn-xs btn-cyan font-bold no-pin";
+    bLoad.textContent = "Muat";
+    bLoad.disabled = !!liveLocked;
+    bLoad.onclick = () => loadRigTemplateById(tpl.id);
+    const bDel = document.createElement("button");
+    bDel.type = "button";
+    bDel.className = "btn btn-xs btn-danger no-pin";
+    bDel.textContent = "✕";
+    bDel.disabled = !!liveLocked;
+    bDel.onclick = () => deleteRigTemplateById(tpl.id);
+    acts.append(bLoad, bDel);
+    row.append(info, acts);
+    host.appendChild(row);
+  });
+}
+
+function drawPtLimiterCanvas() {
+  const cv = $("#ptLimitCanvas");
+  if (!cv) return;
+  const ctx = cv.getContext("2d");
+  if (!ctx) return;
+  const W = cv.width, H = cv.height;
+  const lim = state.ptLimit || { enabled: false, panMin: 20, panMax: 235, tiltMin: 25, tiltMax: 220 };
+
+  if ($("#ptLimitSummary")) {
+    $("#ptLimitSummary").textContent = `${lim.enabled ? "AKTIF · " : "OFF · "}Pan ${lim.panMin}–${lim.panMax} · Tilt ${lim.tiltMin}–${lim.tiltMax}`;
+  }
+
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#0e0b16";
+  ctx.fillRect(0, 0, W, H);
+
+  // Grid & crosshairs (127.5 center)
+  ctx.strokeStyle = "rgba(255,255,255,0.08)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H);
+  ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2);
+  ctx.stroke();
+
+  const x0 = (lim.panMin / 255) * W;
+  const x1 = (lim.panMax / 255) * W;
+  const y0 = (lim.tiltMin / 255) * H;
+  const y1 = (lim.tiltMax / 255) * H;
+
+  // Shaded blocked danger zone outside limits
+  ctx.fillStyle = lim.enabled ? "rgba(239,68,68,0.22)" : "rgba(148,163,184,0.10)";
+  ctx.fillRect(0, 0, W, y0);
+  ctx.fillRect(0, y1, W, H - y1);
+  ctx.fillRect(0, y0, x0, y1 - y0);
+  ctx.fillRect(x1, y0, W - x1, y1 - y0);
+
+  // Safe zone rectangle
+  ctx.fillStyle = lim.enabled ? "rgba(52,211,153,0.16)" : "rgba(56,189,248,0.12)";
+  ctx.fillRect(x0, y0, Math.max(2, x1 - x0), Math.max(2, y1 - y0));
+  ctx.strokeStyle = lim.enabled ? "#34d399" : "#38bdf8";
+  ctx.lineWidth = 1.8;
+  ctx.strokeRect(x0, y0, Math.max(2, x1 - x0), Math.max(2, y1 - y0));
+
+  // Plot all Beam current Pan/Tilt dots (active Beam highlighted in amber)
+  const actIdx = getActiveIdx();
+  state.fx.forEach((f, i) => {
+    if (f.type !== "beam") return;
+    const bx = (clamp(f.pan, 0, 255) / 255) * W;
+    const by = (clamp(f.tilt, 0, 255) / 255) * H;
+    ctx.beginPath();
+    ctx.arc(bx, by, i === actIdx ? 5 : 3.2, 0, Math.PI * 2);
+    ctx.fillStyle = i === actIdx ? "#ffb347" : "#38bdf8";
+    ctx.fill();
+    if (i === actIdx) {
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+  });
+
+  ctx.fillStyle = "rgba(255,255,255,0.65)";
+  ctx.font = "9px JetBrains Mono, monospace";
+  ctx.fillText("PAN 0→255", 5, H - 4);
+  ctx.fillText("TILT", 5, 11);
+}
+
+function populateRigAddProfiles() {
+  const tSel = $("#rigAddType");
+  const pSel = $("#rigAddProf");
+  const info = $("#rigAddCapInfo");
+  if (!tSel || !pSel) return;
+  const t = TYPE_META[tSel.value] ? tSel.value : "beam";
+  const profs = (state.profileBank || []).filter((p) => p.type === t);
+  pSel.innerHTML = "";
+  profs.forEach((p) => pSel.add(new Option(`${p.name} (${p.footprint}CH · blok ${getBlockSizeForFootprint(p.footprint)})`, p.id)));
+  const cap = getRigCapacitySummary();
+  const selProf = getProfileById(pSel.value, t);
+  const blk = getBlockSizeForFootprint(selProf ? selProf.footprint : 16);
+  const canAdd = Math.max(0, Math.min(16, MAX_FIXTURES - state.fx.length, Math.floor(cap.remCh / blk)));
+  if (info) info.textContent = `Terpakai ${cap.usedCh}/${cap.maxCh} Ch · Bisa tambah hingga ${canAdd} unit (${blk}Ch/blok)`;
+}
+
+function openRigAddModal() {
+  if (guardLiveLocked("Tambah Lampu")) return;
+  const m = $("#rigAddModal");
+  if (!m) return;
+  populateRigAddProfiles();
+  if ($("#rigAddQty")) $("#rigAddQty").value = "1";
+  m.classList.remove("hidden");
+}
+
+function openRigSwapModal() {
+  if (guardLiveLocked("Tukar Unit Lampu")) return;
+  if (state.fx.length < 2) { showToast("Minimal harus ada 2 lampu untuk ditukar.", "warn"); return; }
+  const m = $("#rigSwapModal"), sA = $("#rigSwapA"), sB = $("#rigSwapB");
+  if (!m || !sA || !sB) return;
+  sA.innerHTML = ""; sB.innerHTML = "";
+  state.fx.forEach((f, i) => {
+    const optTxt = `${getFixtureDisplayName(f, i)} (${formatDmxChShort(f.addr)})`;
+    sA.add(new Option(optTxt, String(i)));
+    sB.add(new Option(optTxt, String(i)));
+  });
+  const act = getActiveIdx();
+  sA.value = String(act);
+  sB.value = String((act + 1) % state.fx.length);
+  m.classList.remove("hidden");
+}
+
+function openRigBatchModal(defaultCalOnly = false) {
+  if (guardLiveLocked("Batch Edit Rig")) return;
+  if (state.fx.length < 2) { showToast("Minimal 2 lampu untuk menyamakan setelan.", "warn"); return; }
+  const m = $("#rigBatchModal");
+  if (!m) return;
+  const act = getActiveIdx();
+  if ($("#rigBatchSrcInfo")) $("#rigBatchSrcInfo").textContent = `Sumber: ${getFixtureDisplayName(state.fx[act], act)} (${TYPE_META[state.fx[act].type].label})`;
+  if ($("#chkBatchProf"))  $("#chkBatchProf").checked = !defaultCalOnly;
+  if ($("#chkBatchYZ"))    $("#chkBatchYZ").checked = !defaultCalOnly;
+  if ($("#chkBatchAngle")) $("#chkBatchAngle").checked = !defaultCalOnly;
+  if ($("#chkBatchCal"))   $("#chkBatchCal").checked = true;
+  m.classList.remove("hidden");
 }

@@ -578,6 +578,7 @@ public class ArtNetPlugin extends Plugin {
     // =========================================================================
     private String sanitizeSubfolder(String raw) {
         if ("Preset".equalsIgnoreCase(raw)) return "Preset";
+        if ("Rig".equalsIgnoreCase(raw)) return "Rig";
         if ("Denah".equalsIgnoreCase(raw)) return "Denah";
         return "Proyek";
     }

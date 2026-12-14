@@ -428,6 +428,7 @@ async function saveToZaskiaFolder(subfolder, filename, content, mimeType, isBase
       showToast(`Tersimpan di ${res.path || ("Documents/Zaskia3D/" + subfolder + "/" + filename)}`, "ok");
       if (subfolder === "Proyek") refreshZaskiaFolderList("Proyek", "#folderProyekList");
       if (subfolder === "Preset") refreshZaskiaFolderList("Preset", "#presetFolderList");
+      if (subfolder === "Rig") refreshZaskiaFolderList("Rig", "#rigFolderList");
       return true;
     } catch (err) {
       showToast("Gagal simpan ke folder native: " + (err.message || err), "warn");
@@ -499,6 +500,9 @@ async function refreshZaskiaFolderList(subfolder, containerSel) {
             const res = importPresetTextsNonDestructive([{ name: item.name, text: rf.content || "" }], flt);
             if ($("#presetImportSummary")) $("#presetImportSummary").textContent = res.msg;
             showToast(res.msg, res.ok ? "ok" : "warn");
+          } else if (subfolder === "Rig") {
+            const res = importRigTemplateText(rf.content || "", item.name);
+            showToast(res.msg, res.ok ? "ok" : "bad");
           }
         } catch (err) {
           showToast("Gagal membaca file: " + (err.message || err), "bad");
@@ -542,6 +546,7 @@ function setLiveLocked(locked) {
   syncAiDirectorUI();
   syncAiGenUI();
   if (typeof syncLiveOverrideUI === "function") syncLiveOverrideUI();
+  if (typeof syncRigProUI === "function") syncRigProUI();
   if (typeof syncEsp32ControlUI === "function") syncEsp32ControlUI();
 }
 
@@ -758,7 +763,14 @@ function renderTestRawUI() {
    ============================================================================ */
 function addFixture(cloneFromActive = false, cloneCueFromIdx = -1) {
   if (guardLiveLocked("Tambah Lampu")) return;
-  if (state.fx.length >= MAX_FIXTURES) { showToast(`Maksimal ${MAX_FIXTURES} lampu tercapai.`, "warn"); return; }
+  const refCheckIdx = cloneCueFromIdx >= 0 && state.fx[cloneCueFromIdx] ? cloneCueFromIdx : getActiveIdx();
+  const refCheckFx = (cloneFromActive || cloneCueFromIdx >= 0) ? state.fx[refCheckIdx] : null;
+  const needBlk = refCheckFx ? getFixtureBlockSize(refCheckFx) : 16;
+  const cap = getRigCapacitySummary();
+  if (state.fx.length >= MAX_FIXTURES || cap.usedCh + needBlk > cap.maxCh) {
+    showToast(`Kapasitas blok DMX penuh (${cap.usedCh}/${cap.maxCh} Ch). Naikkan batas channel di Tab DMX (512/1024/2048 Ch) untuk menambah unit.`, "warn");
+    return;
+  }
   pushUndo();
   stopPlayback(false);
   const maxEnd = state.fx.reduce((m, fx) => Math.max(m, (fx.addr || 1) + getFixtureFootprint(fx) - 1), 0);
@@ -792,6 +804,9 @@ function addFixture(cloneFromActive = false, cloneCueFromIdx = -1) {
   sel = new Set([state.fx.length - 1]);
   ensureProfileBankIntegrity();
   rebuild3D(); syncSelectionUI(); syncFadersAndRig(); renderTestRawUI(); markDmxDirty(); sendFailsafeConfigToEsp32(); persist();
+  if (state.fx.length > 24 && state.stage && state.stage.quality3d !== "low") {
+    showToast(`💡 ${state.fx.length} lampu aktif — disarankan pakai Kualitas 3D Hemat atau 3D OFF saat Live agar HP enteng.`, "info");
+  }
   showToast(
     cloneCueFromIdx >= 0
       ? `Lampu ${state.fx.length} ditambahkan + Clone semua data Cue dari L${refIdx + 1}!`
@@ -828,6 +843,416 @@ function deleteActiveFixture() {
   sel = new Set([Math.min(idx, state.fx.length - 1)]);
   rebuild3D(); syncSelectionUI(); syncFadersAndRig(); syncPatternUI(); renderTestRawUI(); markDmxDirty(); persist();
   showToast(`Lampu ${idx + 1} dihapus.`);
+}
+
+function addMultipleFixtures(type, profileId, qty = 1, layoutMode = "truss") {
+  if (guardLiveLocked("Tambah Lampu")) return false;
+  const t = TYPE_META[type] ? type : "beam";
+  const prof = getProfileById(profileId, t) || getProfileById(defaultProfileIdForType(t), t);
+  const blk = getBlockSizeForFootprint(prof ? prof.footprint : 16);
+  const cap = getRigCapacitySummary();
+  const maxAdd = Math.min(16, MAX_FIXTURES - state.fx.length, Math.floor(cap.remCh / blk));
+  const want = clamp(Math.round(Number(qty) || 1), 1, 16);
+  if (maxAdd <= 0) {
+    showToast(`Kapasitas blok DMX penuh (${cap.usedCh}/${cap.maxCh} Ch untuk profil ${blk}Ch/blok). Naikkan batas DMX di Tab DMX.`, "warn");
+    return false;
+  }
+  const actual = Math.min(want, maxAdd);
+  pushUndo();
+  stopPlayback(false);
+
+  const st = state.stage || makeDefaultStage();
+  const yPos = layoutMode === "floor"
+    ? Number((clamp(Number(st.deckH) || 0, 0, 1.5) + 0.3).toFixed(1))
+    : Math.max(0.5, Number((st.trussH - 0.15).toFixed(1)));
+  const zPos = layoutMode === "floor"
+    ? Number(Math.max(0.5, st.depth / 2 - 1.2).toFixed(1))
+    : Number((-(st.depth / 2 - 0.5)).toFixed(1));
+  const mnt = layoutMode === "floor" ? "standing" : "hanging";
+
+  let maxEnd = state.fx.reduce((m, fx) => Math.max(m, (fx.addr || 1) + getFixtureFootprint(fx) - 1), 0);
+  // Align next address cleanly to 16CH block boundary
+  let nextAddr = maxEnd <= 0 ? 1 : (Math.ceil(maxEnd / 16) * 16 + 1);
+  if (nextAddr > state.maxCh) nextAddr = clamp(maxEnd + 1, 1, state.maxCh);
+
+  const spanX = Math.max(2.0, st.width - 2.0);
+  const addedIndices = [];
+
+  for (let k = 0; k < actual; k++) {
+    const u = actual === 1 ? 0.5 : (k / (actual - 1));
+    const xVal = actual === 1
+      ? clamp(Number((-2.4 + (state.fx.length % 5) * 1.2).toFixed(1)), -st.width / 2, st.width / 2)
+      : Number(((-spanX / 2) + u * spanX).toFixed(1));
+    const newFx = makeDefaultFixture(state.fx.length, {
+      type: t,
+      profileId: prof ? prof.id : defaultProfileIdForType(t),
+      x: xVal,
+      y: yPos,
+      z: zPos,
+      mount: mnt,
+      addr: clamp(nextAddr, 1, state.maxCh),
+      beamAngle: (prof && prof.defaultAngle) || TYPE_META[t].defaultAngle
+    });
+    applyLocateToFixture(newFx);
+    state.fx.push(newFx);
+    const newIdx = state.fx.length - 1;
+    addedIndices.push(newIdx);
+    nextAddr = clamp(newFx.addr + blk, 1, state.maxCh);
+
+    state.cues.forEach((q) => { if (Array.isArray(q.state)) q.state.push(makeFixtureState(newFx)); });
+    state.cueBanks.forEach((bk) => bk.buttons.forEach((btn) => btn.steps.forEach((step) => {
+      if (Array.isArray(step.state)) step.state.push(makeFixtureState(newFx));
+    })));
+    cueDraftSteps.forEach((step) => { if (Array.isArray(step.state)) step.state.push(makeFixtureState(newFx)); });
+  }
+
+  sel = new Set([addedIndices[addedIndices.length - 1]]);
+  ensureProfileBankIntegrity();
+  rebuild3D(); syncSelectionUI(); syncFadersAndRig(); renderTestRawUI(); markDmxDirty(); sendFailsafeConfigToEsp32(); persist(true);
+  if (typeof syncRigProUI === "function") syncRigProUI();
+
+  const truncNote = actual < want ? ` (dibatasi sisa kapasitas ${cap.maxCh} Ch)` : "";
+  showToast(`✓ +${actual} unit ${getProfileShortName(prof)} ditambahkan${truncNote}!`, "ok");
+  if (state.fx.length > 24 && state.stage && state.stage.quality3d !== "low") {
+    showToast(`💡 Total ${state.fx.length} lampu — sarankan Kualitas 3D Hemat / 3D OFF saat manggung.`, "info");
+  }
+  return true;
+}
+
+function swapFixtures(idxA, idxB, mode = "addr") {
+  if (guardLiveLocked("Tukar Unit Lampu")) return false;
+  if (!state.fx[idxA] || !state.fx[idxB] || idxA === idxB) {
+    showToast("Pilih 2 unit lampu yang berbeda.", "warn");
+    return false;
+  }
+  pushUndo();
+  const a = state.fx[idxA], b = state.fx[idxB];
+  const sw = (k) => { const tmp = a[k]; a[k] = b[k]; b[k] = tmp; };
+  if (mode === "addr" || mode === "both") {
+    sw("addr");
+  }
+  if (mode === "pos" || mode === "both") {
+    ["x", "y", "z", "mount", "baseYaw", "invertPan", "invertTilt", "panRange", "tiltRange", "panTrim", "tiltTrim"].forEach(sw);
+  }
+  rebuild3D(); syncSelectionUI(); syncFadersAndRig(); renderTestRawUI(); renderDMX(true); sendFailsafeConfigToEsp32(); persist(true);
+  const mTxt = mode === "addr" ? "Alamat DMX" : (mode === "pos" ? "Posisi 3D & Kalibrasi" : "Alamat DMX + Posisi 3D");
+  showToast(`⇄ L${idxA + 1} dan L${idxB + 1} bertukar ${mTxt} (Cue tetap utuh)!`, "ok");
+  return true;
+}
+
+function sortFixturesLeftToRight() {
+  if (guardLiveLocked("Urutkan Lampu")) return;
+  if (state.fx.length < 2) { showToast("Minimal 2 lampu untuk diurutkan.", "info"); return; }
+  const order = state.fx.map((f, i) => ({ i, x: f.x, z: f.z })).sort((a, b) => (a.x - b.x) || (a.z - b.z) || (a.i - b.i)).map((o) => o.i);
+  const alreadySorted = order.every((oldIdx, newIdx) => oldIdx === newIdx);
+  if (alreadySorted) { showToast("Urutan L1–Ln sudah rapi dari kiri ke kanan.", "info"); return; }
+
+  pushUndo();
+  stopPlayback(false, false);
+  const oldToNew = new Array(order.length);
+  order.forEach((oldIdx, newIdx) => { oldToNew[oldIdx] = newIdx; });
+  const remapArr = (arr) => Array.isArray(arr) ? order.map((oldIdx) => arr[oldIdx]).filter((v) => v !== undefined) : arr;
+
+  state.fx = remapArr(state.fx);
+  state.cues.forEach((q) => { if (Array.isArray(q.state)) q.state = remapArr(q.state); });
+  cueDraftSteps.forEach((st) => { if (Array.isArray(st.state)) st.state = remapArr(st.state); });
+  state.cueBanks.forEach((bk) => bk.buttons.forEach((btn) => {
+    btn.steps.forEach((st) => { if (Array.isArray(st.state)) st.state = remapArr(st.state); });
+    if (typeof btn.target === "string" && btn.target.startsWith("sel:")) {
+      const rem = btn.target.slice(4).split(",").map((x) => Math.round(Number(x)))
+        .filter((n) => Number.isInteger(n) && n >= 0 && n < oldToNew.length)
+        .map((n) => oldToNew[n]);
+      btn.target = rem.length ? ("sel:" + rem.join(",")) : "all";
+    }
+  }));
+  if (state.palettes) {
+    if (Array.isArray(state.palettes.pos)) state.palettes.pos.forEach((p) => { if (Array.isArray(p.values)) p.values = remapArr(p.values); });
+    if (Array.isArray(state.palettes.col)) state.palettes.col.forEach((p) => { if (Array.isArray(p.perFx)) p.perFx = remapArr(p.perFx); });
+  }
+  if (Array.isArray(state.customGroups)) {
+    state.customGroups.forEach((g) => {
+      g.indices = g.indices.filter((n) => n >= 0 && n < oldToNew.length).map((n) => oldToNew[n]);
+    });
+  }
+  if (state.customLooks && typeof state.customLooks === "object") {
+    Object.keys(state.customLooks).forEach((lk) => {
+      if (state.customLooks[lk] && Array.isArray(state.customLooks[lk].state)) {
+        state.customLooks[lk].state = remapArr(state.customLooks[lk].state);
+      }
+    });
+  }
+  sel = new Set(Array.from(sel).filter((n) => n >= 0 && n < oldToNew.length).map((n) => oldToNew[n]));
+  if (!sel.size) sel = new Set([0]);
+  if (patTargets) patTargets = patTargets.filter((n) => n >= 0 && n < oldToNew.length).map((n) => oldToNew[n]);
+
+  rebuild3D(); syncSelectionUI(); syncFadersAndRig(); renderTestRawUI(); renderDMX(true); sendFailsafeConfigToEsp32(); persist(true);
+  showToast("⇅ Urutan L1–Ln dirapikan Kiri → Kanan (Cue, Grup & Palette ikut disinkronkan)!", "ok");
+}
+
+function autoArrangeFixtures(mode) {
+  if (guardLiveLocked("Auto-Susun Rig")) return;
+  const act = state.fx[getActiveIdx()];
+  if (!act) return;
+  const idxs = state.fx.map((f, i) => ({ f, i })).filter(({ f }) => f.type === act.type).map((o) => o.i);
+  if (!idxs.length) return;
+  pushUndo();
+
+  const st = state.stage || makeDefaultStage();
+  const spanX = Math.max(2.0, st.width - 2.0);
+  const yTruss = Math.max(0.5, Number((st.trussH - 0.15).toFixed(1)));
+  const yFloor = Number((clamp(Number(st.deckH) || 0, 0, 1.5) + 0.3).toFixed(1));
+  const zBack = Number((-(st.depth / 2 - 0.5)).toFixed(1));
+  const zFront = Number(Math.max(0.4, st.depth / 2 - 0.8).toFixed(1));
+
+  if (mode === "truss") {
+    idxs.forEach((fi, k) => {
+      const u = idxs.length === 1 ? 0.5 : (k / (idxs.length - 1));
+      state.fx[fi].x = Number(((-spanX / 2) + u * spanX).toFixed(1));
+      state.fx[fi].y = yTruss;
+      state.fx[fi].z = zBack;
+      state.fx[fi].mount = "hanging";
+    });
+  } else if (mode === "arc") {
+    const arcDepth = Math.min(2.2, st.depth * 0.32);
+    idxs.forEach((fi, k) => {
+      const u = idxs.length === 1 ? 0.5 : (k / (idxs.length - 1));
+      state.fx[fi].x = Number(((-spanX / 2) + u * spanX).toFixed(1));
+      state.fx[fi].y = Number((yTruss + Math.sin(u * Math.PI) * 0.6).toFixed(1));
+      state.fx[fi].z = Number((zBack + (1 - Math.sin(u * Math.PI)) * arcDepth).toFixed(1));
+      state.fx[fi].mount = "hanging";
+    });
+  } else if (mode === "floor") {
+    idxs.forEach((fi, k) => {
+      const u = idxs.length === 1 ? 0.5 : (k / (idxs.length - 1));
+      state.fx[fi].x = Number(((-spanX / 2) + u * spanX).toFixed(1));
+      state.fx[fi].y = yFloor;
+      state.fx[fi].z = zFront;
+      state.fx[fi].mount = "standing";
+    });
+  } else if (mode === "mirrorx") {
+    const sorted = idxs.slice().sort((a, b) => state.fx[a].x - state.fx[b].x);
+    const n = sorted.length;
+    for (let k = 0; k < Math.floor(n / 2); k++) {
+      const leftF = state.fx[sorted[k]];
+      const rightF = state.fx[sorted[n - 1 - k]];
+      const avgAbsX = Number(((Math.abs(leftF.x) + Math.abs(rightF.x)) * 0.5).toFixed(1));
+      const avgY = Number(((leftF.y + rightF.y) * 0.5).toFixed(1));
+      const avgZ = Number(((leftF.z + rightF.z) * 0.5).toFixed(1));
+      leftF.x = -avgAbsX; rightF.x = avgAbsX;
+      leftF.y = avgY; rightF.y = avgY;
+      leftF.z = avgZ; rightF.z = avgZ;
+    }
+    if (n % 2 === 1) state.fx[sorted[Math.floor(n / 2)]].x = 0;
+  }
+
+  syncFadersAndRig();
+  persist(true);
+  const lbls = { truss: "Baris Truss", arc: "Lengkung Arc", floor: "Lantai Depan (Berdiri)", mirrorx: "Cermin Simetris X" };
+  showToast(`📐 ${idxs.length} ${TYPE_META[act.type].label} disusun rapi: ${lbls[mode] || mode}.`, "ok");
+}
+
+function applyBatchRigEdit(scope, opts) {
+  if (guardLiveLocked("Batch Edit Rig")) return false;
+  const srcIdx = getActiveIdx();
+  const src = state.fx[srcIdx];
+  if (!src) return false;
+  const targets = [];
+  state.fx.forEach((f, i) => {
+    if (i === srcIdx) return;
+    if (scope === "same_type" && f.type === src.type) targets.push(i);
+    else if (scope === "beam" && f.type === "beam") targets.push(i);
+    else if (scope === "par" && f.type === "par") targets.push(i);
+    else if (scope === "strobe" && f.type === "strobe") targets.push(i);
+    else if (scope === "selected" && sel.has(i)) targets.push(i);
+    else if (scope === "all") targets.push(i);
+  });
+  if (!targets.length) { showToast("Tidak ada lampu target lain di cakupan tersebut.", "warn"); return false; }
+
+  pushUndo();
+  let changed = 0;
+  targets.forEach((ti) => {
+    const dst = state.fx[ti];
+    if (opts.prof && dst.type === src.type) {
+      const oldP = getFixtureProfile(dst);
+      const newP = getFixtureProfile(src);
+      dst.profileId = src.profileId;
+      if (oldP && newP && oldP.type === "beam" && newP.type === "beam") {
+        autoConvertFixtureCuesAndPalettes(ti, oldP, newP);
+      }
+    }
+    if (opts.yz) { dst.y = src.y; dst.z = src.z; }
+    if (opts.angle) { dst.beamAngle = src.beamAngle; }
+    if (opts.cal) {
+      dst.mount = src.mount;
+      dst.baseYaw = src.baseYaw;
+      if (dst.type === "beam" && src.type === "beam") {
+        dst.invertPan = src.invertPan;
+        dst.invertTilt = src.invertTilt;
+        dst.panRange = src.panRange;
+        dst.tiltRange = src.tiltRange;
+        dst.panTrim = src.panTrim;
+        dst.tiltTrim = src.tiltTrim;
+      }
+    }
+    changed++;
+  });
+
+  ensureProfileBankIntegrity();
+  rebuild3D(); syncSelectionUI(); syncFadersAndRig(); renderTestRawUI(); renderDMX(true); sendFailsafeConfigToEsp32(); persist(true);
+  showToast(`📋 Setelan L${srcIdx + 1} berhasil disamakan ke ${changed} lampu!`, "ok");
+  return true;
+}
+
+// ============================================================================
+// TEMPLATE RIG PRIBADI (v8.0.0 · Folder Khusus Documents/Zaskia3D/Rig/)
+// Terpisah 100% dari Proyek/ dan Preset/ · Merge Profil Non-Destruktif!
+// ============================================================================
+function buildRigTemplatePayload(name) {
+  const usedProfIds = new Set(state.fx.map((f) => f.profileId).filter(Boolean));
+  const embeddedCustomProfiles = (state.profileBank || []).filter((p) => !p.builtin && usedProfIds.has(p.id));
+  return {
+    app: "zaskia3d_rig_template",
+    version: "8.0.0",
+    id: "rtpl_" + Date.now(),
+    name: String(name || "Rig Pribadi").trim().slice(0, 32) || "Rig Pribadi",
+    savedAt: new Date().toISOString().slice(0, 16).replace("T", " "),
+    maxCh: state.maxCh,
+    ptLimit: Object.assign({}, state.ptLimit),
+    fx: JSON.parse(JSON.stringify(state.fx)),
+    embeddedProfiles: JSON.parse(JSON.stringify(embeddedCustomProfiles))
+  };
+}
+
+function saveRigTemplateLocal() {
+  if (guardLiveLocked("Simpan Template Rig")) return;
+  const defName = `Rig ${state.fx.length} Unit`;
+  const nm = prompt("Nama Template Rig Pribadi (mis: Paket 2B+4P+4S):", defName);
+  if (!nm || !nm.trim()) return;
+  pushUndo();
+  if (!Array.isArray(state.rigTemplates)) state.rigTemplates = [];
+  const tpl = buildRigTemplatePayload(nm.trim());
+  state.rigTemplates.unshift({
+    id: tpl.id,
+    name: tpl.name,
+    savedAt: tpl.savedAt,
+    maxCh: tpl.maxCh,
+    ptLimit: tpl.ptLimit,
+    fx: tpl.fx
+  });
+  if (state.rigTemplates.length > 24) state.rigTemplates = state.rigTemplates.slice(0, 24);
+  persist(true);
+  if (typeof renderRigTemplatesUI === "function") renderRigTemplatesUI();
+  showToast(`💾 Template Rig "${tpl.name}" disimpan!`, "ok");
+}
+
+function applyRigTemplateObject(tpl, sourceLabel = "") {
+  if (guardLiveLocked("Muat Template Rig")) return { ok: false, msg: "Terkunci oleh Live Lock." };
+  if (!tpl || !Array.isArray(tpl.fx) || !tpl.fx.length) return { ok: false, msg: "Data template rig kosong atau tidak valid." };
+
+  pushUndo();
+  stopPlayback(false, false);
+  if (typeof stopAllFxAndChase === "function") stopAllFxAndChase(true);
+
+  // Jika file membawa profil custom, gabungkan secara NON-DESTRUKTIF (tidak pernah menimpa preset tipe lain!)
+  let mergedProfCnt = 0;
+  if (Array.isArray(tpl.embeddedProfiles) && tpl.embeddedProfiles.length) {
+    tpl.embeddedProfiles.forEach((rawP) => {
+      if (rawP && TYPE_META[rawP.type] && rawP.offs && typeof mergeProfileIntoBankNonDestructive === "function") {
+        mergeProfileIntoBankNonDestructive(rawP);
+        mergedProfCnt++;
+      }
+    });
+  }
+
+  const targetMaxCh = [256, 512, 1024, 2048].includes(Number(tpl.maxCh)) ? Number(tpl.maxCh) : state.maxCh;
+  if (targetMaxCh > state.maxCh) state.maxCh = targetMaxCh;
+
+  const newFx = tpl.fx.slice(0, MAX_FIXTURES).map((fItem, i) => sanitizeFixture(fItem, i, state.maxCh, state.stage));
+  state.fx = newFx;
+  if (tpl.ptLimit && typeof tpl.ptLimit === "object") {
+    state.ptLimit = {
+      enabled: !!tpl.ptLimit.enabled,
+      panMin: Math.round(safeNum(tpl.ptLimit.panMin, 0, 127, 20)),
+      panMax: Math.round(safeNum(tpl.ptLimit.panMax, 128, 255, 235)),
+      tiltMin: Math.round(safeNum(tpl.ptLimit.tiltMin, 0, 127, 25)),
+      tiltMax: Math.round(safeNum(tpl.ptLimit.tiltMax, 128, 255, 220))
+    };
+  }
+  // Selaraskan panjang array state di Cue / CueBank secara aman agar tidak out-of-bounds
+  const resizeArr = (arr) => {
+    if (!Array.isArray(arr)) return;
+    while (arr.length < newFx.length) arr.push(makeFixtureState(newFx[arr.length]));
+    if (arr.length > newFx.length) arr.length = newFx.length;
+  };
+  state.cues.forEach((q) => resizeArr(q.state));
+  state.cueBanks.forEach((bk) => bk.buttons.forEach((btn) => btn.steps.forEach((step) => resizeArr(step.state))));
+  cueDraftSteps.forEach((step) => resizeArr(step.state));
+
+  sel = new Set([0]);
+  ensureProfileBankIntegrity();
+  renderedFaderMode = "";
+  rebuild3D(); syncMasterBarUI(); syncSelectionUI(); syncFadersAndRig(); renderProfileEditor(); renderTestRawUI(); renderDMX(true); sendFailsafeConfigToEsp32(); persist(true);
+  if (typeof syncRigProUI === "function") syncRigProUI();
+
+  const pNote = mergedProfCnt > 0 ? ` (+${mergedProfCnt} profil digabung aman)` : "";
+  const msg = `✓ Rig "${tpl.name || sourceLabel}" (${newFx.length} unit) dimuat${pNote}! (Bisa di-Undo)`;
+  return { ok: true, msg };
+}
+
+function loadRigTemplateById(id) {
+  const tpl = (state.rigTemplates || []).find((t) => t.id === id);
+  if (!tpl) return;
+  const res = applyRigTemplateObject(tpl, tpl.name);
+  showToast(res.msg, res.ok ? "ok" : "warn");
+}
+
+function deleteRigTemplateById(id) {
+  if (guardLiveLocked("Hapus Template Rig")) return;
+  const idx = (state.rigTemplates || []).findIndex((t) => t.id === id);
+  if (idx < 0) return;
+  const nm = state.rigTemplates[idx].name;
+  pushUndo();
+  state.rigTemplates.splice(idx, 1);
+  persist(true);
+  if (typeof renderRigTemplatesUI === "function") renderRigTemplatesUI();
+  showToast(`Template Rig "${nm}" dihapus.`);
+}
+
+function exportRigTemplateToFolder() {
+  const nm = prompt("Nama file Template Rig untuk Documents/Zaskia3D/Rig/:", `Rig_${state.fx.length}Unit`);
+  if (!nm || !nm.trim()) return;
+  const tpl = buildRigTemplatePayload(nm.trim());
+  const fname = "zaskia3d-rig_" + (nm.trim().replace(/[^a-zA-Z0-9_-]/g, "_") || "rig") + ".json";
+  saveToZaskiaFolder("Rig", fname, JSON.stringify(tpl, null, 2), "application/json");
+}
+
+function importRigTemplateText(text, filename = "Rig") {
+  try {
+    const obj = JSON.parse(String(text || ""));
+    if (!obj || !Array.isArray(obj.fx) || !obj.fx.length) {
+      return { ok: false, msg: "File JSON tidak berisi susunan lampu (fx) yang valid." };
+    }
+    const cleanName = (obj.name || filename.replace(/\.[^.]+$/, "")).slice(0, 32);
+    const res = applyRigTemplateObject(Object.assign({}, obj, { name: cleanName }), cleanName);
+    if (res.ok) {
+      if (!Array.isArray(state.rigTemplates)) state.rigTemplates = [];
+      if (!state.rigTemplates.some((t) => t.name.toLowerCase() === cleanName.toLowerCase())) {
+        state.rigTemplates.unshift({
+          id: "rtpl_" + Date.now(),
+          name: cleanName,
+          savedAt: new Date().toISOString().slice(0, 16).replace("T", " "),
+          maxCh: state.maxCh,
+          ptLimit: Object.assign({}, state.ptLimit),
+          fx: JSON.parse(JSON.stringify(state.fx))
+        });
+        persist(true);
+        if (typeof renderRigTemplatesUI === "function") renderRigTemplatesUI();
+      }
+    }
+    return res;
+  } catch (err) {
+    return { ok: false, msg: "Gagal membaca Template Rig: " + (err.message || err) };
+  }
 }
 
 function applyStagePreset(presetKey) {
@@ -1144,7 +1569,7 @@ function renderRigPlot2D() {
 
     ctx.fillStyle = "#ffffff"; ctx.font = "bold 11px JetBrains Mono, monospace"; ctx.textAlign = "center";
     ctx.fillText(`L${i + 1}`, px, py + 4);
-    ctx.fillStyle = colHex; ctx.fillText(`Ch ${f.addr}`, px, py - 21);
+    ctx.fillStyle = colHex; ctx.fillText(state.maxCh > 512 ? formatDmxChShort(f.addr) : `Ch ${f.addr}`, px, py - 21);
   });
 
   const tabX = W * 0.69, tabW = W - tabX - 20;
@@ -1160,7 +1585,8 @@ function renderRigPlot2D() {
     const fp = getFixtureFootprint(f);
     const colHex = f.type === "beam" ? "#ffb347" : f.type === "par" ? "#38bdf8" : "#f472b6";
     ctx.fillStyle = colHex; ctx.font = "bold 12px JetBrains Mono, monospace";
-    ctx.fillText(`L${i + 1} ${getProfileShortName(prof)}`, tabX + 14, rowY);
+    const dispLbl = (f.label && f.label.trim()) ? `${f.label.trim().slice(0, 10)} · ${getProfileShortName(prof)}` : getProfileShortName(prof);
+    ctx.fillText(`L${i + 1} ${dispLbl}`, tabX + 14, rowY);
     ctx.fillStyle = "#f3effa"; ctx.textAlign = "right";
     ctx.fillText(`Ch ${f.addr}–${f.addr + fp - 1}`, tabX + tabW - 14, rowY);
     ctx.textAlign = "left"; ctx.fillStyle = "#9b92ad"; ctx.font = "10.5px JetBrains Mono, monospace";

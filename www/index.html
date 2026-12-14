@@ -41,7 +41,7 @@ tailwind.config = {
       </button>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub ml-0.5">v7.9.0 · by Ipnu</span>
+          Zaskia3D <span class="brand-sub ml-0.5">v8.0.0 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
@@ -1953,205 +1953,235 @@ tailwind.config = {
         </div>
 
         <!-- ====================================================================
-             TAB 6: RIG, KALIBRASI FISIK & PAN/TILT LIMITER
+             TAB 6: RIG PRO FINAL BUILD (1 BAR + 3 KARTU PADAT · TEMPLATE RIG PRIBADI)
              ==================================================================== -->
-        <div id="panel-rig" class="tab-panel hidden space-y-4">
-          <!-- Custom Panggung & Truss Modular (Pindah ke Studio Fullscreen ✎ Edit 3D · 0% Beban saat Live) -->
-          <div class="p-2.5 rounded-xl border t-panel-2 flex flex-wrap items-center justify-between gap-2" data-card-id="rig_stage" data-card-title="🏗 Studio Edit 3D (Panggung &amp; Truss)">
-            <div class="min-w-0 flex-1">
-              <div class="text-xs font-bold t-ink">Custom Panggung, Truss Modular &amp; Batas</div>
-              <div id="rigStageQuickSummary" class="text-[11px] font-mono t-mute truncate">10×8m · Truss 5.5m (8 seg) · Terbuka</div>
-            </div>
-            <button id="btnRigOpenEdit3D" type="button" class="btn btn-acc btn-sm font-bold shrink-0 no-pin">✎ Edit 3D</button>
-          </div>
+        <div id="panel-rig" class="tab-panel hidden space-y-3">
 
-          <!-- Stage Presets -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="rig_preset" data-card-title="🎪 Preset Rig Cepat">
-            <h2 class="text-xs font-bold uppercase tracking-wider t-mute">Preset Rig Cepat</h2>
-            <div class="grid grid-cols-2 gap-1.5">
-              <button class="btn btn-sm rig-preset" data-preset="classic4">4 Beam Redsun 271</button>
-              <button class="btn btn-sm rig-preset btn-cyan" data-preset="mix_red_lun">2 Redsun + 2 Lunar</button>
-              <button class="btn btn-sm rig-preset" data-preset="fullrig">Full Rig (2B+4P+4S)</button>
-              <button class="btn btn-sm rig-preset" data-preset="truss6">6 Beam Truss</button>
-              <button class="btn btn-sm rig-preset col-span-2" data-preset="sym8">8 Beam Simetris</button>
+          <!-- BAR STUDIO & RIG ATAS (LEBURAN EDIT 3D + DENAH 2D + KAPASITAS DINAMIS) -->
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-xs font-bold t-ink">🏗 Rig &amp; Panggung 3D</span>
+                  <span id="rigCountLabel" class="ind-status-pill font-mono">4 Unit · 64/256 Ch</span>
+                </div>
+                <p id="rigStageQuickSummary" class="text-[10.5px] t-mute font-mono truncate">10×8m · Truss 5.5m (4 seg)</p>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button id="btnRigOpenEdit3D" type="button" class="btn btn-acc btn-xs font-bold no-pin" title="Buka Studio Edit 3D layar penuh (panggung, deck, truss modular)">✎ Edit 3D</button>
+                <button id="btnOpenPlotRig" type="button" class="btn btn-cyan btn-xs font-bold no-pin" title="Buka Denah Rig 2D &amp; Simpan PNG">🗺 Denah 2D</button>
+              </div>
             </div>
           </div>
 
-          <!-- Pan/Tilt Limiter (Batas Area Aman) -->
-          <div class="p-3 rounded-xl border t-panel-2 space-y-2" data-card-id="rig_limit" data-card-title="🚧 Pan / Tilt Limiter (Batas Area Aman)">
-            <div class="flex items-center justify-between gap-2">
-              <h2 class="text-xs font-bold uppercase tracking-wider t-ink">Pan / Tilt Limiter (Batas Area Aman)</h2>
-              <label class="inline-flex items-center gap-1.5 text-xs cursor-pointer select-none">
-                <input type="checkbox" id="chkPtLimit" class="accent-amber-400">
-                <span>Aktif</span>
-              </label>
-            </div>
-            <p class="text-[11px] t-mute">Mencegah pola gerak besar menyorot keluar panggung, tenda belakang, atau menyilaukan mata MC.</p>
-            <div class="grid grid-cols-2 gap-2">
-              <label class="flex flex-col gap-1 text-[11px] t-mute">
-                <span>Pan Min (0–127)</span>
-                <input id="limPanMin" type="number" min="0" max="127" value="20" class="inp inp-sm font-mono w-full">
-              </label>
-              <label class="flex flex-col gap-1 text-[11px] t-mute">
-                <span>Pan Max (128–255)</span>
-                <input id="limPanMax" type="number" min="128" max="255" value="235" class="inp inp-sm font-mono w-full">
-              </label>
-              <label class="flex flex-col gap-1 text-[11px] t-mute">
-                <span>Tilt Min (0–127)</span>
-                <input id="limTiltMin" type="number" min="0" max="127" value="25" class="inp inp-sm font-mono w-full">
-              </label>
-              <label class="flex flex-col gap-1 text-[11px] t-mute">
-                <span>Tilt Max (128–255)</span>
-                <input id="limTiltMax" type="number" min="128" max="255" value="220" class="inp inp-sm font-mono w-full">
-              </label>
-            </div>
-          </div>
-
-          <!-- 2D Rig Patch Plot Launcher -->
-          <div class="p-2.5 rounded-xl border t-panel-2 flex items-center justify-between gap-2">
-            <div class="min-w-0">
-              <div class="text-xs font-bold">Denah Rig 2D (Patch Plot)</div>
-              <div class="text-[11px] t-mute truncate">Simpan PNG ke Documents/Zaskia3D/Denah/</div>
-            </div>
-            <button id="btnOpenPlotRig" class="btn btn-cyan btn-sm shrink-0">🗺 Buka Denah</button>
-          </div>
-
-          <!-- Fixture CRUD + Fixture Cloning -->
-          <div class="flex flex-wrap items-center gap-1.5">
-            <button id="btnAddFx" class="btn btn-acc btn-sm">+ Tambah Lampu</button>
-            <button id="btnDupFx" class="btn btn-sm">Duplikat</button>
-            <button id="btnCloneFx" class="btn btn-cyan btn-sm" title="Tambah lampu baru sambil meng-clone seluruh data Cue dari nomor lampu acuan">🧬 Clone Cue</button>
-            <button id="btnDelFx" class="btn btn-danger btn-sm">Hapus</button>
-            <span class="text-xs t-mute ml-auto font-mono" id="rigCountLabel">4 / 16</span>
-          </div>
-
-          <!-- Fixture Selector Mirror in Rig Tab -->
-          <div>
-            <span class="text-xs font-semibold t-mute block mb-1.5">Lampu Aktif: <strong id="rigActiveName" class="t-ink">Lampu 1</strong></span>
+          <!-- KARTU 1: UNIT LAMPU, AKSI CEPAT & LIPATAN TEMPLATE RIG PRIBADI -->
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2.5" data-card-id="rig_units" data-card-title="💡 Unit Lampu &amp; 💾 Template Rig Pribadi">
             <div id="rigChips" class="flex flex-wrap gap-1.5"></div>
+            <div class="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+              <button id="btnAddFx" type="button" class="btn btn-acc btn-xs font-bold no-pin" title="Tambah 1 sampai 16 lampu sekaligus sesuai sisa kapasitas DMX">+ Tambah</button>
+              <button id="btnCloneFx" type="button" class="btn btn-cyan btn-xs font-semibold no-pin" title="Duplikat lampu beserta seluruh data Cue &amp; profilnya">🧬 Clone</button>
+              <button id="btnSwapFx" type="button" class="btn btn-xs font-semibold no-pin" title="Tukar Alamat DMX / Posisi 3D antara 2 lampu tanpa merusak Cue">⇄ Tukar</button>
+              <button id="btnRigIdentify" type="button" class="btn btn-xs no-pin" title="Kedipkan lampu aktif putih penuh selama 2 detik untuk cek fisik">💡 Kedip</button>
+              <button id="btnSortRigX" type="button" class="btn btn-xs no-pin" title="Urutkan ulang L1–Ln dari kiri ke kanan (otomatis sesuaikan Cue &amp; Grup)">⇅ Urut X</button>
+              <button id="btnDelFx" type="button" class="btn btn-danger btn-xs no-pin" title="Hapus lampu aktif">🗑 Hapus</button>
+            </div>
+
+            <!-- Lipatan Template Rig Pribadi (Folder Khusus Documents/Zaskia3D/Rig/ · 0 Preset Pabrik) -->
+            <details id="rigTemplatesDetails" class="ai-tuning-box">
+              <summary class="ai-tuning-summary" style="padding:5px 8px;font-size:10.5px">
+                <span id="rigTplSummary">💾 Template Rig Pribadi (0 tersimpan · Folder Zaskia3D/Rig/)</span>
+              </summary>
+              <div class="p-2 space-y-2 border-t t-line text-[11px]">
+                <div class="flex flex-wrap items-center gap-1.5 rig-edit-ctrl">
+                  <button id="btnRigTplSave" type="button" class="btn btn-xs btn-acc font-bold no-pin">💾 Simpan Rig Ini</button>
+                  <button id="btnRigTplExport" type="button" class="btn btn-xs btn-cyan no-pin" title="Simpan rig sekarang sebagai file JSON ke Documents/Zaskia3D/Rig/">⬇ Ekspor File</button>
+                  <label class="btn btn-xs cursor-pointer no-pin" title="Muat file template rig JSON (merge profil aman anti-timpa)">
+                    📂 Impor File
+                    <input id="impRigTplFile" type="file" accept=".json,.txt,application/json" class="hidden">
+                  </label>
+                  <button id="btnRigFolderRefresh" type="button" class="btn btn-xs ml-auto no-pin" title="Segarkan daftar file di Documents/Zaskia3D/Rig/">↻ Folder Rig</button>
+                </div>
+                <div id="rigTplList" class="space-y-1"></div>
+                <div id="rigFolderList" class="space-y-1 pt-1 border-t t-line"></div>
+              </div>
+            </details>
           </div>
 
-          <!-- Fixture Type, Per-Fixture Brand Profile, DMX Address & Optical Beam Angle -->
-          <div class="space-y-2.5 p-3 rounded-xl border t-panel-2">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label for="fxTypeSelect" class="text-[11px] font-semibold t-mute block mb-1">Tipe Lampu</label>
-                <select id="fxTypeSelect" class="inp inp-sm w-full">
-                  <option value="beam">Beam (Moving Head)</option>
-                  <option value="par">Par LED (RGBW Wash)</option>
-                  <option value="strobe">Strobe (Blinder Bar)</option>
-                </select>
-              </div>
-              <div>
-                <label for="fxProfileSelect" class="text-[11px] font-semibold t-mute block mb-1">Merek / Profil Lampu Ini</label>
-                <select id="fxProfileSelect" class="inp inp-sm w-full font-semibold"></select>
-              </div>
-            </div>
-            <label class="inline-flex items-center gap-1.5 text-[11px] t-mute cursor-pointer select-none">
-              <input type="checkbox" id="chkAutoConvertCue" checked class="accent-amber-400">
-              <span>Auto-Convert warna Cue &amp; Palette saat ganti merek/profil lampu</span>
-            </label>
-            <div class="grid grid-cols-2 gap-2.5 pt-1 border-t t-line">
-              <div>
-                <label for="posAddr" class="text-[11px] font-semibold t-mute block mb-1">Alamat DMX (<span id="addrFootprint">Ch 1–16</span>)</label>
-                <input id="posAddr" type="number" min="1" max="256" class="inp inp-sm w-full font-mono">
-              </div>
-              <div>
-                <label for="fxBeamAngle" class="text-[11px] font-semibold t-mute block mb-1">Sudut Lensa (°)</label>
-                <input id="fxBeamAngle" type="number" min="1" max="120" step="0.5" class="inp inp-sm w-full font-mono">
-              </div>
-            </div>
-          </div>
-
-          <!-- 3D Position Sliders -->
-          <div class="space-y-1.5">
-            <h3 class="text-xs font-bold uppercase tracking-wider t-mute">Koordinat Fisik dari Tengah Panggung (meter)</h3>
-            <div class="grid grid-cols-[105px_1fr_52px] items-center gap-2">
-              <label for="posX" class="text-xs font-medium">Kiri – Kanan (X)</label>
-              <input id="posX" type="range" min="-5" max="5" step="0.1" class="fader">
-              <output id="posXOut" class="text-xs font-mono text-right t-mute">0.0m</output>
-            </div>
-            <div class="grid grid-cols-[105px_1fr_52px] items-center gap-2">
-              <label for="posY" class="text-xs font-medium">Tinggi Lensa (Y)</label>
-              <input id="posY" type="range" min="0.2" max="8" step="0.1" class="fader">
-              <output id="posYOut" class="text-xs font-mono text-right t-mute">5.3m</output>
-            </div>
-            <div class="grid grid-cols-[105px_1fr_52px] items-center gap-2">
-              <label for="posZ" class="text-xs font-medium">Belakang–Depan (Z)</label>
-              <input id="posZ" type="range" min="-4" max="4" step="0.1" class="fader">
-              <output id="posZOut" class="text-xs font-mono text-right t-mute">-3.4m</output>
-            </div>
-          </div>
-
-          <!-- Static Bracket Orientation -->
-          <div id="staticBracketBox" class="hidden p-2.5 rounded-xl border t-panel-2 space-y-2">
+          <!-- KARTU 2: DECK FLIP 3-IN-1 (⚙ INFO & MEREK ⇄ 📐 POSISI & SUSUN ⇄ 🧭 KALIBRASI FISIK) -->
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2.5" data-card-id="rig_editor" data-card-title="🎛 Pengaturan Unit: Info · Posisi · Kalibrasi">
             <div class="flex items-center justify-between gap-2">
-              <h3 class="text-xs font-bold uppercase tracking-wider t-mute">Sudut Bracket Fisik (Par / Strobe)</h3>
-              <button id="btnBracketCenter" class="btn btn-xs btn-cyan">Arahkan ke Tengah</button>
+              <span class="text-[10.5px] t-mute">Sedang Diedit:</span>
+              <span id="rigActiveName" class="text-[11px] font-bold font-mono truncate" style="color:var(--cyan)">Lampu 1</span>
             </div>
-            <div class="grid grid-cols-[95px_1fr_48px] items-center gap-2">
-              <label for="brkPan" class="text-xs font-medium">Arah Horizontal</label>
-              <input id="brkPan" type="range" min="0" max="255" step="0.5" class="fader fader-cyan">
-              <output id="brkPanOut" class="text-xs font-mono text-right t-mute">0°</output>
-            </div>
-            <div class="grid grid-cols-[95px_1fr_48px] items-center gap-2">
-              <label for="brkTilt" class="text-xs font-medium">Kemiringan</label>
-              <input id="brkTilt" type="range" min="0" max="255" step="0.5" class="fader fader-cyan">
-              <output id="brkTiltOut" class="text-xs font-mono text-right t-mute">0°</output>
-            </div>
-          </div>
-
-          <!-- Physical Mounting & Zero-Offset Field Calibration -->
-          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="rig_cal" data-card-title="🧭 Kalibrasi Fisik &amp; Orientasi Base">
-            <div class="flex items-center justify-between gap-2">
-              <h3 class="text-xs font-bold uppercase tracking-wider t-mute">Kalibrasi Fisik &amp; Orientasi Base</h3>
-              <button id="btnResetCal" class="btn btn-xs">Reset</button>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button type="button" class="btn btn-xs rig-edit-tab font-bold no-pin" data-retab="info" aria-pressed="true">⚙ Info &amp; Merek</button>
+              <button type="button" class="btn btn-xs rig-edit-tab font-bold no-pin" data-retab="pos" aria-pressed="false">📐 Posisi &amp; Susun</button>
+              <button type="button" class="btn btn-xs rig-edit-tab font-bold no-pin" data-retab="cal" aria-pressed="false">🧭 Kalibrasi</button>
             </div>
 
-            <div class="grid grid-cols-2 gap-2">
-              <div>
-                <label for="fxMount" class="text-[11px] t-mute block mb-1">Posisi Pasang</label>
-                <select id="fxMount" class="inp inp-sm w-full">
-                  <option value="hanging">Gantung (Truss Atas)</option>
-                  <option value="standing">Berdiri (Lantai / Totem)</option>
-                </select>
+            <!-- PANE 2A: INFO, LABEL CUSTOM, MEREK/PROFIL, ALAMAT & BATCH EDIT -->
+            <div id="rigPaneInfo" class="space-y-2">
+              <div class="grid grid-cols-2 gap-2">
+                <label class="flex flex-col gap-0.5 text-[11px] t-mute">
+                  <span>Nama Label (Opsional)</span>
+                  <input id="fxLabelInp" type="text" maxlength="18" placeholder="mis: Kiri Luar / Vokal" class="inp inp-sm w-full">
+                </label>
+                <label class="flex flex-col gap-0.5 text-[11px] t-mute">
+                  <span>Tipe Lampu</span>
+                  <select id="fxTypeSelect" class="inp inp-sm w-full">
+                    <option value="beam">Beam (Moving Head)</option>
+                    <option value="par">Par LED / Raw 16CH</option>
+                    <option value="strobe">Strobe LED</option>
+                  </select>
+                </label>
               </div>
-              <div>
-                <label for="fxBaseYaw" class="text-[11px] t-mute block mb-1">Arah Base / Colokan</label>
-                <select id="fxBaseYaw" class="inp inp-sm w-full font-mono">
-                  <option value="0">0° (Standar)</option>
-                  <option value="90">90° (Putar Kiri)</option>
-                  <option value="180">180° (Terbalik)</option>
-                  <option value="270">270° (Putar Kanan)</option>
-                </select>
-              </div>
-            </div>
-
-            <div id="beamCalBox" class="space-y-2 pt-1.5 border-t t-line">
-              <div class="flex flex-wrap items-center gap-2">
-                <button id="btnInvPan" class="btn btn-xs" aria-pressed="false">⇄ Invert Pan</button>
-                <button id="btnInvTilt" class="btn btn-xs" aria-pressed="false">⇅ Invert Tilt</button>
+              <div class="space-y-1">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-semibold" style="color:var(--cyan)">Merek / Profil Lampu Ini</span>
+                  <label class="inline-flex items-center gap-1 text-[10.5px] t-mute cursor-pointer select-none" title="Otomatis konversi warna Cue &amp; Palette saat ganti merek Beam">
+                    <input type="checkbox" id="chkAutoConvertCue" checked class="accent-cyan-400">
+                    <span>Auto-Convert Cue</span>
+                  </label>
+                </div>
+                <select id="fxProfileSelect" class="inp inp-sm w-full font-semibold" aria-label="Merek Profil Lampu Aktif"></select>
               </div>
               <div class="grid grid-cols-2 gap-2">
-                <label class="flex flex-col gap-1 text-[11px] t-mute">
-                  <span>Rentang Pan (°)</span>
-                  <input id="fxPanRange" type="number" min="180" max="630" step="10" value="540" class="inp inp-sm font-mono w-full">
+                <label class="flex flex-col gap-0.5 text-[11px] t-mute">
+                  <span class="flex justify-between"><span>Alamat DMX</span><span id="addrFootprint" class="font-mono" style="color:var(--cyan)">Ch 1–16</span></span>
+                  <input id="posAddr" type="number" min="1" max="2048" value="1" class="inp inp-sm font-mono w-full font-bold">
                 </label>
-                <label class="flex flex-col gap-1 text-[11px] t-mute">
-                  <span>Rentang Tilt (°)</span>
-                  <input id="fxTiltRange" type="number" min="90" max="270" step="5" value="270" class="inp inp-sm font-mono w-full">
+                <label class="flex flex-col gap-0.5 text-[11px] t-mute">
+                  <span>Sudut Lensa (°)</span>
+                  <input id="fxBeamAngle" type="number" min="1" max="120" step="0.5" value="3.5" class="inp inp-sm font-mono w-full">
                 </label>
               </div>
+              <div class="flex items-center justify-between gap-2 pt-1.5 border-t t-line">
+                <span class="text-[10.5px] t-mute">Salin setelan unit ini ke banyak lampu:</span>
+                <button id="btnRigBatchOpen" type="button" class="btn btn-xs btn-cyan font-bold shrink-0 no-pin">📋 Samakan ke...</button>
+              </div>
+            </div>
+
+            <!-- PANE 2B: POSISI 3D (FADER KONSOL HORIZONTAL) + BRACKET + AUTO-SUSUN 4 MODE -->
+            <div id="rigPanePos" class="hidden space-y-2.5">
+              <div class="space-y-2">
+                <div class="grid grid-cols-[78px_1fr_44px] items-center gap-2">
+                  <span class="text-[11px] font-semibold">X Kiri/Kanan</span>
+                  <div id="posXTrack" class="hfader-track" data-min="-7" data-max="7" data-val="0"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
+                  <output id="posXOut" class="text-[11px] font-mono text-right font-semibold">0.0m</output>
+                </div>
+                <div class="grid grid-cols-[78px_1fr_44px] items-center gap-2">
+                  <span class="text-[11px] font-semibold">Y Tinggi</span>
+                  <div id="posYTrack" class="hfader-track hcol-cyan" data-min="0.2" data-max="8.5" data-val="5.3"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
+                  <output id="posYOut" class="text-[11px] font-mono text-right font-semibold">5.3m</output>
+                </div>
+                <div class="grid grid-cols-[78px_1fr_44px] items-center gap-2">
+                  <span class="text-[11px] font-semibold">Z Depan/Blk</span>
+                  <div id="posZTrack" class="hfader-track" data-min="-6" data-max="6" data-val="-3.2"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
+                  <output id="posZOut" class="text-[11px] font-mono text-right font-semibold">-3.2m</output>
+                </div>
+              </div>
+
+              <!-- Static Bracket Aiming (hanya untuk Par LED / Strobe) -->
+              <div id="staticBracketBox" class="hidden p-2 rounded-lg t-bg border t-line space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-bold" style="color:var(--cyan)">Sudut Bracket Fisik (Par/Strobe)</span>
+                  <button id="btnBracketCenter" type="button" class="btn btn-xs btn-cyan no-pin">Arahkan Tengah</button>
+                </div>
+                <div class="grid grid-cols-[68px_1fr_42px] items-center gap-2">
+                  <span class="text-[11px] t-mute">Arah (Pan)</span>
+                  <div id="brkPanTrack" class="hfader-track hcol-cyan" data-val="127.5"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
+                  <output id="brkPanOut" class="text-[11px] font-mono text-right">0°</output>
+                </div>
+                <div class="grid grid-cols-[68px_1fr_42px] items-center gap-2">
+                  <span class="text-[11px] t-mute">Dongak</span>
+                  <div id="brkTiltTrack" class="hfader-track hcol-cyan" data-val="108"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
+                  <output id="brkTiltOut" class="text-[11px] font-mono text-right">0°</output>
+                </div>
+              </div>
+
+              <!-- Auto-Susun Rapi 4 Mode (mengikuti dimensi truss/panggung aktif) -->
+              <div class="pt-1.5 border-t t-line space-y-1.5">
+                <div class="text-[10.5px] font-semibold t-mute">📐 Auto-Susun Rapi (semua unit bertipe sama):</div>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  <button type="button" class="btn btn-xs rig-arrange-btn no-pin" data-arr="truss">═ Baris Truss</button>
+                  <button type="button" class="btn btn-xs rig-arrange-btn no-pin" data-arr="arc">◡ Lengkung Arc</button>
+                  <button type="button" class="btn btn-xs rig-arrange-btn no-pin" data-arr="floor">⬇ Lantai Depan</button>
+                  <button type="button" class="btn btn-xs rig-arrange-btn no-pin" data-arr="mirrorx">⇄ Cermin X</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- PANE 2C: KALIBRASI FISIK & ORIENTASI BASE -->
+            <div id="rigPaneCal" class="hidden space-y-2.5">
               <div class="grid grid-cols-2 gap-2">
-                <label class="flex flex-col gap-1 text-[11px] t-mute">
-                  <span>Trim Nol Pan (±DMX)</span>
-                  <input id="fxPanTrim" type="number" min="-30" max="30" step="0.5" value="0" class="inp inp-sm font-mono w-full">
+                <label class="flex flex-col gap-0.5 text-[11px] t-mute">
+                  <span>Posisi Pasang</span>
+                  <select id="fxMount" class="inp inp-sm w-full">
+                    <option value="hanging">Gantung (Truss)</option>
+                    <option value="standing">Berdiri (Lantai/Totem)</option>
+                  </select>
                 </label>
-                <label class="flex flex-col gap-1 text-[11px] t-mute">
-                  <span>Trim Nol Tilt (±DMX)</span>
-                  <input id="fxTiltTrim" type="number" min="-30" max="30" step="0.5" value="0" class="inp inp-sm font-mono w-full">
+                <label class="flex flex-col gap-0.5 text-[11px] t-mute">
+                  <span>Arah Base (Colokan)</span>
+                  <select id="fxBaseYaw" class="inp inp-sm w-full">
+                    <option value="0">0° (Depan / Penonton)</option>
+                    <option value="90">90° (Kanan)</option>
+                    <option value="180">180° (Belakang)</option>
+                    <option value="270">270° (Kiri)</option>
+                  </select>
                 </label>
               </div>
+              <div id="beamCalBox" class="space-y-2">
+                <div class="grid grid-cols-2 gap-1.5">
+                  <button id="btnInvPan" type="button" class="btn btn-xs no-pin" aria-pressed="false">⇄ Invert Pan</button>
+                  <button id="btnInvTilt" type="button" class="btn btn-xs no-pin" aria-pressed="false">⇅ Invert Tilt</button>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <label class="flex flex-col gap-0.5 text-[11px] t-mute"><span>Rentang Pan (°)</span><input id="fxPanRange" type="number" min="180" max="630" step="10" value="540" class="inp inp-sm font-mono w-full"></label>
+                  <label class="flex flex-col gap-0.5 text-[11px] t-mute"><span>Rentang Tilt (°)</span><input id="fxTiltRange" type="number" min="90" max="270" step="10" value="270" class="inp inp-sm font-mono w-full"></label>
+                  <label class="flex flex-col gap-0.5 text-[11px] t-mute"><span>Trim Nol Pan (±30)</span><input id="fxPanTrim" type="number" min="-30" max="30" step="0.5" value="0" class="inp inp-sm font-mono w-full"></label>
+                  <label class="flex flex-col gap-0.5 text-[11px] t-mute"><span>Trim Nol Tilt (±30)</span><input id="fxTiltTrim" type="number" min="-30" max="30" step="0.5" value="0" class="inp inp-sm font-mono w-full"></label>
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-1.5 pt-1.5 border-t t-line">
+                <button id="btnResetCal" type="button" class="btn btn-xs btn-danger no-pin">↺ Reset Kalibrasi</button>
+                <button id="btnRigBatchCal" type="button" class="btn btn-xs btn-cyan font-bold no-pin">📋 Samakan Kalibrasi...</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- KARTU 3: PAN / TILT LIMITER VISUAL 2D + KALIBRASI LANGSUNG -->
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="rig_limit" data-card-title="🚧 Pan / Tilt Limiter Visual 2D (Zona Aman)">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <label class="inline-flex items-center gap-1.5 text-xs font-bold cursor-pointer select-none">
+                <input type="checkbox" id="chkPtLimit" class="accent-amber-400">
+                <span>Aktifkan Batas Area Aman</span>
+              </label>
+              <span id="ptLimitSummary" class="text-[10.5px] font-mono t-mute">Pan 20–235 · Tilt 25–220</span>
+            </div>
+
+            <!-- Kanvas Zona Aman 2D + Titik Beam Aktif -->
+            <div class="flex flex-col sm:flex-row gap-2 items-center">
+              <canvas id="ptLimitCanvas" width="240" height="118" class="pt-limit-canvas"></canvas>
+              <div class="flex-1 w-full space-y-1.5">
+                <div class="grid grid-cols-2 gap-1">
+                  <button type="button" class="btn btn-xs ptlim-preset no-pin" data-plim="full">Penuh (20–235)</button>
+                  <button type="button" class="btn btn-xs ptlim-preset no-pin" data-plim="front">Panggung Depan</button>
+                  <button type="button" class="btn btn-xs ptlim-preset no-pin" data-plim="sky">Atas / Langit</button>
+                  <button type="button" class="btn btn-xs ptlim-preset no-pin" data-plim="reset">Reset 0–255</button>
+                </div>
+                <div class="grid grid-cols-2 gap-1 pt-1 border-t t-line">
+                  <button id="btnPtLimCapMin" type="button" class="btn btn-xs btn-cyan no-pin" title="Set Pan Min &amp; Tilt Min dari posisi Beam aktif sekarang">📍 Ambil Min</button>
+                  <button id="btnPtLimCapMax" type="button" class="btn btn-xs btn-cyan no-pin" title="Set Pan Max &amp; Tilt Max dari posisi Beam aktif sekarang">📍 Ambil Max</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-4 gap-1.5 text-[11px] t-mute">
+              <label class="flex flex-col gap-0.5"><span>Pan Min</span><input id="limPanMin" type="number" min="0" max="127" value="20" class="inp inp-sm font-mono w-full text-center"></label>
+              <label class="flex flex-col gap-0.5"><span>Pan Max</span><input id="limPanMax" type="number" min="128" max="255" value="235" class="inp inp-sm font-mono w-full text-center"></label>
+              <label class="flex flex-col gap-0.5"><span>Tilt Min</span><input id="limTiltMin" type="number" min="0" max="127" value="25" class="inp inp-sm font-mono w-full text-center"></label>
+              <label class="flex flex-col gap-0.5"><span>Tilt Max</span><input id="limTiltMax" type="number" min="128" max="255" value="220" class="inp inp-sm font-mono w-full text-center"></label>
             </div>
           </div>
         </div>
@@ -2837,6 +2867,111 @@ tailwind.config = {
         </div>
       </div>
       <button id="btnCopyAttrRun" type="button" class="btn btn-sm btn-cyan font-bold w-full no-pin">✓ Salin ke Lampu Terpilih</button>
+    </div>
+  </div>
+</div>
+
+<!-- Rig Pro Modals: +Tambah Banyak, ⇄ Tukar 2 Unit, 📋 Samakan (Batch Edit) (v8.0.0) -->
+<div id="rigAddModal" class="plot-modal hidden" role="dialog" aria-modal="true" aria-label="Tambah Unit Lampu">
+  <div class="plot-card" style="max-width:360px">
+    <div class="px-3 py-2 border-b t-line flex items-center justify-between gap-2 t-elev">
+      <div class="min-w-0">
+        <h2 class="text-xs font-bold">+ Tambah Lampu (1–16 Unit)</h2>
+        <p id="rigAddCapInfo" class="text-[10px] t-mute font-mono truncate">Sisa kapasitas blok DMX...</p>
+      </div>
+      <button id="btnRigAddClose" type="button" class="btn btn-xs no-pin">✕</button>
+    </div>
+    <div class="p-3 space-y-2.5 text-xs">
+      <label class="flex flex-col gap-1 t-mute">
+        <span>Tipe Lampu</span>
+        <select id="rigAddType" class="inp inp-sm w-full">
+          <option value="beam" selected>Beam (Moving Head)</option>
+          <option value="par">Par LED / Raw 16CH</option>
+          <option value="strobe">Strobe LED</option>
+        </select>
+      </label>
+      <label class="flex flex-col gap-1 t-mute">
+        <span>Merek / Profil</span>
+        <select id="rigAddProf" class="inp inp-sm w-full font-semibold"></select>
+      </label>
+      <div class="grid grid-cols-2 gap-2">
+        <label class="flex flex-col gap-1 t-mute">
+          <span>Jumlah Unit</span>
+          <input id="rigAddQty" type="number" min="1" max="16" value="1" class="inp inp-sm font-mono text-center font-bold">
+        </label>
+        <label class="flex flex-col gap-1 t-mute">
+          <span>Susunan Awal</span>
+          <select id="rigAddLayout" class="inp inp-sm w-full">
+            <option value="truss" selected>Baris Truss</option>
+            <option value="floor">Lantai Depan</option>
+          </select>
+        </label>
+      </div>
+      <button id="btnRigAddConfirm" type="button" class="btn btn-sm btn-acc font-bold w-full no-pin">+ Tambahkan Sekarang</button>
+    </div>
+  </div>
+</div>
+
+<div id="rigSwapModal" class="plot-modal hidden" role="dialog" aria-modal="true" aria-label="Tukar 2 Unit Lampu">
+  <div class="plot-card" style="max-width:350px">
+    <div class="px-3 py-2 border-b t-line flex items-center justify-between gap-2 t-elev">
+      <h2 class="text-xs font-bold">⇄ Tukar 2 Unit Lampu (Fixture Swap)</h2>
+      <button id="btnRigSwapClose" type="button" class="btn btn-xs no-pin">✕</button>
+    </div>
+    <div class="p-3 space-y-2.5 text-xs">
+      <div class="grid grid-cols-2 gap-2">
+        <label class="flex flex-col gap-1 t-mute">
+          <span>Unit A</span>
+          <select id="rigSwapA" class="inp inp-sm w-full font-mono"></select>
+        </label>
+        <label class="flex flex-col gap-1 t-mute">
+          <span>Unit B</span>
+          <select id="rigSwapB" class="inp inp-sm w-full font-mono"></select>
+        </label>
+      </div>
+      <label class="flex flex-col gap-1 t-mute">
+        <span>Yang Ditukar</span>
+        <select id="rigSwapMode" class="inp inp-sm w-full font-semibold">
+          <option value="addr" selected>Alamat DMX Saja (Kabel Terbalik)</option>
+          <option value="pos">Posisi 3D &amp; Kalibrasi Saja</option>
+          <option value="both">Keduanya (Alamat DMX + Posisi 3D)</option>
+        </select>
+      </label>
+      <p class="text-[10.5px] t-mute">Resep Cue &amp; Palette tetap utuh tanpa perlu rekam ulang.</p>
+      <button id="btnRigSwapConfirm" type="button" class="btn btn-sm btn-cyan font-bold w-full no-pin">⇄ Tukar Sekarang</button>
+    </div>
+  </div>
+</div>
+
+<div id="rigBatchModal" class="plot-modal hidden" role="dialog" aria-modal="true" aria-label="Samakan Setelan Rig">
+  <div class="plot-card" style="max-width:360px">
+    <div class="px-3 py-2 border-b t-line flex items-center justify-between gap-2 t-elev">
+      <div class="min-w-0">
+        <h2 class="text-xs font-bold">📋 Samakan Setelan (Batch Edit)</h2>
+        <p id="rigBatchSrcInfo" class="text-[10px] t-mute truncate">Sumber: L1</p>
+      </div>
+      <button id="btnRigBatchClose" type="button" class="btn btn-xs no-pin">✕</button>
+    </div>
+    <div class="p-3 space-y-2.5 text-xs">
+      <label class="flex flex-col gap-1 t-mute">
+        <span>Terapkan ke Target</span>
+        <select id="rigBatchScope" class="inp inp-sm w-full font-semibold">
+          <option value="same_type" selected>Semua Lampu Bertipe Sama</option>
+          <option value="beam">Semua Beam</option>
+          <option value="par">Semua Par LED</option>
+          <option value="strobe">Semua Strobe</option>
+          <option value="selected">Lampu Terpilih di Tab Fader</option>
+          <option value="all">Semua Lampu di Rig</option>
+        </select>
+      </label>
+      <div class="space-y-1.5 pt-1 border-t t-line">
+        <div class="text-[10.5px] font-semibold t-mute">Centang setelan yang ingin disamakan:</div>
+        <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" id="chkBatchProf" class="accent-cyan-400"><span>Merek / Profil Lampu (tipe sama)</span></label>
+        <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" id="chkBatchYZ" class="accent-cyan-400"><span>Tinggi (Y) &amp; Kedalaman (Z)</span></label>
+        <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" id="chkBatchAngle" class="accent-cyan-400"><span>Sudut Lensa (°)</span></label>
+        <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" id="chkBatchCal" checked class="accent-amber-400"><span>Kalibrasi Fisik (Mount · Base Yaw · Invert · Range · Trim)</span></label>
+      </div>
+      <button id="btnRigBatchConfirm" type="button" class="btn btn-sm btn-acc font-bold w-full no-pin">✓ Terapkan Batch Edit</button>
     </div>
   </div>
 </div>

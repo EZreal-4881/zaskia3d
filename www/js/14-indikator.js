@@ -919,7 +919,8 @@ function renderIndikatorRigSpecCard() {
       mapBrand.set(nm, (mapBrand.get(nm) || 0) + 1);
     });
     const list = Array.from(mapBrand.entries()).map(([k, v]) => `${v}× ${k}`).join(" + ");
-    $("#indRigFxVal").textContent = `${state.fx.length}/${MAX_FIXTURES} Unit: ${list}`;
+    const rc = getRigCapacitySummary();
+    $("#indRigFxVal").textContent = `${rc.count} Unit (${rc.usedCh}/${rc.maxCh} Ch): ${list}`;
   }
   if ($("#btnIndOpenEdit3D")) $("#btnIndOpenEdit3D").disabled = !!liveLocked;
 }

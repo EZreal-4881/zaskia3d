@@ -9,7 +9,38 @@
 const STORAGE_KEY = "previs3d";
 const THEME_KEY = "previs3d_theme";
 const ACCENT_KEY = "zaskia3d_accent";
-const MAX_FIXTURES = 16;
+const MAX_FIXTURES = 128; // Batas absolut (2048 Ch / blok 16CH); kapasitas aktif dihitung dinamis per state.maxCh
+
+function getBlockSizeForFootprint(fp) {
+  return Math.max(16, Math.ceil(Math.max(1, Number(fp) || 16) / 16) * 16);
+}
+
+function getFixtureBlockSize(f) {
+  const fp = (typeof getFixtureFootprint === "function") ? getFixtureFootprint(f) : 16;
+  return getBlockSizeForFootprint(fp);
+}
+
+function getUsedBlockChannels(fxList) {
+  const arr = Array.isArray(fxList) ? fxList : ((typeof state !== "undefined" && state && Array.isArray(state.fx)) ? state.fx : []);
+  return arr.reduce((sum, f) => sum + getFixtureBlockSize(f), 0);
+}
+
+function getRigCapacitySummary(fxList) {
+  const arr = Array.isArray(fxList) ? fxList : ((typeof state !== "undefined" && state && Array.isArray(state.fx)) ? state.fx : []);
+  const maxCh = (typeof state !== "undefined" && state && Number(state.maxCh)) ? Number(state.maxCh) : 256;
+  const used = getUsedBlockChannels(arr);
+  const rem = Math.max(0, maxCh - used);
+  return { count: arr.length, usedCh: used, maxCh, remCh: rem, remSlots16: Math.floor(rem / 16) };
+}
+
+function getFixtureDisplayName(f, idx) {
+  const custom = (f && typeof f.label === "string") ? f.label.trim() : "";
+  if (custom) return `L${idx + 1}·${custom.slice(0, 12)}`;
+  const pShort = (typeof getProfileShortName === "function" && typeof getFixtureProfile === "function")
+    ? getProfileShortName(getFixtureProfile(f)).split(" ")[0].slice(0, 7)
+    : (TYPE_META[f && f.type] ? TYPE_META[f.type].short : "L");
+  return `L${idx + 1}·${pShort}`;
+}
 const MAX_TRUSSES = 16;
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
@@ -638,6 +669,7 @@ function makeDefaultFixture(i, overrides = {}) {
   const base = {
     type,
     profileId: profId,
+    label: typeof overrides.label === "string" ? overrides.label.trim().slice(0, 18) : "",
     x: clamp(-3 + (i % 4) * 2, -12, 12),
     y: 5.3,
     z: clamp(-3.2 + Math.floor(i / 4) * 2.2, -10, 10),
@@ -996,7 +1028,8 @@ let state = {
   transFadeSec: 0,
   buskFadeSec: 0,
   customLooks: {},
-  autoBuskFilter: { pat: true, col: true, opt: true, chase: true }
+  autoBuskFilter: { pat: true, col: true, opt: true, chase: true },
+  rigTemplates: []
 };
 
 // Runtime (non-persisted) state — single source of truth, zero duplicates
@@ -1103,6 +1136,7 @@ let dmxMonUniv = 0;             // 0..3 (Universe selector for >512Ch)
 let dmxMonShowLabels = true;
 let indHealthTab = "health";    // "health" | "perms"
 let appPermsCache = null;
+let rigEditTab = "info";       // "info" | "pos" | "cal" (Tab Rig Pro v8.0.0)
 
 // Synthesized Cue Runner (Non-Destructive Tombol Cue Mandiri + Bank Sequence + Dynamic FX + MIB + GO/Beat/Timer)
 let cueRunner = null; // Primary/latest active slot (backward-compatible mirror of cueSlots)
@@ -1380,7 +1414,8 @@ function captureUndoSnapshot() {
     aimY: state.aimY,
     buskFadeSec: state.buskFadeSec,
     customLooks: state.customLooks,
-    autoBuskFilter: state.autoBuskFilter
+    autoBuskFilter: state.autoBuskFilter,
+    rigTemplates: state.rigTemplates
   });
 }
 
@@ -1470,6 +1505,7 @@ function sanitizeFixture(raw, i, maxCh, stage) {
 
   return {
     type,
+    label: (typeof f.label === "string") ? f.label.trim().slice(0, 18) : "",
     profileId: (typeof f.profileId === "string" && f.profileId.trim()) ? f.profileId.trim().slice(0, 60) : defaultProfileIdForType(type),
     x: safeNum(f.x, -halfW, halfW, clamp(def.x, -halfW, halfW)),
     y: safeNum(f.y, 0.2, maxH, Math.min(stage.trussH - 0.15, def.y)),
@@ -2169,7 +2205,23 @@ function sanitizeProjectData(d) {
         opt: f.opt !== undefined ? !!f.opt : true,
         chase: f.chase !== undefined ? !!f.chase : true
       };
-    })()
+    })(),
+    rigTemplates: (Array.isArray(d.rigTemplates) ? d.rigTemplates : []).slice(0, 24)
+      .filter((t) => t && typeof t === "object" && Array.isArray(t.fx) && t.fx.length > 0)
+      .map((t, tIdx) => ({
+        id: (typeof t.id === "string" && t.id.trim()) ? t.id.trim().slice(0, 40) : ("rtpl_" + (tIdx + 1)),
+        name: (typeof t.name === "string" && t.name.trim()) ? t.name.trim().slice(0, 32) : ("Rig " + (tIdx + 1)),
+        savedAt: typeof t.savedAt === "string" ? t.savedAt.slice(0, 30) : "",
+        maxCh: [256, 512, 1024, 2048].includes(Number(t.maxCh)) ? Number(t.maxCh) : maxCh,
+        ptLimit: (t.ptLimit && typeof t.ptLimit === "object") ? {
+          enabled: !!t.ptLimit.enabled,
+          panMin: Math.round(safeNum(t.ptLimit.panMin, 0, 127, 20)),
+          panMax: Math.round(safeNum(t.ptLimit.panMax, 128, 255, 235)),
+          tiltMin: Math.round(safeNum(t.ptLimit.tiltMin, 0, 127, 25)),
+          tiltMax: Math.round(safeNum(t.ptLimit.tiltMax, 128, 255, 220))
+        } : null,
+        fx: t.fx.slice(0, MAX_FIXTURES).map((fItem, fi) => sanitizeFixture(fItem, fi, Math.max(maxCh, Number(t.maxCh) || 256), stage))
+      }))
   };
 }
 

@@ -270,11 +270,17 @@ function createFixtureLabelTexture(text, colorCss = "#ffb347", wide = false) {
 function getFixture3DLabelSpec(f, i) {
   const showCh = !!(state.stage && state.stage.labelShowCh);
   const lblCol = f.type === "beam" ? "#ffb347" : (f.type === "par" ? "#38bdf8" : "#f472b6");
+  const custom = (f && typeof f.label === "string") ? f.label.trim().slice(0, 10) : "";
   if (!showCh) {
+    if (custom) return { text: `L${i + 1} ${custom}`, color: lblCol, wide: true, sx: 1.08, sy: 0.28 };
     return { text: `L${i + 1}`, color: lblCol, wide: false, sx: 0.75, sy: 0.28 };
   }
-  const addrStr = String(clamp(Math.round(f.addr || 1), 1, 512)).padStart(3, "0");
-  return { text: `L${i + 1} Add ${addrStr}`, color: lblCol, wide: true, sx: 1.12, sy: 0.28 };
+  const chNum = clamp(Math.round(f.addr || 1), 1, 2048);
+  const addrStr = chNum > 512
+    ? `U${Math.floor((chNum - 1) / 512) + 1}:${String(((chNum - 1) % 512) + 1).padStart(3, "0")}`
+    : String(chNum).padStart(3, "0");
+  const baseTag = custom ? `L${i + 1} ${custom.slice(0, 6)}` : `L${i + 1} Add`;
+  return { text: `${baseTag} ${addrStr}`, color: lblCol, wide: true, sx: 1.18, sy: 0.28 };
 }
 
 function refreshFixture3DLabels() {
@@ -757,12 +763,12 @@ function syncStageBoundsToSliders() {
   const halfW = Number((state.stage.width / 2 + 2).toFixed(1));
   const halfD = Number((state.stage.depth / 2 + 2).toFixed(1));
   const maxY = Number((state.stage.trussH + 3).toFixed(1));
-  const px = $("#posX");
-  const py = $("#posY");
-  const pz = $("#posZ");
-  if (px) { px.min = String(-halfW); px.max = String(halfW); }
-  if (py) { py.min = "0.2"; py.max = String(maxY); }
-  if (pz) { pz.min = String(-halfD); pz.max = String(halfD); }
+  const px = $("#posXTrack");
+  const py = $("#posYTrack");
+  const pz = $("#posZTrack");
+  if (px) { px.dataset.min = String(-halfW); px.dataset.max = String(halfW); }
+  if (py) { py.dataset.min = "0.2"; py.dataset.max = String(maxY); }
+  if (pz) { pz.dataset.min = String(-halfD); pz.dataset.max = String(halfD); }
 }
 
 function applyQuality3D() {
