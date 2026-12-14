@@ -77,7 +77,7 @@ registerEncyGroup([
     aliases: "tab fader 3 mode tampilan baris horizontal konsol vertikal mixer bank dim dimmer l1 ln filter kategori atribut semua dim posisi warna beam lainnya",
     front: "Ganti gaya tampilan fader antara [[a:☰ Baris]], [[a:▮▮ Konsol Vertikal]], atau [[a:🎚 Bank Dim (L1–Ln)]], plus saringan [[a:Filter Atribut]] agar tidak perlu scroll panjang.",
     when: "Pakai [[a:▮▮ Konsol]] di layar Landscape agar terasa seperti mixer fisik, pakai [[a:🎚 Bank Dim]] untuk mengatur terang tiap lampu terpisah, dan pakai [[a:Filter Atribut]] untuk profil 20CH seperti Lunar 260 V2.",
-    effect: "Filter [[c:Semua | Dim | Posisi | Warna | Beam | Lainnya]] langsung menyaring daftar fader aktif. Di [[a:🎚 Bank Dim]], ketuk label [[c:L1–Ln]] di atas fader untuk langsung memilih unitnya, atau tekan [[a:Semua 100% / 0%]].",
+    effect: "Mode [[a:☰ Baris]] kini memakai [[c:Fader Konsol Horizontal]] (geser mendatar mengunci fader, usap vertikal tetap mulus scroll). Mode [[a:▮▮ Konsol]] & [[a:🎚 Bank Dim]] memakai rel sentuh lebar anti-scroll layar. Filter [[c:Semua | Dim | Posisi | Warna | Beam | Lainnya]] langsung menyaring channel aktif.",
     safety: "Seluruh channel profil termasuk [[c:Auto/Macro, Speed, Aux, Reset, dan Lamp]] tetap tersedia penuh di kategori [[a:Semua]] dan [[a:Lainnya]].",
     related: ["fd_faders_extra", "fd_precision_pop", "dmx_profile_editor"]
   },

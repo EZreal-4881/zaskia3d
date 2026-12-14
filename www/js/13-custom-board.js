@@ -76,6 +76,37 @@ function extractPinInfoFromButton(btnEl) {
   return null;
 }
 
+function bindLiveImpactButtonEvents(el, impactKey) {
+  if (!el || !impactKey) return;
+  const setOn = (on) => {
+    liveImpact[impactKey] = on;
+    if (on) {
+      const now = activeNowMs || performance.now();
+      liveImpactStartMs[impactKey] = now;
+      liveImpactHoldUntilMs[impactKey] = now + 140;
+    }
+    el.classList.toggle("is-flashing", on);
+    if (typeof syncMomentaryImpactBadge === "function") syncMomentaryImpactBadge();
+  };
+  el.addEventListener("pointerdown", (e) => {
+    if (customPickMode && !el.closest("#customBoardGrid")) return;
+    e.preventDefault();
+    try { el.setPointerCapture(e.pointerId); } catch (err) {}
+    setOn(true);
+  });
+  const release = () => {
+    setOn(false);
+    if (impactKey === "buildup" || impactKey === "drophit") {
+      const remHold = Math.max(0, (liveImpactHoldUntilMs[impactKey] || 0) - (activeNowMs || performance.now()));
+      triggerBeamFxRefresh(null, Math.ceil(remHold) + 150);
+    }
+    setTimeout(() => { if (typeof syncMomentaryImpactBadge === "function") syncMomentaryImpactBadge(); }, 150);
+  };
+  el.addEventListener("pointerup", release);
+  el.addEventListener("pointercancel", release);
+  el.addEventListener("lostpointercapture", release);
+}
+
 function executeCustomPin(pinKey) {
   if (!pinKey) return;
   const idxColon = pinKey.indexOf(":");
@@ -87,6 +118,13 @@ function executeCustomPin(pinKey) {
   if (kind === "look") { applyQuickLook(arg); return; }
   if (kind === "pair") { applyContrastPair(arg); return; }
   if (kind === "split") { applyBeamColorSplit(arg); return; }
+  if (kind === "lcol") { applyLiveSingleColor(arg); return; }
+  if (kind === "lopt") {
+    if (arg === "spin") { applyLiveOpticOverride("spin"); return; }
+    const [okind, oval] = arg.split(":");
+    applyLiveOpticOverride(okind, Number(oval));
+    return;
+  }
   if (kind === "pos") { applyPosPalette({ preset: arg }); return; }
   if (kind === "fxpad") {
     const el = document.querySelector(`.live-fx-pad[data-fx="${arg}"]`);
@@ -160,6 +198,13 @@ function executeCustomPin(pinKey) {
     return;
   }
   if (kind === "id") {
+    if (arg === "btnLivePrismQuick") { applyLiveOpticOverride("prism", 125); return; }
+    if (arg === "btnLiveGoboCycle") {
+      const curG = (liveOverride.optics && liveOverride.optics.gobo !== null) ? resolveBeamGoboIndex(liveOverride.optics.gobo) : -1;
+      const nxt = GOBO_SLOTS[(curG + 1) % GOBO_SLOTS.length];
+      applyLiveOpticOverride("gobo", nxt.dmx);
+      return;
+    }
     const el = document.getElementById(arg);
     if (el) el.click();
   }
@@ -170,7 +215,7 @@ function isCustomPinToggleable(pinKey) {
   const idxColon = pinKey.indexOf(":");
   const kind = idxColon >= 0 ? pinKey.slice(0, idxColon) : "";
   const arg = idxColon >= 0 ? pinKey.slice(idxColon + 1) : "";
-  if (["aidna", "aiphase", "look", "pair", "split", "cuebtn", "fxgrp", "profq"].includes(kind)) return true;
+  if (["aidna", "aiphase", "look", "pair", "split", "lcol", "lopt", "cuebtn", "fxgrp", "profq"].includes(kind)) return true;
   if (kind === "fxpad" && arg !== "stop") return true;
   if (kind === "id") {
     return ["btnLiveChaseQuick", "btnChaseToggle", "btnLiveMirrorQuick", "btnPatMirror", "btnLivePrismQuick",
@@ -191,6 +236,13 @@ function isCustomPinActive(pinKey) {
   if (kind === "look") return liveOverride.look === arg;
   if (kind === "pair") return !!(liveOverride.color && liveOverride.color.kind === "pair" && liveOverride.color.key === arg);
   if (kind === "split") return !!(liveOverride.color && liveOverride.color.kind === "split" && liveOverride.color.key === arg);
+  if (kind === "lcol") return !!(liveOverride.color && liveOverride.color.kind === "grid" && liveOverride.color.key === arg);
+  if (kind === "lopt") {
+    const opt = liveOverride.optics || {};
+    if (arg === "spin") return !!opt.spin;
+    const [okind, oval] = arg.split(":");
+    return opt[okind] !== null && opt[okind] !== undefined && Number(opt[okind]) === Number(oval);
+  }
   if (kind === "cuebtn") return isCueBtnRunning(arg);
   if (kind === "fxpad") return arg !== "stop" && !!(patTargets && patTargets.length && state.pp.type === arg);
   if (kind === "fxgrp") {
@@ -326,7 +378,10 @@ function renderCustomBoard() {
       }
 
       const cueFlashFound = item.pinKey.startsWith("cuebtn:") ? findCueButtonAnywhere(item.pinKey.slice(7)) : null;
-      if (cueFlashFound && cueFlashFound.btn && cueFlashFound.btn.pressMode === "flash") {
+      if (item.pinKey.startsWith("impact:")) {
+        tile.classList.add("is-impact-tile");
+        bindLiveImpactButtonEvents(tile, item.pinKey.slice(7));
+      } else if (cueFlashFound && cueFlashFound.btn && cueFlashFound.btn.pressMode === "flash") {
         bindCueFlashButtonEvents(tile, cueFlashFound.btn.id);
       } else {
         tile.onclick = () => {

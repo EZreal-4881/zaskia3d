@@ -29,6 +29,8 @@ function switchTab(tabName) {
   } else if (tabName === "ai") {
     syncAiDirectorUI();
     syncAiGenUI();
+  } else if (tabName === "live") {
+    if (typeof syncLiveOverrideUI === "function") syncLiveOverrideUI();
   } else if (tabName === "ctrl") {
     if (typeof syncFaderProUI === "function") syncFaderProUI();
   } else if (tabName === "fx") {
@@ -239,8 +241,18 @@ function bindVerticalFaderTrack(trackEl, stepFine, onStart, onMove, onEnd) {
     const raw = ratio * 255;
     return stepFine ? Number((Math.round(raw * 4) / 4).toFixed(2)) : Math.round(raw);
   };
+  // Kunci keras touchstart/touchmove pada rel fader agar WebView Android tidak membocorkan gesture ke scroll layar/rack
+  trackEl.addEventListener("touchstart", (e) => {
+    if (e.cancelable) e.preventDefault();
+    e.stopPropagation();
+  }, { passive: false });
+  trackEl.addEventListener("touchmove", (e) => {
+    if (e.cancelable) e.preventDefault();
+    e.stopPropagation();
+  }, { passive: false });
   trackEl.addEventListener("pointerdown", (e) => {
     e.preventDefault();
+    e.stopPropagation();
     activePid = e.pointerId;
     try { trackEl.setPointerCapture(e.pointerId); } catch (err) {}
     const v = calcVal(e.clientY);
@@ -250,12 +262,112 @@ function bindVerticalFaderTrack(trackEl, stepFine, onStart, onMove, onEnd) {
   trackEl.addEventListener("pointermove", (e) => {
     if (activePid !== e.pointerId) return;
     e.preventDefault();
+    e.stopPropagation();
     if (onMove) onMove(calcVal(e.clientY));
   });
   const finish = (e) => {
     if (activePid !== e.pointerId) return;
     activePid = null;
     if (onEnd) onEnd();
+  };
+  trackEl.addEventListener("pointerup", finish);
+  trackEl.addEventListener("pointercancel", finish);
+  trackEl.addEventListener("lostpointercapture", finish);
+}
+
+function setHorizontalTrackVisual(trackEl, val, maxVal = 255) {
+  if (!trackEl) return;
+  const mx = Math.max(1, Number(maxVal) || 255);
+  const ratio = clamp((Number(val || 0) / mx), 0, 1);
+  const fill = trackEl.querySelector(".hfader-fill");
+  const cap = trackEl.querySelector(".hfader-cap");
+  if (fill) fill.style.width = `calc((100% - 20px) * ${ratio.toFixed(4)})`;
+  if (cap)  cap.style.left   = `calc(10px + (100% - 20px) * ${ratio.toFixed(4)})`;
+  trackEl.dataset.val = String(val);
+}
+
+function bindHorizontalFaderTrack(trackEl, maxVal, stepFine, onStart, onMove, onEnd) {
+  if (!trackEl || trackEl.dataset.hfBound === "1") return;
+  trackEl.dataset.hfBound = "1";
+  const mx = Math.max(1, Number(maxVal) || 255);
+  let activePid = null;
+  let startX = 0, startY = 0;
+  let lockedDir = null; // null | "h" | "v"
+  let started = false;
+
+  const calcVal = (clientX) => {
+    const rect = trackEl.getBoundingClientRect();
+    const usable = Math.max(10, rect.width - 20);
+    const ratio = clamp((clientX - rect.left - 10) / usable, 0, 1);
+    const raw = ratio * mx;
+    return stepFine ? Number((Math.round(raw * 4) / 4).toFixed(2)) : Math.round(raw);
+  };
+
+  // Directional touch lock: geser mendatar mengunci ke fader, usap vertikal tetap mulus scroll halaman!
+  trackEl.addEventListener("touchmove", (e) => {
+    if (lockedDir === "h" && e.cancelable) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, { passive: false });
+
+  trackEl.addEventListener("pointerdown", (e) => {
+    if (e.button && e.button !== 0) return;
+    activePid = e.pointerId;
+    startX = e.clientX;
+    startY = e.clientY;
+    lockedDir = (e.pointerType === "mouse") ? "h" : null;
+    started = false;
+    if (lockedDir === "h") {
+      e.preventDefault();
+      started = true;
+      trackEl.classList.add("is-dragging");
+      try { trackEl.setPointerCapture(e.pointerId); } catch (err) {}
+      const v = calcVal(e.clientX);
+      if (onStart) onStart(v);
+      if (onMove) onMove(v);
+    }
+  });
+
+  trackEl.addEventListener("pointermove", (e) => {
+    if (activePid !== e.pointerId || lockedDir === "v") return;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if (lockedDir === null) {
+      if (Math.hypot(dx, dy) < 6) return;
+      if (Math.abs(dy) > Math.abs(dx) * 1.15) {
+        lockedDir = "v";
+        activePid = null;
+        return;
+      }
+      lockedDir = "h";
+      started = true;
+      trackEl.classList.add("is-dragging");
+      try { trackEl.setPointerCapture(e.pointerId); } catch (err) {}
+      const v0 = calcVal(startX);
+      if (onStart) onStart(v0);
+    }
+    if (lockedDir === "h") {
+      e.preventDefault();
+      if (onMove) onMove(calcVal(e.clientX));
+    }
+  });
+
+  const finish = (e) => {
+    if (activePid !== e.pointerId) return;
+    const wasTap = !started && lockedDir === null && Math.hypot(e.clientX - startX, e.clientY - startY) < 8 && e.type === "pointerup";
+    activePid = null;
+    trackEl.classList.remove("is-dragging");
+    if (wasTap) {
+      const v = calcVal(e.clientX);
+      if (onStart) onStart(v);
+      if (onMove) onMove(v);
+      if (onEnd) onEnd();
+    } else if (started) {
+      if (onEnd) onEnd();
+    }
+    lockedDir = null;
+    started = false;
   };
   trackEl.addEventListener("pointerup", finish);
   trackEl.addEventListener("pointercancel", finish);
@@ -424,23 +536,28 @@ function buildContextFaders(fxType) {
       });
       fadHost.appendChild(rack);
     } else {
-      // MODE 1: BARIS HORIZONTAL STANDAR + TOMBOL NILAI PRESISI
+      // MODE 1: BARIS HORIZONTAL GAYA FADER KONSOL (v7.8.0 · Directional Lock + Tombol Presisi)
+      const actFxH = state.fx[getActiveIdx()];
       defs.forEach(([key, label, extraCls]) => {
         const row = document.createElement("div");
-        row.className = "grid grid-cols-[100px_1fr_48px] items-center gap-2";
+        row.className = "grid grid-cols-[96px_1fr_48px] items-center gap-2";
 
-        const lbl = document.createElement("label");
-        lbl.htmlFor = "fad_" + key;
+        const lbl = document.createElement("span");
         lbl.className = "text-xs font-medium truncate";
         lbl.textContent = label;
+        lbl.title = label;
 
-        const inp = document.createElement("input");
-        inp.id = "fad_" + key;
-        inp.type = "range";
-        inp.min = "0";
-        inp.max = "255";
-        inp.step = (key === "pan" || key === "tilt") ? "0.25" : "1";
-        inp.className = "fader " + extraCls;
+        const hColCls = extraCls === "fader-cyan" ? " hcol-cyan"
+          : (extraCls === "fader-r" ? " hcol-r"
+          : (extraCls === "fader-g" ? " hcol-g"
+          : (extraCls === "fader-b" ? " hcol-b"
+          : (extraCls === "fader-w" ? " hcol-w" : ""))));
+        const track = document.createElement("div");
+        track.id = "fad_" + key;
+        track.className = "hfader-track" + hColCls;
+        track.innerHTML = '<div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div>';
+        const curVal = actFxH ? Number(actFxH[key] ?? 0) : 0;
+        setHorizontalTrackVisual(track, curVal, 255);
 
         const outBtn = document.createElement("button");
         outBtn.type = "button";
@@ -449,15 +566,20 @@ function buildContextFaders(fxType) {
         outBtn.title = `Ketuk untuk atur presisi ${label} (0–255)`;
         outBtn.onclick = () => openFaderPrecisionPopover({ mode: "channel", key, label });
 
-        inp.addEventListener("pointerdown", () => {
-          pushUndo();
-          captureFaderDragBaseline(key, Number(inp.value));
-        });
-        inp.addEventListener("pointerup", () => { faderDragSnap = null; });
-        inp.addEventListener("pointercancel", () => { faderDragSnap = null; });
-        inp.oninput = (e) => applyFaderChannelValue(key, Number(e.target.value), false);
+        bindHorizontalFaderTrack(
+          track,
+          255,
+          key === "pan" || key === "tilt",
+          (vStart) => {
+            pushUndo();
+            const fCur = state.fx[getActiveIdx()];
+            captureFaderDragBaseline(key, (faderRelMode || faderFanMode !== "off") ? vStart : (fCur ? Number(fCur[key] ?? 0) : vStart));
+          },
+          (v) => applyFaderChannelValue(key, v, false),
+          () => { faderDragSnap = null; }
+        );
 
-        row.append(lbl, inp, outBtn);
+        row.append(lbl, track, outBtn);
         fadHost.appendChild(row);
       });
     }
@@ -510,7 +632,7 @@ function buildContextFaders(fxType) {
       rfRow.className = "flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t t-line";
       const rfHint = document.createElement("span");
       rfHint.className = "text-[10.5px] t-mute";
-      rfHint.textContent = "v7.7.0 · Tab Fader Pro (Multi-Merek)";
+      rfHint.textContent = "v7.8.0 · Tab Fader Pro (Console Faders)";
       const rfBtn = document.createElement("button");
       rfBtn.type = "button";
       rfBtn.id = "btnBeamFxRefresh";
@@ -1000,6 +1122,7 @@ function syncFadersAndRig() {
       if (!ctrl || !out) return;
       const rawVal = f[k] ?? 0;
       if (ctrl.tagName === "INPUT") ctrl.value = String(rawVal);
+      else if (ctrl.classList.contains("hfader-track")) setHorizontalTrackVisual(ctrl, rawVal, 255);
       else setVerticalTrackVisual(ctrl, rawVal);
       out.textContent = (k === "pan" || k === "tilt") ? Number(rawVal).toFixed(1) : String(Math.round(rawVal));
     });
@@ -1093,12 +1216,10 @@ function syncSpeedMulUI() {
 
 function syncLiveQuickButtons() {
   const bCh = $("#btnLiveChaseQuick");
-  if (bCh) bCh.setAttribute("aria-pressed", String(chaseRunning));
+  if (bCh) bCh.setAttribute("aria-pressed", String(!!(chaseRunning && !fxStopping.chase)));
   const bMir = $("#btnLiveMirrorQuick");
   if (bMir) bMir.setAttribute("aria-pressed", String(!!state.pp.mirror));
-  const anyPrism = state.fx.some((f) => f.type === "beam" && (f.prism || 0) >= 10);
-  const bPr = $("#btnLivePrismQuick");
-  if (bPr) bPr.setAttribute("aria-pressed", String(anyPrism));
+  if (typeof syncLiveDeckProUI === "function") syncLiveDeckProUI();
   syncCustomBoardActiveStates();
 }
 

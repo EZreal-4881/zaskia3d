@@ -41,7 +41,7 @@ tailwind.config = {
       </button>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub ml-0.5">v7.7.0 · by Ipnu</span>
+          Zaskia3D <span class="brand-sub ml-0.5">v7.8.0 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
@@ -95,7 +95,10 @@ tailwind.config = {
           <span id="aiDirBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-500 text-white shadow">🤖 AI: STANDBY</span>
           <span id="micBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-semibold bg-rose-500 text-white shadow">MIC BEAT</span>
           <span id="flashBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-white text-slate-950 shadow">FLASH</span>
+          <span id="momentaryBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-500 text-white shadow">IMPACT</span>
           <span id="lookOverrideBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-400 text-slate-950 shadow">LOOK</span>
+          <span id="optOverrideBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-400 text-slate-950 shadow">OPTIK</span>
+          <span id="subDimBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-400 text-slate-950 shadow">SUB DIM</span>
           <span id="cueBtnBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-cyan-400 text-slate-950 shadow">CUE</span>
           <span id="artnetBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500 text-slate-950 shadow">ART-NET LIVE</span>
           <span id="pause3dBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-700 text-white shadow">3D PAUSE (HEMAT BATERAI)</span>
@@ -610,189 +613,312 @@ tailwind.config = {
         <!-- ====================================================================
              TAB 1: LIVE SHOW DECK (RAMAH JEMPOL · SIAP MANGGUNG)
              ==================================================================== -->
-        <div id="panel-live" class="tab-panel space-y-3.5">
-          <!-- Look Instan (Quick Scene Overrides) -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="live_look" data-card-title="⚡ Look Instan (Klik 1 ON · Klik 2 Balik)">
-            <div class="flex items-center justify-between gap-2">
-              <h2 class="text-xs font-bold uppercase tracking-wider t-mute">Look Instan (Klik 1 ON · Klik 2 Balik)</h2>
-              <span class="text-[10.5px] t-mute" id="liveLookStatus">Siap Live</span>
+        <div id="panel-live" class="tab-panel space-y-3">
+          <!-- BAR BUSKING ATAS: BUSK FADE + 3 TOMBOL MOMENTARY IMPACT + 1-KLIK RELEASE -->
+          <div class="p-2 rounded-xl border t-panel-2 space-y-1.5">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <label class="inline-flex items-center gap-1 text-[10.5px] t-mute shrink-0">
+                <span>Fade:</span>
+                <select id="liveBuskFadeSel" class="inp inp-sm font-mono no-pin" style="min-height:25px;padding:1px 5px;font-size:10.5px" title="Kecepatan transisi Look Instan &amp; Warna Live">
+                  <option value="0" selected>0s Snap</option>
+                  <option value="0.5">0.5s</option>
+                  <option value="1.5">1.5s</option>
+                  <option value="3">3.0s</option>
+                </select>
+              </label>
+              <span id="liveBuskSummary" class="text-[10.5px] t-mute truncate flex-1">Siap Live</span>
+              <button id="btnLiveReleaseAll" type="button" class="btn btn-xs btn-danger font-bold shrink-0" data-pin-key="id:btnLiveReleaseAll" data-pin-label="✕ Lepas Live" title="Lepas Look Instan, Warna Override &amp; Optik Override sekaligus">✕ Lepas</button>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5 pt-1 border-t t-line">
+              <button id="btnLiveBoHold" type="button" class="btn btn-xs impact-btn" data-impact="bohold" data-pin-key="impact:bohold" data-pin-label="🌑 BO Hold" title="Tekan-tahan: gelap seketika selama ditahan, lepas langsung nyala lagi">🌑 BO Hold</button>
+              <button id="btnLiveBuildUp" type="button" class="btn btn-xs impact-btn" data-impact="buildup" data-pin-key="impact:buildup" data-pin-label="📈 Build-Up" title="Tekan-tahan: naikkan dimmer &amp; kedip makin cepat menjelang reff">📈 Build-Up</button>
+              <button id="btnLiveDropHit" type="button" class="btn btn-xs impact-btn" data-impact="drophit" data-pin-key="impact:drophit" data-pin-label="💥 Drop Hit" title="Tekan-tahan: hentakan reff penuh (Beam penonton + prisma 8 sisi + full)">💥 Drop Hit</button>
+            </div>
+          </div>
+
+          <!-- KARTU 1: LOOK INSTAN CUSTOM (6 SLOT) + GROUP MASTER SUB-DIMMER -->
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="live_look" data-card-title="⚡ Look Instan &amp; Group Master">
+            <div class="flex flex-wrap items-center justify-between gap-1.5">
+              <span class="text-[10.5px] t-mute truncate flex-1" id="liveLookStatus">Klik 1 ON · Klik 2 Balik</span>
+              <div class="flex items-center gap-1 shrink-0 live-edit-ctrl">
+                <button id="btnLookRecMode" type="button" class="btn btn-xs no-pin" aria-pressed="false" title="Aktifkan lalu ketuk salah satu slot Look untuk menimpa dengan kondisi panggung sekarang">💾 Rekam</button>
+                <button id="btnLookResetDef" type="button" class="btn btn-xs btn-danger no-pin" title="Kembalikan semua slot Look ke bawaan pabrik">↺ Default</button>
+              </div>
+            </div>
+            <div id="lookRecBanner" class="hidden px-2 py-1 rounded-lg text-[10.5px] font-semibold" style="background:rgba(245,158,11,0.16);border:1px solid var(--acc);color:var(--acc)">
+              💾 Mode Rekam Aktif — ketuk salah satu slot Look di bawah untuk menyimpan kondisi panggung sekarang!
             </div>
             <div class="grid grid-cols-3 gap-1.5">
-              <button class="pad-btn quick-look" data-look="mc"><span class="led-dot" aria-hidden="true"></span><span>🎤 MC / Sambutan</span><span class="text-[10px] t-mute font-normal">Putih Diam Depan</span></button>
-              <button class="pad-btn quick-look" data-look="foto"><span class="led-dot" aria-hidden="true"></span><span>📸 Foto / Cerah</span><span class="text-[10px] t-mute font-normal">Warm Terang</span></button>
-              <button class="pad-btn quick-look" data-look="slow"><span class="led-dot" aria-hidden="true"></span><span>🌙 Slow Galau</span><span class="text-[10px] t-mute font-normal">Biru Halus + Gobo</span></button>
-              <button class="pad-btn quick-look" data-look="mid"><span class="led-dot" aria-hidden="true"></span><span>✨ Asik / Mid</span><span class="text-[10px] t-mute font-normal">Kipas + Ballyhoo</span></button>
-              <button class="pad-btn quick-look" data-look="hype"><span class="led-dot" aria-hidden="true"></span><span>🔥 Hype / Drop</span><span class="text-[10px] t-mute font-normal">Fly-Out + Prisma</span></button>
-              <button class="pad-btn quick-look" data-look="park"><span class="led-dot" aria-hidden="true"></span><span>🅿 Safe Park</span><span class="text-[10px] t-mute font-normal">Dim 0 · Netral</span></button>
+              <button type="button" class="pad-btn quick-look" data-look="mc"><span class="led-dot" aria-hidden="true"></span><span>🎤 MC</span><span class="text-[10px] t-mute font-normal look-sub">Putih Depan</span></button>
+              <button type="button" class="pad-btn quick-look" data-look="foto"><span class="led-dot" aria-hidden="true"></span><span>📸 Foto</span><span class="text-[10px] t-mute font-normal look-sub">Warm Cerah</span></button>
+              <button type="button" class="pad-btn quick-look" data-look="slow"><span class="led-dot" aria-hidden="true"></span><span>🌙 Slow</span><span class="text-[10px] t-mute font-normal look-sub">Biru + Gobo</span></button>
+              <button type="button" class="pad-btn quick-look" data-look="mid"><span class="led-dot" aria-hidden="true"></span><span>✨ Mid</span><span class="text-[10px] t-mute font-normal look-sub">Kipas Ballyhoo</span></button>
+              <button type="button" class="pad-btn quick-look" data-look="hype"><span class="led-dot" aria-hidden="true"></span><span>🔥 Hype</span><span class="text-[10px] t-mute font-normal look-sub">FlyOut Prisma</span></button>
+              <button type="button" class="pad-btn quick-look" data-look="park"><span class="led-dot" aria-hidden="true"></span><span>🅿 Safe Park</span><span class="text-[10px] t-mute font-normal look-sub">Beam Dim 0</span></button>
             </div>
+
+            <!-- Lipatan Group Master / Submaster Dimmer (Non-Destruktif per Tipe) -->
+            <details id="liveSubmasterDetails" class="ai-tuning-box">
+              <summary class="ai-tuning-summary" style="padding:5px 8px;font-size:10.5px">
+                <span id="liveSubmasterSummary">🎚 Submaster Grup (Beam 100% · Par 100% · Strobe 100%)</span>
+              </summary>
+              <div class="p-2 space-y-2 border-t t-line">
+                <div class="grid grid-cols-[68px_1fr_42px] items-center gap-2">
+                  <span class="text-[11px] font-semibold">💡 Beam</span>
+                  <div id="subDimTrack_beam" class="hfader-track" data-val="100"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
+                  <output id="subDimOut_beam" class="text-[11px] font-mono text-right font-semibold">100%</output>
+                </div>
+                <div class="grid grid-cols-[68px_1fr_42px] items-center gap-2">
+                  <span class="text-[11px] font-semibold">🌈 Par</span>
+                  <div id="subDimTrack_par" class="hfader-track hcol-cyan" data-val="100"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
+                  <output id="subDimOut_par" class="text-[11px] font-mono text-right font-semibold">100%</output>
+                </div>
+                <div class="grid grid-cols-[68px_1fr_42px] items-center gap-2">
+                  <span class="text-[11px] font-semibold">⚡ Strobe</span>
+                  <div id="subDimTrack_strobe" class="hfader-track hcol-cyan" data-val="100"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
+                  <output id="subDimOut_strobe" class="text-[11px] font-mono text-right font-semibold">100%</output>
+                </div>
+                <div class="flex items-center justify-between pt-1 border-t t-line">
+                  <span class="text-[10px] t-mute">Non-destruktif di atas Cue/FX/Look</span>
+                  <button id="btnSubmasterReset" type="button" class="btn btn-xs no-pin">↺ Reset 100%</button>
+                </div>
+              </div>
+            </details>
           </div>
 
-          <!-- Pasangan Warna Kontras (Toggle ON/OFF Non-Destruktif) -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="live_contrast" data-card-title="🎨 Pasangan Warna Kontras">
-            <div class="flex items-center justify-between gap-2">
-              <h2 class="text-xs font-bold uppercase tracking-wider t-mute">Pasangan Warna Kontras</h2>
-              <span class="text-[10px] t-mute" id="colorOverrideStatus"></span>
+          <!-- KARTU 2: DECK BUSKING 3-IN-1 (🎨 WARNA ⇄ 💎 OPTIK ⇄ 🌀 GERAK) -->
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2.5" data-card-id="live_deck" data-card-title="🎛 Deck Busking: Warna · Optik · Gerak">
+            <div class="grid grid-cols-3 gap-1.5">
+              <button type="button" class="btn btn-xs live-deck-tab font-bold no-pin" data-ldtab="col" aria-pressed="true">🎨 Warna<span id="liveDotCol" class="fx-run-dot hidden"></span></button>
+              <button type="button" class="btn btn-xs live-deck-tab font-bold no-pin" data-ldtab="opt" aria-pressed="false">💎 Optik<span id="liveDotOpt" class="fx-run-dot hidden"></span></button>
+              <button type="button" class="btn btn-xs live-deck-tab font-bold no-pin" data-ldtab="mot" aria-pressed="false">🌀 Gerak<span id="liveDotMot" class="fx-run-dot hidden"></span></button>
             </div>
-            <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-              <button class="btn btn-xs contrast-pair" data-pair="par_blue"><span class="led-dot" aria-hidden="true"></span>Par Biru → Putih/Kuning</button>
-              <button class="btn btn-xs contrast-pair" data-pair="par_red"><span class="led-dot" aria-hidden="true"></span>Par Merah → Cyan/Putih</button>
-              <button class="btn btn-xs contrast-pair" data-pair="par_purple"><span class="led-dot" aria-hidden="true"></span>Par Ungu → Warm/Putih</button>
-              <button class="btn btn-xs contrast-pair" data-pair="par_green"><span class="led-dot" aria-hidden="true"></span>Par Hijau → Pink/Putih</button>
-              <button class="btn btn-xs contrast-pair" data-pair="pure_white"><span class="led-dot" aria-hidden="true"></span>Full Putih Tajam</button>
-              <button class="btn btn-xs contrast-pair" data-pair="warm_gold"><span class="led-dot" aria-hidden="true"></span>Warm + Kuning Gold</button>
-            </div>
-          </div>
 
-          <!-- Split Warna Lintas Merek & Grup (Luar-Dalam, Kiri-Kanan, Ganjil-Genap) -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="live_split" data-card-title="🌈 Split Warna Lintas Merek &amp; Grup">
-            <div class="flex flex-wrap items-center justify-between gap-1.5">
-              <h2 class="text-xs font-bold uppercase tracking-wider t-mute">Split Warna</h2>
-              <div class="flex flex-wrap items-center gap-1.5">
-                <select id="splitTargetSel" class="inp inp-sm font-mono" style="min-height:26px;font-size:11px" aria-label="Target Split Warna">
+            <!-- PANE A: WARNA LIVE NON-DESTRUKTIF (GRID 1-KLIK · SPLIT 2-WARNA · KONTRAS) -->
+            <div id="liveDeckCol" class="space-y-2">
+              <div class="flex flex-wrap items-center gap-1">
+                <button type="button" class="btn btn-xs live-col-sub no-pin" data-lcsub="grid" aria-pressed="true">Grid 1-Klik</button>
+                <button type="button" class="btn btn-xs live-col-sub no-pin" data-lcsub="split" aria-pressed="false">Split 2-Warna</button>
+                <button type="button" class="btn btn-xs live-col-sub no-pin" data-lcsub="contrast" aria-pressed="false">Kontras</button>
+                <select id="splitTargetSel" class="inp inp-sm font-mono ml-auto no-pin" style="min-height:25px;padding:1px 5px;font-size:10.5px" aria-label="Target Warna Live">
                   <option value="beam" selected>Beam</option>
                   <option value="all">Semua</option>
                   <option value="par">Par LED</option>
                   <option value="strobe">Strobe</option>
                 </select>
-                <select id="splitColA" class="inp inp-sm font-mono" style="min-height:26px;font-size:11px" aria-label="Warna A"></select>
-                <span class="text-[10px] t-mute">+</span>
-                <select id="splitColB" class="inp inp-sm font-mono" style="min-height:26px;font-size:11px" aria-label="Warna B"></select>
+                <button id="btnLiveClearCol" type="button" class="btn btn-xs btn-danger hidden no-pin" title="Lepas Warna Override">✕</button>
               </div>
-            </div>
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-              <button class="btn btn-xs beam-split" data-split="inout"><span class="led-dot" aria-hidden="true"></span>Luar–Dalam (1,4|2,3)</button>
-              <button class="btn btn-xs beam-split" data-split="lr"><span class="led-dot" aria-hidden="true"></span>Kiri–Kanan (1,2|3,4)</button>
-              <button class="btn btn-xs beam-split" data-split="oddeven"><span class="led-dot" aria-hidden="true"></span>Ganjil–Genap (1,3|2,4)</button>
-              <button class="btn btn-xs beam-split" data-split="same"><span class="led-dot" aria-hidden="true"></span>Semua Warna A</button>
-            </div>
-          </div>
+              <div class="text-[10.5px] t-mute" id="colorOverrideStatus">Pilih warna non-destruktif (klik ulang = balik warna asli)</div>
 
-          <!-- Quick Busk Pads: Posisi, Pola Populer, Chase & Gobo/Prisma -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="live_pads" data-card-title="🎛 Pad Cepat Posisi, Pola &amp; Efek">
-            <h2 class="text-xs font-bold uppercase tracking-wider t-mute">Pad Cepat Posisi &amp; Pola</h2>
-            <div class="grid grid-cols-5 gap-1">
-              <button class="btn btn-xs live-pos-pad" data-pos="center">Tengah</button>
-              <button class="btn btn-xs live-pos-pad" data-pos="fan">Kipas</button>
-              <button class="btn btn-xs live-pos-pad" data-pos="cross">Silang</button>
-              <button class="btn btn-xs live-pos-pad" data-pos="audience">Penonton</button>
-              <button class="btn btn-xs live-pos-pad" data-pos="sky">Langit</button>
-            </div>
-            <div class="grid grid-cols-3 sm:grid-cols-6 gap-1">
-              <button class="btn btn-xs live-fx-pad" data-fx="ballyhoo">Ballyhoo</button>
-              <button class="btn btn-xs live-fx-pad" data-fx="flyout">Fly-Out</button>
-              <button class="btn btn-xs live-fx-pad" data-fx="dropslam">DropSlam</button>
-              <button class="btn btn-xs live-fx-pad" data-fx="cancan">Can-Can</button>
-              <button class="btn btn-xs live-fx-pad" data-fx="crowdscan">Crowd</button>
-              <button class="btn btn-xs btn-danger live-fx-pad" data-fx="stop">■ Stop FX</button>
-            </div>
-            <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t t-line">
-              <button id="btnLiveChaseQuick" class="btn btn-xs btn-cyan btn-led" aria-pressed="false">▶ Chase 4 Beam</button>
-              <button id="btnLivePrismQuick" class="btn btn-xs btn-led" aria-pressed="false">✦ Prisma ON/OFF</button>
-              <button id="btnLiveGoboCycle" class="btn btn-xs">◎ Ganti Gobo</button>
-              <button id="btnLiveMirrorQuick" class="btn btn-xs btn-led" aria-pressed="false">⇄ Mirror FX</button>
-            </div>
-          </div>
+              <!-- Sub-Pane Grid Warna 1-Klik -->
+              <div id="liveColGridWrap" class="grid grid-cols-5 gap-1.5"></div>
 
-          <!-- Auto-Busk Engine (Otomatis Ganti Variasi per Mood) -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="live_autobusk" data-card-title="🎲 Auto-Busk (Auto Variasi Mood)">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 class="text-xs font-bold uppercase tracking-wider t-ink">Auto-Busk (Auto Variasi Mood)</h2>
-                <p class="text-[11px] t-mute">Otomatis gonta-ganti pola, warna, gobo &amp; prisma sesuai ketukan BPM.</p>
-              </div>
-              <button id="btnAutoBusk" class="btn btn-xs btn-acc btn-led" aria-pressed="false">▶ Auto-Busk</button>
-            </div>
-            <div class="grid grid-cols-2 gap-2">
-              <label class="flex flex-col gap-1 text-[11px] t-mute">
-                <span>Mood Acara</span>
-                <select id="autoBuskMood" class="inp inp-sm w-full">
-                  <option value="pelan">Pelan / Santai</option>
-                  <option value="asik" selected>Asik / Mid-Tempo</option>
-                  <option value="hype">Hype / Party Drop</option>
-                </select>
-              </label>
-              <label class="flex flex-col gap-1 text-[11px] t-mute">
-                <span>Ganti Setiap</span>
-                <select id="autoBuskBeats" class="inp inp-sm w-full font-mono">
-                  <option value="8">8 Ketukan</option>
-                  <option value="16" selected>16 Ketukan</option>
-                  <option value="32">32 Ketukan</option>
-                </select>
-              </label>
-            </div>
-          </div>
-
-          <!-- Live Mic Beat Pro (Isolasi Bass Anti-MC, Auto-Gain, Divider, Silent Hold & Auto-BPM) -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="live_micbeat" data-card-title="🎙 Live Mic Beat (Bass Reactive)">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="min-w-0">
+              <!-- Sub-Pane Split 2-Warna -->
+              <div id="liveColSplitWrap" class="hidden space-y-2">
                 <div class="flex items-center gap-1.5">
-                  <span id="micBeatDot" class="mic-beat-dot"></span>
-                  <h2 class="text-xs font-bold uppercase tracking-wider t-ink">Live Mic Beat (Bass Reactive)</h2>
+                  <span class="text-[10.5px] t-mute">A:</span>
+                  <select id="splitColA" class="inp inp-sm font-mono flex-1 no-pin" style="min-height:26px;font-size:11px" aria-label="Warna A"></select>
+                  <span class="text-[10.5px] t-mute">B:</span>
+                  <select id="splitColB" class="inp inp-sm font-mono flex-1 no-pin" style="min-height:26px;font-size:11px" aria-label="Warna B"></select>
                 </div>
-                <p class="text-[11px] t-mute truncate" id="micBeatStatus">Isolasi bass 40–150Hz anti-suara MC + Auto-Gain.</p>
+                <div class="grid grid-cols-2 gap-1.5">
+                  <button type="button" class="btn btn-xs beam-split" data-split="inout"><span class="led-dot" aria-hidden="true"></span>Luar–Dalam (1,4|2,3)</button>
+                  <button type="button" class="btn btn-xs beam-split" data-split="lr"><span class="led-dot" aria-hidden="true"></span>Kiri–Kanan (1,2|3,4)</button>
+                  <button type="button" class="btn btn-xs beam-split" data-split="oddeven"><span class="led-dot" aria-hidden="true"></span>Ganjil–Genap (1,3|2,4)</button>
+                  <button type="button" class="btn btn-xs beam-split" data-split="same"><span class="led-dot" aria-hidden="true"></span>Semua Warna A</button>
+                </div>
               </div>
-              <button id="btnMicBeat" class="btn btn-xs btn-cyan btn-led" aria-pressed="false">🎙 Aktifkan Mic</button>
+
+              <!-- Sub-Pane Pasangan Warna Kontras -->
+              <div id="liveColContrastWrap" class="hidden grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                <button type="button" class="btn btn-xs contrast-pair" data-pair="par_blue"><span class="led-dot" aria-hidden="true"></span>Par Biru → Putih/Kuning</button>
+                <button type="button" class="btn btn-xs contrast-pair" data-pair="par_red"><span class="led-dot" aria-hidden="true"></span>Par Merah → Cyan/Putih</button>
+                <button type="button" class="btn btn-xs contrast-pair" data-pair="par_purple"><span class="led-dot" aria-hidden="true"></span>Par Ungu → Warm/Putih</button>
+                <button type="button" class="btn btn-xs contrast-pair" data-pair="par_green"><span class="led-dot" aria-hidden="true"></span>Par Hijau → Pink/Putih</button>
+                <button type="button" class="btn btn-xs contrast-pair" data-pair="pure_white"><span class="led-dot" aria-hidden="true"></span>Full Putih Tajam</button>
+                <button type="button" class="btn btn-xs contrast-pair" data-pair="warm_gold"><span class="led-dot" aria-hidden="true"></span>Warm + Kuning Gold</button>
+              </div>
             </div>
-            <div class="mic-meter-track">
-              <div id="micMeterFill" class="mic-meter-fill"></div>
-              <div id="micThreshLine" class="mic-thresh-line" style="left:45%"></div>
+
+            <!-- PANE B: OPTIK LIVE NON-DESTRUKTIF (GOBO · PRISMA + SPIN · FROST · STROBE RATE) -->
+            <div id="liveDeckOpt" class="hidden space-y-2">
+              <div class="flex items-center justify-between gap-1.5">
+                <span id="liveOptStatus" class="text-[10.5px] t-mute">Override optik non-destruktif (klik ulang = lepas)</span>
+                <button id="btnLiveClearOpt" type="button" class="btn btn-xs btn-danger hidden no-pin">✕ Lepas Optik</button>
+              </div>
+              <div class="space-y-1">
+                <div class="text-[10px] font-bold uppercase tracking-wider t-mute">Gobo Langsung</div>
+                <div class="grid grid-cols-3 sm:grid-cols-6 gap-1">
+                  <button type="button" class="btn btn-xs live-opt-btn" data-optkind="gobo" data-optval="0" data-pin-key="lopt:gobo:0" data-pin-label="Gobo: Open">Open</button>
+                  <button type="button" class="btn btn-xs live-opt-btn" data-optkind="gobo" data-optval="40" data-pin-key="lopt:gobo:40" data-pin-label="Gobo: Dot">Dot</button>
+                  <button type="button" class="btn btn-xs live-opt-btn" data-optkind="gobo" data-optval="85" data-pin-key="lopt:gobo:85" data-pin-label="Gobo: Ring">Ring</button>
+                  <button type="button" class="btn btn-xs live-opt-btn" data-optkind="gobo" data-optval="130" data-pin-key="lopt:gobo:130" data-pin-label="Gobo: Star">Star</button>
+                  <button type="button" class="btn btn-xs live-opt-btn" data-optkind="gobo" data-optval="175" data-pin-key="lopt:gobo:175" data-pin-label="Gobo: Bar">Bar</button>
+                  <button type="button" class="btn btn-xs live-opt-btn" data-optkind="gobo" data-optval="220" data-pin-key="lopt:gobo:220" data-pin-label="Gobo: Flower">Flower</button>
+                </div>
+              </div>
+              <div class="space-y-1">
+                <div class="text-[10px] font-bold uppercase tracking-wider t-mute">Prisma &amp; Frost</div>
+                <div class="grid grid-cols-5 gap-1">
+                  <button type="button" class="btn btn-xs live-opt-btn" data-optkind="prism" data-optval="0" data-pin-key="lopt:prism:0" data-pin-label="Prisma: Off">Off</button>
+                  <button type="button" class="btn btn-xs live-opt-btn" data-optkind="prism" data-optval="45" data-pin-key="lopt:prism:45" data-pin-label="Prisma: 3S">3S</button>
+                  <button type="button" class="btn btn-xs live-opt-btn" data-optkind="prism" data-optval="125" data-pin-key="lopt:prism:125" data-pin-label="Prisma: 5S">5S</button>
+                  <button type="button" class="btn btn-xs live-opt-btn" data-optkind="prism" data-optval="210" data-pin-key="lopt:prism:210" data-pin-label="Prisma: 8S">8S</button>
+                  <button id="btnLiveOptSpin" type="button" class="btn btn-xs btn-led" aria-pressed="false" data-pin-key="lopt:spin" data-pin-label="↻ Prisma Spin">↻ Spin</button>
+                </div>
+                <div class="grid grid-cols-3 gap-1 pt-0.5">
+                  <button type="button" class="btn btn-xs live-opt-btn" data-optkind="frost" data-optval="0" data-pin-key="lopt:frost:0" data-pin-label="Frost: Tajam">Tajam 0%</button>
+                  <button type="button" class="btn btn-xs live-opt-btn" data-optkind="frost" data-optval="110" data-pin-key="lopt:frost:110" data-pin-label="Frost: Sedang">Frost 45%</button>
+                  <button type="button" class="btn btn-xs live-opt-btn" data-optkind="frost" data-optval="220" data-pin-key="lopt:frost:220" data-pin-label="Frost: Wash">Wash 85%</button>
+                </div>
+              </div>
+              <div class="pt-1 border-t t-line space-y-1">
+                <div class="flex items-center justify-between gap-1.5">
+                  <span class="text-[10px] font-bold uppercase tracking-wider t-mute">Live Strobe Rate</span>
+                  <button id="btnLiveStrobeKill" type="button" class="btn btn-xs btn-danger" data-pin-key="id:btnLiveStrobeKill" data-pin-label="■ Kill Strobe">■ Kill</button>
+                </div>
+                <div class="grid grid-cols-[1fr_46px] items-center gap-2">
+                  <div id="liveOptStrobeTrack" class="hfader-track hcol-cyan" data-val="0"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
+                  <output id="liveOptStrobeOut" class="text-[11px] font-mono text-right font-semibold t-mute">Off</output>
+                </div>
+              </div>
             </div>
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <label class="flex flex-col gap-1 text-[11px] t-mute">
-                <span>Aksi Saat Beat</span>
-                <select id="micAction" class="inp inp-sm w-full">
-                  <option value="chase">Step Chase</option>
-                  <option value="cue">Maju Step Cue</option>
-                  <option value="snap">Snap Gerak Beam</option>
-                  <option value="color">Ganti Warna</option>
-                  <option value="pump">Dimmer Pump</option>
-                </select>
-              </label>
-              <label class="flex flex-col gap-1 text-[11px] t-mute">
-                <span>Pembagi Beat</span>
-                <select id="micDivider" class="inp inp-sm w-full font-mono">
-                  <option value="1" selected>1× (Tiap Bass)</option>
-                  <option value="2">½× (Tiap 2 Bass)</option>
-                  <option value="4">¼× (Tiap 4 Bass)</option>
-                </select>
-              </label>
-              <label class="flex flex-col gap-1 text-[11px] t-mute">
-                <span>Sensitivitas (<span id="micSensOut">65%</span>)</span>
-                <input id="micSens" type="range" min="15" max="95" value="65" class="fader">
-              </label>
-              <label class="flex flex-col gap-1 text-[11px] t-mute">
-                <span>Cooldown (<span id="micCoolOut">240ms</span>)</span>
-                <input id="micCool" type="range" min="100" max="600" step="20" value="240" class="fader fader-cyan">
-              </label>
-            </div>
-            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 border-t t-line text-[11px] t-mute">
-              <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="chkMicBassIso" checked class="accent-amber-400"><span>Isolasi Bass</span></label>
-              <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="chkMicAutoGain" checked class="accent-amber-400"><span>Auto-Gain</span></label>
-              <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="chkMicSilentHold" checked class="accent-amber-400"><span>Silent Hold</span></label>
-              <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="chkMicAutoBpm" class="accent-amber-400"><span>Auto-BPM</span></label>
-              <span id="micLiveInfo" class="ml-auto font-mono text-[10.5px]">Standby</span>
+
+            <!-- PANE C: PAD CEPAT POSISI, POLA FX, CHASE & MIRROR -->
+            <div id="liveDeckMot" class="hidden space-y-2">
+              <div class="grid grid-cols-5 gap-1">
+                <button type="button" class="btn btn-xs live-pos-pad" data-pos="center">Tengah</button>
+                <button type="button" class="btn btn-xs live-pos-pad" data-pos="fan">Kipas</button>
+                <button type="button" class="btn btn-xs live-pos-pad" data-pos="cross">Silang</button>
+                <button type="button" class="btn btn-xs live-pos-pad" data-pos="audience">Penonton</button>
+                <button type="button" class="btn btn-xs live-pos-pad" data-pos="sky">Langit</button>
+              </div>
+              <div class="grid grid-cols-3 sm:grid-cols-6 gap-1">
+                <button type="button" class="btn btn-xs live-fx-pad" data-fx="ballyhoo">Ballyhoo</button>
+                <button type="button" class="btn btn-xs live-fx-pad" data-fx="flyout">Fly-Out</button>
+                <button type="button" class="btn btn-xs live-fx-pad" data-fx="dropslam">DropSlam</button>
+                <button type="button" class="btn btn-xs live-fx-pad" data-fx="cancan">Can-Can</button>
+                <button type="button" class="btn btn-xs live-fx-pad" data-fx="crowdscan">Crowd</button>
+                <button type="button" class="btn btn-xs btn-danger live-fx-pad" data-fx="stop">■ Stop FX</button>
+              </div>
+              <div class="grid grid-cols-2 gap-1.5 pt-1 border-t t-line">
+                <button id="btnLiveChaseQuick" type="button" class="btn btn-xs btn-cyan btn-led" aria-pressed="false" data-pin-key="id:btnLiveChaseQuick" data-pin-label="▶ Chase Cepat">▶ Chase Cepat</button>
+                <button id="btnLiveMirrorQuick" type="button" class="btn btn-xs btn-led" aria-pressed="false" data-pin-key="id:btnLiveMirrorQuick" data-pin-label="⇄ Mirror FX">⇄ Mirror FX</button>
+              </div>
             </div>
           </div>
 
-          <!-- Kontrol Aman Bohlam & Motor Reset (Hold 3 Detik, khusus Beam 271) -->
+          <!-- KARTU 3: FLIP 2-IN-1 (🎲 AUTO-BUSK PRO ⇄ 🎙 LIVE MIC BEAT PRO) -->
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2.5" data-card-id="live_auto" data-card-title="🎲 Auto-Busk Pro &amp; 🎙 Live Mic Beat">
+            <div class="grid grid-cols-2 gap-1.5">
+              <button type="button" class="btn btn-xs live-auto-tab font-bold no-pin" data-latab="busk" aria-pressed="true">🎲 Auto-Busk Pro<span id="liveDotBusk" class="fx-run-dot hidden"></span></button>
+              <button type="button" class="btn btn-xs live-auto-tab font-bold no-pin" data-latab="mic" aria-pressed="false">🎙 Live Mic Beat<span id="liveDotMic" class="fx-run-dot hidden"></span></button>
+            </div>
+
+            <!-- PANE AUTO-BUSK PRO -->
+            <div id="liveAutoBuskPane" class="space-y-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button id="btnAutoBusk" type="button" class="btn btn-xs btn-acc btn-led font-bold flex-1" aria-pressed="false" data-pin-key="id:btnAutoBusk" data-pin-label="🎲 Auto-Busk">▶ Auto-Busk</button>
+                <button id="btnAutoBuskNext" type="button" class="btn btn-xs btn-cyan font-semibold" data-pin-key="id:btnAutoBuskNext" data-pin-label="⏭ Busk Ganti" title="Langsung ganti ke variasi Auto-Busk berikutnya tanpa menunggu ketukan habis">⏭ Ganti Sekarang</button>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <label class="flex flex-col gap-0.5 text-[11px] t-mute">
+                  <span>Mood Acara</span>
+                  <select id="autoBuskMood" class="inp inp-sm w-full no-pin">
+                    <option value="pelan">Pelan / Santai</option>
+                    <option value="asik" selected>Asik / Mid-Tempo</option>
+                    <option value="hype">Hype / Party Drop</option>
+                  </select>
+                </label>
+                <label class="flex flex-col gap-0.5 text-[11px] t-mute">
+                  <span>Ganti Setiap</span>
+                  <select id="autoBuskBeats" class="inp inp-sm w-full font-mono no-pin">
+                    <option value="8">8 Ketukan</option>
+                    <option value="16" selected>16 Ketukan</option>
+                    <option value="32">32 Ketukan</option>
+                  </select>
+                </label>
+              </div>
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 border-t t-line text-[11px] t-mute">
+                <span class="font-semibold t-ink">Ubah Otomatis:</span>
+                <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="chkBuskPat" checked class="accent-amber-400"><span>Pola</span></label>
+                <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="chkBuskCol" checked class="accent-amber-400"><span>Warna</span></label>
+                <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="chkBuskOpt" checked class="accent-amber-400"><span>Gobo/Prisma</span></label>
+                <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="chkBuskChase" checked class="accent-amber-400"><span>Chase</span></label>
+              </div>
+            </div>
+
+            <!-- PANE LIVE MIC BEAT PRO -->
+            <div id="liveAutoMicPane" class="hidden space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span id="micBeatDot" class="mic-beat-dot"></span>
+                    <span class="text-xs font-bold t-ink">Bass Reactive (40–150Hz)</span>
+                  </div>
+                  <p class="text-[11px] t-mute truncate" id="micBeatStatus">Isolasi bass anti-suara MC + Auto-Gain.</p>
+                </div>
+                <button id="btnMicBeat" type="button" class="btn btn-xs btn-cyan btn-led" aria-pressed="false" data-pin-key="id:btnMicBeat" data-pin-label="🎙 Live Mic Beat">🎙 Aktifkan Mic</button>
+              </div>
+              <div class="mic-meter-track">
+                <div id="micMeterFill" class="mic-meter-fill"></div>
+                <div id="micThreshLine" class="mic-thresh-line" style="left:45%"></div>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <label class="flex flex-col gap-1 text-[11px] t-mute">
+                  <span>Aksi Saat Beat</span>
+                  <select id="micAction" class="inp inp-sm w-full no-pin">
+                    <option value="chase">Step Chase</option>
+                    <option value="cue">Maju Step Cue</option>
+                    <option value="snap">Snap Gerak Beam</option>
+                    <option value="color">Ganti Warna</option>
+                    <option value="pump">Dimmer Pump</option>
+                  </select>
+                </label>
+                <label class="flex flex-col gap-1 text-[11px] t-mute">
+                  <span>Pembagi Beat</span>
+                  <select id="micDivider" class="inp inp-sm w-full font-mono no-pin">
+                    <option value="1" selected>1× (Tiap Bass)</option>
+                    <option value="2">½× (Tiap 2 Bass)</option>
+                    <option value="4">¼× (Tiap 4 Bass)</option>
+                  </select>
+                </label>
+                <label class="flex flex-col gap-1 text-[11px] t-mute">
+                  <span>Sensitivitas (<span id="micSensOut">65%</span>)</span>
+                  <input id="micSens" type="range" min="15" max="95" value="65" class="fader">
+                </label>
+                <label class="flex flex-col gap-1 text-[11px] t-mute">
+                  <span>Cooldown (<span id="micCoolOut">240ms</span>)</span>
+                  <input id="micCool" type="range" min="100" max="600" step="20" value="240" class="fader fader-cyan">
+                </label>
+              </div>
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 border-t t-line text-[11px] t-mute">
+                <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="chkMicBassIso" checked class="accent-amber-400"><span>Isolasi Bass</span></label>
+                <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="chkMicAutoGain" checked class="accent-amber-400"><span>Auto-Gain</span></label>
+                <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="chkMicSilentHold" checked class="accent-amber-400"><span>Silent Hold</span></label>
+                <label class="inline-flex items-center gap-1 cursor-pointer select-none"><input type="checkbox" id="chkMicAutoBpm" class="accent-amber-400"><span>Auto-BPM</span></label>
+                <span id="micLiveInfo" class="ml-auto font-mono text-[10.5px]">Standby</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- KARTU 4: KONTROL AMAN BOHLAM & MOTOR RESET (WAJIB TAHAN 3 DETIK) -->
           <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="live_safecmd" data-card-title="🛡 Kontrol Aman Lampu &amp; Reset (Tahan 3 dtk)">
             <div class="flex items-center justify-between gap-2">
-              <h2 class="text-xs font-bold uppercase tracking-wider t-mute">Kontrol Aman Lampu &amp; Reset (Tahan 3 dtk)</h2>
+              <span class="text-[11px] font-semibold t-mute">Pulsa 5 detik otomatis balik ke 0</span>
               <span id="safeCmdStatus" class="text-[11px] font-mono t-mute">Standby</span>
             </div>
             <div class="grid grid-cols-3 gap-1.5">
-              <button class="btn btn-xs hold-btn safe-beam-cmd no-pin" data-cmd="lamp_on">
+              <button type="button" class="btn btn-xs hold-btn safe-beam-cmd no-pin" data-cmd="lamp_on">
                 <span class="hold-fill"></span><span class="relative">💡 Lamp ON</span>
               </button>
-              <button class="btn btn-xs btn-danger hold-btn safe-beam-cmd no-pin" data-cmd="lamp_off">
+              <button type="button" class="btn btn-xs btn-danger hold-btn safe-beam-cmd no-pin" data-cmd="lamp_off">
                 <span class="hold-fill"></span><span class="relative">🌑 Lamp OFF</span>
               </button>
-              <button class="btn btn-xs hold-btn safe-beam-cmd no-pin" data-cmd="reset">
+              <button type="button" class="btn btn-xs hold-btn safe-beam-cmd no-pin" data-cmd="reset">
                 <span class="hold-fill"></span><span class="relative">🔄 Reset Motor</span>
               </button>
             </div>
-            <p class="text-[10.5px] t-mute">Setelah ditahan 3 detik, DMX Reset/Lamp dikirim selama 5 detik lalu otomatis kembali ke 0 (aman dari mati tidak sengaja).</p>
           </div>
         </div>
 

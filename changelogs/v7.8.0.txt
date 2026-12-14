@@ -1,0 +1,50 @@
+ZASKIA3D — CHANGELOG v7.8.0 (Tab Live Pro Final Build + Console Faders)
+============================================================
+Versi UI       : v7.8.0
+Android Build  : 7.8.0 (70800)
+Tanggal        : 2026-12-14
+
+1. PERBAIKAN FADER VERTIKAL & UPGRADE FADER KONSOL HORIZONTAL (TAB FADER)
+- Fix sentuhan Fader Vertikal (Konsol & Bank Dim): lebar rel diperbesar ke
+  46px (strip 64px) dilengkapi pengunci touchstart/touchmove khusus pada rel
+  fader agar sentuhan jempol tidak bocor menjadi scroll layar/rack.
+- Fader Horizontal (☰ Baris) kini bergaya Fader Konsol: rel cekung (groove),
+  batang isi menyala sesuai warna channel (Amber/Cyan/R/G/B/W), kepala fader
+  3D bergaris tengah, serta directional lock (geser mendatar mengunci fader,
+  usap vertikal tetap scroll daftar dengan mulus).
+
+2. BAR BUSKING ATAS & 3 TOMBOL MOMENTARY SHOW IMPACT (TAB LIVE)
+- Busk Fade Time (0s · 0.5s · 1.5s · 3s): mengatur kehalusan transisi saat
+  berpindah Look Instan maupun Warna Live.
+- 3 Tombol Momentary (mekanisme & animasi instan persis Blinder/Strobe/Beam):
+  • 🌑 BO Hold (merah): gelap sementara selama ditahan, lepas langsung nyala
+  • 📈 Build-Up (cyan): menaikkan intensitas & kecepatan kedip bertahap
+  • 💥 Drop Hit (amber): hentakan reff penuh (Beam penonton + prisma + full)
+- Tombol ✕ Lepas (1 klik): langsung membersihkan Look Instan, Warna Override,
+  dan Optik Override sekaligus kembali ke Cue/Fader dasar.
+
+3. LOOK INSTAN CUSTOM (REKAM SLOT) & GROUP MASTER SUB-DIMMER
+- Rekam Look Instan (💾 Rekam Slot & ↺ Default): simpan kondisi panggung
+  sekarang menimpa salah satu dari 6 slot Look Instan (MC/Foto/Slow/Mid/Hype/
+  Safe Park), otomatis terkunci aman saat Live Lock aktif & bisa di-Undo.
+- Group Master / Submaster Dimmer (💡 Beam % · 🌈 Par % · ⚡ Strobe %):
+  fader konsol horizontal non-destruktif untuk mengecilkan/mematikan satu
+  grup lampu tanpa merusak Cue/FX/Look, plus tombol Reset 100%.
+
+4. DECK BUSKING 3-IN-1 (🎨 WARNA ⇄ 💎 OPTIK ⇄ 🌀 GERAK) & AUTO-BUSK PRO
+- Deck Warna Non-Destruktif: Grid Warna 1-Klik, Split 2-Warna, & Pasangan
+  Kontras menyatu dalam 1 kartu bersih dengan pilihan target grup/merek.
+- Deck Optik Non-Destruktif: pemilih langsung 1 ketuk untuk Gobo (Open s/d
+  Flower), Prisma (Off/3S/5S/8S + Spin), Frost/Zoom, dan Live Strobe Rate
+  + tombol ■ Kill tanpa mengubah fader dasar.
+- Kartu Flip 2-in-1 (🎲 Auto-Busk Pro ⇄ 🎙 Live Mic Beat Pro): dilengkapi
+  titik LED aktif di tab, 4 centang filter elemen Auto-Busk (Pola · Warna ·
+  Gobo/Prisma · Chase), dan tombol ⏭ Ganti Sekarang.
+
+5. SORTIR PIN TAB CUSTOM, RADAR LAYER & ENSIKLOPEDIA v7.8.0
+- Sortir Pin Tab Custom: tombol aksi nyata (termasuk BO Hold, Build-Up,
+  Drop Hit dengan mode tekan-tahan di Custom, Grid Warna, Optik, ✕ Lepas,
+  ⏭ Ganti) siap di-Pin; tombol navigasi & pengaturan otomatis no-pin.
+- Radar Prioritas Layer Tab Indikator kini menampilkan Optik Override &
+  Submaster Grup lengkap dengan tombol lepas ✕ 1 klik.
+- Pembaruan Ensiklopedia Tab Live, Tab Fader, Indikator & Asisten AI v7.8.0.

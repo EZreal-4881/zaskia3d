@@ -423,6 +423,7 @@ function setLiveLocked(locked) {
   renderCueList();
   syncAiDirectorUI();
   syncAiGenUI();
+  if (typeof syncLiveOverrideUI === "function") syncLiveOverrideUI();
   if (typeof syncEsp32ControlUI === "function") syncEsp32ControlUI();
 }
 
@@ -818,7 +819,7 @@ function importProjectJson(rawText) {
   renderedFaderMode = "";
   rebuildStageEnvironment(); rebuild3D(); renderColorSwatches(); renderPresetLibraryUI(); renderProfileEditor();
   syncMasterBarUI(); syncSelectionUI(); syncFadersAndRig(); syncPatternUI(); syncChaseUI();
-  liveOverride.look = null; liveOverride.color = null;
+  liveOverride.look = null; liveOverride.color = null; liveOverride.optics = { gobo: null, prism: null, spin: false, frost: null, strobe: null }; liveBuskBlend = null; lookRecMode = false; if (typeof resetGroupSubDims === 'function') resetGroupSubDims(false);
   loadMicConfigIntoRuntime(); syncMicBeatUI(); syncLiveOverrideUI();
   if (typeof syncAllActiveEq16Filters === "function") syncAllActiveEq16Filters(); if (typeof syncEq16ControlsUI === "function") syncEq16ControlsUI(); syncAiDirectorUI(); syncAiGenUI();
   renderPalettes(); renderAutoShowTimeline(); renderTestRawUI(); syncUndoButtons(); renderCueList(); renderCustomBoard(); renderDMX(true); persist(true);

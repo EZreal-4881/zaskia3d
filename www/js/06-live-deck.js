@@ -1,11 +1,10 @@
 "use strict";
 /* ============================================================================
-   Zaskia3D — 06-live-deck.js: Live Show Deck: Quick Look, Contrast Pairs, 4-Beam Split, Auto-Busk & Safe Cmd
-   ============================================================================ */
-
-/* ============================================================================
-   12. LIVE SHOW DECK: LOOK INSTAN, CONTRAST, 4-BEAM SPLIT, AUTO-BUSK, MIC BEAT,
-       SAFE LAMP/RESET HOLD & MUSIC ANALYZER AUTO-SHOW
+   Zaskia3D — 06-live-deck.js: Tab Live Pro Final Build (v7.8.0)
+   - Bar Busking Atas: Busk Fade (0-3s), Momentary Impact (BO Hold/Build/Drop), 1-Klik Release
+   - Look Instan Custom (Rekam Slot & Reset Default) + Group Master Sub-Dimmer (Beam/Par/Strobe %)
+   - Deck Busking 3-in-1: Warna Non-Destruktif (Grid/Split/Kontras) · Optik Non-Destruktif · Gerak
+   - Auto-Busk Pro (4 Filter Elemen + Ganti Sekarang) & Safe Lamp/Motor Hold 3s
    ============================================================================ */
 
 const LOOK_LABELS = {
@@ -17,15 +16,183 @@ const LOOK_LABELS = {
   park: "Safe Park (Dim 0)"
 };
 
+const LOOK_DEFAULT_SUBS = {
+  mc: "Putih Depan",
+  foto: "Warm Cerah",
+  slow: "Biru + Gobo",
+  mid: "Kipas Ballyhoo",
+  hype: "FlyOut Prisma",
+  park: "Beam Dim 0"
+};
+
+function hasActiveLiveOptics() {
+  const o = liveOverride && liveOverride.optics;
+  if (!o) return false;
+  return o.gobo !== null || o.prism !== null || !!o.spin || o.frost !== null || o.strobe !== null;
+}
+
+function getActiveSubDimSummary() {
+  const b = Math.round(groupSubDim.beam ?? 100);
+  const p = Math.round(groupSubDim.par ?? 100);
+  const s = Math.round(groupSubDim.strobe ?? 100);
+  return { b, p, s, anyReduced: (b < 100 || p < 100 || s < 100) };
+}
+
+function captureBuskFadeFrom() {
+  const fadeSec = Number((state && state.buskFadeSec) || 0);
+  if (fadeSec <= 0.02 || typeof computeEffectiveFixtureOutput !== "function") {
+    liveBuskBlend = null;
+    return;
+  }
+  const fxTime = getFxTimeSec(activeNowSec);
+  const fromArr = state.fx.map((f, i) => Object.assign({}, computeEffectiveFixtureOutput(i, f, fxTime, true, true)));
+  liveBuskBlend = {
+    t0Ms: activeNowMs || performance.now(),
+    durMs: Math.round(fadeSec * 1000),
+    fromArr
+  };
+}
+
+function syncMomentaryImpactBadge() {
+  const bo = isLiveImpactActive("bohold");
+  const bu = isLiveImpactActive("buildup");
+  const dr = isLiveImpactActive("drophit");
+  const b = $("#momentaryBadge");
+  if (b) {
+    const anyOn = bo || bu || dr;
+    b.classList.toggle("hidden", !anyOn);
+    if (bo) b.textContent = "🌑 BO HOLD";
+    else if (bu) b.textContent = "📈 BUILD-UP";
+    else if (dr) b.textContent = "💥 DROP HIT";
+  }
+}
+
+function syncLiveDeckProUI() {
+  // Busk Fade dropdown
+  if ($("#liveBuskFadeSel")) $("#liveBuskFadeSel").value = String(state.buskFadeSec || 0);
+
+  // Live Lock hides Look record/reset buttons
+  $$(".live-edit-ctrl").forEach((el) => el.classList.toggle("hidden", !!liveLocked));
+  if (liveLocked && lookRecMode) lookRecMode = false;
+  if ($("#btnLookRecMode")) {
+    $("#btnLookRecMode").setAttribute("aria-pressed", String(!!lookRecMode));
+    $("#btnLookRecMode").textContent = lookRecMode ? "✓ Batal Rekam" : "💾 Rekam";
+  }
+  if ($("#lookRecBanner")) $("#lookRecBanner").classList.toggle("hidden", !lookRecMode);
+
+  // Deck 3-in-1 tabs (Warna / Optik / Gerak)
+  $$(".live-deck-tab").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.ldtab === liveDeckTab)));
+  if ($("#liveDeckCol")) $("#liveDeckCol").classList.toggle("hidden", liveDeckTab !== "col");
+  if ($("#liveDeckOpt")) $("#liveDeckOpt").classList.toggle("hidden", liveDeckTab !== "opt");
+  if ($("#liveDeckMot")) $("#liveDeckMot").classList.toggle("hidden", liveDeckTab !== "mot");
+
+  // Color Sub-tabs (Grid / Split / Kontras)
+  $$(".live-col-sub").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.lcsub === liveColorSub)));
+  if ($("#liveColGridWrap"))     $("#liveColGridWrap").classList.toggle("hidden", liveColorSub !== "grid");
+  if ($("#liveColSplitWrap"))    $("#liveColSplitWrap").classList.toggle("hidden", liveColorSub !== "split");
+  if ($("#liveColContrastWrap")) $("#liveColContrastWrap").classList.toggle("hidden", liveColorSub !== "contrast");
+
+  // Auto-Busk / Mic Beat Flip 2-in-1
+  $$(".live-auto-tab").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.latab === liveAutoTab)));
+  if ($("#liveAutoBuskPane")) $("#liveAutoBuskPane").classList.toggle("hidden", liveAutoTab !== "busk");
+  if ($("#liveAutoMicPane"))  $("#liveAutoMicPane").classList.toggle("hidden", liveAutoTab !== "mic");
+
+  // Active Green Dots on Sub-Tabs
+  const colOn = !!liveOverride.color;
+  const optOn = hasActiveLiveOptics();
+  const motOn = !!((patTargets && patTargets.length && !fxStopping.beam) || (chaseRunning && !fxStopping.chase));
+  if ($("#liveDotCol"))  $("#liveDotCol").classList.toggle("hidden", !colOn);
+  if ($("#liveDotOpt"))  $("#liveDotOpt").classList.toggle("hidden", !optOn);
+  if ($("#liveDotMot"))  $("#liveDotMot").classList.toggle("hidden", !motOn);
+  if ($("#liveDotBusk")) $("#liveDotBusk").classList.toggle("hidden", !autoBusk.active);
+  if ($("#liveDotMic"))  $("#liveDotMic").classList.toggle("hidden", !micBeat.active);
+
+  // Live Optics buttons & Strobe fader visual
+  const opt = liveOverride.optics || {};
+  $$(".live-opt-btn").forEach((b) => {
+    const k = b.dataset.optkind;
+    const v = Number(b.dataset.optval);
+    const active = (opt[k] !== null && opt[k] !== undefined && Number(opt[k]) === v);
+    b.setAttribute("aria-pressed", String(active));
+  });
+  if ($("#btnLiveOptSpin")) $("#btnLiveOptSpin").setAttribute("aria-pressed", String(!!opt.spin));
+  if ($("#btnLiveClearOpt")) $("#btnLiveClearOpt").classList.toggle("hidden", !optOn);
+  if ($("#liveOptStatus")) {
+    if (optOn) {
+      const parts = [];
+      if (opt.gobo !== null) parts.push("Gobo:" + (GOBO_SLOTS[resolveBeamGoboIndex(opt.gobo)]?.name || opt.gobo));
+      if (opt.prism !== null) parts.push("Pris:" + (opt.prism === 0 ? "Off" : (opt.prism < 85 ? "3S" : (opt.prism < 170 ? "5S" : "8S"))));
+      if (opt.spin) parts.push("Spin");
+      if (opt.frost !== null) parts.push("Frost:" + Math.round((opt.frost / 255) * 100) + "%");
+      if (opt.strobe !== null) parts.push("Str:" + (opt.strobe === 0 ? "Kill" : opt.strobe));
+      $("#liveOptStatus").textContent = "AKTIF: " + parts.join(" · ");
+    } else {
+      $("#liveOptStatus").textContent = "Override optik non-destruktif (klik ulang = lepas)";
+    }
+  }
+  const strTrack = $("#liveOptStrobeTrack");
+  const strVal = opt.strobe !== null && opt.strobe !== undefined ? opt.strobe : 0;
+  if (strTrack && typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(strTrack, strVal, 255);
+  if ($("#liveOptStrobeOut")) {
+    $("#liveOptStrobeOut").textContent = opt.strobe === null ? "Off" : (opt.strobe === 0 ? "Kill" : String(Math.round(opt.strobe)));
+  }
+  const optBadge = $("#optOverrideBadge");
+  if (optBadge) optBadge.classList.toggle("hidden", !optOn);
+
+  // Group Master Sub-Dimmer UI & Badge
+  const sub = getActiveSubDimSummary();
+  ["beam", "par", "strobe"].forEach((t) => {
+    const val = Math.round(groupSubDim[t] ?? 100);
+    const tr = $("#subDimTrack_" + t);
+    if (tr && typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(tr, val, 100);
+    if ($("#subDimOut_" + t)) $("#subDimOut_" + t).textContent = val + "%";
+  });
+  if ($("#liveSubmasterSummary")) {
+    $("#liveSubmasterSummary").textContent = `🎚 Submaster Grup (Beam ${sub.b}% · Par ${sub.p}% · Strobe ${sub.s}%)`;
+  }
+  const subBadge = $("#subDimBadge");
+  if (subBadge) {
+    subBadge.classList.toggle("hidden", !sub.anyReduced);
+    if (sub.anyReduced) subBadge.textContent = `SUB B:${sub.b}% P:${sub.p}% S:${sub.s}%`;
+  }
+
+  // Auto-Busk 4 Filter Checkboxes
+  const abf = state.autoBuskFilter || { pat: true, col: true, opt: true, chase: true };
+  if ($("#chkBuskPat"))   $("#chkBuskPat").checked = abf.pat !== false;
+  if ($("#chkBuskCol"))   $("#chkBuskCol").checked = abf.col !== false;
+  if ($("#chkBuskOpt"))   $("#chkBuskOpt").checked = abf.opt !== false;
+  if ($("#chkBuskChase")) $("#chkBuskChase").checked = abf.chase !== false;
+
+  // Busking Top Bar Summary
+  const sumEl = $("#liveBuskSummary");
+  if (sumEl) {
+    const acts = [];
+    if (liveOverride.look) acts.push(LOOK_LABELS[liveOverride.look] || liveOverride.look);
+    if (colOn) acts.push("Warna");
+    if (optOn) acts.push("Optik");
+    if (sub.anyReduced) acts.push("SubDim");
+    sumEl.textContent = acts.length ? ("Aktif: " + acts.join(" + ")) : "Siap Live";
+  }
+
+  syncMomentaryImpactBadge();
+}
+
 function syncLiveOverrideUI() {
   const lk = liveOverride.look;
+  const custMap = (state && state.customLooks) || {};
   $$(".quick-look").forEach((b) => {
-    const on = b.dataset.look === lk;
+    const k = b.dataset.look;
+    const on = k === lk;
+    const isCust = !!(custMap[k] && Array.isArray(custMap[k].state));
     b.classList.toggle("is-active", on);
+    b.classList.toggle("is-custom-saved", isCust);
+    b.classList.toggle("is-rec-target", !!lookRecMode);
     b.setAttribute("aria-pressed", String(on));
+    const subSpan = b.querySelector(".look-sub");
+    if (subSpan) subSpan.textContent = isCust ? "★ Custom" : (LOOK_DEFAULT_SUBS[k] || "");
   });
   const lkSt = $("#liveLookStatus");
-  if (lkSt) lkSt.textContent = lk ? `AKTIF: ${LOOK_LABELS[lk] || lk} (klik lagi = balik)` : "Siap Live";
+  if (lkSt) lkSt.textContent = lk ? `AKTIF: ${LOOK_LABELS[lk] || lk} (klik lagi = balik)` : "Klik 1 ON · Klik 2 Balik";
   const lkBadge = $("#lookOverrideBadge");
   if (lkBadge) {
     lkBadge.classList.toggle("hidden", !lk);
@@ -43,14 +210,22 @@ function syncLiveOverrideUI() {
     b.classList.toggle("is-toggle-cyan", on);
     b.setAttribute("aria-pressed", String(on));
   });
+  $$("#liveColGridWrap .live-col-tile").forEach((b) => {
+    const on = !!(co && co.kind === "grid" && co.key === b.dataset.colName);
+    b.classList.toggle("is-active", on);
+    b.setAttribute("aria-pressed", String(on));
+  });
+  if ($("#btnLiveClearCol")) $("#btnLiveClearCol").classList.toggle("hidden", !co);
   const colSt = $("#colorOverrideStatus");
-  if (colSt) colSt.textContent = co ? "Warna aktif (klik lagi = balik)" : "";
+  if (colSt) colSt.textContent = co ? `Warna aktif: ${co.key} (klik ulang / ✕ = balik)` : "Pilih warna non-destruktif (klik ulang = balik warna asli)";
 
+  syncLiveDeckProUI();
   syncCustomBoardActiveStates();
 }
 
 function clearLiveLookOverride(showMsg = false) {
   if (!liveOverride.look) return;
+  captureBuskFadeFrom();
   const prevKey = liveOverride.look;
   const nowMs = activeNowMs || performance.now();
   liveOverride.look = null;
@@ -69,6 +244,19 @@ function clearLiveLookOverride(showMsg = false) {
 }
 
 function applyQuickLook(lookKey) {
+  // Jika Mode Rekam Look aktif: simpan kondisi panggung sekarang ke slot ini!
+  if (lookRecMode) {
+    if (guardLiveLocked("Rekam Look Instan")) { lookRecMode = false; syncLiveOverrideUI(); return; }
+    pushUndo();
+    if (!state.customLooks || typeof state.customLooks !== "object") state.customLooks = {};
+    state.customLooks[lookKey] = { state: snapAll(false) };
+    lookRecMode = false;
+    persist(true);
+    syncLiveOverrideUI();
+    showToast(`💾 Slot "${LOOK_LABELS[lookKey] || lookKey}" diperbarui dari kondisi sekarang! (Bisa di-Undo)`, "ok");
+    return;
+  }
+
   const beams = getBeamIndicesSorted();
   if (lookKey === "park" && !beams.length) { showToast("Tidak ada Beam di panggung.", "warn"); return; }
   if (!state.fx.length) { showToast("Tidak ada lampu di panggung.", "warn"); return; }
@@ -80,6 +268,7 @@ function applyQuickLook(lookKey) {
     return;
   }
 
+  captureBuskFadeFrom();
   // KLIK 1 (ON) atau pindah antar-Look -> Pause Cue sementara tanpa mereset Fader/FX/Cue!
   if (!liveOverride.look && cueSlots.length) {
     cueSlots.forEach((sl) => {
@@ -95,14 +284,67 @@ function applyQuickLook(lookKey) {
   syncLiveOverrideUI();
 }
 
-function applyContrastPair(pairKey) {
-  const beams = getBeamIndicesSorted();
-  if (!beams.length) return;
-  if (liveOverride.color && liveOverride.color.kind === "pair" && liveOverride.color.key === pairKey) {
+function resetAllCustomLooks() {
+  if (guardLiveLocked("Reset Look Instan")) return;
+  const count = Object.keys(state.customLooks || {}).length;
+  if (!count) { showToast("Semua slot Look Instan sudah memakai bawaan pabrik.", "info"); return; }
+  pushUndo();
+  state.customLooks = {};
+  lookRecMode = false;
+  persist(true);
+  syncLiveOverrideUI();
+  showToast("↺ Semua slot Look Instan dikembalikan ke bawaan pabrik.", "ok");
+}
+
+function renderLiveColorGrid() {
+  const host = $("#liveColGridWrap");
+  if (!host) return;
+  host.innerHTML = "";
+  DEFAULT_BEAM_WHEEL.forEach((slot) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "live-col-tile";
+    b.dataset.colName = slot.name;
+    b.dataset.pinKey = "lcol:" + slot.name;
+    b.dataset.pinLabel = "Live: " + slot.name;
+    b.setAttribute("aria-pressed", "false");
+    b.innerHTML = `<span class="live-col-swatch" style="background:${slot.css}"></span><span class="truncate max-w-full">${slot.name}</span>`;
+    b.onclick = () => applyLiveSingleColor(slot.name);
+    host.appendChild(b);
+  });
+  syncLiveOverrideUI();
+}
+
+function applyLiveSingleColor(colorName) {
+  const targets = getSplitTargetIndices();
+  if (!targets.length) { showToast("Tidak ada lampu di target Warna Live.", "warn"); return; }
+  if (liveOverride.color && liveOverride.color.kind === "grid" && liveOverride.color.key === colorName) {
+    captureBuskFadeFrom();
     liveOverride.color = null;
     syncLiveOverrideUI();
     return;
   }
+  captureBuskFadeFrom();
+  const rgbw = mapColorNameToRgbw(colorName);
+  const cols = {};
+  targets.forEach((idx) => {
+    cols[idx] = { name: colorName, rgb: rgbw.slice(0, 3), w: rgbw[3] };
+  });
+  notifyAiOperatorOverride("lcol:" + colorName);
+  liveOverride.color = { kind: "grid", key: colorName, cols };
+  syncLiveOverrideUI();
+}
+
+function applyContrastPair(pairKey) {
+  const beams = getBeamIndicesSorted();
+  if (!beams.length) return;
+  if (liveOverride.color && liveOverride.color.kind === "pair" && liveOverride.color.key === pairKey) {
+    captureBuskFadeFrom();
+    liveOverride.color = null;
+    syncLiveOverrideUI();
+    return;
+  }
+  captureBuskFadeFrom();
   let nameA = "putih", nameB = "kuning";
   if (pairKey === "par_blue") { nameA = "putih"; nameB = "kuning"; }
   else if (pairKey === "par_red") { nameA = "cyan"; nameB = "putih"; }
@@ -140,10 +382,12 @@ function applyBeamColorSplit(splitMode) {
   const targets = getSplitTargetIndices();
   if (!targets.length) { showToast("Tidak ada lampu di target Split Warna.", "warn"); return; }
   if (liveOverride.color && liveOverride.color.kind === "split" && liveOverride.color.key === splitMode) {
+    captureBuskFadeFrom();
     liveOverride.color = null;
     syncLiveOverrideUI();
     return;
   }
+  captureBuskFadeFrom();
   const sA = $("#splitColA"), sB = $("#splitColB");
   const nameA = (sA && sA.value) || "Putih";
   const nameB = (sB && sB.value) || "Cyan";
@@ -163,6 +407,64 @@ function applyBeamColorSplit(splitMode) {
   notifyAiOperatorOverride("split:" + splitMode);
   liveOverride.color = { kind: "split", key: splitMode, cols };
   syncLiveOverrideUI();
+}
+
+// Live Non-Destructive Optics Override (Gobo, Prisma, Spin, Frost, Strobe Rate)
+function applyLiveOpticOverride(kind, val = null) {
+  if (!liveOverride.optics) liveOverride.optics = { gobo: null, prism: null, spin: false, frost: null, strobe: null };
+  const opt = liveOverride.optics;
+  if (kind === "spin") {
+    opt.spin = !opt.spin;
+  } else if (kind === "kill_strobe") {
+    opt.strobe = (opt.strobe === 0) ? null : 0;
+    triggerBeamFxRefresh(null, 150);
+  } else if (kind === "strobe") {
+    const v = clamp(Math.round(Number(val) || 0), 0, 255);
+    opt.strobe = v > 0 ? v : null;
+    if (v === 0) triggerBeamFxRefresh(null, 150);
+  } else if (kind === "gobo" || kind === "prism" || kind === "frost") {
+    const v = clamp(Math.round(Number(val) || 0), 0, 255);
+    opt[kind] = (opt[kind] === v) ? null : v;
+    if (kind === "prism" && opt.prism === 0) opt.spin = false;
+  }
+  syncLiveDeckProUI();
+  syncCustomBoardActiveStates();
+}
+
+function clearLiveOpticsOverride() {
+  liveOverride.optics = { gobo: null, prism: null, spin: false, frost: null, strobe: null };
+  triggerBeamFxRefresh(null, 140);
+  syncLiveDeckProUI();
+  syncCustomBoardActiveStates();
+}
+
+function releaseAllLiveOverrides() {
+  const hadAny = !!(liveOverride.look || liveOverride.color || hasActiveLiveOptics());
+  lookRecMode = false;
+  if (liveOverride.look) clearLiveLookOverride(false);
+  if (liveOverride.color) {
+    captureBuskFadeFrom();
+    liveOverride.color = null;
+  }
+  if (hasActiveLiveOptics()) clearLiveOpticsOverride();
+  syncLiveOverrideUI();
+  if (hadAny) showToast("✕ Semua Override Live (Look · Warna · Optik) dilepas.", "ok");
+  else showToast("Tidak ada Override Live yang sedang aktif.");
+}
+
+// Group Master / Submaster Dimmer (Non-Destruktif)
+function setGroupSubDim(type, pct) {
+  if (!["beam", "par", "strobe"].includes(type)) return;
+  groupSubDim[type] = clamp(Math.round(Number(pct) || 0), 0, 100);
+  syncLiveDeckProUI();
+}
+
+function resetGroupSubDims(showMsg = true) {
+  groupSubDim.beam = 100;
+  groupSubDim.par = 100;
+  groupSubDim.strobe = 100;
+  syncLiveDeckProUI();
+  if (showMsg) showToast("↺ Submaster Grup (Beam · Par · Strobe) dikembalikan ke 100%.", "ok");
 }
 
 function renderSplitColorSelects() {
@@ -191,7 +493,7 @@ function renderSplitColorSelects() {
   }
 }
 
-// Auto-Busk Engine
+// Auto-Busk Pro Engine (4 Filter Elemen + Ganti Sekarang)
 function syncAutoBuskUI() {
   const btn = $("#btnAutoBusk");
   if (btn) {
@@ -200,18 +502,26 @@ function syncAutoBuskUI() {
   }
   const b = $("#buskBadge");
   if (b) b.classList.toggle("hidden", !autoBusk.active);
+  syncLiveDeckProUI();
   syncCustomBoardActiveStates();
 }
 
-function tickAutoBusk(nowMs) {
-  if (!autoBusk.active || testRaw.active) return;
+function triggerAutoBuskNextNow() {
+  autoBusk.lastStepMs = 0;
+  tickAutoBusk(activeNowMs || performance.now(), true);
+  showToast("⏭ Auto-Busk berpindah ke variasi berikutnya.");
+}
+
+function tickAutoBusk(nowMs, forceNow = false) {
+  if ((!autoBusk.active && !forceNow) || testRaw.active) return;
   const beatMs = 60000 / clamp(state.bpm, 40, 240);
   const stepMs = beatMs * (autoBusk.beats || 16);
-  if (nowMs - autoBusk.lastStepMs < stepMs) return;
+  if (!forceNow && (nowMs - autoBusk.lastStepMs) < stepMs) return;
   autoBusk.lastStepMs = nowMs;
 
   const beams = getBeamIndicesSorted();
   if (!state.fx.length) return;
+  const flt = state.autoBuskFilter || { pat: true, col: true, opt: true, chase: true };
   const refWheel = DEFAULT_BEAM_WHEEL;
   const slotOf = (i) => refWheel[i % refWheel.length];
 
@@ -223,9 +533,11 @@ function tickAutoBusk(nowMs) {
   const pool = pools[autoBusk.mood] || pools.asik;
   const idx = autoBusk.stepIdx++;
 
-  if (beams.length) {
+  if (flt.pat !== false && beams.length) {
     state.pp.type = pool.pats[idx % pool.pats.length];
     state.pp.size = pool.size;
+    state.pp.panSize = pool.size;
+    state.pp.tiltSize = pool.size;
     state.pp.mirror = true;
     state.pp.spread = (idx % 2 === 0) ? 25 : 40;
     patTargets = beams;
@@ -241,41 +553,46 @@ function tickAutoBusk(nowMs) {
     if (prof && prof.followLookAi === false) return;
     const sl = (r === 0 || r === beams.length - 1) ? slotA : slotB;
     f.dim = 240;
-    f.col = mapColorNameToFixtureDmx(sl.name, prof, sl.dmx);
-    f.prism = prismVal;
-    f.prot = prismVal > 0 ? 75 : 0;
-    f.gobo = goboVal;
-  });
-
-  // Ikut kendalikan Par LED & Strobe jika sakelar followLookAi aktif
-  state.fx.forEach((f, fi) => {
-    if (f.type === "beam") return;
-    const prof = getFixtureProfile(f);
-    if (prof && prof.followLookAi === false) return;
-    const sl = (fi % 2 === 0) ? slotA : slotB;
-    if (f.type === "par") {
-      f.dim = autoBusk.mood === "pelan" ? 175 : 235;
-      f.r = sl.rgb[0]; f.g = sl.rgb[1]; f.b = sl.rgb[2];
-      f.w = sl.name === "Putih" ? 200 : (sl.name === "Warm" ? 140 : 0);
-      f.strobe = 0;
-    } else if (f.type === "strobe") {
-      f.macro = 0;
-      if (autoBusk.mood === "hype") {
-        f.dim = 220; f.r = sl.rgb[0]; f.g = sl.rgb[1]; f.b = sl.rgb[2]; f.w = 0; f.strobe = 120;
-      } else if (autoBusk.mood === "asik") {
-        f.dim = 135; f.r = sl.rgb[0]; f.g = sl.rgb[1]; f.b = sl.rgb[2]; f.w = 0; f.strobe = 0;
-      } else {
-        f.dim = 0; f.strobe = 0;
-      }
+    if (flt.col !== false) f.col = mapColorNameToFixtureDmx(sl.name, prof, sl.dmx);
+    if (flt.opt !== false) {
+      f.prism = prismVal;
+      f.prot = prismVal > 0 ? 75 : 0;
+      f.gobo = goboVal;
     }
   });
 
-  if (pool.chase) {
-    state.chase.target = state.fx.some((f) => f.type !== "beam") ? "all" : "beam";
-    state.chase.dimMode = (idx % 2 === 0) ? "wings_out" : "odd_even";
-    chaseRunning = true;
-  } else {
-    chaseRunning = false;
+  if (flt.col !== false) {
+    state.fx.forEach((f, fi) => {
+      if (f.type === "beam") return;
+      const prof = getFixtureProfile(f);
+      if (prof && prof.followLookAi === false) return;
+      const sl = (fi % 2 === 0) ? slotA : slotB;
+      if (f.type === "par") {
+        f.dim = autoBusk.mood === "pelan" ? 175 : 235;
+        f.r = sl.rgb[0]; f.g = sl.rgb[1]; f.b = sl.rgb[2];
+        f.w = sl.name === "Putih" ? 200 : (sl.name === "Warm" ? 140 : 0);
+        f.strobe = 0;
+      } else if (f.type === "strobe") {
+        f.macro = 0;
+        if (autoBusk.mood === "hype") {
+          f.dim = 220; f.r = sl.rgb[0]; f.g = sl.rgb[1]; f.b = sl.rgb[2]; f.w = 0; f.strobe = 120;
+        } else if (autoBusk.mood === "asik") {
+          f.dim = 135; f.r = sl.rgb[0]; f.g = sl.rgb[1]; f.b = sl.rgb[2]; f.w = 0; f.strobe = 0;
+        } else {
+          f.dim = 0; f.strobe = 0;
+        }
+      }
+    });
+  }
+
+  if (flt.chase !== false) {
+    if (pool.chase) {
+      state.chase.target = state.fx.some((f) => f.type !== "beam") ? "all" : "beam";
+      state.chase.dimMode = (idx % 2 === 0) ? "wings_out" : "odd_even";
+      chaseRunning = true;
+    } else {
+      chaseRunning = false;
+    }
   }
 
   syncPatternUI();
@@ -283,8 +600,6 @@ function tickAutoBusk(nowMs) {
   syncFadersAndRig();
   syncLiveQuickButtons();
 }
-
-// Live Mic Beat Pro (Isolasi Bass 40-150Hz Anti-MC, Auto-Gain, Divider, Silent Hold & Auto-BPM)
 
 // Safe Hold 3s Lamp ON / Lamp OFF / Motor Reset (Redsun Beam 271)
 function triggerSafeBeamCmd(cmd) {
@@ -323,4 +638,3 @@ function tickSafeCmd(nowMs) {
     st.textContent = `${safeCmdOverride.label} · ${rem.toFixed(1)}s`;
   }
 }
-

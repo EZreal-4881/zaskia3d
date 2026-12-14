@@ -231,10 +231,88 @@ function bindEvents() {
     btn.addEventListener("lostpointercapture", release);
   });
 
-  // TAB 1: LIVE SHOW DECK EVENTS
+  // TAB 1: TAB LIVE PRO FINAL BUILD (BAR BUSKING · LOOK CUSTOM · SUBMASTER · DECK 3-IN-1 · AUTO-BUSK PRO)
+  if ($("#liveBuskFadeSel")) {
+    $("#liveBuskFadeSel").onchange = (e) => {
+      const v = Number(e.target.value);
+      state.buskFadeSec = [0, 0.5, 1.5, 3].includes(v) ? v : 0;
+      persist();
+    };
+  }
+  if ($("#btnLiveReleaseAll")) $("#btnLiveReleaseAll").onclick = releaseAllLiveOverrides;
+  $$(".impact-btn").forEach((btn) => {
+    bindLiveImpactButtonEvents(btn, btn.dataset.impact);
+  });
+
+  // Kartu 1: Look Instan Custom + Submaster Grup
+  if ($("#btnLookRecMode")) {
+    $("#btnLookRecMode").onclick = () => {
+      if (guardLiveLocked("Rekam Look Instan")) return;
+      lookRecMode = !lookRecMode;
+      syncLiveOverrideUI();
+      if (lookRecMode) showToast("💾 Ketuk salah satu slot Look untuk merekam kondisi panggung sekarang!", "info");
+    };
+  }
+  if ($("#btnLookResetDef")) $("#btnLookResetDef").onclick = resetAllCustomLooks;
   $$(".quick-look").forEach((b) => { b.onclick = () => applyQuickLook(b.dataset.look); });
+
+  ["beam", "par", "strobe"].forEach((tKey) => {
+    const tr = $("#subDimTrack_" + tKey);
+    if (tr && typeof bindHorizontalFaderTrack === "function") {
+      bindHorizontalFaderTrack(
+        tr,
+        100,
+        false,
+        null,
+        (v) => setGroupSubDim(tKey, v),
+        null
+      );
+    }
+  });
+  if ($("#btnSubmasterReset")) $("#btnSubmasterReset").onclick = () => resetGroupSubDims(true);
+
+  // Kartu 2: Deck Busking 3-in-1 (Warna / Optik / Gerak)
+  $$(".live-deck-tab").forEach((b) => {
+    b.onclick = () => {
+      liveDeckTab = b.dataset.ldtab || "col";
+      syncLiveDeckProUI();
+    };
+  });
+  $$(".live-col-sub").forEach((b) => {
+    b.onclick = () => {
+      liveColorSub = b.dataset.lcsub || "grid";
+      syncLiveDeckProUI();
+    };
+  });
+  if ($("#btnLiveClearCol")) {
+    $("#btnLiveClearCol").onclick = () => {
+      captureBuskFadeFrom();
+      liveOverride.color = null;
+      syncLiveOverrideUI();
+    };
+  }
   $$(".contrast-pair").forEach((b) => { b.onclick = () => applyContrastPair(b.dataset.pair); });
   $$(".beam-split").forEach((b) => { b.onclick = () => applyBeamColorSplit(b.dataset.split); });
+
+  // Optik Non-Destruktif
+  if ($("#btnLiveClearOpt")) $("#btnLiveClearOpt").onclick = clearLiveOpticsOverride;
+  $$(".live-opt-btn").forEach((b) => {
+    b.onclick = () => applyLiveOpticOverride(b.dataset.optkind, Number(b.dataset.optval));
+  });
+  if ($("#btnLiveOptSpin")) $("#btnLiveOptSpin").onclick = () => applyLiveOpticOverride("spin");
+  if ($("#btnLiveStrobeKill")) $("#btnLiveStrobeKill").onclick = () => applyLiveOpticOverride("kill_strobe");
+  if ($("#liveOptStrobeTrack") && typeof bindHorizontalFaderTrack === "function") {
+    bindHorizontalFaderTrack(
+      $("#liveOptStrobeTrack"),
+      255,
+      false,
+      null,
+      (v) => applyLiveOpticOverride("strobe", v),
+      null
+    );
+  }
+
+  // Gerak & FX Cepat
   $$(".live-pos-pad").forEach((b) => { b.onclick = () => applyPosPalette({ preset: b.dataset.pos }); });
   $$(".live-fx-pad").forEach((b) => {
     b.onclick = () => {
@@ -244,46 +322,47 @@ function bindEvents() {
       if (requestFxStart("beam", false)) persist();
     };
   });
-  $("#btnLiveChaseQuick").onclick = () => {
-    const chOn = !!(chaseRunning && !fxStopping.chase);
-    if (!chOn) {
-      if (!getChaseTargetIndices().length) state.chase.target = "beam";
-      if (!getChaseTargetIndices().length) state.chase.target = "all";
-      requestFxStart("chase", false);
-    } else {
-      requestFxStop("chase", false);
-    }
-  };
-  $("#btnLivePrismQuick").onclick = () => {
-    const beams = getBeamIndicesSorted();
-    if (!beams.length) return;
-    const anyOn = beams.some((i) => (state.fx[i].prism || 0) >= 10);
-    pushUndo();
-    beams.forEach((i) => { state.fx[i].prism = anyOn ? 0 : 125; state.fx[i].prot = anyOn ? 0 : 75; });
-    syncFadersAndRig(); syncLiveQuickButtons(); markDmxDirty(); persist();
-  };
-  let liveGoboCursor = 0;
-  $("#btnLiveGoboCycle").onclick = () => {
-    const beams = getBeamIndicesSorted();
-    if (!beams.length) return;
-    liveGoboCursor = (liveGoboCursor + 1) % GOBO_SLOTS.length;
-    const g = GOBO_SLOTS[liveGoboCursor];
-    pushUndo();
-    beams.forEach((i) => { state.fx[i].gobo = g.dmx; });
-    syncFadersAndRig(); markDmxDirty(); persist();
-    showToast(`Gobo: ${g.name}`);
-  };
-  $("#btnLiveMirrorQuick").onclick = () => { state.pp.mirror = !state.pp.mirror; syncPatternUI(); persist(); };
+  if ($("#btnLiveChaseQuick")) {
+    $("#btnLiveChaseQuick").onclick = () => {
+      const chOn = !!(chaseRunning && !fxStopping.chase);
+      if (!chOn) {
+        if (!getChaseTargetIndices().length) state.chase.target = "beam";
+        if (!getChaseTargetIndices().length) state.chase.target = "all";
+        requestFxStart("chase", false);
+      } else {
+        requestFxStop("chase", false);
+      }
+    };
+  }
+  if ($("#btnLiveMirrorQuick")) {
+    $("#btnLiveMirrorQuick").onclick = () => { state.pp.mirror = !state.pp.mirror; syncPatternUI(); persist(); };
+  }
 
-  // Auto-Busk Controls
+  // Kartu 3: Flip 2-in-1 (Auto-Busk Pro / Live Mic Beat Pro)
+  $$(".live-auto-tab").forEach((b) => {
+    b.onclick = () => {
+      liveAutoTab = b.dataset.latab || "busk";
+      syncLiveDeckProUI();
+    };
+  });
   $("#btnAutoBusk").onclick = () => {
     autoBusk.active = !autoBusk.active;
     autoBusk.lastStepMs = 0;
     syncAutoBuskUI();
     if (autoBusk.active) { tickAutoBusk(activeNowMs || performance.now()); showToast(`Auto-Busk AKTIF (Mood: ${autoBusk.mood}).`, "ok"); }
   };
+  if ($("#btnAutoBuskNext")) $("#btnAutoBuskNext").onclick = triggerAutoBuskNextNow;
   $("#autoBuskMood").onchange = (e) => { autoBusk.mood = e.target.value; autoBusk.lastStepMs = 0; };
   $("#autoBuskBeats").onchange = (e) => { autoBusk.beats = Number(e.target.value) || 16; };
+  [["#chkBuskPat", "pat"], ["#chkBuskCol", "col"], ["#chkBuskOpt", "opt"], ["#chkBuskChase", "chase"]].forEach(([selId, k]) => {
+    const el = $(selId);
+    if (!el) return;
+    el.onchange = (e) => {
+      if (!state.autoBuskFilter) state.autoBuskFilter = { pat: true, col: true, opt: true, chase: true };
+      state.autoBuskFilter[k] = e.target.checked;
+      persist();
+    };
+  });
 
   // Live Mic Beat Pro Controls
   $("#btnMicBeat").onclick = toggleMicBeat;
@@ -1974,7 +2053,9 @@ window.onload = function () {
   if (typeof bindEncyclopediaEvents === "function") bindEncyclopediaEvents();
   if (typeof updateAllFaderTracks === "function") updateAllFaderTracks();
   if (typeof syncFaderProUI === "function") syncFaderProUI();
-  pushSystemLog("Zaskia3D v7.7.0 (Tab Fader Pro Final Build) siap digunakan.");
+  if (typeof renderLiveColorGrid === "function") renderLiveColorGrid();
+  if (typeof syncLiveDeckProUI === "function") syncLiveDeckProUI();
+  pushSystemLog("Zaskia3D v7.8.0 (Tab Live Pro Final Build + Console Faders) siap digunakan.");
   fitCanvas();
 
   fpsLastTime = performance.now();

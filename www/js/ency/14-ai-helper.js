@@ -1,6 +1,6 @@
 "use strict";
 /* ============================================================================
-   Zaskia3D — ency/14-ai-helper.js: Asisten AI Ensiklopedia (v7.7.0)
+   Zaskia3D — ency/14-ai-helper.js: Asisten AI Ensiklopedia (v7.8.0)
    - Terintegrasi 1 Pintu ke Universal AI Hub (Gemini Native / OpenRouter.ai / Termux / Offline)
    - Animasi Proses Berpikir Ringan (Pure CSS Dots + Shimmer + Live Stepper & Timer)
    - Kotak Lipat "🧠 Proses Berpikir AI" (Reasoning asli / Konteks Rig & Kartu yang dibaca)
@@ -164,6 +164,11 @@ function buildEncyLiveSnapshot() {
   if (typeof faderBlind !== "undefined" && faderBlind) activeLayers.push("Blind Edit AKTIF (Art-Net ditahan di frame lama!)");
   if (typeof faderHighlight !== "undefined" && faderHighlight) activeLayers.push("Highlight (HL) AKTIF (terpilih putih terang, lainnya padam!)");
   if (liveOverride && liveOverride.color) activeLayers.push(`Warna Override (${liveOverride.color.key})`);
+  if (typeof hasActiveLiveOptics === "function" && hasActiveLiveOptics()) activeLayers.push("Optik Override Live AKTIF");
+  if (typeof getActiveSubDimSummary === "function" && getActiveSubDimSummary().anyReduced) {
+    const sb = getActiveSubDimSummary();
+    activeLayers.push(`Submaster Grup diturunkan (Beam ${sb.b}%, Par ${sb.p}%, Str ${sb.s}%)`);
+  }
   if (liveOverride && liveOverride.look) activeLayers.push(`Look Instan (${LOOK_LABELS[liveOverride.look] || liveOverride.look})`);
   if (typeof cueSlots !== "undefined" && cueSlots.length) activeLayers.push(`Cue Aktif (${cueSlots.map((s) => s.curBtn ? s.curBtn.name : "").filter(Boolean).join(" + ")})`);
   if (aiDir && aiDir.active) activeLayers.push(`AI Auto-Director (${aiDir.manualPhase ? "LOCK " : ""}${aiDir.phase}, ${aiDir.isPhoneSpeaker ? "SpeakerHP, " : ""}Gain=${Number((state.aiDirector && state.aiDirector.audioGain) ?? 1).toFixed(1)}x, EQ16=${((state.aiDirector && state.aiDirector.eq16Gains) || []).filter((x) => Math.abs(x) >= 0.1).length}b, AutoFreeze=${state.aiDirector.autoFreeze ? "ON" : "OFF"})`);
@@ -219,6 +224,15 @@ function runLocalSetupAudit() {
     actions.push({ label: "Matikan Blackout", kind: "safe_act", act: "stop_blackout" });
   }
   if (masterDim < 10) issues.push(`🟠 Master Dimmer sangat rendah (${masterDim}%).`);
+  if (typeof getActiveSubDimSummary === "function" && getActiveSubDimSummary().anyReduced) {
+    const sb = getActiveSubDimSummary();
+    issues.push(`🟡 Submaster Grup sedang diturunkan (Beam ${sb.b}% · Par ${sb.p}% · Strobe ${sb.s}%).`);
+    actions.push({ label: "Reset Submaster 100%", kind: "safe_act", act: "reset_subdim" });
+  }
+  if (typeof hasActiveLiveOptics === "function" && hasActiveLiveOptics()) {
+    issues.push("🟡 Optik Override Live sedang aktif (menimpa Gobo/Prisma/Frost/Strobe).");
+    actions.push({ label: "Lepas Optik Override", kind: "safe_act", act: "stop_optics" });
+  }
   if (liveOverride && liveOverride.look) {
     issues.push(`🟡 Look Instan "${LOOK_LABELS[liveOverride.look] || liveOverride.look}" sedang aktif (menahan Fader/Cue).`);
     actions.push({ label: "Lepas Look Aktif", kind: "safe_act", act: "stop_look" });
@@ -388,7 +402,7 @@ function buildEncyAiSystemInstruction(topCards, liveSnap) {
   ).join("\n");
 
   return (
-    "Kamu adalah Asisten Ensiklopedia di dalam aplikasi Zaskia3D v7.7.0 (kontroler lighting panggung Android + ESP32 Art-Net DMX512). " +
+    "Kamu adalah Asisten Ensiklopedia di dalam aplikasi Zaskia3D v7.8.0 (kontroler lighting panggung Android + ESP32 Art-Net DMX512). " +
     "Jawab dalam Bahasa Indonesia yang santai, jelas, dan akurat. HANYA rujuk nama tab/tombol yang benar-benar ada di Zaskia3D. " +
     styleRule + "\n\n" +
     "KONDISI APLIKASI SAAT INI:\n" + liveSnap.summaryText + "\n\n" +
@@ -729,6 +743,11 @@ function executeEncyAiAction(act) {
       if (typeof toggleFaderBlind === "function") toggleFaderBlind(false);
     } else if (act.act === "stop_hl") {
       if (typeof toggleFaderHighlight === "function") toggleFaderHighlight(false);
+    } else if (act.act === "reset_subdim") {
+      if (typeof resetGroupSubDims === "function") resetGroupSubDims(true);
+    } else if (act.act === "stop_optics") {
+      if (typeof clearLiveOpticsOverride === "function") clearLiveOpticsOverride();
+      showToast("✓ Optik Override Live dilepas.", "ok");
     } else if (act.act === "stop_look") {
       if (typeof clearLiveLookOverride === "function") clearLiveLookOverride(false);
       else { liveOverride.look = null; syncLiveOverrideUI(); }

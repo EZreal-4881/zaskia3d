@@ -977,7 +977,10 @@ let state = {
   haze: 55,
   mirrorPan: false,
   aimY: 1.6,
-  transFadeSec: 0
+  transFadeSec: 0,
+  buskFadeSec: 0,
+  customLooks: {},
+  autoBuskFilter: { pat: true, col: true, opt: true, chase: true }
 };
 
 // Runtime (non-persisted) state — single source of truth, zero duplicates
@@ -1053,12 +1056,24 @@ let safeCmdOverride = { active: false, key: "", value: 0, untilMs: 0, label: "" 
 // Auto-Busk runtime state
 let autoBusk = { active: false, mood: "asik", beats: 16, lastStepMs: 0, stepIdx: 0 };
 
+// Momentary Show Impact state (BO Hold, Build-Up, Drop Hit — 140ms min hold persis Flash!)
+let liveImpact = { bohold: false, buildup: false, drophit: false };
+let liveImpactHoldUntilMs = { bohold: 0, buildup: 0, drophit: 0 };
+let liveImpactStartMs = { bohold: 0, buildup: 0, drophit: 0 };
+
 // Non-Destructive Live Overrides (Klik 1 ON, Klik 2 OFF & balik otomatis tanpa mereset Fader/Cue!)
 let liveOverride = {
   look: null,   // "mc" | "foto" | "slow" | "mid" | "hype" | "park" | null
   lookT0Sec: 0,
-  color: null   // { kind: "pair"|"split", key: string, cols: { [fxIdx]: dmxVal } } | null
+  color: null,  // { kind: "grid"|"pair"|"split", key: string, cols: { [fxIdx]: { name, rgb, w } } } | null
+  optics: { gobo: null, prism: null, spin: false, frost: null, strobe: null }
 };
+let liveBuskBlend = null; // { t0Ms, durMs, fromArr }
+let groupSubDim = { beam: 100, par: 100, strobe: 100 };
+let liveDeckTab = "col";    // "col" | "opt" | "mot"
+let liveColorSub = "grid";  // "grid" | "split" | "contrast"
+let liveAutoTab = "busk";   // "busk" | "mic"
+let lookRecMode = false;
 
 // Synthesized Cue Runner (Non-Destructive Tombol Cue Mandiri + Bank Sequence + Dynamic FX + MIB + GO/Beat/Timer)
 let cueRunner = null; // Primary/latest active slot (backward-compatible mirror of cueSlots)
@@ -1229,6 +1244,10 @@ function isFlashActive(key) {
   return !!flashState[key] || activeNowMs < (flashHoldUntilMs[key] || 0);
 }
 
+function isLiveImpactActive(key) {
+  return !!liveImpact[key] || activeNowMs < (liveImpactHoldUntilMs[key] || 0);
+}
+
 function getFxTimeSec(tmSec) {
   const base = fxFrozen ? fxFrozenAtSec : tmSec;
   return Math.max(0, (base - fxPhaseBaseSec) * fxSpeedMul);
@@ -1329,7 +1348,10 @@ function captureUndoSnapshot() {
     bpm: state.bpm,
     bpmSync: state.bpmSync,
     mirrorPan: state.mirrorPan,
-    aimY: state.aimY
+    aimY: state.aimY,
+    buskFadeSec: state.buskFadeSec,
+    customLooks: state.customLooks,
+    autoBuskFilter: state.autoBuskFilter
   });
 }
 
@@ -2093,7 +2115,28 @@ function sanitizeProjectData(d) {
     haze: Math.round(safeNum(d.haze, 0, 100, 55)),
     mirrorPan: !!d.mirrorPan,
     aimY: safeNum(d.aimY, 0, 4, 1.6),
-    transFadeSec: [0, 0.8, 1.8].includes(Number(d.transFadeSec)) ? Number(d.transFadeSec) : 0
+    transFadeSec: [0, 0.8, 1.8].includes(Number(d.transFadeSec)) ? Number(d.transFadeSec) : 0,
+    buskFadeSec: [0, 0.5, 1.5, 3].includes(Number(d.buskFadeSec)) ? Number(d.buskFadeSec) : 0,
+    customLooks: (() => {
+      const out = {};
+      const src = (d.customLooks && typeof d.customLooks === "object") ? d.customLooks : {};
+      ["mc", "foto", "slow", "mid", "hype", "park"].forEach((lk) => {
+        const rec = src[lk];
+        if (rec && typeof rec === "object" && Array.isArray(rec.state) && rec.state.length) {
+          out[lk] = { state: sanitizeStepStateArr(rec.state) };
+        }
+      });
+      return out;
+    })(),
+    autoBuskFilter: (() => {
+      const f = (d.autoBuskFilter && typeof d.autoBuskFilter === "object") ? d.autoBuskFilter : {};
+      return {
+        pat: f.pat !== undefined ? !!f.pat : true,
+        col: f.col !== undefined ? !!f.col : true,
+        opt: f.opt !== undefined ? !!f.opt : true,
+        chase: f.chase !== undefined ? !!f.chase : true
+      };
+    })()
   };
 }
 

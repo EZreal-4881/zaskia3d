@@ -276,8 +276,17 @@ function evalLookOverrideForFixture(fxIdx, f, lookKey, fxTime) {
   const prof = getFixtureProfile(f);
 
   // Safe Park tetap khusus Beam sesuai kesepakatan (tidak mengubah Par/Strobe)
+  if (lookKey === "park" && f.type !== "beam") return null;
+
+  // Cek apakah slot Look ini sudah direkam custom oleh operator (v7.8.0)
+  const customRec = (state.customLooks && state.customLooks[lookKey] && Array.isArray(state.customLooks[lookKey].state))
+    ? state.customLooks[lookKey].state[fxIdx]
+    : null;
+  if (customRec) {
+    return Object.assign({}, customRec, { dimMul: 1 });
+  }
+
   if (lookKey === "park") {
-    if (f.type !== "beam") return null;
     return { pan: 127.5, tilt: 127.5, dim: 0, col: 0, strobe: 0, gobo: 0, prism: 0, prot: 0, prism2: 0, zoom: 0, fx: 0, ringDim: 0, ringCol: 0, ringFx: 0, dimMul: 1 };
   }
 
@@ -439,7 +448,7 @@ function getActiveCueSlotsForFixture(fxIdx) {
   return matched;
 }
 
-function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false) {
+function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipBuskBlend = false) {
   const prof = getFixtureProfile(f);
   const masterFactor = ignoreMaster ? 1 : (blackout ? 0 : (masterDim / 100));
   const wheelWhiteDmx = (prof && prof.wheel && prof.wheel[0]) ? prof.wheel[0].dmx : 0;
@@ -720,6 +729,51 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false) {
     dimMul = clamp(dimMul * (0.28 + 0.72 * micBeat.pumpLevel), 0, 1);
   }
 
+  // LAYER 4.2: Live Optics Override Non-Destruktif (Gobo · Prisma · Spin · Frost · Strobe Rate)
+  if (liveOverride.optics && !(liveOverride.look === "park" && f.type === "beam")) {
+    const opt = liveOverride.optics;
+    if (f.type === "beam") {
+      if (opt.gobo !== null && opt.gobo !== undefined) out.gobo = opt.gobo;
+      if (opt.prism !== null && opt.prism !== undefined) {
+        out.prism = opt.prism;
+        if (opt.prism === 0 && !opt.spin) out.prot = 0;
+      }
+      if (opt.spin) {
+        if ((out.prism || 0) < 10 && (opt.prism === null || opt.prism === undefined)) out.prism = 125;
+        out.prot = Math.max(out.prot || 0, 130);
+      }
+      if (opt.frost !== null && opt.frost !== undefined) out.zoom = opt.frost;
+    }
+    if (opt.strobe !== null && opt.strobe !== undefined) {
+      out.strobe = opt.strobe;
+    }
+  }
+
+  // Smooth Busk Fade Blend (transisi halus saat ganti Look Instan / Warna Live sesuai Busk Fade Time)
+  if (!skipBuskBlend && typeof liveBuskBlend !== "undefined" && liveBuskBlend && liveBuskBlend.fromArr && liveBuskBlend.fromArr[i]) {
+    const nowB = activeNowMs || performance.now();
+    const pB = clamp((nowB - liveBuskBlend.t0Ms) / Math.max(1, liveBuskBlend.durMs), 0, 1);
+    if (pB < 1) {
+      const easeB = pB * pB * (3 - 2 * pB);
+      const a = liveBuskBlend.fromArr[i];
+      out.dim = a.dim + (out.dim * dimMul - a.dim) * easeB;
+      dimMul = 1;
+      if (f.type === "beam") {
+        out.pan = a.pan + (out.pan - a.pan) * easeB;
+        out.tilt = a.tilt + (out.tilt - a.tilt) * easeB;
+        out.zoom = (a.zoom || 0) + ((out.zoom || 0) - (a.zoom || 0)) * easeB;
+        if (pB < 0.45) { out.col = a.col; out.gobo = a.gobo; out.prism = a.prism; out.prot = a.prot; }
+      } else {
+        out.r = a.r + (out.r - a.r) * easeB;
+        out.g = a.g + (out.g - a.g) * easeB;
+        out.b = a.b + (out.b - a.b) * easeB;
+        out.w = a.w + (out.w - a.w) * easeB;
+      }
+    } else if (i === state.fx.length - 1) {
+      liveBuskBlend = null;
+    }
+  }
+
   // LAYER 4.5: Temporary 3D Preview (Mixer Guide "👁 Lihat di 3D" & Edit Cue "👁 Intip Step")
   // Diletakkan di atas Look & Color Override agar wujud step selalu tampil 100% akurat!
   if (mixerPreviewSnap && mixerPreviewSnap.state && mixerPreviewSnap.state[i] && (!mixerPreviewSnap.targetSet || mixerPreviewSnap.targetSet.has(i))) {
@@ -763,7 +817,35 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false) {
     if (safeCmdOverride.key === "lamp") out.lamp = safeCmdOverride.value;
   }
 
-  // LAYER 6: Momentary Flash / Bump (Highest Priority — Pierces Blackout!)
+  // LAYER 5.5: Momentary Show Impact (BO Hold · Build-Up · Drop Hit)
+  const isBoHold = typeof isLiveImpactActive === "function" && isLiveImpactActive("bohold");
+  const isBuildUp = typeof isLiveImpactActive === "function" && isLiveImpactActive("buildup");
+  const isDropHit = typeof isLiveImpactActive === "function" && isLiveImpactActive("drophit");
+
+  if (isBuildUp && !isBoHold) {
+    const bProg = clamp(((activeNowMs || performance.now()) - (liveImpactStartMs.buildup || activeNowMs)) / 3200, 0, 1);
+    out.dim = Math.max(out.dim, Math.round(180 + 75 * bProg));
+    out.strobe = Math.max(out.strobe || 0, Math.round(65 + 185 * bProg));
+    dimMul = 1;
+    if (f.type === "beam") out.tilt = clamp(out.tilt - 22 * bProg, 0, 255);
+  } else if (isDropHit && !isBoHold) {
+    out.dim = 255;
+    dimMul = 1;
+    if (f.type === "beam") {
+      const tmpAim = Object.assign({}, f);
+      aimFixtureAtPoint(tmpAim, f.x * 0.4, Math.max(1.2, state.aimY), (state.stage.depth / 2) + 1.4);
+      out.pan = tmpAim.pan;
+      out.tilt = tmpAim.tilt;
+      out.prism = 210;
+      out.prot = 145;
+      out.strobe = 0;
+    } else if (f.type === "strobe") {
+      out.strobe = 185;
+      out.macro = 0;
+    }
+  }
+
+  // LAYER 6: Momentary Flash / Bump (Highest Priority — Pierces Blackout & BO Hold!)
   const isBlinder = isFlashActive("blinder");
   const isStrobeFlash = isFlashActive("strobe");
   const isAiDropFlash = aiDir.active && state.aiDirector.autoDropFlash && activeNowMs < aiDir.dropFlashUntilMs && liveOverride.look !== "park";
@@ -774,7 +856,16 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false) {
   if (isStrobeFlash) shutterOverride = "fast";
   else if (isBlinder || isBeamHit) shutterOverride = "open";
 
-  const finalDim = isFlashingThis ? 255 : Math.round(clamp(out.dim * dimMul * masterFactor, 0, 255));
+  // Group Master / Submaster Dimmer (Non-Destruktif per tipe: Beam / Par / Strobe)
+  const subMul = (ignoreMaster || isFlashingThis || isDropHit)
+    ? 1
+    : clamp(((groupSubDim && groupSubDim[f.type] !== undefined ? groupSubDim[f.type] : 100) / 100), 0, 1);
+
+  let finalDim;
+  if (isFlashingThis) finalDim = 255;
+  else if (isBoHold) finalDim = 0;
+  else if (isDropHit) finalDim = Math.round(255 * masterFactor);
+  else finalDim = Math.round(clamp(out.dim * dimMul * masterFactor * subMul, 0, 255));
   const lim = applyPanTiltLimiter(f, out.pan, out.tilt);
 
   const forceWhite = isBlinder || isStrobeFlash;
