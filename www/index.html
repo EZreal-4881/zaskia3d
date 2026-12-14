@@ -41,7 +41,7 @@ tailwind.config = {
       </button>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub ml-0.5">v7.8.0 · by Ipnu</span>
+          Zaskia3D <span class="brand-sub ml-0.5">v7.9.0 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
@@ -87,6 +87,7 @@ tailwind.config = {
           <span id="testRawBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-amber-500 text-slate-950 shadow">TEST RAW 16CH</span>
           <span id="blindBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-violet-600 text-white shadow">🕶 BLIND EDIT</span>
           <span id="hlBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-amber-200 text-slate-950 shadow">💡 HIGHLIGHT</span>
+          <span id="dmxParkBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-rose-600 text-white shadow">🅿 DMX PARK</span>
           <span id="freezeBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-400 text-slate-950 shadow">❄ FREEZE</span>
           <span id="aimBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-500 text-slate-950 shadow">BIDIK: Y=<span id="aimBadgeY">1.6</span>m</span>
           <span id="patBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-400 text-amber-950 shadow">FX AKTIF</span>
@@ -1152,66 +1153,90 @@ tailwind.config = {
             <div id="indBeamGrid" class="grid grid-cols-2 gap-1.5"></div>
           </div>
 
-          <!-- 5. Kesehatan HP, Log Kejadian & Reset Universal -->
-          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="ind_health" data-card-title="📱 Kesehatan HP &amp; Log Kejadian">
-            <div class="grid grid-cols-3 gap-1.5 text-[11px] font-mono">
-              <div class="p-2 rounded-lg t-bg border t-line">
-                <div class="text-[10px] t-mute">Baterai HP</div>
-                <div id="indBatVal" class="font-bold">--%</div>
+          <!-- 5. Flip 2-in-1: Kesehatan HP & Log ⇄ 🔐 Izin Aplikasi -->
+          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="ind_health" data-card-title="📱 Kesehatan HP, Log &amp; 🔐 Izin Aplikasi">
+            <div class="grid grid-cols-2 gap-1.5">
+              <button type="button" class="btn btn-xs ind-health-tab font-bold no-pin" data-ihtab="health" aria-pressed="true">📱 Kesehatan HP &amp; Log</button>
+              <button type="button" class="btn btn-xs ind-health-tab font-bold no-pin" data-ihtab="perms" aria-pressed="false">🔐 Izin Aplikasi<span id="indPermWarnDot" class="perm-warn-dot hidden"></span></button>
+            </div>
+
+            <!-- PANE A: KESEHATAN HP, CEK RAM & LOG -->
+            <div id="indHealthPane" class="space-y-2.5">
+              <div class="grid grid-cols-3 gap-1.5 text-[11px] font-mono">
+                <div class="p-2 rounded-lg t-bg border t-line">
+                  <div class="text-[10px] t-mute">Baterai HP</div>
+                  <div id="indBatVal" class="font-bold">--%</div>
+                </div>
+                <div class="p-2 rounded-lg t-bg border t-line">
+                  <div class="text-[10px] t-mute">Layar / 3D</div>
+                  <div id="indRenderVal" class="font-bold">-- FPS</div>
+                </div>
+                <div class="p-2 rounded-lg t-bg border t-line">
+                  <div class="text-[10px] t-mute">WakeLock</div>
+                  <div id="indWakeVal" class="font-bold">ON</div>
+                </div>
               </div>
-              <div class="p-2 rounded-lg t-bg border t-line">
-                <div class="text-[10px] t-mute">Layar / 3D</div>
-                <div id="indRenderVal" class="font-bold">-- FPS</div>
+
+              <!-- Cek Konsumsi RAM On-Demand -->
+              <div class="p-2 rounded-lg t-bg border t-line space-y-1.5">
+                <div class="flex flex-wrap items-center justify-between gap-1.5">
+                  <div class="flex items-center gap-1.5">
+                    <button id="btnIndRamToggle" type="button" class="btn btn-xs btn-led font-semibold no-pin" aria-pressed="false" title="Nyalakan hanya saat ingin mengecek pemakaian RAM aplikasi &amp; HP">📊 Cek RAM: OFF</button>
+                    <button id="btnIndRamRefresh" type="button" class="btn btn-xs no-pin hidden" title="Segarkan pembacaan RAM sekarang">↻</button>
+                  </div>
+                  <span id="indRamHint" class="text-[10px] t-mute">0% beban saat OFF / pindah tab</span>
+                </div>
+                <div id="indRamBox" class="hidden space-y-1.5 pt-1 border-t t-line text-[11px] font-mono">
+                  <div class="grid grid-cols-2 gap-1.5">
+                    <div class="p-1.5 rounded border t-line t-panel-2">
+                      <div class="text-[10px] t-mute">RAM Zaskia3D (PSS)</div>
+                      <div id="indRamAppVal" class="font-bold" style="color:var(--cyan)">-- MB</div>
+                      <div id="indRamAppDetail" class="text-[9.5px] t-mute truncate">Java / Native / WV</div>
+                    </div>
+                    <div class="p-1.5 rounded border t-line t-panel-2">
+                      <div class="text-[10px] t-mute">JS Heap WebView</div>
+                      <div id="indRamHeapVal" class="font-bold">-- MB</div>
+                      <div id="indRamLowFlag" class="text-[9.5px] t-mute">Status: Normal</div>
+                    </div>
+                  </div>
+                  <div class="p-1.5 rounded border t-line t-panel-2 space-y-1">
+                    <div class="flex justify-between text-[10px]">
+                      <span class="t-mute">RAM Sistem HP</span>
+                      <span id="indRamSysVal" class="font-bold">-- / -- GB</span>
+                    </div>
+                    <div class="ai-band-track"><div id="indRamSysBar" class="ai-band-fill" style="background:var(--ok);width:0%"></div></div>
+                  </div>
+                </div>
               </div>
-              <div class="p-2 rounded-lg t-bg border t-line">
-                <div class="text-[10px] t-mute">WakeLock</div>
-                <div id="indWakeVal" class="font-bold">ON</div>
+              <div class="space-y-1">
+                <div class="flex items-center justify-between">
+                  <span class="text-[11px] font-semibold t-mute">Log Kejadian Terakhir</span>
+                  <button id="btnIndClearLog" type="button" class="btn btn-xs no-pin">Bersihkan</button>
+                </div>
+                <div id="indLogList" class="ind-log-list p-2 rounded-lg t-bg border t-line thin-scroll"></div>
+              </div>
+              <div class="pt-2 border-t t-line flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[10.5px] t-mute">Reset penuh seperti baru install (tahan 5 dtk):</span>
+                <button type="button" class="btn btn-xs hold-btn btn-reset-factory no-pin btn-factory-reset-trigger" title="Tahan 5 detik penuh untuk hapus semua data &amp; balik seperti baru install">
+                  <span class="hold-fill"></span><span class="relative reset-btn-lbl">♻ Reset Universal (Tahan 5 dtk)</span>
+                </button>
               </div>
             </div>
 
-            <!-- Cek Konsumsi RAM On-Demand (Mati Total Default & Otomatis Berhenti Saat Pindah Tab) -->
-            <div class="p-2 rounded-lg t-bg border t-line space-y-1.5">
+            <!-- PANE B: 🔐 IZIN APLIKASI ANDROID (CEK REAL-TIME & MINTA LANGSUNG TANPA KELUAR APP) -->
+            <div id="indPermsPane" class="hidden space-y-2">
               <div class="flex flex-wrap items-center justify-between gap-1.5">
-                <div class="flex items-center gap-1.5">
-                  <button id="btnIndRamToggle" class="btn btn-xs btn-led font-semibold no-pin" aria-pressed="false" title="Nyalakan hanya saat ingin mengecek pemakaian RAM aplikasi &amp; HP">📊 Cek RAM: OFF</button>
-                  <button id="btnIndRamRefresh" class="btn btn-xs no-pin hidden" title="Segarkan pembacaan RAM sekarang">↻</button>
-                </div>
-                <span id="indRamHint" class="text-[10px] t-mute">0% beban saat OFF / pindah tab</span>
-              </div>
-              <div id="indRamBox" class="hidden space-y-1.5 pt-1 border-t t-line text-[11px] font-mono">
-                <div class="grid grid-cols-2 gap-1.5">
-                  <div class="p-1.5 rounded border t-line t-panel-2">
-                    <div class="text-[10px] t-mute">RAM Zaskia3D (PSS)</div>
-                    <div id="indRamAppVal" class="font-bold" style="color:var(--cyan)">-- MB</div>
-                    <div id="indRamAppDetail" class="text-[9.5px] t-mute truncate">Java / Native / WV</div>
-                  </div>
-                  <div class="p-1.5 rounded border t-line t-panel-2">
-                    <div class="text-[10px] t-mute">JS Heap WebView</div>
-                    <div id="indRamHeapVal" class="font-bold">-- MB</div>
-                    <div id="indRamLowFlag" class="text-[9.5px] t-mute">Status: Normal</div>
-                  </div>
-                </div>
-                <div class="p-1.5 rounded border t-line t-panel-2 space-y-1">
-                  <div class="flex justify-between text-[10px]">
-                    <span class="t-mute">RAM Sistem HP</span>
-                    <span id="indRamSysVal" class="font-bold">-- / -- GB</span>
-                  </div>
-                  <div class="ai-band-track"><div id="indRamSysBar" class="ai-band-fill" style="background:var(--ok);width:0%"></div></div>
+                <span id="indPermSummary" class="text-[11px] t-mute truncate flex-1">Memeriksa status izin APK...</span>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button id="btnPermGrantAll" type="button" class="btn btn-xs btn-acc font-bold no-pin" title="Minta semua izin yang belum aktif secara berurutan">⚡ Izinkan Semua</button>
+                  <button id="btnPermRefresh" type="button" class="btn btn-xs no-pin" title="Cek ulang status izin">↻</button>
                 </div>
               </div>
-            </div>
-            <div class="space-y-1">
-              <div class="flex items-center justify-between">
-                <span class="text-[11px] font-semibold t-mute">Log Kejadian Terakhir</span>
-                <button id="btnIndClearLog" class="btn btn-xs no-pin">Bersihkan</button>
+              <div id="indPermList" class="space-y-1.5"></div>
+              <div class="pt-1.5 border-t t-line flex flex-wrap items-center justify-between gap-1.5 text-[10.5px] t-mute">
+                <span class="flex-1">Jika izin pernah ditolak permanen atau ingin kunci Autostart/Recent Apps:</span>
+                <button id="btnPermOpenSettings" type="button" class="btn btn-xs btn-cyan shrink-0 no-pin">⚙ Info Aplikasi</button>
               </div>
-              <div id="indLogList" class="ind-log-list p-2 rounded-lg t-bg border t-line thin-scroll"></div>
-            </div>
-            <div class="pt-2 border-t t-line flex flex-wrap items-center justify-between gap-2">
-              <span class="text-[10.5px] t-mute">Reset penuh seperti baru install (tahan 5 dtk):</span>
-              <button class="btn btn-xs hold-btn btn-reset-factory no-pin btn-factory-reset-trigger" title="Tahan 5 detik penuh untuk hapus semua data &amp; balik seperti baru install">
-                <span class="hold-fill"></span><span class="relative reset-btn-lbl">♻ Reset Universal (Tahan 5 dtk)</span>
-              </button>
             </div>
           </div>
 
@@ -2132,318 +2157,439 @@ tailwind.config = {
         </div>
 
         <!-- ====================================================================
-             TAB 7: DMX, ART-NET, LIBRARY PRESET (.R20/.QXF/.JSON) & FOLDER ZASKIA3D
+             TAB 7: DMX PRO FINAL BUILD (1 BAR STATUS + 4 KARTU FLIP · 2048CH · PARK · DIP)
              ==================================================================== -->
-        <div id="panel-dmx" class="tab-panel hidden space-y-4">
-          <!-- ART-NET WI-FI DMX CONNECTOR (BACKGROUND FOREGROUND SERVICE) -->
-          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="dmx_artnet" data-card-title="📡 Art-Net DMX Output (Background)">
+        <div id="panel-dmx" class="tab-panel hidden space-y-3">
+
+          <!-- BAR STATUS DMX ATAS (TUNGGAL · BEBAS DUPLIKAT) -->
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-2 min-w-0">
-                <span id="artnetDot" class="artnet-dot"></span>
-                <div>
-                  <h2 class="text-xs font-bold uppercase tracking-wider t-ink">Art-Net DMX Output (Background Aktif)</h2>
-                  <p id="artnetModeStatus" class="text-[11px] t-mute">Mengecek mode APK / Browser...</p>
+              <div class="flex items-center gap-2 min-w-0 flex-1">
+                <span id="artnetDot" class="artnet-dot shrink-0"></span>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="text-xs font-bold t-ink">Art-Net DMX512</span>
+                    <span id="dmxTopBadge" class="ind-status-pill is-ok">✓ Rapi</span>
+                  </div>
+                  <p id="artnetModeStatus" class="text-[10.5px] t-mute truncate">Mengecek mode APK / Browser...</p>
                 </div>
               </div>
-              <button id="btnArtNetToggle" class="btn btn-sm btn-acc font-bold" aria-pressed="false">▶ Kirim Art-Net</button>
+              <button id="btnArtNetToggle" type="button" class="btn btn-sm btn-acc font-bold shrink-0" aria-pressed="false" data-pin-key="id:btnArtNetToggle" data-pin-label="📡 Art-Net ON/OFF">▶ Kirim Art-Net</button>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-1.5 pt-1.5 border-t t-line">
+              <div class="flex items-center gap-1 flex-wrap">
+                <span class="text-[10px] font-bold uppercase t-mute mr-0.5">Batas:</span>
+                <button type="button" class="btn btn-xs univ-btn no-pin" data-ch="256" aria-pressed="true">256</button>
+                <button type="button" class="btn btn-xs univ-btn no-pin" data-ch="512" aria-pressed="false">512</button>
+                <button type="button" class="btn btn-xs univ-btn no-pin" data-ch="1024" aria-pressed="false" title="2 Universe (Ch 1–1024)">1024</button>
+                <button type="button" class="btn btn-xs univ-btn no-pin" data-ch="2048" aria-pressed="false" title="4 Universe (Ch 1–2048)">2048</button>
+              </div>
+              <span id="artnetStats" class="text-[10.5px] font-mono t-mute">0 pkt/dtk · Ch Aktif: 0</span>
+            </div>
+          </div>
+
+          <!-- KARTU 1: FLIP 2-IN-1 (📡 ART-NET & FAILSAFE ⇄ 📶 ESP32 PRO) -->
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2.5" data-card-id="dmx_net" data-card-title="📡 Koneksi Art-Net, Failsafe &amp; 📶 ESP32 Pro">
+            <div class="grid grid-cols-2 gap-1.5">
+              <button type="button" class="btn btn-xs dmx-net-tab font-bold no-pin" data-dntab="artnet" aria-pressed="true">📡 Art-Net &amp; Failsafe</button>
+              <button type="button" class="btn btn-xs dmx-net-tab font-bold no-pin" data-dntab="esp32" aria-pressed="false">📶 ESP32 Pro<span id="dmxDotEsp32" class="fx-run-dot hidden"></span></button>
             </div>
 
-            <div class="text-[11px] px-2 py-1 rounded-lg t-bg border t-line font-mono t-mute">
-              Wi-Fi ESP32: <strong class="t-ink">Zaskia lighting</strong> · PW: <strong class="t-ink">zaskialighting</strong> · UDP 6454
-            </div>
+            <!-- PANE 1A: ART-NET, AUTO-START & 3 MODE FAILSAFE -->
+            <div id="dmxNetArtnetPane" class="space-y-2">
+              <div class="text-[10.5px] px-2 py-1 rounded-lg t-bg border t-line font-mono t-mute">
+                Wi-Fi ESP32: <strong class="t-ink">Zaskia lighting</strong> · PW: <strong class="t-ink">zaskialighting</strong> · UDP 6454
+              </div>
 
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <label class="flex flex-col gap-1 text-[11px] t-mute col-span-2">
-                <span>IP Target Node (ESP32)</span>
-                <input id="artnetIp" type="text" value="192.168.4.1" placeholder="192.168.4.1" class="inp inp-sm font-mono w-full">
-              </label>
-              <label class="flex flex-col gap-1 text-[11px] t-mute">
-                <span>Universe</span>
-                <input id="artnetUniv" type="number" min="0" max="15" value="0" class="inp inp-sm font-mono w-full">
-              </label>
-              <label class="flex flex-col gap-1 text-[11px] t-mute">
-                <span>Rate (Hz)</span>
-                <select id="artnetHz" class="inp inp-sm font-mono w-full">
-                  <option value="25">25 Hz</option>
-                  <option value="30">30 Hz</option>
-                  <option value="35" selected>35 Hz</option>
-                  <option value="40">40 Hz</option>
-                </select>
-              </label>
-            </div>
-
-            <div class="p-2 rounded-lg t-bg border t-line space-y-1.5 text-[11px]">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <label class="inline-flex items-center gap-1.5 cursor-pointer select-none font-semibold">
-                  <input type="checkbox" id="chkArtNetFailsafe" checked class="accent-amber-400">
-                  <span>🛡 Failsafe Auto-Lanjut Gerak (ESP32)</span>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <label class="flex flex-col gap-0.5 text-[11px] t-mute col-span-2">
+                  <span>IP Target Node (ESP32)</span>
+                  <input id="artnetIp" type="text" value="192.168.4.1" placeholder="192.168.4.1" class="inp inp-sm font-mono w-full">
                 </label>
-                <label class="inline-flex items-center gap-1.5 t-mute">
-                  <span>Batas Putus:</span>
-                  <select id="artnetFsTimeout" class="inp inp-sm font-mono" style="min-height:24px;padding:1px 6px;font-size:11px">
+                <label class="flex flex-col gap-0.5 text-[11px] t-mute">
+                  <span>Universe Awal</span>
+                  <input id="artnetUniv" type="number" min="0" max="15" value="0" class="inp inp-sm font-mono w-full">
+                </label>
+                <label class="flex flex-col gap-0.5 text-[11px] t-mute">
+                  <span>Rate (Hz)</span>
+                  <select id="artnetHz" class="inp inp-sm font-mono w-full">
+                    <option value="25">25 Hz</option>
+                    <option value="30">30 Hz</option>
+                    <option value="35" selected>35 Hz</option>
+                    <option value="40">40 Hz</option>
+                  </select>
+                </label>
+              </div>
+
+              <!-- Failsafe ESP32 v7.9 (3 Mode Terpilih + Timeout) -->
+              <div class="p-2 rounded-lg t-bg border t-line space-y-2 text-[11px]">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <label class="inline-flex items-center gap-1.5 cursor-pointer select-none font-semibold">
+                    <input type="checkbox" id="chkArtNetFailsafe" checked class="accent-amber-400">
+                    <span>🛡 Failsafe ESP32 (Saat Wi-Fi Putus)</span>
+                  </label>
+                  <select id="artnetFsTimeout" class="inp inp-sm font-mono" style="min-height:24px;padding:1px 6px;font-size:11px" title="Batas waktu tunggu sebelum ESP32 masuk Failsafe">
                     <option value="1.5">1.5 dtk</option>
                     <option value="2.5" selected>2.5 dtk</option>
                     <option value="4">4.0 dtk</option>
                     <option value="6">6.0 dtk</option>
                     <option value="10">10.0 dtk</option>
                   </select>
-                </label>
-              </div>
-              <p class="text-[10.5px] t-mute">Jika Wi-Fi/Art-Net putus melewati batas detik, ESP32 lanjutkan ayunan Pan/Tilt terakhir &amp; jaga warna/gobo tetap hidup. <strong>Tekan Stop Art-Net = langsung diam (Stop Resmi).</strong></p>
-            </div>
-
-            <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t t-line text-[11px]">
-              <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
-                <input type="checkbox" id="chkWakeLock" checked class="accent-amber-400">
-                <span>Jaga Layar Nyala (WakeLock)</span>
-              </label>
-              <span id="artnetStats" class="font-mono t-mute">0 pkt/dtk · Ch Aktif: 0</span>
-            </div>
-          </div>
-
-          <!-- ESP32 PRO CONTROL: TX POWER, KANAL WI-FI, BROWNOUT, DUAL WI-FI, TIMING DMX & OTA -->
-          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="dmx_esp32" data-card-title="📶 Kontrol ESP32 Pro (TX Power · Kanal · Router · OTA)">
-            <div class="flex flex-wrap items-center justify-between gap-1.5">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <button id="btnEsp32MonToggle" type="button" class="btn btn-xs btn-led font-semibold no-pin" aria-pressed="false" title="Nyalakan pemantauan real-time RSSI/TX/Brownout ESP32 (Default OFF agar 0% beban saat Live)">📡 Pantau ESP32: OFF</button>
-                <button id="btnEsp32PingOnce" type="button" class="btn btn-xs btn-cyan no-pin" title="Cek status ESP32 1 kali">↻ Cek 1×</button>
-              </div>
-              <span id="esp32AckPill" class="ind-status-pill">Pantau OFF (0% beban · klik Cek 1× / Simpan)</span>
-            </div>
-
-            <!-- Alert Banner (Brownout / Fallback AP / OTA Aktif) -->
-            <div id="esp32WarnBanner" class="hidden p-2 rounded-lg text-[11px] flex flex-wrap items-center justify-between gap-2" style="background:var(--bad-bg);color:var(--bad);border:1px solid var(--bad)">
-              <span id="esp32WarnText" class="flex-1"></span>
-              <button id="btnEsp32ClearWarn" type="button" class="btn btn-xs no-pin esp32-lock-ctrl">✓ Bersihkan</button>
-            </div>
-
-            <!-- Indikator Real-Time ESP32 (Tampil saat Pantau ON atau setelah ACK) -->
-            <div id="esp32LiveBox" class="hidden p-2 rounded-lg t-bg border t-line space-y-1.5 text-[11px] font-mono">
-              <div class="space-y-1">
-                <div class="flex justify-between">
-                  <span class="t-mute">Sinyal Wi-Fi (RSSI Asli)</span>
-                  <span id="e32RssiVal" class="font-bold">Belum terbaca</span>
                 </div>
-                <div class="ai-band-track"><div id="e32RssiBar" class="ai-band-fill" style="width:0%;background:var(--ok)"></div></div>
-              </div>
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[10.5px]">
-                <div class="p-1.5 rounded border t-line t-panel-2">
-                  <div class="text-[9.5px] t-mute">Daya &amp; Uptime</div>
-                  <div id="e32PowerVal" class="font-bold truncate">--</div>
-                </div>
-                <div class="p-1.5 rounded border t-line t-panel-2">
-                  <div class="text-[9.5px] t-mute">Jaringan Aktif</div>
-                  <div id="e32NetVal" class="font-bold truncate">--</div>
-                </div>
-                <div class="p-1.5 rounded border t-line t-panel-2">
-                  <div class="text-[9.5px] t-mute">Timing DMX &amp; OTA</div>
-                  <div id="e32DmxVal" class="font-bold truncate">--</div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 items-center">
+                  <label class="flex flex-col gap-0.5 t-mute">
+                    <span>Mode Saat Putus (FW v7.9)</span>
+                    <select id="artnetFsMode" class="inp inp-sm w-full font-semibold">
+                      <option value="1" selected>🔁 Replay Loop Buffer (Ikut Cue)</option>
+                      <option value="0">⏸ Hold Last Look (Diam Rapi)</option>
+                      <option value="2">〰 Sync Safe Sweep (Ayun Kompak)</option>
+                    </select>
+                  </label>
+                  <p class="text-[10px] t-mute leading-snug">Replay memutar ulang rekaman Cue/FX ~4.8 dtk terakhir secara sinkron. <strong>Stop Art-Net = Stop Resmi (langsung diam).</strong></p>
                 </div>
               </div>
-            </div>
 
-            <!-- Baris 1: TX Power (5 Mode), Kanal Wi-Fi (1/6/11) & Timing DMX -->
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <label class="flex flex-col gap-1 text-[11px] t-mute">
-                <span>Daya Pancar (TX Power)</span>
-                <select id="esp32TxMode" class="inp inp-sm w-full esp32-lock-ctrl">
-                  <option value="0" selected>Default (Bawaan)</option>
-                  <option value="1">19.5 dBm (Maksimal)</option>
-                  <option value="2">17.0 dBm (Tinggi Stabil)</option>
-                  <option value="3">15.0 dBm (Anti-Brownout)</option>
-                  <option value="4">11.0 dBm (Dekat/Hemat)</option>
-                </select>
-              </label>
-              <label class="flex flex-col gap-1 text-[11px] t-mute">
-                <span>Kanal Wi-Fi (HT20)</span>
-                <select id="esp32WifiCh" class="inp inp-sm w-full font-mono esp32-lock-ctrl">
-                  <option value="1">Ch 1</option>
-                  <option value="6" selected>Ch 6 (Default)</option>
-                  <option value="11">Ch 11</option>
-                </select>
-              </label>
-              <label class="flex flex-col gap-1 text-[11px] t-mute">
-                <span>Timing DMX Out</span>
-                <select id="esp32DmxTiming" class="inp inp-sm w-full esp32-lock-ctrl">
-                  <option value="0" selected>Standar (~40 Hz)</option>
-                  <option value="1">Aman Lampu Rewel (25 Hz)</option>
-                </select>
-              </label>
-            </div>
-            <p id="esp32TxWarn" class="hidden text-[10.5px] px-2 py-1 rounded-lg" style="background:rgba(245,158,11,0.14);color:var(--acc)">
-              Catatan 19.5 dBm: jika sinyal malah tidak stabil atau muncul BROWNOUT, turunkan ke 17.0 dBm / 15.0 dBm atau Default (pasang elco 470–1000µF di 5V–GND ESP32).
-            </p>
-
-            <!-- Baris 2: Mode Dual Wi-Fi (AP / Router + Auto-Fallback), SSID/Sandi & Hidden -->
-            <div class="p-2 rounded-lg t-bg border t-line space-y-2 text-[11px]">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <label class="inline-flex items-center gap-1.5 t-mute">
-                  <span class="font-semibold t-ink">Mode Wi-Fi:</span>
-                  <select id="esp32WifiMode" class="inp inp-sm esp32-lock-ctrl" style="min-height:25px">
-                    <option value="0" selected>AP Langsung (Hotspot)</option>
-                    <option value="1">Gabung Router (STA + Fallback AP)</option>
-                  </select>
+              <!-- Plug & Use Options: Auto-Start Art-Net + WakeLock -->
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t t-line text-[11px]">
+                <label class="inline-flex items-center gap-1.5 cursor-pointer select-none font-semibold" title="Begitu aplikasi Zaskia3D dibuka, langsung nyalakan Art-Net otomatis (gaya plug &amp; use mixer fisik)">
+                  <input type="checkbox" id="chkArtNetAutoStart" class="accent-cyan-400">
+                  <span>⚡ Auto-Start Art-Net</span>
                 </label>
                 <label class="inline-flex items-center gap-1.5 cursor-pointer select-none t-mute">
-                  <input type="checkbox" id="chkEsp32Hidden" class="accent-amber-400 esp32-lock-ctrl">
-                  <span>Hidden SSID</span>
+                  <input type="checkbox" id="chkWakeLock" checked class="accent-amber-400">
+                  <span>Jaga Layar Nyala</span>
                 </label>
               </div>
-              <div class="grid grid-cols-2 gap-1.5">
-                <label class="flex flex-col gap-0.5 t-mute">
-                  <span>SSID AP ESP32</span>
-                  <input id="esp32ApSsid" type="text" maxlength="32" value="Zaskia lighting" class="inp inp-sm font-mono w-full esp32-lock-ctrl">
+            </div>
+
+            <!-- PANE 1B: ESP32 PRO CONTROL (TX POWER · KANAL · RTT · DUAL WI-FI · TIMING · OTA) -->
+            <div id="dmxNetEsp32Pane" class="hidden space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-1.5">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button id="btnEsp32MonToggle" type="button" class="btn btn-xs btn-led font-semibold no-pin" aria-pressed="false" title="Nyalakan pemantauan real-time RSSI/RTT/TX/Brownout ESP32">📡 Pantau ESP32: OFF</button>
+                  <button id="btnEsp32PingOnce" type="button" class="btn btn-xs btn-cyan no-pin" title="Cek status ESP32 1 kali">↻ Cek 1×</button>
+                </div>
+                <span id="esp32AckPill" class="ind-status-pill">Pantau OFF (klik Cek 1× / Simpan)</span>
+              </div>
+
+              <div id="esp32WarnBanner" class="hidden p-2 rounded-lg text-[11px] flex flex-wrap items-center justify-between gap-2" style="background:var(--bad-bg);color:var(--bad);border:1px solid var(--bad)">
+                <span id="esp32WarnText" class="flex-1"></span>
+                <button id="btnEsp32ClearWarn" type="button" class="btn btn-xs no-pin esp32-lock-ctrl">✓ Bersihkan</button>
+              </div>
+
+              <div id="esp32LiveBox" class="hidden p-2 rounded-lg t-bg border t-line space-y-1.5 text-[11px] font-mono">
+                <div class="space-y-1">
+                  <div class="flex justify-between gap-2">
+                    <span class="t-mute">Sinyal (RSSI) &amp; Latensi (RTT)</span>
+                    <span id="e32RssiVal" class="font-bold truncate">Belum terbaca</span>
+                  </div>
+                  <div class="ai-band-track"><div id="e32RssiBar" class="ai-band-fill" style="width:0%;background:var(--ok)"></div></div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[10.5px]">
+                  <div class="p-1.5 rounded border t-line t-panel-2">
+                    <div class="text-[9.5px] t-mute">Daya &amp; Uptime</div>
+                    <div id="e32PowerVal" class="font-bold truncate">--</div>
+                  </div>
+                  <div class="p-1.5 rounded border t-line t-panel-2">
+                    <div class="text-[9.5px] t-mute">Jaringan Aktif</div>
+                    <div id="e32NetVal" class="font-bold truncate">--</div>
+                  </div>
+                  <div class="p-1.5 rounded border t-line t-panel-2">
+                    <div class="text-[9.5px] t-mute">Timing DMX &amp; FW</div>
+                    <div id="e32DmxVal" class="font-bold truncate">--</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <label class="flex flex-col gap-0.5 text-[11px] t-mute">
+                  <span>TX Power</span>
+                  <select id="esp32TxMode" class="inp inp-sm w-full esp32-lock-ctrl">
+                    <option value="0" selected>Default (Bawaan)</option>
+                    <option value="1">19.5 dBm (Maksimal)</option>
+                    <option value="2">17.0 dBm (Tinggi Stabil)</option>
+                    <option value="3">15.0 dBm (Anti-Brownout)</option>
+                    <option value="4">11.0 dBm (Dekat/Hemat)</option>
+                  </select>
                 </label>
-                <label class="flex flex-col gap-0.5 t-mute">
-                  <span>Sandi AP (min 8)</span>
-                  <input id="esp32ApPass" type="text" maxlength="32" value="zaskialighting" class="inp inp-sm font-mono w-full esp32-lock-ctrl">
+                <label class="flex flex-col gap-0.5 text-[11px] t-mute">
+                  <span>Kanal Wi-Fi (HT20)</span>
+                  <select id="esp32WifiCh" class="inp inp-sm w-full font-mono esp32-lock-ctrl">
+                    <option value="1">Ch 1</option>
+                    <option value="6" selected>Ch 6 (Default)</option>
+                    <option value="11">Ch 11</option>
+                  </select>
+                </label>
+                <label class="flex flex-col gap-0.5 text-[11px] t-mute">
+                  <span>Timing DMX Out</span>
+                  <select id="esp32DmxTiming" class="inp inp-sm w-full esp32-lock-ctrl">
+                    <option value="0" selected>Standar (~40 Hz)</option>
+                    <option value="1">Aman Rewel (25 Hz)</option>
+                  </select>
                 </label>
               </div>
-              <div id="esp32StaBox" class="hidden grid grid-cols-2 gap-1.5 pt-1 border-t t-line">
-                <label class="flex flex-col gap-0.5 t-mute">
-                  <span>SSID Router Panggung</span>
-                  <input id="esp32StaSsid" type="text" maxlength="32" placeholder="Nama Wi-Fi Router" class="inp inp-sm font-mono w-full esp32-lock-ctrl">
-                </label>
-                <label class="flex flex-col gap-0.5 t-mute">
-                  <span>Sandi Router</span>
-                  <input id="esp32StaPass" type="password" maxlength="32" placeholder="Sandi Router" class="inp inp-sm font-mono w-full esp32-lock-ctrl">
-                </label>
+              <p id="esp32TxWarn" class="hidden text-[10.5px] px-2 py-1 rounded-lg" style="background:rgba(245,158,11,0.14);color:var(--acc)">
+                Catatan 19.5 dBm: jika sinyal malah tidak stabil atau muncul BROWNOUT, turunkan ke 17.0/15.0 dBm atau Default.
+              </p>
+
+              <div class="p-2 rounded-lg t-bg border t-line space-y-2 text-[11px]">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <label class="inline-flex items-center gap-1.5 t-mute">
+                    <span class="font-semibold t-ink">Mode Wi-Fi:</span>
+                    <select id="esp32WifiMode" class="inp inp-sm esp32-lock-ctrl" style="min-height:25px">
+                      <option value="0" selected>AP Langsung (Hotspot)</option>
+                      <option value="1">Router (STA + Fallback AP)</option>
+                    </select>
+                  </label>
+                  <label class="inline-flex items-center gap-1.5 cursor-pointer select-none t-mute">
+                    <input type="checkbox" id="chkEsp32Hidden" class="accent-amber-400 esp32-lock-ctrl">
+                    <span>Hidden SSID</span>
+                  </label>
+                </div>
+                <div class="grid grid-cols-2 gap-1.5">
+                  <label class="flex flex-col gap-0.5 t-mute">
+                    <span>SSID AP ESP32</span>
+                    <input id="esp32ApSsid" type="text" maxlength="32" value="Zaskia lighting" class="inp inp-sm font-mono w-full esp32-lock-ctrl">
+                  </label>
+                  <label class="flex flex-col gap-0.5 t-mute">
+                    <span>Sandi AP (min 8)</span>
+                    <input id="esp32ApPass" type="text" maxlength="32" value="zaskialighting" class="inp inp-sm font-mono w-full esp32-lock-ctrl">
+                  </label>
+                </div>
+                <div id="esp32StaBox" class="hidden grid grid-cols-2 gap-1.5 pt-1 border-t t-line">
+                  <label class="flex flex-col gap-0.5 t-mute">
+                    <span>SSID Router Panggung</span>
+                    <input id="esp32StaSsid" type="text" maxlength="32" placeholder="Nama Wi-Fi Router" class="inp inp-sm font-mono w-full esp32-lock-ctrl">
+                  </label>
+                  <label class="flex flex-col gap-0.5 t-mute">
+                    <span>Sandi Router</span>
+                    <input id="esp32StaPass" type="password" maxlength="32" placeholder="Sandi Router" class="inp inp-sm font-mono w-full esp32-lock-ctrl">
+                  </label>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t t-line">
+                  <button id="btnEsp32SaveNet" type="button" class="btn btn-xs btn-acc font-semibold no-pin esp32-lock-ctrl">💾 Simpan ke ESP32</button>
+                  <button id="btnEsp32ResetWifi" type="button" class="btn btn-xs btn-danger no-pin esp32-lock-ctrl">♻ Reset Wi-Fi</button>
+                </div>
+                <p class="text-[10px] t-mute">Lupa sandi? Tahan tombol fisik <strong>BOOT (GPIO 0)</strong> di ESP32 <strong>5 detik</strong>.</p>
               </div>
+
               <div class="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t t-line">
-                <button id="btnEsp32SaveNet" type="button" class="btn btn-xs btn-acc font-semibold no-pin esp32-lock-ctrl">💾 Simpan Jaringan ke ESP32</button>
-                <button id="btnEsp32ResetWifi" type="button" class="btn btn-xs btn-danger no-pin esp32-lock-ctrl">♻ Reset Wi-Fi ESP32</button>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button id="btnEsp32OtaToggle" type="button" class="btn btn-xs btn-led font-semibold no-pin esp32-lock-ctrl" aria-pressed="false">📦 OTA Wi-Fi: OFF</button>
+                  <button id="btnEsp32OtaOpen" type="button" class="btn btn-xs btn-cyan font-semibold hidden no-pin esp32-lock-ctrl">🌐 Buka Halaman OTA</button>
+                </div>
+                <span class="text-[10px] t-mute">Upload .ino.bin via Wi-Fi</span>
               </div>
-              <p class="text-[10px] t-mute">Lupa sandi? Tahan tombol fisik <strong>BOOT (GPIO 0)</strong> di board ESP32 selama <strong>5 detik</strong> untuk reset pabrik.</p>
+            </div>
+          </div>
+
+          <!-- KARTU 2: FLIP 3-IN-1 (🗺 PATCH MAP ⇄ 📊 MONITOR & PARK ⇄ 📋 TABEL & DIP) -->
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2.5" data-card-id="dmx_patch" data-card-title="🗺 Patch Map · 📊 Monitor &amp; Park · 📋 Tabel &amp; DIP">
+            <div class="grid grid-cols-3 gap-1.5">
+              <button type="button" class="btn btn-xs dmx-patch-tab font-bold no-pin" data-dptab="map" aria-pressed="true">🗺 Patch Map</button>
+              <button type="button" class="btn btn-xs dmx-patch-tab font-bold no-pin" data-dptab="mon" aria-pressed="false">📊 Monitor<span id="dmxDotPark" class="fx-run-dot hidden"></span></button>
+              <button type="button" class="btn btn-xs dmx-patch-tab font-bold no-pin" data-dptab="tbl" aria-pressed="false">📋 Tabel &amp; DIP</button>
             </div>
 
-            <!-- Baris 3: OTA Update via Wi-Fi (Default OFF saat live!) -->
-            <div class="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t t-line">
+            <!-- PANE 2A: VISUAL DMX PATCH MAP + AUTO-PATCH 4 MODE + KEDIP CEK UNIT -->
+            <div id="dmxPatchMapPane" class="space-y-2">
+              <div class="flex flex-wrap items-center gap-1">
+                <span class="text-[10px] font-bold uppercase t-mute mr-0.5">Auto-Patch:</span>
+                <button id="btnAutoPatch16" type="button" class="btn btn-cyan btn-xs no-pin" title="Alamat kelipatan 16 Ch (1, 17, 33...)">Blok 16</button>
+                <button id="btnAutoPatch32" type="button" class="btn btn-xs no-pin" title="Alamat kelipatan 32 Ch (ideal untuk 20CH Lunar)">Blok 32</button>
+                <button id="btnAutoPatchGroup" type="button" class="btn btn-xs no-pin" title="Pisahkan blok alamat: Beam 1+, Par 129+, Strobe 193+">Pisah Tipe</button>
+                <button id="btnAutoPatchTight" type="button" class="btn btn-xs no-pin" title="Susun rapat tanpa celah kosong">Rapat</button>
+              </div>
+              <div id="dmxAlert" class="hidden text-xs px-2.5 py-1.5 rounded-lg font-medium"></div>
+              <div id="dmxPatchMapWrap" class="space-y-2"></div>
+              <!-- Inspektor Cepat Unit Terpilih di Patch Map -->
+              <div id="dmxPatchInspector" class="hidden p-2 rounded-lg t-bg border t-line space-y-1.5 text-[11px]">
+                <div class="flex flex-wrap items-center justify-between gap-1.5">
+                  <span id="dmxPiTitle" class="font-bold t-ink">L1 · Redsun 271</span>
+                  <span id="dmxPiUnivTxt" class="font-mono text-[10.5px]" style="color:var(--cyan)">U1 · Lokal 001</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <label class="inline-flex items-center gap-1 t-mute">
+                    <span>Alamat:</span>
+                    <input id="dmxPiAddrInp" type="number" min="1" max="2048" value="1" class="inp inp-sm w-20 font-mono font-bold">
+                  </label>
+                  <button id="btnDmxPiApply" type="button" class="btn btn-xs btn-acc font-semibold no-pin">✓ Ubah</button>
+                  <button id="btnDmxPiIdentify" type="button" class="btn btn-xs btn-cyan font-semibold ml-auto no-pin" title="Kedipkan lampu fisik ini putih penuh selama 2 detik">💡 Kedip 2 dtk</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- PANE 2B: MONITOR LIVE CERDAS & DMX CHANNEL PARK/LOCK -->
+            <div id="dmxPatchMonPane" class="hidden space-y-2">
               <div class="flex flex-wrap items-center gap-1.5">
-                <button id="btnEsp32OtaToggle" type="button" class="btn btn-xs btn-led font-semibold no-pin esp32-lock-ctrl" aria-pressed="false">📦 OTA Wi-Fi: OFF</button>
-                <button id="btnEsp32OtaOpen" type="button" class="btn btn-xs btn-cyan font-semibold hidden no-pin esp32-lock-ctrl">🌐 Buka Halaman OTA</button>
+                <select id="dmxMonRange" class="inp inp-sm font-mono flex-1 min-w-[120px] no-pin" style="min-height:26px;font-size:11px">
+                  <option value="patched" selected>Terpasang</option>
+                  <option value="active">Aktif (&gt; 0)</option>
+                  <option value="parked">🅿 Diparkir</option>
+                  <option value="1-64">Ch 1 – 64</option>
+                  <option value="65-128">Ch 65 – 128</option>
+                  <option value="129-192">Ch 129 – 192</option>
+                  <option value="193-256">Ch 193 – 256</option>
+                  <option value="257-320">Ch 257 – 320</option>
+                  <option value="321-384">Ch 321 – 384</option>
+                  <option value="385-448">Ch 385 – 448</option>
+                  <option value="449-512">Ch 449 – 512</option>
+                </select>
+                <select id="dmxMonUnivSel" class="hidden inp inp-sm font-mono no-pin" style="min-height:26px;font-size:11px" aria-label="Pilih Universe Monitor">
+                  <option value="0" selected>U1 (1–512)</option>
+                  <option value="1">U2 (513–1024)</option>
+                  <option value="2">U3 (1025–1536)</option>
+                  <option value="3">U4 (1537–2048)</option>
+                </select>
+                <label class="inline-flex items-center gap-1 text-[10.5px] t-mute cursor-pointer select-none">
+                  <input type="checkbox" id="chkDmxMonLabels" checked class="accent-cyan-400">
+                  <span>Label</span>
+                </label>
               </div>
-              <span class="text-[10px] t-mute">Update .ino.bin via Wi-Fi tanpa bongkar box</span>
-            </div>
-          </div>
-
-          <!-- LIVE 512-CHANNEL DMX BUFFER MONITOR -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="dmx_mon" data-card-title="📊 Monitor Live DMX Buffer">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="text-xs font-bold uppercase tracking-wider t-mute">Monitor Live DMX Buffer</span>
-              <select id="dmxMonRange" class="inp inp-sm font-mono" style="min-height:26px;font-size:11px">
-                <option value="patched" selected>Channel Terpasang</option>
-                <option value="1-64">Ch 1 – 64</option>
-                <option value="65-128">Ch 65 – 128</option>
-                <option value="129-192">Ch 129 – 192</option>
-                <option value="193-256">Ch 193 – 256</option>
-              </select>
-            </div>
-            <div id="dmxLiveMonGrid" class="dmx-mon-grid max-h-[155px] overflow-auto thin-scroll"></div>
-          </div>
-
-          <!-- LIBRARY PRESET FIXTURE + IMPORT INTERNET (.r20 / .qxf / .json) -->
-          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="dmx_lib" data-card-title="📦 Library Preset Lampu &amp; Import">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 class="text-xs font-bold uppercase tracking-wider t-ink">Library Preset Lampu &amp; Import Internet</h3>
-                <p class="text-[11px] t-mute">Dukung file .r20 (King Kong/Avolites), .qxf (QLC+), dan .json (OFL/Zaskia3D).</p>
+              <div class="flex flex-wrap items-center justify-between gap-1.5 text-[10.5px]">
+                <span id="dmxParkSummary" class="t-mute">Ketuk kotak channel untuk Park/Kunci (hazer/lampu kerja).</span>
+                <button id="btnDmxUnparkAll" type="button" class="btn btn-xs btn-danger hidden no-pin">✕ Lepas Semua Park</button>
               </div>
+              <div id="dmxLiveMonGrid" class="dmx-mon-grid max-h-[205px] overflow-auto thin-scroll"></div>
             </div>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <select id="presetSelect" class="inp inp-sm flex-1 min-w-[160px]" aria-label="Pilih preset lampu"></select>
-              <button id="btnApplyPreset" class="btn btn-xs btn-acc">Terapkan</button>
-              <button id="btnDelPreset" class="btn btn-xs btn-danger">Hapus</button>
-            </div>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <label class="btn btn-xs btn-cyan cursor-pointer">
-                📂 Impor (.r20/.qxf/.json)
-                <input id="impPresetFile" type="file" accept=".r20,.R20,.qxf,.xml,.json,.txt" class="hidden">
-              </label>
-              <button id="btnSaveCurPreset" class="btn btn-xs">+ Simpan Profil Ini</button>
-              <button id="btnExportPreset" class="btn btn-xs">⬇ Simpan ke Zaskia3D/Preset</button>
-              <button id="btnBrowsePresetFolder" class="btn btn-xs">📁 Folder Preset</button>
-            </div>
-            <div id="presetFolderList" class="hidden space-y-1 pt-1.5 border-t t-line"></div>
-          </div>
 
-          <!-- Per-Type Fixture DMX Profile & Shutter Calibration Editor -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2.5" data-card-id="dmx_prof" data-card-title="⚙ Kalibrasi Shutter &amp; Channel DMX">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <h3 class="text-xs font-bold uppercase tracking-wider t-mute">Kalibrasi Shutter &amp; Channel DMX per Tipe</h3>
-              <div class="flex gap-1">
-                <button class="btn btn-xs prof-tab" data-ptype="beam" aria-pressed="true">Beam</button>
-                <button class="btn btn-xs prof-tab" data-ptype="par" aria-pressed="false">Par LED</button>
-                <button class="btn btn-xs prof-tab" data-ptype="strobe" aria-pressed="false">Strobe</button>
+            <!-- PANE 2C: TABEL DMX + KALKULATOR DIP SWITCH 9-PIN -->
+            <div id="dmxPatchTblPane" class="hidden space-y-2.5">
+              <!-- Kalkulator DIP Switch 9-Pin (1–2048 -> Universe + Lokal 1–512) -->
+              <div class="p-2 rounded-lg t-bg border t-line space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-1.5">
+                  <span class="text-[11px] font-bold t-ink">🎛 Kalkulator DIP Switch 9-Pin</span>
+                  <span id="dipAddrInfo" class="text-[10.5px] font-mono font-semibold" style="color:var(--cyan)">U1 · Lokal 001</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <select id="dipFxSelect" class="inp inp-sm flex-1 min-w-[130px] text-[11px] no-pin" aria-label="Pilih Lampu untuk DIP Switch"></select>
+                  <input id="dipAddrInp" type="number" min="1" max="2048" value="1" class="inp inp-sm w-20 font-mono text-center font-bold" aria-label="Alamat DMX DIP Switch">
+                </div>
+                <div id="dipSwitchHost" class="dip-bank"></div>
+              </div>
+
+              <!-- Tabel Nilai DMX -->
+              <div class="space-y-1.5">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <select id="dmxSource" class="inp inp-sm flex-1 min-w-[140px]" aria-label="Sumber nilai DMX"></select>
+                  <button id="btnCopyDmx" type="button" class="btn btn-xs no-pin">📋 Salin Teks</button>
+                </div>
+                <div id="dmxTableWrap" class="max-h-[210px] overflow-auto rounded-xl border t-line thin-scroll"></div>
               </div>
             </div>
-            <p class="text-[11px] t-mute">Isi <strong>0</strong> untuk menonaktifkan channel. Atur angka Shutter Open/Pelan/Cepat agar Blinder, Beam Hit, dan Strobe akurat 100%.</p>
-            <div id="profileEditorHost" class="space-y-2.5"></div>
           </div>
 
-          <!-- Universe Limit & Auto-Patch -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5">
-                <span class="text-xs font-semibold t-mute">Batas Konsol:</span>
-                <button class="btn btn-xs univ-btn" data-ch="256" aria-pressed="true">256 Ch</button>
-                <button class="btn btn-xs univ-btn" data-ch="512" aria-pressed="false">512 Ch</button>
+          <!-- KARTU 3: FLIP 2-IN-1 (⚙ EDITOR PROFIL ⇄ 📦 IMPOR & EKSPOR PRESET PER-TIPE) -->
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2.5" data-card-id="dmx_prof_hub" data-card-title="⚙ Editor Profil Lampu &amp; 📦 Impor / Ekspor Preset">
+            <div class="grid grid-cols-2 gap-1.5">
+              <button type="button" class="btn btn-xs dmx-prof-tab font-bold no-pin" data-dproftab="editor" aria-pressed="true">⚙ Editor Profil</button>
+              <button type="button" class="btn btn-xs dmx-prof-tab font-bold no-pin" data-dproftab="io" aria-pressed="false">📦 Impor &amp; Ekspor Preset</button>
+            </div>
+
+            <!-- PANE 3A: EDITOR PROFIL PER-TIPE (BEBAS DUPLIKAT LIBRARY · TERMASUK RAW 16CH) -->
+            <div id="dmxProfEditorPane" class="space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-1.5">
+                <div class="flex gap-1">
+                  <button type="button" class="btn btn-xs prof-tab no-pin" data-ptype="beam" aria-pressed="true">Beam</button>
+                  <button type="button" class="btn btn-xs prof-tab no-pin" data-ptype="par" aria-pressed="false">Par / Raw16</button>
+                  <button type="button" class="btn btn-xs prof-tab no-pin" data-ptype="strobe" aria-pressed="false">Strobe</button>
+                </div>
+                <span class="text-[10px] t-mute">Isi 0 = nonaktif</span>
               </div>
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <button id="btnAutoPatch16" class="btn btn-cyan btn-xs">✨ Blok 16 Ch</button>
-                <button id="btnAutoPatchTight" class="btn btn-xs">⚡ Rapat</button>
+              <div id="profileEditorHost" class="space-y-2.5"></div>
+            </div>
+
+            <!-- PANE 3B: IMPOR MERGE ANTI-TIMPA & EKSPOR PRESET PER-TIPE -->
+            <div id="dmxProfIoPane" class="hidden space-y-2.5 text-xs">
+              <!-- Ekspor Per-Tipe -->
+              <div class="p-2 rounded-lg t-bg border t-line space-y-1.5">
+                <div class="text-[11px] font-bold t-ink">⬇ Ekspor Preset ke Documents/Zaskia3D/Preset/</div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <select id="presetExportScope" class="inp inp-sm flex-1 min-w-[145px] no-pin" aria-label="Cakupan ekspor preset">
+                    <option value="active">Profil Sedang Diedit</option>
+                    <option value="beam">Semua Preset Beam</option>
+                    <option value="par">Semua Preset Par LED</option>
+                    <option value="strobe">Semua Preset Strobe</option>
+                    <option value="all">Semua Tipe (Paket Lengkap)</option>
+                  </select>
+                  <button id="btnExportPreset" type="button" class="btn btn-xs btn-acc font-bold no-pin">⬇ Ekspor JSON</button>
+                </div>
+              </div>
+
+              <!-- Impor Merge Aman (Anti-Timpa Tipe Lain!) -->
+              <div class="p-2 rounded-lg t-bg border t-line space-y-1.5">
+                <div class="text-[11px] font-bold t-ink">📥 Impor Preset (.json · .r20 · .qxf) — Merge Anti-Timpa</div>
+                <p class="text-[10.5px] t-mute">Impor Beam lalu lanjut impor Par LED atau Strobe tidak pernah menimpa atau menghapus preset tipe lain.</p>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <select id="presetImportFilter" class="inp inp-sm flex-1 min-w-[130px] no-pin" aria-label="Filter tipe saat impor">
+                    <option value="auto" selected>Auto (Ikut File)</option>
+                    <option value="beam">Hanya Beam</option>
+                    <option value="par">Hanya Par LED</option>
+                    <option value="strobe">Hanya Strobe</option>
+                  </select>
+                  <label class="btn btn-xs btn-cyan font-bold cursor-pointer no-pin">
+                    📂 Pilih File
+                    <input id="impPresetFile" type="file" multiple accept=".r20,.R20,.qxf,.xml,.json,.txt" class="hidden">
+                  </label>
+                </div>
+                <div id="presetImportSummary" class="text-[10.5px] t-mute">Dapat memilih 1 atau banyak file sekaligus.</div>
+              </div>
+
+              <!-- Jelajah Folder Preset di HP -->
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between gap-1.5">
+                  <span class="text-[11px] font-semibold t-mute">📁 File di Documents/Zaskia3D/Preset/</span>
+                  <button id="btnBrowsePresetFolder" type="button" class="btn btn-xs no-pin">↻ Cek Folder</button>
+                </div>
+                <div id="presetFolderList" class="space-y-1"></div>
               </div>
             </div>
-            <div id="dmxAlert" class="hidden text-xs px-2.5 py-2 rounded-lg font-medium"></div>
           </div>
 
-          <!-- DMX Table Viewer -->
-          <div class="space-y-2">
-            <div class="flex flex-wrap items-center gap-2">
-              <select id="dmxSource" class="inp inp-sm flex-1 min-w-[140px]" aria-label="Sumber nilai DMX"></select>
-              <button id="btnCopyDmx" class="btn btn-sm">Salin Teks</button>
-            </div>
-            <div id="dmxTableWrap" class="max-h-[220px] overflow-auto rounded-xl border t-line thin-scroll"></div>
-          </div>
-
-          <!-- Dedicated Storage Folder Documents/Zaskia3D Export & Import -->
-          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="dmx_folder" data-card-title="📁 Folder Proyek &amp; Ekspor / Impor">
+          <!-- KARTU 4: FOLDER PROYEK, BACKUP 1-KLIK & LIPATAN RESET PABRIK 5 DETIK -->
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2.5" data-card-id="dmx_folder" data-card-title="📁 Folder Proyek, Backup &amp; Reset Pabrik">
             <div class="flex flex-wrap items-center justify-between gap-1">
-              <div>
-                <h3 class="text-xs font-bold uppercase tracking-wider t-ink">📁 Folder Khusus: Documents/Zaskia3D/</h3>
-                <p class="text-[11px] t-mute">Hasil ekspor otomatis tersimpan di <code>Documents/Zaskia3D/Proyek/</code>, <code>Preset/</code>, &amp; <code>Denah/</code>.</p>
+              <div class="min-w-0">
+                <div class="text-xs font-bold t-ink">📁 Documents/Zaskia3D/Proyek/</div>
+                <p class="text-[10.5px] t-mute truncate">Kompatibel JSON v1–v7.9 (Profil Multi-Merek, Grup, Cue, Custom &amp; AI)</p>
               </div>
-              <button id="btnRefreshFolder" class="btn btn-xs btn-cyan">↻ Cek Folder</button>
+              <button id="btnRefreshFolder" type="button" class="btn btn-xs btn-cyan no-pin">↻ Cek</button>
             </div>
             <div id="folderProyekList" class="space-y-1"></div>
 
             <div class="flex flex-wrap items-center gap-1.5 pt-2 border-t t-line">
-              <select id="expFormat" class="inp inp-sm flex-1 min-w-[130px]" aria-label="Format ekspor">
+              <select id="expFormat" class="inp inp-sm flex-1 min-w-[125px]" aria-label="Format ekspor">
                 <option value="json">Proyek (JSON)</option>
                 <option value="sheet">Lembar Cue (Teks)</option>
                 <option value="csv">Tabel CSV</option>
               </select>
-              <button id="btnExpMake" class="btn btn-sm">Buat Teks</button>
-              <button id="btnExpDownload" class="btn btn-acc btn-sm">⬇ Simpan File</button>
-              <button id="btnExpCopy" class="btn btn-sm">Salin</button>
+              <button id="btnExpDownload" type="button" class="btn btn-acc btn-xs font-bold no-pin">⬇ Simpan</button>
+              <button id="btnExpCopy" type="button" class="btn btn-xs no-pin">📋 Salin</button>
+              <button id="btnExpMake" type="button" class="btn btn-xs no-pin" title="Tampilkan isi ekspor ke kotak di bawah">👁 Teks</button>
             </div>
-            <textarea id="expText" rows="4" spellcheck="false" class="inp w-full font-mono text-[11px] leading-snug resize-y" placeholder="Tekan Buat Teks untuk mengekspor, atau tempel JSON proyek di sini..." aria-label="Teks ekspor atau impor"></textarea>
-            <div class="flex flex-wrap items-center gap-2">
-              <button id="btnImpText" class="btn btn-cyan btn-sm">Impor dari Kotak</button>
-              <label class="btn btn-sm cursor-pointer">
-                📂 Pilih File JSON Manual
+            <textarea id="expText" rows="3" spellcheck="false" class="inp w-full font-mono text-[11px] leading-snug resize-y" placeholder="Tempel JSON proyek di sini untuk impor, atau tekan 👁 Teks untuk melihat isi ekspor..." aria-label="Teks ekspor atau impor"></textarea>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button id="btnImpText" type="button" class="btn btn-cyan btn-xs font-semibold no-pin">Impor dari Kotak</button>
+              <label class="btn btn-xs cursor-pointer no-pin">
+                📂 Pilih File JSON
                 <input type="file" id="impFile" accept=".json,.txt,application/json,text/plain" class="hidden">
               </label>
+              <span id="expStatus" class="text-[10.5px] t-mute truncate flex-1">Siap ekspor / impor.</span>
             </div>
-            <p id="expStatus" class="text-[11px] t-mute">Kompatibel dengan proyek JSON v1–v7.2 &amp; Zaskia3D (termasuk Profil Multi-Merek, Grup &amp; Memori AI).</p>
-          </div>
 
-          <!-- Reset Universal Aplikasi (Setelan Pabrik · Wajib Tahan 5 Detik) -->
-          <div class="p-3 rounded-xl border t-panel-2 space-y-2" data-card-id="dmx_reset" data-card-title="⚠️ Reset Universal Aplikasi (Seperti Baru Install)">
-            <p class="text-[11px] t-mute">Menghapus seluruh data tersimpan (Tombol Cue, susunan Tab Custom, kalibrasi, Memori AI, posisi kartu, &amp; tema) lalu memuat ulang aplikasi seperti baru dipasang. Aman saat live: <strong>wajib ditahan 5 detik penuh</strong> dan ikut terkunci saat Live Lock aktif.</p>
-            <button class="btn btn-sm hold-btn btn-reset-factory w-full no-pin btn-factory-reset-trigger" title="Tahan 5 detik penuh untuk reset semua setelan seperti baru install">
-              <span class="hold-fill"></span>
-              <span class="relative reset-btn-lbl">♻ Reset Universal Pabrik (Tahan 5 Detik)</span>
-            </button>
+            <!-- Lipatan Tipis Reset Universal 5 Detik (Anti-Salah Pencet · Terkunci saat Live Lock) -->
+            <details class="ai-tuning-box">
+              <summary class="ai-tuning-summary" style="padding:5px 8px;font-size:10.5px;color:var(--bad)">
+                <span>⚠️ Reset Universal Pabrik (Wajib Tahan 5 Detik)</span>
+              </summary>
+              <div class="p-2 space-y-2 border-t t-line">
+                <p class="text-[10.5px] t-mute">Menghapus semua data tersimpan &amp; memuat ulang Zaskia3D seperti baru dipasang. Ikut terkunci saat Live Lock aktif.</p>
+                <button type="button" class="btn btn-xs hold-btn btn-reset-factory w-full no-pin btn-factory-reset-trigger" title="Tahan 5 detik penuh untuk reset semua setelan">
+                  <span class="hold-fill"></span>
+                  <span class="relative reset-btn-lbl">♻ Reset Universal Pabrik (Tahan 5 Detik)</span>
+                </button>
+              </div>
+            </details>
           </div>
         </div>
 
@@ -2691,6 +2837,36 @@ tailwind.config = {
         </div>
       </div>
       <button id="btnCopyAttrRun" type="button" class="btn btn-sm btn-cyan font-bold w-full no-pin">✓ Salin ke Lampu Terpilih</button>
+    </div>
+  </div>
+</div>
+
+<!-- DMX Channel Park / Lock Modal (Tab DMX Pro v7.9.0) -->
+<div id="dmxParkModal" class="plot-modal hidden" role="dialog" aria-modal="true" aria-label="DMX Channel Park / Lock">
+  <div class="plot-card" style="max-width:350px">
+    <div class="px-3 py-2 border-b t-line flex items-center justify-between gap-2 t-elev">
+      <div class="min-w-0">
+        <h2 id="dmxParkTitle" class="text-xs font-bold truncate">🅿 Park Channel DMX</h2>
+        <p id="dmxParkSub" class="text-[10px] t-mute truncate">Kunci angka DMX kebal Cue, FX &amp; Blackout (mis: Hazer/Worklight)</p>
+      </div>
+      <button id="btnDmxParkClose" type="button" class="btn btn-xs no-pin">✕</button>
+    </div>
+    <div class="p-3 space-y-2.5">
+      <div class="grid grid-cols-5 gap-1">
+        <button type="button" class="btn btn-xs font-mono dpark-preset no-pin" data-val="0">0</button>
+        <button type="button" class="btn btn-xs font-mono dpark-preset no-pin" data-val="64">64</button>
+        <button type="button" class="btn btn-xs font-mono dpark-preset no-pin" data-val="128">128</button>
+        <button type="button" class="btn btn-xs font-mono dpark-preset no-pin" data-val="192">192</button>
+        <button type="button" class="btn btn-xs font-mono dpark-preset no-pin" data-val="255">255</button>
+      </div>
+      <div class="flex items-center gap-2">
+        <input id="dmxParkSlider" type="range" min="0" max="255" step="1" value="255" class="fader fader-cyan flex-1">
+        <input id="dmxParkNum" type="number" min="0" max="255" step="1" value="255" class="inp inp-sm w-16 font-mono text-center font-bold">
+      </div>
+      <div class="grid grid-cols-2 gap-1.5">
+        <button id="btnDmxParkSave" type="button" class="btn btn-sm btn-acc font-bold no-pin">🅿 Kunci (Park)</button>
+        <button id="btnDmxParkRelease" type="button" class="btn btn-sm btn-danger font-bold no-pin">✕ Lepas Park</button>
+      </div>
     </div>
   </div>
 </div>

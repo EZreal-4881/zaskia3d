@@ -15,8 +15,10 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Debug;
 import android.os.Environment;
+import android.os.PowerManager;
 import android.os.Process;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.util.Base64;
 import android.view.WindowManager;
 
@@ -41,22 +43,30 @@ import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 
 @CapacitorPlugin(
     name = "ArtNet",
     permissions = {
         @Permission(alias = "microphone", strings = { Manifest.permission.RECORD_AUDIO }),
-        @Permission(alias = "notifications", strings = { "android.permission.POST_NOTIFICATIONS" })
+        @Permission(alias = "notifications", strings = { "android.permission.POST_NOTIFICATIONS" }),
+        @Permission(alias = "storage", strings = {
+            Manifest.permission.WRITE_EXTERNAL_STORAGE,
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        })
     }
 )
 public class ArtNetPlugin extends Plugin {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final ExecutorService probeExecutor = Executors.newSingleThreadExecutor();
-    private final AtomicReference<PendingFrame> latestFrame = new AtomicReference<>(null);
+    private final Object pendingLock = new Object();
+    private final Map<Integer, PendingFrame> pendingByUniv = new LinkedHashMap<>();
     private final AtomicBoolean drainingFrames = new AtomicBoolean(false);
     private volatile String lastSendError = "";
 
@@ -71,24 +81,41 @@ public class ArtNetPlugin extends Plugin {
         }
     }
 
+    private int extractUniverseKey(byte[] data) {
+        if (data != null && data.length >= 16) {
+            return (data[14] & 0xff) | ((data[15] & 0x7f) << 8);
+        }
+        return 0;
+    }
+
     private void drainLatestFrames() {
         if (!drainingFrames.compareAndSet(false, true)) return;
         executor.execute(() -> {
             try {
-                PendingFrame frame;
-                while ((frame = latestFrame.getAndSet(null)) != null) {
-                    try {
-                        ArtNetForegroundService.sendUdpPacket(getContext(), frame.data, frame.ip, frame.port, true);
-                        lastSendError = "";
-                    } catch (Exception e) {
-                        ArtNetForegroundService.closeSocketQuietly();
-                        lastSendError = e.getMessage() != null ? e.getMessage() : "UDP send error";
+                while (true) {
+                    List<PendingFrame> batch;
+                    synchronized (pendingLock) {
+                        if (pendingByUniv.isEmpty()) break;
+                        batch = new ArrayList<>(pendingByUniv.values());
+                        pendingByUniv.clear();
+                    }
+                    for (PendingFrame frame : batch) {
+                        try {
+                            ArtNetForegroundService.sendUdpPacket(getContext(), frame.data, frame.ip, frame.port, true);
+                            lastSendError = "";
+                        } catch (Exception e) {
+                            ArtNetForegroundService.closeSocketQuietly();
+                            lastSendError = e.getMessage() != null ? e.getMessage() : "UDP send error";
+                        }
                     }
                 }
             } finally {
                 drainingFrames.set(false);
-                // Jika ada frame baru masuk tepat saat keluar loop, drain lagi
-                if (latestFrame.get() != null) {
+                boolean more;
+                synchronized (pendingLock) {
+                    more = !pendingByUniv.isEmpty();
+                }
+                if (more) {
                     drainLatestFrames();
                 }
             }
@@ -123,8 +150,6 @@ public class ArtNetPlugin extends Plugin {
             call.reject("Context tidak tersedia");
             return;
         }
-
-        // Jalankan service langsung tanpa memblokir call; izin notifikasi ditangani method terpisah
 
         try {
             Intent svc = new Intent(ctx, ArtNetForegroundService.class);
@@ -171,8 +196,9 @@ public class ArtNetPlugin extends Plugin {
         final String stopB64 = call.getString("stopPayload", "");
         final Context ctx = getContext();
 
-        // Bersihkan antrean frame live sebelum mengirim Stop Resmi 0xFF
-        latestFrame.set(null);
+        synchronized (pendingLock) {
+            pendingByUniv.clear();
+        }
 
         executor.execute(() -> {
             byte[] stopBytes = null;
@@ -355,8 +381,10 @@ public class ArtNetPlugin extends Plugin {
 
         try {
             byte[] data = Base64.decode(b64, Base64.DEFAULT);
-            // Coalesce frame terbaru agar antrean tidak pernah menumpuk/nyendat saat transisi background
-            latestFrame.set(new PendingFrame(data, ip, port));
+            int uKey = extractUniverseKey(data);
+            synchronized (pendingLock) {
+                pendingByUniv.put(uKey, new PendingFrame(data, ip, port));
+            }
             drainLatestFrames();
 
             JSObject ret = new JSObject();
@@ -412,6 +440,140 @@ public class ArtNetPlugin extends Plugin {
     }
 
     // =========================================================================
+    // APP PERMISSIONS HUB (Zaskia3D v7.9.0 — Cek & Minta Izin Tanpa Keluar App)
+    // =========================================================================
+    private boolean isBatteryOptimizationIgnored(Context ctx) {
+        if (ctx == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
+        try {
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            return pm != null && pm.isIgnoringBatteryOptimizations(ctx.getPackageName());
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    @PluginMethod
+    public void checkAppPermissions(PluginCall call) {
+        Context ctx = getContext();
+        boolean micOk = getPermissionState("microphone") == PermissionState.GRANTED;
+        boolean notifOk = Build.VERSION.SDK_INT < 33 || getPermissionState("notifications") == PermissionState.GRANTED;
+        boolean batOk = isBatteryOptimizationIgnored(ctx);
+        boolean storOk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q || getPermissionState("storage") == PermissionState.GRANTED;
+
+        JSObject ret = new JSObject();
+        ret.put("native", true);
+        ret.put("sdkInt", Build.VERSION.SDK_INT);
+        ret.put("microphone", micOk);
+        ret.put("notifications", notifOk);
+        ret.put("battery", batOk);
+        ret.put("storage", storOk);
+        ret.put("wifi", true);
+        ret.put("wakelock", true);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void requestAppPermission(PluginCall call) {
+        final String perm = call.getString("perm", "");
+        Context ctx = getContext();
+        if ("microphone".equals(perm)) {
+            if (getPermissionState("microphone") == PermissionState.GRANTED) {
+                JSObject ret = new JSObject();
+                ret.put("granted", true);
+                call.resolve(ret);
+                return;
+            }
+            requestPermissionForAlias("microphone", call, "micPermCallback");
+            return;
+        }
+        if ("notifications".equals(perm)) {
+            if (Build.VERSION.SDK_INT < 33 || getPermissionState("notifications") == PermissionState.GRANTED) {
+                JSObject ret = new JSObject();
+                ret.put("granted", true);
+                call.resolve(ret);
+                return;
+            }
+            requestPermissionForAlias("notifications", call, "notifPermCallback");
+            return;
+        }
+        if ("storage".equals(perm)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q || getPermissionState("storage") == PermissionState.GRANTED) {
+                JSObject ret = new JSObject();
+                ret.put("granted", true);
+                call.resolve(ret);
+                return;
+            }
+            requestPermissionForAlias("storage", call, "storagePermCallback");
+            return;
+        }
+        if ("battery".equals(perm)) {
+            if (isBatteryOptimizationIgnored(ctx)) {
+                JSObject ret = new JSObject();
+                ret.put("granted", true);
+                call.resolve(ret);
+                return;
+            }
+            if (ctx != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                try {
+                    Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                    i.setData(Uri.parse("package:" + ctx.getPackageName()));
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    ctx.startActivity(i);
+                    JSObject ret = new JSObject();
+                    ret.put("granted", false);
+                    ret.put("openedDialog", true);
+                    call.resolve(ret);
+                    return;
+                } catch (Exception e) {
+                    try {
+                        Intent fallback = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                        fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        ctx.startActivity(fallback);
+                        JSObject ret = new JSObject();
+                        ret.put("granted", false);
+                        ret.put("openedDialog", true);
+                        call.resolve(ret);
+                        return;
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+            JSObject ret = new JSObject();
+            ret.put("granted", false);
+            call.resolve(ret);
+            return;
+        }
+        call.reject("Jenis izin tidak dikenal: " + perm);
+    }
+
+    @PermissionCallback
+    private void storagePermCallback(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("granted", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q || getPermissionState("storage") == PermissionState.GRANTED);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void openAppSettings(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx == null) {
+            call.reject("Context tidak tersedia");
+            return;
+        }
+        try {
+            Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            intent.setData(Uri.parse("package:" + ctx.getPackageName()));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(intent);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject(e.getMessage() != null ? e.getMessage() : "Gagal membuka Info Aplikasi");
+        }
+    }
+
+    // =========================================================================
     // DEDICATED FOLDER STORAGE: Internal Storage / Documents / Zaskia3D / ...
     // =========================================================================
     private String sanitizeSubfolder(String raw) {
@@ -453,7 +615,6 @@ public class ArtNetPlugin extends Plugin {
                     ContentResolver resolver = ctx.getContentResolver();
                     Uri collection = MediaStore.Files.getContentUri("external");
 
-                    // Hapus file dengan nama sama jika sudah ada agar tidak menumpuk duplikat
                     try {
                         resolver.delete(
                                 collection,
@@ -479,7 +640,6 @@ public class ArtNetPlugin extends Plugin {
                     File baseDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS);
                     File targetDir = new File(baseDir, "Zaskia3D/" + subfolder);
                     if (!targetDir.exists() && !targetDir.mkdirs()) {
-                        // Fallback ke direktori eksternal aplikasi jika izin publik ditolak
                         File extDir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
                         targetDir = new File(extDir, "Zaskia3D/" + subfolder);
                         targetDir.mkdirs();
@@ -691,7 +851,6 @@ public class ArtNetPlugin extends Plugin {
     protected void handleOnDestroy() {
         executor.shutdownNow();
         probeExecutor.shutdownNow();
-        // Jangan tutup socket jika ArtNetForegroundService masih aktif berjalan di background!
         if (!ArtNetForegroundService.isRunning()) {
             ArtNetForegroundService.closeSocketQuietly();
         }

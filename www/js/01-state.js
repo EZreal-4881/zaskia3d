@@ -149,6 +149,19 @@ const BUILTIN_PRESETS = [
     shutter: { open: 0, closed: 0, slow: 10, fast: 255, invert: false, rawMode: false, softStrobe: false },
     offs: { dim: 1, strobe: 2, r: 3, g: 4, b: 5, w: 6, macro: 7, speed: 8, aux1: 0 },
     locate: makeDefaultLocateForType("strobe")
+  },
+  {
+    id: "builtin_raw_16ch",
+    name: "Raw 16CH (Direct Mixer · Gaya Disco 240)",
+    type: "par",
+    builtin: true,
+    isRawDirect: true,
+    footprint: 16,
+    defaultAngle: 35.0,
+    followLookAi: false,
+    shutter: { open: 0, closed: 0, slow: 10, fast: 255, invert: false, rawMode: true, softStrobe: false },
+    offs: { dim: 0, r: 0, g: 0, b: 0, w: 0, strobe: 0, macro: 0, speed: 0 },
+    locate: makeDefaultLocateForType("par")
   }
 ];
 
@@ -165,6 +178,7 @@ function cloneProfileObj(src) {
     presetName: (src && (src.name || src.presetName)) || TYPE_META[t].label,
     type: t,
     builtin: !!(src && src.builtin),
+    isRawDirect: !!(src && src.isRawDirect),
     footprint: Math.round(safeNum(src && src.footprint, 1, 32, t === "beam" ? 16 : 8)),
     defaultAngle: safeNum(src && src.defaultAngle, 1, 120, TYPE_META[t].defaultAngle),
     followLookAi: src && src.followLookAi !== undefined ? !!src.followLookAi : true,
@@ -661,7 +675,8 @@ function makeDefaultFixture(i, overrides = {}) {
     ringFx: 0,
     macro: 0,
     speed: 0,
-    aux1: 0
+    aux1: 0,
+    rawCh: new Array(16).fill(0)
   };
   return Object.assign(base, overrides);
 }
@@ -692,7 +707,8 @@ function makeFixtureState(f) {
     ringFx: f.ringFx || 0,
     macro: f.macro || 0,
     speed: f.speed || 0,
-    aux1: f.aux1 || 0
+    aux1: f.aux1 || 0,
+    rawCh: Array.isArray(f.rawCh) ? f.rawCh.slice(0, 32) : undefined
   };
 }
 
@@ -968,7 +984,7 @@ let state = {
     termuxModel: "local-model"
   },
   autoShow: { trackName: "", bpm: 120, segments: [] },
-  artnet: { enabled: false, ip: "192.168.4.1", port: 6454, universe: 0, hz: 35, wakeLock: true, failsafeEnabled: true, failsafeTimeoutSec: 2.5 },
+  artnet: { enabled: false, autoStart: false, ip: "192.168.4.1", port: 6454, universe: 0, hz: 35, wakeLock: true, failsafeEnabled: true, failsafeTimeoutSec: 2.5, failsafeMode: 1 },
   esp32Cfg: { txMode: 0, wifiChannel: 6, dmxTiming: 0, wifiMode: 0, apHidden: false, apSsid: "Zaskia lighting", apPass: "zaskialighting", staSsid: "", staPass: "" },
   maxCh: 256,
   bpm: 120,
@@ -1074,6 +1090,19 @@ let liveDeckTab = "col";    // "col" | "opt" | "mot"
 let liveColorSub = "grid";  // "grid" | "split" | "contrast"
 let liveAutoTab = "busk";   // "busk" | "mic"
 let lookRecMode = false;
+
+// Tab DMX Pro & App Permissions Hub (v7.9.0) runtime state
+let dmxPark = {};               // { [ch1Based]: 0..255 } — non-persisted live channel park
+let dmxParkEditCh = 0;
+let dmxIdentify = { active: false, fxIdx: -1, untilMs: 0 };
+let dmxPatchSelectedFx = 0;
+let dmxNetTab = "artnet";       // "artnet" | "esp32"
+let dmxPatchTab = "map";        // "map" | "mon" | "tbl"
+let dmxProfTab = "editor";      // "editor" | "io"
+let dmxMonUniv = 0;             // 0..3 (Universe selector for >512Ch)
+let dmxMonShowLabels = true;
+let indHealthTab = "health";    // "health" | "perms"
+let appPermsCache = null;
 
 // Synthesized Cue Runner (Non-Destructive Tombol Cue Mandiri + Bank Sequence + Dynamic FX + MIB + GO/Beat/Timer)
 let cueRunner = null; // Primary/latest active slot (backward-compatible mirror of cueSlots)
@@ -1479,7 +1508,8 @@ function sanitizeFixture(raw, i, maxCh, stage) {
     ringFx: safeNum(f.ringFx, 0, 255, 0),
     macro: safeNum(f.macro, 0, 255, 0),
     speed: safeNum(f.speed, 0, 255, 0),
-    aux1: safeNum(f.aux1, 0, 255, 0)
+    aux1: safeNum(f.aux1, 0, 255, 0),
+    rawCh: Array.isArray(f.rawCh) ? f.rawCh.slice(0, 32).map((v) => Math.round(safeNum(v, 0, 255, 0))) : new Array(16).fill(0)
   };
 }
 
@@ -1552,7 +1582,7 @@ function sanitizeProfiles(rawProf, legacyOffs) {
 
 function sanitizeProjectData(d) {
   if (!d || typeof d !== "object" || !Array.isArray(d.fx) || !d.fx.length) return null;
-  const maxCh = (d.maxCh === 512) ? 512 : 256;
+  const maxCh = [256, 512, 1024, 2048].includes(Number(d.maxCh)) ? Number(d.maxCh) : 256;
   const stage = sanitizeStageData(d.stage);
   const stagePresets = Array.isArray(d.stagePresets)
     ? d.stagePresets.slice(0, 12)
@@ -1865,7 +1895,8 @@ function sanitizeProjectData(d) {
       ringFx: safeNum(s.ringFx, 0, 255, 0),
       macro: safeNum(s.macro, 0, 255, 0),
       speed: safeNum(s.speed, 0, 255, 0),
-      aux1: safeNum(s.aux1, 0, 255, 0)
+      aux1: safeNum(s.aux1, 0, 255, 0),
+      rawCh: Array.isArray(s.rawCh) ? s.rawCh.slice(0, 32).map((v) => Math.round(safeNum(v, 0, 255, 0))) : undefined
     };
   });
 
@@ -2056,7 +2087,9 @@ function sanitizeProjectData(d) {
     hz: [25, 30, 35, 40].includes(Number(rawAn.hz)) ? Number(rawAn.hz) : 35,
     wakeLock: rawAn.wakeLock !== undefined ? !!rawAn.wakeLock : true,
     failsafeEnabled: rawAn.failsafeEnabled !== undefined ? !!rawAn.failsafeEnabled : true,
-    failsafeTimeoutSec: safeNum(rawAn.failsafeTimeoutSec, 0.5, 60, 2.5)
+    failsafeTimeoutSec: safeNum(rawAn.failsafeTimeoutSec, 0.5, 60, 2.5),
+    autoStart: !!rawAn.autoStart,
+    failsafeMode: [0, 1, 2].includes(Number(rawAn.failsafeMode)) ? Number(rawAn.failsafeMode) : 1
   };
 
   const rawE32 = (d.esp32Cfg && typeof d.esp32Cfg === "object") ? d.esp32Cfg : {};

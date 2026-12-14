@@ -2688,3 +2688,173 @@ input[type="range"].fader.eq16-band-slider::-moz-range-track {
   border-radius: 6px;
   border: 1.5px solid rgba(255, 255, 255, 0.35);
 }
+
+
+/* ============================================================================
+   Zaskia3D v7.9.0: Tab DMX Pro (Visual Patch Map, Smart Monitor Park,
+   9-Pin DIP Switch Calculator) & Tab Indikator App Permissions Flip
+   ============================================================================ */
+/* Visual DMX Patch Map */
+.dmx-univ-card {
+  padding: 7px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+.dmx-patch-bar {
+  position: relative;
+  width: 100%;
+  height: 30px;
+  border-radius: 7px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.dmx-patch-blk {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #0b0912;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 2px;
+  overflow: hidden;
+  cursor: pointer;
+  transition: transform 0.08s ease, box-shadow 0.14s ease;
+}
+.dmx-patch-blk:active { transform: scale(0.96); }
+.dmx-patch-blk.t-beam   { background: linear-gradient(180deg, #ffd085, #f59e0b); }
+.dmx-patch-blk.t-par    { background: linear-gradient(180deg, #7dd3fc, #0284c7); color: #041d29; }
+.dmx-patch-blk.t-strobe { background: linear-gradient(180deg, #e879f9, #a855f7); color: #ffffff; }
+.dmx-patch-blk.t-raw    { background: linear-gradient(180deg, #6ee7b7, #10b981); color: #022c22; }
+.dmx-patch-blk.is-conflict {
+  background: #ef4444 !important;
+  color: #ffffff !important;
+  border-color: #fecaca !important;
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.75);
+}
+.dmx-patch-blk.is-picked {
+  outline: 2px solid #ffffff;
+  outline-offset: -1px;
+  z-index: 3;
+}
+.dmx-patch-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+/* Smart Monitor Park & Label */
+.dmx-cell {
+  cursor: pointer;
+  transition: border-color 0.12s ease;
+}
+.dmx-cell:hover { border-color: var(--cyan); }
+.dmx-cell.is-parked {
+  border-color: #f43f5e !important;
+  background: rgba(244, 63, 94, 0.16) !important;
+  box-shadow: inset 0 0 0 1px rgba(244, 63, 94, 0.45);
+}
+.dmx-cell.is-parked .dmx-cell-bar {
+  background: rgba(244, 63, 94, 0.34);
+}
+.dmx-cell-lbl {
+  position: relative;
+  font-size: 8.5px;
+  color: var(--cyan);
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 9-Pin DIP Switch Visual Hardware Widget */
+.dip-bank {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 4px;
+  padding: 6px;
+  border-radius: 9px;
+  background: #7f1d1d;
+  border: 1.5px solid #b91c1c;
+}
+.dip-pin {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.dip-slot {
+  position: relative;
+  width: 100%;
+  max-width: 24px;
+  height: 36px;
+  border-radius: 4px;
+  background: #1c1917;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  padding: 2px;
+}
+.dip-knob {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  height: 14px;
+  border-radius: 3px;
+  background: #e2e8f0;
+  bottom: 2px;
+  transition: bottom 0.14s ease, background-color 0.14s ease;
+}
+.dip-pin.is-on .dip-knob {
+  bottom: calc(100% - 16px);
+  background: #34d399;
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.85);
+}
+.dip-num {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 9px;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1;
+}
+.dip-wt {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 8px;
+  color: rgba(255, 255, 255, 0.72);
+  line-height: 1;
+}
+
+/* App Permissions Hub (Tab Indikator Flip) */
+.perm-warn-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #f59e0b;
+  box-shadow: 0 0 7px #f59e0b;
+  margin-left: 4px;
+}
+.perm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+.perm-row.is-granted {
+  border-color: rgba(52, 211, 153, 0.42);
+  background: rgba(52, 211, 153, 0.06);
+}
+.perm-row.is-missing {
+  border-color: rgba(245, 158, 11, 0.48);
+  background: rgba(245, 158, 11, 0.07);
+}

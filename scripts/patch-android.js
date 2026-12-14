@@ -30,7 +30,8 @@ const perms = [
   'android.permission.FOREGROUND_SERVICE_DATA_SYNC',
   'android.permission.POST_NOTIFICATIONS',
   'android.permission.RECORD_AUDIO',
-  'android.permission.MODIFY_AUDIO_SETTINGS'
+  'android.permission.MODIFY_AUDIO_SETTINGS',
+  'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS'
 ];
 
 for (const p of perms) {

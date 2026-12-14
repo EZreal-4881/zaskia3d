@@ -22,6 +22,124 @@ function addProfileToBank(rawProf) {
   return cp;
 }
 
+function mergeProfileIntoBankNonDestructive(rawProf) {
+  ensureProfileBankIntegrity();
+  const cp = cloneProfileObj(Object.assign({}, rawProf, { builtin: false }));
+  // Cek apakah sudah ada profil custom dengan nama & tipe sama (update in-place tanpa menyentuh tipe lain!)
+  const normName = String(cp.name || "").trim().toLowerCase();
+  const existingIdx = state.profileBank.findIndex((p) => !p.builtin && p.type === cp.type && String(p.name || "").trim().toLowerCase() === normName);
+  if (existingIdx >= 0) {
+    cp.id = state.profileBank[existingIdx].id;
+    state.profileBank[existingIdx] = cp;
+    ensureProfileBankIntegrity();
+    return { profile: cp, action: "updated" };
+  }
+  if (!cp.id || state.profileBank.some((p) => p.id === cp.id)) {
+    cp.id = "prof_" + cp.type + "_" + Date.now() + "_" + Math.floor(Math.random() * 999);
+  }
+  state.profileBank.push(cp);
+  ensureProfileBankIntegrity();
+  return { profile: cp, action: "added" };
+}
+
+function parseImportedPresetList(filename, text) {
+  const trimmed = String(text || "").trim();
+  const lower = (filename || "").toLowerCase();
+  // Support Zaskia3D Multi-Preset Pack JSON ({ app: "zaskia3d_preset_pack", profiles: [...] }) or raw JSON array!
+  if (lower.endsWith(".json") || trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    try {
+      const obj = JSON.parse(trimmed);
+      if (Array.isArray(obj)) {
+        const list = obj.filter((p) => p && typeof p === "object" && p.type && TYPE_META[p.type] && p.offs);
+        if (list.length) return list;
+      }
+      if (obj && Array.isArray(obj.profiles) && obj.profiles.length) {
+        const list = obj.profiles.filter((p) => p && typeof p === "object" && p.type && TYPE_META[p.type] && p.offs);
+        if (list.length) return list;
+      }
+      // Juga izinkan mengekstrak profileBank dari file backup proyek penuh!
+      if (obj && Array.isArray(obj.profileBank) && obj.profileBank.length) {
+        const list = obj.profileBank.filter((p) => p && typeof p === "object" && !p.builtin && p.type && TYPE_META[p.type] && p.offs);
+        if (list.length) return list;
+      }
+    } catch (e) {
+      // Lanjut ke parser satuan di bawah
+    }
+  }
+  const single = parseImportedPresetFile(filename, text);
+  return single ? [single] : [];
+}
+
+function importPresetTextsNonDestructive(fileEntries, typeFilter = "auto") {
+  if (guardLiveLocked("Impor Preset")) return { ok: false, msg: "Terkunci oleh Live Lock." };
+  ensureProfileBankIntegrity();
+  let added = 0, updated = 0, skipped = 0;
+  const byType = { beam: 0, par: 0, strobe: 0 };
+  let lastProf = null;
+
+  fileEntries.forEach(({ name, text }) => {
+    const items = parseImportedPresetList(name, text);
+    items.forEach((raw) => {
+      if (!raw || !TYPE_META[raw.type]) { skipped++; return; }
+      if (typeFilter !== "auto" && raw.type !== typeFilter) { skipped++; return; }
+      const res = mergeProfileIntoBankNonDestructive(raw);
+      if (res.action === "updated") updated++; else added++;
+      byType[res.profile.type] = (byType[res.profile.type] || 0) + 1;
+      lastProf = res.profile;
+    });
+  });
+
+  if (added + updated === 0) {
+    const msg = skipped > 0
+      ? `0 preset masuk (${skipped} dilewati karena filter tipe "${typeFilter}").`
+      : "Tidak ditemukan data preset yang valid di file tersebut.";
+    return { ok: false, msg };
+  }
+
+  if (lastProf) {
+    activeProfTab = lastProf.type;
+    activeProfEditId = lastProf.id;
+  }
+  renderPresetLibraryUI();
+  renderProfileEditor();
+  syncFadersAndRig();
+  persist(true);
+
+  const parts = [];
+  if (byType.beam) parts.push(`${byType.beam} Beam`);
+  if (byType.par) parts.push(`${byType.par} Par`);
+  if (byType.strobe) parts.push(`${byType.strobe} Strobe`);
+  const msg = `✓ Merge sukses (+${added} baru, ${updated} diperbarui: ${parts.join(" · ")})${skipped ? ` · ${skipped} dilewati` : ""}. Preset tipe lain tetap utuh!`;
+  return { ok: true, msg, lastProf };
+}
+
+function exportPresetsByScope(scope = "active") {
+  ensureProfileBankIntegrity();
+  const stamp = new Date().toISOString().slice(0, 10);
+  if (scope === "active") {
+    const prof = getProfileById(activeProfEditId, activeProfTab);
+    if (!prof) { showToast("Tidak ada profil aktif untuk diekspor.", "warn"); return; }
+    const obj = Object.assign({ app: "zaskia3d_preset", version: "7.9.0" }, prof);
+    const fname = ((prof.name || "preset").replace(/[^a-zA-Z0-9_-]/g, "_") || "preset") + ".json";
+    saveToZaskiaFolder("Preset", fname, JSON.stringify(obj, null, 2), "application/json");
+    return;
+  }
+  const list = scope === "all"
+    ? state.profileBank.slice()
+    : state.profileBank.filter((p) => p.type === scope);
+  if (!list.length) { showToast(`Belum ada preset untuk tipe "${scope}".`, "warn"); return; }
+  const payload = {
+    app: "zaskia3d_preset_pack",
+    version: "7.9.0",
+    scope,
+    exportedAt: new Date().toISOString(),
+    profiles: list
+  };
+  const scopeLabel = scope === "all" ? "semua_tipe" : scope;
+  const fname = `zaskia3d-preset-${scopeLabel}_${stamp}.json`;
+  saveToZaskiaFolder("Preset", fname, JSON.stringify(payload, null, 2), "application/json");
+}
+
 function duplicateProfileById(id) {
   if (guardLiveLocked("Duplikat Profil")) return null;
   const src = getProfileById(id, activeProfTab);
@@ -377,10 +495,10 @@ async function refreshZaskiaFolderList(subfolder, containerSel) {
             $("#expStatus").textContent = imp.msg;
             showToast(imp.msg, imp.ok ? "ok" : "bad");
           } else if (subfolder === "Preset") {
-            const p = addProfileToBank(parseImportedPresetFile(item.name, rf.content || ""));
-            renderPresetLibraryUI();
-            $("#presetSelect").value = p.id;
-            applyPresetById(p.id);
+            const flt = ($("#presetImportFilter") && $("#presetImportFilter").value) || "auto";
+            const res = importPresetTextsNonDestructive([{ name: item.name, text: rf.content || "" }], flt);
+            if ($("#presetImportSummary")) $("#presetImportSummary").textContent = res.msg;
+            showToast(res.msg, res.ok ? "ok" : "warn");
           }
         } catch (err) {
           showToast("Gagal membaca file: " + (err.message || err), "bad");

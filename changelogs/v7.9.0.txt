@@ -1,0 +1,51 @@
+ZASKIA3D — CHANGELOG v7.9.0 (Tab DMX Pro Final Build + ESP32 & Native BG)
+============================================================
+Versi UI       : v7.9.0
+Android Build  : 7.9.0 (70900)
+Firmware ESP32 : v7.9 (Support OTA Wi-Fi .ino.bin)
+Tanggal        : 2026-12-14
+
+1. TAB DMX PRO FINAL BUILD (1 BAR STATUS + 4 KARTU FLIP · BEBAS DUPLIKAT)
+- Bar Status DMX Atas: tombol tunggal Kirim/Stop Art-Net, pembacaan pkt/dtk,
+  pilihan batas konsol hingga 2048 Ch (256 · 512 · 1024 [2U] · 2048 [4U]),
+  serta lencana status patch (✓ Rapi / ⚠ Bentrok / 🅿 Parked).
+- Kartu 1 (📡 Art-Net & Failsafe ⇄ 📶 ESP32 Pro): tambahan sakelar Auto-Start
+  Art-Net (plug & use saat hari H), pemilih 3 Mode Failsafe ESP32, serta
+  pembacaan latensi jaringan RTT (ms) di samping sinyal RSSI.
+- Kartu 2 (🗺 Patch Map ⇄ 📊 Monitor & Park ⇄ 📋 Tabel & DIP):
+  • Visual DMX Patch Map hingga 4 Universe + ubah alamat cepat di tempat +
+    tombol 💡 Kedip Cek Unit (2 dtk) untuk verifikasi alamat fisik lampu.
+  • Auto-Patch 4 Mode: Blok 16 Ch · Blok 32 Ch · Pisah Grup Tipe · Rapat.
+  • Monitor Live Cerdas berlabel fungsi (L1 Dim/Pan/Col) + filter Terpasang /
+    Aktif >0 / Diparkir / Blok 64CH + DMX Channel Park/Lock per channel
+    (kebal Cue/FX/Blackout, tampil di Radar Layer Indikator).
+  • Kalkulator DIP Switch 9-Pin (1–2048 Ch otomatis konversi ke U + Lokal 1–512).
+- Kartu 3 (⚙ Editor Profil ⇄ 📦 Impor & Ekspor Preset):
+  • Peleburan dropdown/tombol ganda Library & Editor Profil, bagian Locate &
+    Color Wheel dilipat rapi, plus profil bawaan Raw 16CH (Direct Mixer)
+    gaya mixer fisik untuk lampu pinjaman tanpa buku manual.
+  • Ekspor Preset Per-Tipe (Profil Aktif · Beam · Par LED · Strobe · Semua)
+    dan Impor Merge Anti-Timpa (multi-file .json/.r20/.qxf tanpa menimpa
+    preset tipe lain).
+- Kartu 4 (📁 Folder Proyek & Cadangan): ekspor 1-klik (Salin & Simpan File
+  otomatis menyegarkan data) + lipatan tipis Reset Universal 5 Detik.
+
+2. PERBAIKAN FAILSAFE ESP32 v7.9 (ANTI GERAK KACAU SAAT WI-FI PUTUS)
+- 3 Mode Failsafe langsung dari Tab DMX (tanpa gerak acak per-lampu):
+  • Hold Last Look: menahan rapi seluruh 512 channel terakhir tanpa goyang.
+  • Replay Loop Buffer (Default): merekam ring buffer ~4.8 detik terakhir
+    (48 frame × 512 Ch) di RAM ESP32 lalu memutar ulang bolak-balik halus
+    40 Hz sehingga seluruh Beam, Par LED & Strobe tetap kompak persis Cue.
+  • Sync Safe Sweep: 1 jam fase bersama agar seluruh Beam mengayun serempak
+    di dalam batas aman Pan/Tilt Limiter.
+- Tetap 100% patuh tombol Stop Resmi (0xFF) dan bisa di-flash lewat OTA Wi-Fi.
+
+3. PERBAIKAN MINIMIZE PERMANEN (NATIVE JAVA RING BUFFER) & IZIN APLIKASI
+- ArtNetForegroundService.java kini menyimpan ring buffer hingga 160 frame
+  per universe aktif di thread Java native: ketika Android membekukan WebView
+  setelah 20–30 detik di background, gerakan Cue/FX tetap diputar mulus 35 Hz
+  secara otomatis tanpa terhenti.
+- Tab Indikator — Kartu Flip 🔐 Izin Aplikasi: cek status real-time Mikrofon,
+  Notifikasi, Abaikan Optimasi Baterai, Penyimpanan, & Wi-Fi/WakeLock dengan
+  tombol ⚡ Izinkan Semua dan pintasan pop-up langsung tanpa keluar aplikasi.
+- Pembaruan Ensiklopedia Tab DMX, Indikator & Asisten AI ke v7.9.0.

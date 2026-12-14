@@ -1,6 +1,6 @@
 "use strict";
 /* ============================================================================
-   Zaskia3D — ency/14-ai-helper.js: Asisten AI Ensiklopedia (v7.8.0)
+   Zaskia3D — ency/14-ai-helper.js: Asisten AI Ensiklopedia (v7.9.0)
    - Terintegrasi 1 Pintu ke Universal AI Hub (Gemini Native / OpenRouter.ai / Termux / Offline)
    - Animasi Proses Berpikir Ringan (Pure CSS Dots + Shimmer + Live Stepper & Timer)
    - Kotak Lipat "🧠 Proses Berpikir AI" (Reasoning asli / Konteks Rig & Kartu yang dibaca)
@@ -162,6 +162,7 @@ function buildEncyLiveSnapshot() {
   if (testRaw && testRaw.active) activeLayers.push("Test Raw AKTIF (bypass mesin Live!)");
   if (blackout) activeLayers.push("BLACKOUT AKTIF");
   if (typeof faderBlind !== "undefined" && faderBlind) activeLayers.push("Blind Edit AKTIF (Art-Net ditahan di frame lama!)");
+  if (typeof dmxPark !== "undefined" && Object.keys(dmxPark).length) activeLayers.push(`DMX Park AKTIF (${Object.keys(dmxPark).length} Ch dikunci!)`);
   if (typeof faderHighlight !== "undefined" && faderHighlight) activeLayers.push("Highlight (HL) AKTIF (terpilih putih terang, lainnya padam!)");
   if (liveOverride && liveOverride.color) activeLayers.push(`Warna Override (${liveOverride.color.key})`);
   if (typeof hasActiveLiveOptics === "function" && hasActiveLiveOptics()) activeLayers.push("Optik Override Live AKTIF");
@@ -211,6 +212,10 @@ function runLocalSetupAudit() {
     oks.push("Output Test Raw mati (Mesin Live aktif).");
   }
 
+  if (typeof dmxPark !== "undefined" && Object.keys(dmxPark).length) {
+    issues.push(`🔴 DMX Channel Park mengunci ${Object.keys(dmxPark).length} channel fisik (kebal Cue/FX/Blackout).`);
+    actions.push({ label: "Lepas Semua DMX Park", kind: "safe_act", act: "clear_dmx_park" });
+  }
   if (typeof faderBlind !== "undefined" && faderBlind) {
     issues.push("🟣 Blind Edit sedang AKTIF (output Art-Net fisik ditahan di frame lama, tidak mengikuti edit 3D).");
     actions.push({ label: "Matikan Blind Edit", kind: "safe_act", act: "stop_blind" });
@@ -402,7 +407,7 @@ function buildEncyAiSystemInstruction(topCards, liveSnap) {
   ).join("\n");
 
   return (
-    "Kamu adalah Asisten Ensiklopedia di dalam aplikasi Zaskia3D v7.8.0 (kontroler lighting panggung Android + ESP32 Art-Net DMX512). " +
+    "Kamu adalah Asisten Ensiklopedia di dalam aplikasi Zaskia3D v7.9.0 (kontroler lighting panggung Android + ESP32 Art-Net DMX512). " +
     "Jawab dalam Bahasa Indonesia yang santai, jelas, dan akurat. HANYA rujuk nama tab/tombol yang benar-benar ada di Zaskia3D. " +
     styleRule + "\n\n" +
     "KONDISI APLIKASI SAAT INI:\n" + liveSnap.summaryText + "\n\n" +
@@ -739,6 +744,8 @@ function executeEncyAiAction(act) {
       blackout = false;
       syncMasterBarUI();
       showToast("✓ BLACKOUT dimatikan.", "ok");
+    } else if (act.act === "clear_dmx_park") {
+      if (typeof clearAllDmxParks === "function") clearAllDmxParks(true);
     } else if (act.act === "stop_blind") {
       if (typeof toggleFaderBlind === "function") toggleFaderBlind(false);
     } else if (act.act === "stop_hl") {

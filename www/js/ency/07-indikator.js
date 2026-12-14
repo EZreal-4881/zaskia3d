@@ -26,7 +26,7 @@ registerEncyGroup([
     title: "Radar Prioritas Layer (Lepas Layer 1 Klik)",
     aliases: "tab indikator radar prioritas layer pengendali lampu lepas matikan silang x blind edit highlight hl optik override submaster grup",
     front: "Menunjukkan daftar lengkap seluruh lapisan pengendali lampu dari prioritas tertinggi ke terendah beserta tombol [[r:✕]] untuk langsung mematikannya.",
-    when: "Saat bingung fitur apa yang sedang menahan lampu (misal lupa mematikan Test Raw, Blind Edit, Highlight, Look Instan, Warna/Optik Override, Submaster Grup, atau Cue).",
+    when: "Saat bingung fitur apa yang sedang menahan lampu (misal lupa mematikan Test Raw, DMX Park, Blind Edit, Highlight, Look Instan, Warna/Optik Override, Submaster Grup, atau Cue).",
     effect: "Lapisan yang sedang aktif menyala lampu hijau lengkap dengan detailnya (misal nama Cue atau Look). Ketuk [[r:✕]] di baris tersebut untuk langsung melepas tanpa perlu mencari tab asalnya.",
     safety: "Alat paling cepat di situasi darurat panggung jika tampilan lampu tidak sesuai dengan fader manualmu.",
     related: ["sol_layers", "ind_beams", "m_blackout_master"]
@@ -90,5 +90,15 @@ registerEncyGroup([
     effect: "Menampilkan lampu kesiapan 4 fitur (AI Cue, Tanya AI, Foto DMX, AI Hybrid), kecepatan rata-rata, rasio Sukses vs Fallback, estimasi token sesi, status Auto-Director (Fase/Fatigue/RL), plus tombol [[a:⚡ Tes Model]] & [[a:↻ Scan Model]] di tempat.",
     safety: "Kartu ini tidak pernah melakukan ping internet otomatis di latar belakang sehingga [[g:0% pengaruh ke Art-Net 35Hz]] selama acara berlangsung.",
     related: ["ai_universal_hub", "ai_ency_helper", "ind_esp32_pro"]
+  },
+  {
+    id: "ind_perms", cat: "indikator", tab: "indikator", badge: "TAB INDIKATOR",
+    title: "🔐 Izin Aplikasi Android (Cek & Minta 1-Ketuk Tanpa Keluar App)",
+    aliases: "tab indikator izin aplikasi android permission mikrofon notifikasi optimasi baterai penyimpanan wifi wakelock izinkan semua info aplikasi",
+    front: "Kartu flip di dalam [[a:Kesehatan HP & Log]] untuk mengecek status real-time seluruh izin APK ([[c:Mikrofon · Notifikasi · Baterai · Penyimpanan · Wi-Fi]]) dan langsung memintanya 1 ketuk.",
+    when: "Tepat setelah memasang APK baru atau jika Art-Net background / mikrofon tidak berjalan maksimal saat di-minimize.",
+    effect: "Tekan [[a:⚡ Izinkan Semua]] (atau tombol [[a:Izinkan]] di tiap baris) untuk memunculkan dialog sistem langsung di atas Zaskia3D tanpa harus mencari di Pengaturan HP.",
+    safety: "Jika suatu izin pernah ditolak permanen (*Jangan tanya lagi*) atau ingin mengunci Recent Apps/Autostart, gunakan pintasan [[a:⚙ Info Aplikasi]] di bagian bawah kartu.",
+    related: ["dmx_artnet_bg", "ind_mic", "ind_ram"]
   }
 ]);

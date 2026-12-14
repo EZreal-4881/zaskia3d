@@ -249,6 +249,7 @@ function renderIndikatorTab(force = false) {
       { id: "test",     name: "Test Raw 16CH",    on: !!testRaw.active,     detail: testRaw.active ? "Bypass semua mesin Live" : "Mati", clear: () => { testRaw.active = false; renderTestRawUI(); } },
       { id: "blackout", name: "BLACKOUT",         on: !!blackout,           detail: blackout ? "Semua Dimmer 0" : "Mati", clear: () => { blackout = false; syncMasterBarUI(); } },
       { id: "blind",    name: "Blind Edit (Hold)",on: !!faderBlind,         detail: faderBlind ? "Art-Net tahan frame lama (3D edit)" : "Mati", clear: () => { if (typeof toggleFaderBlind === "function") toggleFaderBlind(false); } },
+      { id: "park",     name: "🅿 DMX Channel Park", on: Object.keys(dmxPark || {}).length > 0, detail: Object.keys(dmxPark || {}).length > 0 ? `${Object.keys(dmxPark).length} Ch dikunci (kebal Blackout)` : "Mati", clear: () => { if (typeof clearAllDmxParks === "function") clearAllDmxParks(true); } },
       { id: "hl",       name: "Highlight (HL)",   on: !!faderHighlight,     detail: faderHighlight ? `Putih terang (${sel.size} lampu terpilih)` : "Mati", clear: () => { if (typeof toggleFaderHighlight === "function") toggleFaderHighlight(false); } },
       { id: "flash",    name: "Flash / Bump",     on: isFlashOn,            detail: isFlashOn ? "Ditahan aktif" : "Mati", clear: null },
       { id: "color",    name: "Warna Override",   on: !!liveOverride.color, detail: liveOverride.color ? `${liveOverride.color.kind}: ${liveOverride.color.key}` : "Mati", clear: () => { liveOverride.color = null; syncLiveOverrideUI(); } },
@@ -921,4 +922,206 @@ function renderIndikatorRigSpecCard() {
     $("#indRigFxVal").textContent = `${state.fx.length}/${MAX_FIXTURES} Unit: ${list}`;
   }
   if ($("#btnIndOpenEdit3D")) $("#btnIndOpenEdit3D").disabled = !!liveLocked;
+}
+
+
+/* ============================================================================
+   18E. TAB INDIKATOR FLIP: 🔐 IZIN APLIKASI ANDROID (CEK & MINTA 1-KETUK)
+   ============================================================================ */
+function syncIndHealthFlipUI() {
+  $$(".ind-health-tab").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.ihtab === indHealthTab)));
+  if ($("#indHealthPane")) $("#indHealthPane").classList.toggle("hidden", indHealthTab !== "health");
+  if ($("#indPermsPane"))  $("#indPermsPane").classList.toggle("hidden", indHealthTab !== "perms");
+  if (indHealthTab === "perms") checkAppPermissionsUI(false);
+}
+
+function renderAppPermissionsList(st) {
+  const host = $("#indPermList");
+  const sumEl = $("#indPermSummary");
+  const warnDot = $("#indPermWarnDot");
+  if (!host) return;
+
+  const isNative = !!(st && st.native);
+  const rows = [
+    {
+      key: "microphone",
+      icon: "🎙",
+      name: "Mikrofon (Audio)",
+      desc: "Untuk AI Auto-Director, Live Mic Beat & RTA 16-Band",
+      granted: !!(st && st.microphone),
+      canRequest: true
+    },
+    {
+      key: "notifications",
+      icon: "🔔",
+      name: "Notifikasi Background",
+      desc: "Wajib agar Art-Net Background Service stabil di Android 13+",
+      granted: !!(st && st.notifications),
+      canRequest: true
+    },
+    {
+      key: "battery",
+      icon: "🔋",
+      name: "Abaikan Optimasi Baterai",
+      desc: "Mencegah HP mematikan sinyal Art-Net saat aplikasi di-minimize",
+      granted: !!(st && st.battery),
+      canRequest: true
+    },
+    {
+      key: "storage",
+      icon: "📁",
+      name: "Penyimpanan (Documents/Zaskia3D)",
+      desc: "Simpan & muat Proyek, Preset, dan Denah 2D otomatis",
+      granted: !!(st && st.storage),
+      canRequest: !!(st && !st.storage)
+    },
+    {
+      key: "wifi",
+      icon: "📡",
+      name: "Wi-Fi, Multicast & WakeLock",
+      desc: "Kirim paket Art-Net UDP 6454 & jaga layar tetap menyala",
+      granted: true,
+      canRequest: false
+    }
+  ];
+
+  const missingCount = rows.filter((r) => !r.granted).length;
+  if (warnDot) warnDot.classList.toggle("hidden", !isNative || missingCount === 0);
+  if (sumEl) {
+    if (!isNative) {
+      sumEl.textContent = "Mode Browser — cek & minta izin langsung aktif penuh saat dijalankan di APK Android.";
+    } else if (missingCount === 0) {
+      sumEl.textContent = "✓ Semua izin penting sudah aktif (siap manggung & minimize!).";
+    } else {
+      sumEl.textContent = `⚠ ${missingCount} izin belum aktif — ketuk ⚡ Izinkan Semua atau izinkan satu per satu.`;
+    }
+  }
+
+  host.innerHTML = "";
+  rows.forEach((r) => {
+    const row = document.createElement("div");
+    row.className = "perm-row " + (r.granted ? "is-granted" : "is-missing");
+
+    const left = document.createElement("div");
+    left.className = "min-w-0 flex-1";
+    left.innerHTML = `<div class="text-[11.5px] font-bold t-ink">${r.icon} ${r.name}</div><div class="text-[10px] t-mute leading-snug">${r.desc}</div>`;
+
+    const right = document.createElement("div");
+    right.className = "shrink-0";
+    if (r.granted) {
+      const pill = document.createElement("span");
+      pill.className = "ind-status-pill is-ok";
+      pill.textContent = r.canRequest ? "✓ Aktif" : "✓ Otomatis";
+      right.appendChild(pill);
+    } else {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-xs btn-acc font-bold no-pin";
+      btn.textContent = "Izinkan";
+      btn.onclick = () => requestSingleAppPermission(r.key);
+      right.appendChild(btn);
+    }
+
+    row.append(left, right);
+    host.appendChild(row);
+  });
+}
+
+async function checkAppPermissionsUI(showFeedback = false) {
+  const plugin = getNativeArtNetPlugin();
+  if (!plugin || typeof plugin.checkAppPermissions !== "function") {
+    let micWeb = false;
+    try {
+      if (navigator.permissions && navigator.permissions.query) {
+        const res = await navigator.permissions.query({ name: "microphone" });
+        micWeb = res.state === "granted";
+      }
+    } catch (e) {}
+    appPermsCache = { native: false, microphone: micWeb, notifications: true, battery: true, storage: true, wifi: true, wakelock: true };
+    renderAppPermissionsList(appPermsCache);
+    if (showFeedback) showToast("Mode Browser — fitur penuh izin otomatis aktif di APK Android.", "info");
+    return appPermsCache;
+  }
+  try {
+    const res = await plugin.checkAppPermissions();
+    appPermsCache = res;
+    renderAppPermissionsList(res);
+    if (showFeedback) showToast("✓ Status izin aplikasi diperbarui.", "ok");
+    return res;
+  } catch (err) {
+    if (showFeedback) showToast("Gagal memeriksa izin: " + (err.message || err), "warn");
+    return null;
+  }
+}
+
+async function requestSingleAppPermission(permKey) {
+  const plugin = getNativeArtNetPlugin();
+  if (!plugin || typeof plugin.requestAppPermission !== "function") {
+    if (permKey === "microphone" && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+        s.getTracks().forEach((t) => t.stop());
+        checkAppPermissionsUI(false);
+        showToast("✓ Izin Mikrofon diberikan!", "ok");
+        return true;
+      } catch (e) {
+        showToast("Izin mikrofon ditolak di browser.", "warn");
+        return false;
+      }
+    }
+    showToast("Minta izin sistem tersedia langsung di APK Android.", "info");
+    return false;
+  }
+  try {
+    const res = await plugin.requestAppPermission({ perm: permKey });
+    await checkAppPermissionsUI(false);
+    if (res && res.granted) {
+      showToast(`✓ Izin ${permKey} berhasil diaktifkan!`, "ok");
+      return true;
+    }
+    if (res && res.openedDialog) {
+      showToast("Pilih 'Izinkan' pada dialog sistem yang muncul.", "info");
+      return false;
+    }
+    showToast(`Izin ${permKey} belum diberikan. Jika pernah ditolak permanen, tekan ⚙ Info Aplikasi.`, "warn");
+    return false;
+  } catch (err) {
+    showToast("Gagal meminta izin: " + (err.message || err), "bad");
+    return false;
+  }
+}
+
+async function requestAllAppPermissions() {
+  const st = await checkAppPermissionsUI(false);
+  if (!st || !st.native) {
+    showToast("⚡ Izinkan Semua aktif penuh di APK Android.", "info");
+    return;
+  }
+  const order = ["microphone", "notifications", "storage", "battery"];
+  let requestedAny = false;
+  for (let i = 0; i < order.length; i++) {
+    const k = order[i];
+    if (!st[k]) {
+      requestedAny = true;
+      await requestSingleAppPermission(k);
+    }
+  }
+  if (!requestedAny) {
+    showToast("✓ Semua izin penting sudah aktif semua!", "ok");
+  } else {
+    await checkAppPermissionsUI(false);
+  }
+}
+
+async function openNativeAppSettings() {
+  const plugin = getNativeArtNetPlugin();
+  if (!plugin || typeof plugin.openAppSettings !== "function") {
+    showToast("Pintasan Info Aplikasi hanya tersedia di APK Android.", "info");
+    return;
+  }
+  try {
+    await plugin.openAppSettings();
+  } catch (err) {
+    showToast("Gagal membuka Info Aplikasi: " + (err.message || err), "bad");
+  }
 }

@@ -23,8 +23,9 @@ function triggerBeamFxRefresh(indices = null, delayMs = 0) {
   });
 }
 
-const dmxUniverse = new Uint8Array(512);
-const blindHoldUniverse = new Uint8Array(512);
+const dmxUniverse = new Uint8Array(2048);
+const blindHoldUniverse = new Uint8Array(2048);
+const artNetUnivHadData = [true, false, false, false];
 
 function toggleFaderBlind(forceState = null) {
   const next = forceState !== null ? !!forceState : !faderBlind;
@@ -72,7 +73,7 @@ function getArtNetPhysicalFlag(isStopResmi = false) {
   return 0x00;
 }
 
-function initArtNetHeader(isStopResmi = false) {
+function initArtNetHeader(isStopResmi = false, univOffset = 0) {
   const id = [0x41, 0x72, 0x74, 0x2d, 0x4e, 0x65, 0x74, 0x00];
   artNetPacket.set(id, 0);
   artNetPacket[8]  = 0x00;
@@ -80,7 +81,7 @@ function initArtNetHeader(isStopResmi = false) {
   artNetPacket[10] = 0x00;
   artNetPacket[11] = 0x0e;
   artNetPacket[13] = getArtNetPhysicalFlag(isStopResmi);
-  const u = clamp(Math.round(state.artnet.universe || 0), 0, 32767);
+  const u = clamp(Math.round((state.artnet.universe || 0) + univOffset), 0, 32767);
   artNetPacket[14] = u & 0xff;
   artNetPacket[15] = (u >> 8) & 0x7f;
   artNetPacket[16] = 0x02;
@@ -102,7 +103,7 @@ function buildStopResmiPayloadBase64() {
   stopPkt[15] = (u >> 8) & 0x7f;
   stopPkt[16] = 0x02;
   stopPkt[17] = 0x00;
-  stopPkt.set(dmxUniverse, 18);
+  stopPkt.set(dmxUniverse.subarray(0, 512), 18);
   return uint8ToBase64(stopPkt);
 }
 
@@ -115,7 +116,8 @@ function buildFailsafeConfigPayloadBase64() {
   buf.set(magic, 0);
   buf[8] = 0x01; // version 1 (100% kompatibel firmware ESP32 tanpa flash ulang)
   const fsOn = state.artnet.failsafeEnabled !== false;
-  buf[9] = (fsOn ? 0x01 : 0x00) | (lim.enabled ? 0x02 : 0x00);
+  const fsMode = [0, 1, 2].includes(Number(state.artnet.failsafeMode)) ? Number(state.artnet.failsafeMode) : 1;
+  buf[9] = (fsOn ? 0x01 : 0x00) | (lim.enabled ? 0x02 : 0x00) | 0x04 | ((fsMode & 0x03) << 3);
   buf[10] = clamp(Math.round((state.artnet.failsafeTimeoutSec || 2.5) * 2), 1, 120);
   buf[11] = beams.length;
   buf[12] = lim.enabled ? clamp(Math.round(lim.panMin), 0, 255) : 15;
@@ -179,12 +181,24 @@ function getNativeArtNetPlugin() {
  *  - Jika testRaw.active === true -> HANYA menulis nilai fader Raw 0-255 dari Tab Test!
  *  - Jika testRaw.active === false -> HANYA menjalankan Mesin Live (FX, Chase 4 Beam, Cue, Flash, Safe Cmd)!
  */
+function applyDmxParkLayer() {
+  if (!dmxPark || typeof dmxPark !== "object") return;
+  const keys = Object.keys(dmxPark);
+  for (let i = 0; i < keys.length; i++) {
+    const ch = Number(keys[i]);
+    if (ch >= 1 && ch <= state.maxCh && ch <= 2048) {
+      dmxUniverse[ch - 1] = clamp(Math.round(dmxPark[keys[i]] || 0), 0, 255);
+    }
+  }
+}
+
 function computeLiveDmxUniverse(tmSec) {
   dmxUniverse.fill(0);
-  let activeChCount = 0;
+  const maxLimit = clamp(Number(state.maxCh) || 256, 1, 2048);
 
-  // GATE A: TEST MANUAL RAW 16CH (ISOLATED)
+  // GATE A: TEST MANUAL RAW (ISOLATED — tidak dicampur DMX Park atau Live Engine)
   if (testRaw.active && !liveLocked) {
+    let activeChCount = 0;
     const targets = getTestTargetIndices();
     for (let t = 0; t < targets.length; t++) {
       const f = state.fx[targets[t]];
@@ -193,7 +207,7 @@ function computeLiveDmxUniverse(tmSec) {
       for (let ch = 1; ch <= fp; ch++) {
         const dmxCh = f.addr + ch - 1;
         const v = clamp(Math.round(testRaw.values[ch - 1] || 0), 0, 255);
-        if (dmxCh >= 1 && dmxCh <= state.maxCh && dmxCh <= 512) {
+        if (dmxCh >= 1 && dmxCh <= maxLimit) {
           dmxUniverse[dmxCh - 1] = v;
           if (v > 0) activeChCount++;
         }
@@ -202,20 +216,22 @@ function computeLiveDmxUniverse(tmSec) {
     return activeChCount;
   }
 
-  // GATE A2: BLIND EDIT HOLD (Tahan output DMX fisik di frame terakhir; BLACKOUT darurat tetap tembus!)
+  // GATE A2: BLIND EDIT HOLD (Tahan output DMX fisik di frame terakhir; BLACKOUT darurat & DMX Park tetap tembus!)
   if (typeof faderBlind !== "undefined" && faderBlind) {
     if (blackout) {
       dmxUniverse.fill(0);
-      return 0;
+    } else {
+      dmxUniverse.set(blindHoldUniverse);
     }
-    dmxUniverse.set(blindHoldUniverse);
-    for (let k = 0; k < 512; k++) {
-      if (dmxUniverse[k] > 0) activeChCount++;
+    applyDmxParkLayer();
+    let cnt = 0;
+    for (let k = 0; k < maxLimit; k++) {
+      if (dmxUniverse[k] > 0) cnt++;
     }
-    return activeChCount;
+    return cnt;
   }
 
-  // GATE B: LIVE SHOW ENGINE (Unified 6-Layer Non-Destructive Stack + Per-Profile Anti-Reset Auto-Nudge)
+  // GATE B: LIVE SHOW ENGINE (Unified Non-Destructive Stack + Anti-Reset Auto-Nudge + Multi-Universe up to 2048 Ch)
   const fxTime = getFxTimeSec(tmSec);
   const nowMs = activeNowMs || performance.now();
 
@@ -252,7 +268,7 @@ function computeLiveDmxUniverse(tmSec) {
       if (ns.pendingAtMs > 0 && nowMs >= ns.pendingAtMs) {
         ns.pendingAtMs = 0;
         ns.maxWaitMs = 0;
-        ns.activeUntilMs = nowMs + 115; // ~4 frame Art-Net 35Hz
+        ns.activeUntilMs = nowMs + 115;
         ns.cooldownUntilMs = nowMs + 480;
         lastBeamNudgeFireMs = nowMs;
       }
@@ -271,11 +287,18 @@ function computeLiveDmxUniverse(tmSec) {
     const rows = getFixtureChannels(f, i, sendEff, sendEff.shutterOverride);
     for (let rIdx = 0; rIdx < rows.length; rIdx++) {
       const r = rows[rIdx];
-      if (r.ch >= 1 && r.ch <= state.maxCh && r.ch <= 512) {
+      if (r.ch >= 1 && r.ch <= maxLimit) {
         dmxUniverse[r.ch - 1] = r.v;
-        if (r.v > 0) activeChCount++;
       }
     }
+  }
+
+  // Terapkan DMX Channel Park (paling tinggi — kebal Cue/FX/Blackout untuk Hazer/Worklight)
+  applyDmxParkLayer();
+
+  let activeChCount = 0;
+  for (let k = 0; k < maxLimit; k++) {
+    if (dmxUniverse[k] > 0) activeChCount++;
   }
   return activeChCount;
 }
@@ -287,40 +310,56 @@ function tickArtNetOutput(nowMs) {
   artNetLastSendMs = nowMs;
 
   if ((performance.now() - lastFsCfgSendMs) > 2500) sendFailsafeConfigToEsp32();
-  initArtNetHeader(false);
-  artNetPacket[12] = artNetSeq;
-  artNetSeq = artNetSeq >= 255 ? 1 : artNetSeq + 1;
-  artNetPacket.set(dmxUniverse, 18);
 
+  const univCount = clamp(Math.ceil((Number(state.maxCh) || 256) / 512), 1, 4);
   const plugin = getNativeArtNetPlugin();
+
+  if (plugin && artNetInFlight) return;
+  const payloads = [];
+  for (let uOff = 0; uOff < univCount; uOff++) {
+    const startByte = uOff * 512;
+    const slice = dmxUniverse.subarray(startByte, startByte + 512);
+    let hasNonZero = (uOff === 0);
+    if (!hasNonZero) {
+      for (let k = 0; k < 512; k++) { if (slice[k] > 0) { hasNonZero = true; break; } }
+    }
+    // Kirim universe tambahan hanya bila aktif atau baru saja berubah ke 0 (agar lampu di U2-U4 ikut padam bersih)
+    if (!hasNonZero && !artNetUnivHadData[uOff]) continue;
+    artNetUnivHadData[uOff] = hasNonZero;
+
+    initArtNetHeader(false, uOff);
+    artNetPacket[12] = artNetSeq;
+    artNetSeq = artNetSeq >= 255 ? 1 : artNetSeq + 1;
+    artNetPacket.set(slice, 18);
+    payloads.push(uint8ToBase64(artNetPacket));
+  }
+
   if (plugin) {
-    if (artNetInFlight) return;
     artNetInFlight = true;
-    const payload = uint8ToBase64(artNetPacket);
-    Promise.resolve(plugin.send({
-      ip: state.artnet.ip || "192.168.4.1",
-      port: state.artnet.port || 6454,
-      payload
-    })).then((res) => {
-      artNetInFlight = false;
-      artNetSentCount++;
-      artNetLastErr = (res && res.error) ? String(res.error) : "";
-      if (artNetLastErr) {
-        artNetFailCount++;
-      } else {
-        if (artNetDropLogged) {
-          artNetDropLogged = false;
-          pushSystemLog("Koneksi Art-Net pulih — kembali ke kontrol Live.");
+    const ip = state.artnet.ip || "192.168.4.1";
+    const port = state.artnet.port || 6454;
+    Promise.all(payloads.map((payload) => Promise.resolve(plugin.send({ ip, port, payload }))))
+      .then((results) => {
+        artNetInFlight = false;
+        artNetSentCount++;
+        const lastRes = results[results.length - 1] || {};
+        artNetLastErr = (lastRes && lastRes.error) ? String(lastRes.error) : "";
+        if (artNetLastErr) {
+          artNetFailCount++;
+        } else {
+          if (artNetDropLogged) {
+            artNetDropLogged = false;
+            pushSystemLog("Koneksi Art-Net pulih — kembali ke kontrol Live.");
+          }
+          artNetLastOkMs = performance.now();
         }
-        artNetLastOkMs = performance.now();
-      }
-      if (res && typeof res.wifiBound === "boolean") artNetWifiBound = res.wifiBound;
-      if (res && typeof res.backgroundRunning === "boolean") artNetBgRunning = res.backgroundRunning;
-    }).catch((err) => {
-      artNetInFlight = false;
-      artNetFailCount++;
-      artNetLastErr = (err && err.message) ? err.message : "Gagal kirim UDP";
-    });
+        if (lastRes && typeof lastRes.wifiBound === "boolean") artNetWifiBound = lastRes.wifiBound;
+        if (lastRes && typeof lastRes.backgroundRunning === "boolean") artNetBgRunning = lastRes.backgroundRunning;
+      }).catch((err) => {
+        artNetInFlight = false;
+        artNetFailCount++;
+        artNetLastErr = (err && err.message) ? err.message : "Gagal kirim UDP";
+      });
   } else {
     artNetSentCount++;
     artNetLastOkMs = performance.now();
@@ -514,6 +553,8 @@ function syncArtNetUI() {
   if ($("#chkWakeLock")) $("#chkWakeLock").checked = !!an.wakeLock;
   if ($("#chkArtNetFailsafe")) $("#chkArtNetFailsafe").checked = an.failsafeEnabled !== false;
   if ($("#artnetFsTimeout")) $("#artnetFsTimeout").value = String(an.failsafeTimeoutSec || 2.5);
+  if ($("#artnetFsMode")) $("#artnetFsMode").value = String([0, 1, 2].includes(Number(an.failsafeMode)) ? Number(an.failsafeMode) : 1);
+  if ($("#chkArtNetAutoStart")) $("#chkArtNetAutoStart").checked = !!an.autoStart;
 
   const btn = $("#btnArtNetToggle");
   if (btn) {
@@ -550,36 +591,79 @@ function syncArtNetUI() {
   }
 }
 
+function buildChannelLabelMap() {
+  const map = {};
+  state.fx.forEach((f, i) => {
+    const rows = getFixtureChannels(f, i, f, "static");
+    rows.forEach((r) => {
+      if (r.ch >= 1 && r.ch <= state.maxCh && r.ch <= 2048) {
+        const shortFn = r.fn.replace(/\s*\([^)]*\)/g, "").replace("Color Wheel", "Col").replace("Gobo Wheel", "Gobo").replace("Strobe/Shut", "Shut").replace("Dimmer", "Dim").replace("Putar Prisma", "PRot").slice(0, 7);
+        map[r.ch] = `L${i + 1} ${shortFn}`;
+      }
+    });
+  });
+  return map;
+}
+
 function renderLiveDmxMonitor() {
-  if (activeTab !== "dmx") return;
+  if (activeTab !== "dmx" || dmxPatchTab !== "mon") return;
   const host = $("#dmxLiveMonGrid");
   if (!host) return;
   const mode = $("#dmxMonRange") ? $("#dmxMonRange").value : "patched";
+  const maxLimit = clamp(Number(state.maxCh) || 256, 1, 2048);
+  const labelMap = buildChannelLabelMap();
+  const parkKeys = Object.keys(dmxPark || {}).map(Number).filter((c) => c >= 1 && c <= maxLimit);
+
+  // Tampilkan pemilih Universe hanya jika batas > 512 Ch dan mode blok 64CH dipakai
+  const uSel = $("#dmxMonUnivSel");
+  const isBlockRange = mode.includes("-");
+  if (uSel) {
+    uSel.classList.toggle("hidden", !(maxLimit > 512 && isBlockRange));
+    const maxU = Math.max(0, Math.ceil(maxLimit / 512) - 1);
+    if (dmxMonUniv > maxU) dmxMonUniv = 0;
+    uSel.value = String(dmxMonUniv);
+    Array.from(uSel.options).forEach((opt) => { opt.disabled = Number(opt.value) > maxU; });
+  }
 
   let chList = [];
   if (mode === "patched") {
-    const chSet = new Set();
-    state.fx.forEach((f, i) => {
-      getFixtureChannels(f, i, f).forEach((r) => {
-        if (r.ch >= 1 && r.ch <= state.maxCh && r.ch <= 512) chSet.add(r.ch);
-      });
-    });
+    const chSet = new Set(parkKeys);
+    Object.keys(labelMap).forEach((k) => chSet.add(Number(k)));
     chList = Array.from(chSet).sort((a, b) => a - b);
+  } else if (mode === "active") {
+    for (let c = 1; c <= maxLimit; c++) {
+      if (dmxUniverse[c - 1] > 0 || dmxPark[c] !== undefined) chList.push(c);
+    }
+  } else if (mode === "parked") {
+    chList = parkKeys.sort((a, b) => a - b);
   } else {
     const [a, b] = mode.split("-").map(Number);
-    const lim = Math.min(b, state.maxCh, 512);
-    for (let c = a; c <= lim; c++) chList.push(c);
+    const offset = (maxLimit > 512 ? dmxMonUniv : 0) * 512;
+    const lim = Math.min(offset + b, maxLimit);
+    for (let c = offset + a; c <= lim; c++) chList.push(c);
   }
 
-  const keySig = chList.join(",");
+  const keySig = `${mode}|${dmxMonShowLabels ? 1 : 0}|` + chList.join(",");
   if (host.dataset.sig !== keySig) {
     host.dataset.sig = keySig;
     host.innerHTML = "";
+    if (!chList.length) {
+      host.innerHTML = `<div class="col-span-full text-center text-[11px] t-mute py-4">${mode === "parked" ? "Belum ada channel yang diparkir." : "Tidak ada channel aktif (>0) saat ini."}</div>`;
+      return;
+    }
     chList.forEach((ch) => {
       const cell = document.createElement("div");
-      cell.className = "dmx-cell";
+      cell.className = "dmx-cell" + (dmxPark[ch] !== undefined ? " is-parked" : "");
       cell.dataset.ch = String(ch);
-      cell.innerHTML = `<div class="dmx-cell-bar" style="height:0%"></div><div class="dmx-cell-ch">Ch ${ch}</div><div class="dmx-cell-val">0</div>`;
+      const chTxt = maxLimit > 512 ? formatDmxChShort(ch) : `Ch ${ch}`;
+      const lbl = labelMap[ch] || "";
+      cell.title = `${chTxt}${lbl ? " · " + lbl : ""} — ketuk untuk Park/Kunci`;
+      cell.innerHTML =
+        `<div class="dmx-cell-bar" style="height:0%"></div>` +
+        `<div class="dmx-cell-ch">${dmxPark[ch] !== undefined ? "🅿 " : ""}${chTxt}</div>` +
+        (dmxMonShowLabels && lbl ? `<div class="dmx-cell-lbl">${lbl}</div>` : "") +
+        `<div class="dmx-cell-val">0</div>`;
+      cell.onclick = () => openDmxParkModal(ch, lbl);
       host.appendChild(cell);
     });
   }
@@ -588,9 +672,251 @@ function renderLiveDmxMonitor() {
   for (let k = 0; k < cells.length; k++) {
     const cell = cells[k];
     const ch = Number(cell.dataset.ch);
+    if (!ch) continue;
     const v = dmxUniverse[ch - 1] || 0;
-    cell.firstChild.style.height = Math.round((v / 255) * 100) + "%";
-    cell.lastChild.textContent = String(v);
+    const isPk = dmxPark[ch] !== undefined;
+    cell.classList.toggle("is-parked", isPk);
+    if (cell.firstChild) cell.firstChild.style.height = Math.round((v / 255) * 100) + "%";
+    if (cell.lastChild) cell.lastChild.textContent = String(v);
+  }
+}
+
+function openDmxParkModal(ch, lbl = "") {
+  dmxParkEditCh = clamp(Math.round(Number(ch) || 1), 1, Math.max(256, state.maxCh));
+  const modal = $("#dmxParkModal");
+  if (!modal) return;
+  const curVal = dmxPark[dmxParkEditCh] !== undefined ? dmxPark[dmxParkEditCh] : (dmxUniverse[dmxParkEditCh - 1] || 0);
+  const chDisp = state.maxCh > 512 ? `${formatDmxChShort(dmxParkEditCh)} (Abs ${dmxParkEditCh})` : `Ch ${dmxParkEditCh}`;
+  if ($("#dmxParkTitle")) $("#dmxParkTitle").textContent = `🅿 Park ${chDisp}${lbl ? " · " + lbl : ""}`;
+  if ($("#dmxParkSub")) $("#dmxParkSub").textContent = dmxPark[dmxParkEditCh] !== undefined
+    ? `Sedang terkunci di DMX ${dmxPark[dmxParkEditCh]} (kebal Cue/FX/Blackout)`
+    : "Kunci channel ini di angka tetap (misal Hazer / Lampu Kerja)";
+  if ($("#dmxParkSlider")) $("#dmxParkSlider").value = String(curVal);
+  if ($("#dmxParkNum")) $("#dmxParkNum").value = String(curVal);
+  if ($("#btnDmxParkRelease")) $("#btnDmxParkRelease").disabled = (dmxPark[dmxParkEditCh] === undefined);
+  modal.classList.remove("hidden");
+  if (typeof updateAllFaderTracks === "function") updateAllFaderTracks();
+}
+
+function closeDmxParkModal() {
+  dmxParkEditCh = 0;
+  if ($("#dmxParkModal")) $("#dmxParkModal").classList.add("hidden");
+}
+
+function applyDmxPark(ch, val) {
+  const c = clamp(Math.round(Number(ch) || 0), 1, 2048);
+  if (!c) return;
+  const v = clamp(Math.round(Number(val) || 0), 0, 255);
+  dmxPark[c] = v;
+  syncDmxProUI();
+  renderLiveDmxMonitor();
+  renderDMX(true);
+  if (activeTab === "indikator" && typeof renderIndikatorTab === "function") renderIndikatorTab(true);
+  pushSystemLog(`🅿 DMX Park Ch ${c} dikunci di ${v}.`);
+  showToast(`🅿 Ch ${formatDmxChShort(c)} dikunci di DMX ${v} (kebal Blackout/Cue).`, "ok");
+}
+
+function releaseDmxPark(ch) {
+  const c = Number(ch);
+  if (dmxPark[c] !== undefined) {
+    delete dmxPark[c];
+    syncDmxProUI();
+    renderLiveDmxMonitor();
+    renderDMX(true);
+    if (activeTab === "indikator" && typeof renderIndikatorTab === "function") renderIndikatorTab(true);
+    showToast(`✓ Park Ch ${formatDmxChShort(c)} dilepas.`);
+  }
+}
+
+function clearAllDmxParks(showMsg = true) {
+  const cnt = Object.keys(dmxPark || {}).length;
+  dmxPark = {};
+  syncDmxProUI();
+  renderLiveDmxMonitor();
+  renderDMX(true);
+  if (activeTab === "indikator" && typeof renderIndikatorTab === "function") renderIndikatorTab(true);
+  if (showMsg && cnt > 0) showToast(`✓ ${cnt} channel DMX Park dilepas semua.`, "ok");
+}
+
+function triggerDmxUnitIdentify(fxIdx) {
+  const f = state.fx[fxIdx];
+  if (!f) return;
+  dmxIdentify = { active: true, fxIdx, untilMs: (activeNowMs || performance.now()) + 2000 };
+  showToast(`💡 Mengedipkan L${fxIdx + 1} (${formatDmxChShort(f.addr)}) selama 2 detik...`, "info");
+}
+
+function renderDmxPatchMap() {
+  const host = $("#dmxPatchMapWrap");
+  if (!host) return;
+  host.innerHTML = "";
+  const maxLimit = clamp(Number(state.maxCh) || 256, 256, 2048);
+  const { entries } = analyzeDmxChannels(state.fx);
+  const conflictFxSet = new Set();
+  entries.forEach((r) => {
+    if (r.conflict || r.overflow) conflictFxSet.add(r.l - 1);
+  });
+
+  const univCount = Math.max(1, Math.ceil(maxLimit / 512));
+  if (dmxPatchSelectedFx >= state.fx.length) dmxPatchSelectedFx = 0;
+
+  for (let u = 0; u < univCount; u++) {
+    const uStart = u * 512 + 1;
+    const uEnd = Math.min((u + 1) * 512, maxLimit);
+    const uSpan = Math.max(1, uEnd - uStart + 1);
+
+    const card = document.createElement("div");
+    card.className = "dmx-univ-card space-y-1.5";
+
+    const head = document.createElement("div");
+    head.className = "flex items-center justify-between text-[10px] font-mono t-mute";
+    head.innerHTML = `<span class="font-bold t-ink">Universe ${u + 1} (Ch ${uStart}–${uEnd})</span><span>Lokal 1–${uSpan}</span>`;
+    card.appendChild(head);
+
+    const bar = document.createElement("div");
+    bar.className = "dmx-patch-bar";
+
+    const chips = document.createElement("div");
+    chips.className = "dmx-patch-chips";
+
+    state.fx.forEach((f, fi) => {
+      const fp = getFixtureFootprint(f);
+      const a0 = f.addr;
+      const a1 = f.addr + fp - 1;
+      if (a1 < uStart || a0 > uEnd) return;
+      const c0 = Math.max(a0, uStart);
+      const c1 = Math.min(a1, uEnd);
+      const leftPct = ((c0 - uStart) / uSpan) * 100;
+      const widthPct = Math.max(2.6, ((c1 - c0 + 1) / uSpan) * 100);
+      const prof = getFixtureProfile(f);
+      const tCls = (prof && prof.isRawDirect) ? "t-raw" : ("t-" + f.type);
+      const isBad = conflictFxSet.has(fi);
+
+      const blk = document.createElement("button");
+      blk.type = "button";
+      blk.className = `dmx-patch-blk ${tCls}${isBad ? " is-conflict" : ""}${fi === dmxPatchSelectedFx ? " is-picked" : ""} no-pin`;
+      blk.style.left = leftPct.toFixed(2) + "%";
+      blk.style.width = Math.min(100 - leftPct, widthPct).toFixed(2) + "%";
+      blk.textContent = `L${fi + 1}`;
+      blk.title = `L${fi + 1} (${getProfileShortName(prof)}) · Ch ${a0}–${a1}`;
+      blk.onclick = () => { dmxPatchSelectedFx = fi; renderDmxPatchMap(); };
+      bar.appendChild(blk);
+
+      const chp = document.createElement("button");
+      chp.type = "button";
+      chp.className = "btn btn-xs font-mono no-pin" + (isBad ? " btn-danger" : (fi === dmxPatchSelectedFx ? " btn-acc" : ""));
+      chp.style.minHeight = "22px";
+      chp.style.padding = "1px 6px";
+      chp.style.fontSize = "10px";
+      chp.textContent = `L${fi + 1}:${formatDmxChShort(a0)}`;
+      chp.onclick = () => { dmxPatchSelectedFx = fi; renderDmxPatchMap(); };
+      chips.appendChild(chp);
+    });
+
+    card.append(bar, chips);
+    host.appendChild(card);
+  }
+
+  // Update Quick Inspector for selected unit
+  const insp = $("#dmxPatchInspector");
+  const sf = state.fx[dmxPatchSelectedFx];
+  if (insp && sf) {
+    insp.classList.remove("hidden");
+    const prof = getFixtureProfile(sf);
+    const fp = getFixtureFootprint(sf);
+    const uNum = Math.floor((sf.addr - 1) / 512) + 1;
+    const uLoc = ((sf.addr - 1) % 512) + 1;
+    if ($("#dmxPiTitle")) $("#dmxPiTitle").textContent = `L${dmxPatchSelectedFx + 1} · ${getProfileShortName(prof)} (${fp}CH)`;
+    if ($("#dmxPiUnivTxt")) $("#dmxPiUnivTxt").textContent = `U${uNum} · Lokal ${String(uLoc).padStart(3, "0")} (Ch ${sf.addr}–${sf.addr + fp - 1})`;
+    if ($("#dmxPiAddrInp")) {
+      $("#dmxPiAddrInp").max = String(maxLimit);
+      $("#dmxPiAddrInp").value = String(sf.addr);
+    }
+  } else if (insp) {
+    insp.classList.add("hidden");
+  }
+}
+
+function renderDipSwitchCalculator(explicitAddr = null) {
+  const fxSel = $("#dipFxSelect");
+  const inp = $("#dipAddrInp");
+  const host = $("#dipSwitchHost");
+  if (!host) return;
+
+  if (fxSel) {
+    const prev = fxSel.value;
+    fxSel.innerHTML = "";
+    state.fx.forEach((f, i) => {
+      fxSel.add(new Option(`L${i + 1} · ${getProfileShortName(getFixtureProfile(f))} (Ch ${f.addr})`, String(i)));
+    });
+    fxSel.add(new Option("Ketik Alamat Manual...", "manual"));
+    if (explicitAddr !== null) fxSel.value = "manual";
+    else if (Array.from(fxSel.options).some((o) => o.value === prev)) fxSel.value = prev;
+    else fxSel.value = "0";
+  }
+
+  let absAddr = explicitAddr !== null ? Number(explicitAddr) : Number((inp && inp.value) || 1);
+  if (explicitAddr === null && fxSel && fxSel.value !== "manual") {
+    const f = state.fx[Number(fxSel.value)];
+    if (f) absAddr = f.addr;
+  }
+  absAddr = clamp(Math.round(absAddr || 1), 1, 2048);
+  if (inp && document.activeElement !== inp) inp.value = String(absAddr);
+
+  const uNum = Math.floor((absAddr - 1) / 512) + 1;
+  const localAddr = ((absAddr - 1) % 512) + 1;
+  const onPins = [];
+  host.innerHTML = "";
+  for (let bit = 0; bit < 9; bit++) {
+    const wt = 1 << bit;
+    const isOn = (localAddr & wt) !== 0;
+    if (isOn) onPins.push(bit + 1);
+    const pin = document.createElement("div");
+    pin.className = "dip-pin" + (isOn ? " is-on" : "");
+    pin.innerHTML = `<div class="dip-num">${bit + 1}</div><div class="dip-slot"><div class="dip-knob"></div></div><div class="dip-wt">${wt}</div>`;
+    host.appendChild(pin);
+  }
+  if ($("#dipAddrInfo")) {
+    const onTxt = onPins.length ? `ON: ${onPins.join(",")}` : "Semua OFF";
+    $("#dipAddrInfo").textContent = `U${uNum} · Lokal ${String(localAddr).padStart(3, "0")} (${onTxt})`;
+  }
+}
+
+function syncDmxProUI() {
+  // Flip tabs in Kartu 1, 2, 3
+  $$(".dmx-net-tab").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.dntab === dmxNetTab)));
+  if ($("#dmxNetArtnetPane")) $("#dmxNetArtnetPane").classList.toggle("hidden", dmxNetTab !== "artnet");
+  if ($("#dmxNetEsp32Pane"))  $("#dmxNetEsp32Pane").classList.toggle("hidden", dmxNetTab !== "esp32");
+
+  $$(".dmx-patch-tab").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.dptab === dmxPatchTab)));
+  if ($("#dmxPatchMapPane")) $("#dmxPatchMapPane").classList.toggle("hidden", dmxPatchTab !== "map");
+  if ($("#dmxPatchMonPane")) $("#dmxPatchMonPane").classList.toggle("hidden", dmxPatchTab !== "mon");
+  if ($("#dmxPatchTblPane")) $("#dmxPatchTblPane").classList.toggle("hidden", dmxPatchTab !== "tbl");
+
+  $$(".dmx-prof-tab").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.dproftab === dmxProfTab)));
+  if ($("#dmxProfEditorPane")) $("#dmxProfEditorPane").classList.toggle("hidden", dmxProfTab !== "editor");
+  if ($("#dmxProfIoPane"))     $("#dmxProfIoPane").classList.toggle("hidden", dmxProfTab !== "io");
+
+  // Park badges & summary
+  const pKeys = Object.keys(dmxPark || {});
+  const pCnt = pKeys.length;
+  if ($("#dmxParkBadge")) {
+    $("#dmxParkBadge").classList.toggle("hidden", pCnt === 0);
+    if (pCnt > 0) $("#dmxParkBadge").textContent = `🅿 DMX PARK (${pCnt})`;
+  }
+  if ($("#dmxDotPark")) $("#dmxDotPark").classList.toggle("hidden", pCnt === 0);
+  if ($("#btnDmxUnparkAll")) $("#btnDmxUnparkAll").classList.toggle("hidden", pCnt === 0);
+  if ($("#dmxParkSummary")) {
+    $("#dmxParkSummary").textContent = pCnt > 0
+      ? `🅿 ${pCnt} channel dikunci: ${pKeys.slice(0, 6).map((c) => `${formatDmxChShort(c)}=${dmxPark[c]}`).join(", ")}${pCnt > 6 ? "..." : ""}`
+      : "Ketuk kotak channel untuk Park/Kunci (hazer/lampu kerja).";
+  }
+  if ($("#dmxDotEsp32")) $("#dmxDotEsp32").classList.toggle("hidden", !esp32Monitor.enabled);
+  if ($("#chkDmxMonLabels")) $("#chkDmxMonLabels").checked = !!dmxMonShowLabels;
+
+  if (activeTab === "dmx") {
+    if (dmxPatchTab === "map") renderDmxPatchMap();
+    else if (dmxPatchTab === "mon") renderLiveDmxMonitor();
+    else if (dmxPatchTab === "tbl") { renderDMX(true); renderDipSwitchCalculator(); }
   }
 }
 
@@ -954,7 +1280,8 @@ function renderEsp32StatusBlocks() {
   if ($("#indEsp32Box"))  $("#indEsp32Box").classList.toggle("hidden", !showDetail);
 
   const rInfo = st ? describeRssi(st.rssi) : { label: "Belum cek", pct: 0, cls: "" };
-  const rssiTxt = (st && st.rssi < 0) ? `${st.rssi} dBm (${rInfo.label})` : "Belum terbaca";
+  const rttTxt = (st && esp32Monitor.rttMs > 0) ? ` · RTT ${esp32Monitor.rttMs} ms` : "";
+  const rssiTxt = (st && st.rssi < 0) ? `${st.rssi} dBm (${rInfo.label})${rttTxt}` : (st && esp32Monitor.rttMs > 0 ? `RTT ${esp32Monitor.rttMs} ms` : "Belum terbaca");
   const txTxt = st ? `${ESP32_TX_LABELS[st.txMode]} (${st.actualTxDbm} dBm)` : "--";
   const chTxt = st ? `Ch ${st.wifiChannel}${st.ht20Active ? " · HT20" : ""}` : "--";
   const dmxTxt = st ? (st.dmxTiming === 1 ? "Aman 25Hz (Break+)" : "Standar 40Hz") : "--";
@@ -977,7 +1304,7 @@ function renderEsp32StatusBlocks() {
     $("#e32PowerVal").style.color = (st && st.brownout) ? "var(--bad)" : "";
   }
   if ($("#e32NetVal")) $("#e32NetVal").textContent = `${netTxt} · ${ssidTxt}`;
-  if ($("#e32DmxVal")) $("#e32DmxVal").textContent = `${dmxTxt} · ${otaOn ? "⚠ OTA AKTIF" : "OTA OFF"}`;
+  if ($("#e32DmxVal")) $("#e32DmxVal").textContent = `${dmxTxt} · ${st ? st.fwVer : ""} ${otaOn ? "⚠ OTA" : ""}`.trim();
 
   // Alert Banner (Brownout / Fallback / OTA ON)
   const alertBox = $("#esp32WarnBanner");

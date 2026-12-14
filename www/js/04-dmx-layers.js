@@ -21,6 +21,23 @@ function getFixtureChannels(f, fxIdx, srcState, shutterOverrideMode = null) {
   const st = srcState || f;
   const rows = [];
 
+  if (prof && prof.isRawDirect) {
+    const fp = clamp(Math.round(prof.footprint || 16), 1, 32);
+    const arr = Array.isArray(st.rawCh) ? st.rawCh : (Array.isArray(f.rawCh) ? f.rawCh : []);
+    const isBo = !!(blackout && shutterOverrideMode !== "static");
+    for (let c = 1; c <= fp; c++) {
+      rows.push({
+        l: fxIdx + 1,
+        type: f.type,
+        k: "raw_" + c,
+        ch: f.addr + c - 1,
+        fn: "Raw Ch " + c,
+        v: isBo ? 0 : clamp(Math.round(arr[c - 1] || 0), 0, 255)
+      });
+    }
+    return rows;
+  }
+
   const dmxShutter = mapShutterDmx(f, st.strobe ?? 0, shutterOverrideMode);
 
   if (f.type === "beam") {
@@ -146,31 +163,70 @@ function analyzeDmxChannels(srcArr) {
   return { entries, conflictCount, overflowCount };
 }
 
+function formatDmxChShort(ch) {
+  const c = Math.max(1, Math.round(Number(ch) || 1));
+  if (state.maxCh <= 512 && c <= 512) return String(c);
+  const u = Math.floor((c - 1) / 512) + 1;
+  const loc = ((c - 1) % 512) + 1;
+  return `U${u}:${loc}`;
+}
+
 function autoPatchDmx(mode = "block16") {
   if (guardLiveLocked("Auto-Patch DMX")) return;
-  let cursor = 1;
-  state.fx.forEach((f) => {
-    const fp = getFixtureFootprint(f);
-    if (mode === "block16") {
+  pushUndo();
+  if (mode === "bygroup") {
+    // Pisah Grup Tipe: Beam mulai Ch 1, Par/Raw16 mulai Ch 129 (atau setelah Beam), Strobe mulai Ch 193 (atau setelah Par)
+    let curBeam = 1;
+    state.fx.forEach((f) => {
+      if (f.type !== "beam") return;
+      const fp = getFixtureFootprint(f);
+      f.addr = clamp(curBeam, 1, state.maxCh);
+      curBeam = f.addr + Math.max(16, Math.ceil(fp / 16) * 16);
+    });
+    let curPar = Math.max(129, Math.ceil((curBeam - 1) / 16) * 16 + 1);
+    if (curPar > state.maxCh) curPar = curBeam;
+    state.fx.forEach((f) => {
+      if (f.type !== "par") return;
+      const fp = getFixtureFootprint(f);
+      f.addr = clamp(curPar, 1, state.maxCh);
+      curPar = f.addr + Math.max(16, Math.ceil(fp / 16) * 16);
+    });
+    let curStr = Math.max(193, Math.ceil((curPar - 1) / 16) * 16 + 1);
+    if (curStr > state.maxCh) curStr = curPar;
+    state.fx.forEach((f) => {
+      if (f.type !== "strobe") return;
+      const fp = getFixtureFootprint(f);
+      f.addr = clamp(curStr, 1, state.maxCh);
+      curStr = f.addr + Math.max(16, Math.ceil(fp / 16) * 16);
+    });
+  } else {
+    let cursor = 1;
+    state.fx.forEach((f) => {
+      const fp = getFixtureFootprint(f);
       f.addr = clamp(cursor, 1, state.maxCh);
-      const step = Math.max(16, Math.ceil(fp / 16) * 16);
-      cursor = f.addr + step;
-    } else {
-      f.addr = clamp(cursor, 1, state.maxCh);
-      cursor = f.addr + fp;
-    }
-  });
+      if (mode === "block32") {
+        cursor = f.addr + Math.max(32, Math.ceil(fp / 32) * 32);
+      } else if (mode === "block16") {
+        cursor = f.addr + Math.max(16, Math.ceil(fp / 16) * 16);
+      } else {
+        cursor = f.addr + fp;
+      }
+    });
+  }
   syncFadersAndRig();
   if (typeof refreshFixture3DLabels === "function") refreshFixture3DLabels();
   renderTestRawUI();
   renderDMX(true);
+  if (typeof renderDmxPatchMap === "function") renderDmxPatchMap();
+  if (typeof renderDipSwitchCalculator === "function") renderDipSwitchCalculator();
   persist(true);
-  showToast(
-    mode === "block16"
-      ? "Auto-Patch Blok 16 Ch selesai (Ch 1, 17, 33, 49...)."
-      : "Auto-Patch Rapat selesai sesuai footprint masing-masing lampu.",
-    "ok"
-  );
+  const msgMap = {
+    block16: "Auto-Patch Blok 16 Ch selesai (1, 17, 33, 49...).",
+    block32: "Auto-Patch Blok 32 Ch selesai (1, 33, 65... · cocok 20CH Lunar).",
+    bygroup: "Auto-Patch Pisah Tipe selesai (Beam 1+ · Par 129+ · Strobe 193+).",
+    tight:   "Auto-Patch Rapat selesai sesuai footprint masing-masing lampu."
+  };
+  showToast(msgMap[mode] || "Auto-Patch selesai.", "ok");
 }
 
 function markDmxDirty() {
@@ -247,7 +303,7 @@ function renderDMX(force = false) {
     const tdL = document.createElement("td");
     tdL.textContent = `L${r.l} (${TYPE_META[r.type].short})`;
     const tdC = document.createElement("td");
-    tdC.textContent = String(r.ch);
+    tdC.textContent = formatDmxChShort(r.ch);
     const tdF = document.createElement("td");
     tdF.textContent = r.fn;
     const tdV = document.createElement("td");
@@ -264,6 +320,21 @@ function renderDMX(force = false) {
   wrap.innerHTML = "";
   wrap.appendChild(table);
   dmxTxtCache = txt;
+  const topB = $("#dmxTopBadge");
+  if (topB) {
+    const pCnt = Object.keys(dmxPark || {}).length;
+    if (conflictCount > 0 || overflowCount > 0) {
+      topB.textContent = `⚠ ${conflictCount + overflowCount} Masalah`;
+      topB.className = "ind-status-pill is-bad";
+    } else if (pCnt > 0) {
+      topB.textContent = `🅿 ${pCnt} Parked`;
+      topB.className = "ind-status-pill is-warn";
+    } else {
+      topB.textContent = "✓ Rapi";
+      topB.className = "ind-status-pill is-ok";
+    }
+  }
+  if (typeof renderDmxPatchMap === "function" && activeTab === "dmx") renderDmxPatchMap();
   updateHeaderMeta();
 }
 
@@ -811,6 +882,24 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
     }
   }
 
+  // LAYER 4.9: Patch Map Unit Identify Blink (2 detik kedip putih untuk cek fisik alamat lampu)
+  if (typeof dmxIdentify !== "undefined" && dmxIdentify && dmxIdentify.active) {
+    const nowId = activeNowMs || performance.now();
+    if (nowId < dmxIdentify.untilMs) {
+      if (i === dmxIdentify.fxIdx) {
+        const blinkOn = Math.floor(nowId / 180) % 2 === 0;
+        out.dim = blinkOn ? 255 : 0;
+        dimMul = 1;
+        out.strobe = 0;
+        if (f.type === "beam") { out.col = wheelWhiteDmx; out.gobo = 0; out.prism = 0; }
+        else { out.r = 255; out.g = 255; out.b = 255; out.w = 255; if (f.type === "strobe") out.macro = 0; }
+      }
+    } else {
+      dmxIdentify.active = false;
+      dmxIdentify.fxIdx = -1;
+    }
+  }
+
   // LAYER 5: Safe Lamp / Motor Reset 5-sec Pulse
   if (f.type === "beam" && safeCmdOverride.active) {
     if (safeCmdOverride.key === "reset") out.reset = safeCmdOverride.value;
@@ -896,6 +985,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
     macro: Math.round(out.macro || 0),
     speed: Math.round(out.speed || 0),
     aux1: Math.round(out.aux1 || 0),
+    rawCh: Array.isArray(f.rawCh) ? f.rawCh : undefined,
     shutterOverride,
     isBlinder,
     isStrobeFlash,

@@ -1,7 +1,7 @@
 /*
- * Zaskia3D v7.2.0 by Ipnu — Art-Net Wi-Fi to DMX512 Node Pro (ESP32 DevKit V1 + MAX485)
+ * Zaskia3D v7.9.0 by Ipnu — Art-Net Wi-Fi to DMX512 Node Pro (ESP32 DevKit V1 + MAX485)
  * Fitur Lengkap v7.2.0:
- *   1. Failsafe Auto-Lanjut Gerak saat koneksi putus + 100% Patuh Tombol Stop Resmi (0xFF)
+ *   1. Failsafe Pro 3 Mode (Hold Last Look · Replay Loop Buffer 4.8s · Sync Safe Sweep) + Stop Resmi (0xFF)
  *   2. Tweak Sinyal Wi-Fi (WIFI_PS_NONE + HT20) + 5 Mode TX Power (Default / 19.5 / 17.0 / 15.0 / 11.0 dBm)
  *   3. Pilih Kanal Wi-Fi (Ch 1 / Ch 6 Default / Ch 11) + Simpan Permanen di Memori NVS (Preferences)
  *   4. Deteksi & Pengaman Anti-Bootloop Brownout (otomatis turun 1 tingkat TX jika tegangan drop)
@@ -96,6 +96,20 @@ unsigned long failsafeTimeoutMs = 2500;
 bool intentionalStop = true;
 bool hasReceivedLive = false;
 bool failsafeActive = false;
+// Failsafe Mode: 0 = Hold Last Look, 1 = Replay Loop Buffer (default), 2 = Sync Safe Sweep
+uint8_t failsafeMode = 1;
+
+// Ring Buffer Rekaman 48 frame x 512 Ch (~24 KB DRAM, ~4.8 dtk @ 10 Hz sample, interpolasi mulus 40 Hz saat replay)
+const int FS_REC_CAP = 48;
+const unsigned long FS_REC_INTERVAL_MS = 100UL;
+uint8_t fsRecBuf[FS_REC_CAP][512];
+int fsRecHead = 0;
+int fsRecCount = 0;
+unsigned long lastFsRecMs = 0;
+float fsPlayPos = 0.0f;
+float fsPlayDir = -1.0f;
+float fsSyncPhase = 0.0f;
+uint8_t fsHoldSnapshot[512];
 
 bool reconnectBlending = false;
 unsigned long reconnectBlendStartMs = 0;
@@ -485,7 +499,7 @@ void sendStatusReply(IPAddress remoteIp, uint16_t remotePort, bool restartingWif
   pkt[29] = sLen;
   if (sLen > 0) memcpy(&pkt[30], activeSsid.c_str(), sLen);
   pkt[62] = 7; // FW major
-  pkt[63] = 2; // FW minor (v7.2)
+  pkt[63] = 9; // FW minor (v7.9)
 
   udp.beginPacket(remoteIp, remotePort);
   udp.write(pkt, sizeof(pkt));
@@ -600,6 +614,10 @@ void handleFailsafeConfigPacket(const uint8_t* buf, int len) {
 
   uint8_t flags = buf[9];
   failsafeEnabled = (flags & 0x01) != 0;
+  if (flags & 0x04) {
+    uint8_t m = (flags >> 3) & 0x03;
+    if (m <= 2) failsafeMode = m;
+  }
   uint8_t halfSecs = buf[10];
   if (halfSecs >= 1 && halfSecs <= 120) {
     failsafeTimeoutMs = (unsigned long)halfSecs * 500UL;
@@ -701,81 +719,136 @@ void trackLiveMotion(unsigned long now) {
   }
 }
 
+void clearFailsafeRecBuffer() {
+  fsRecHead = 0;
+  fsRecCount = 0;
+  lastFsRecMs = 0;
+}
+
+void recordFailsafeFrame(unsigned long now) {
+  if (lastFsRecMs != 0 && (now - lastFsRecMs) < FS_REC_INTERVAL_MS) return;
+  lastFsRecMs = now;
+  memcpy(fsRecBuf[fsRecHead], &dmxFrame[1], 512);
+  fsRecHead = (fsRecHead + 1) % FS_REC_CAP;
+  if (fsRecCount < FS_REC_CAP) fsRecCount++;
+}
+
 void enterFailsafeMotion(unsigned long now) {
   failsafeActive = true;
   reconnectBlending = false;
   lastFsStepMs = now;
+  fsSyncPhase = 0.0f;
 
+  // Simpan snapshot frame terakhir untuk Mode Hold & fallback aman
+  memcpy(fsHoldSnapshot, &dmxFrame[1], 512);
+
+  // Pastikan shutter Beam tetap terbuka jika sedang menyala (tidak terkunci di fase closed software-strobe)
   for (int i = 0; i < beamCount; i++) {
     BeamTrack& b = beams[i];
     if (b.panCh < 1 || b.panCh > 512 || b.tiltCh < 1 || b.tiltCh > 512) continue;
-
-    float curP = readDmx16(b.panCh, b.panFineCh);
-    float curT = readDmx16(b.tiltCh, b.tiltFineCh);
     uint8_t dimVal = (b.dimCh >= 1 && b.dimCh <= 512) ? dmxFrame[b.dimCh] : 255;
-
     if (dimVal >= 15 && b.strobeCh >= 1 && b.strobeCh <= 512) {
       if (dmxFrame[b.strobeCh] == b.shutterClosed && b.shutterOpen != b.shutterClosed) {
         dmxFrame[b.strobeCh] = b.shutterOpen;
+        fsHoldSnapshot[b.strobeCh - 1] = b.shutterOpen;
       }
     }
-
-    float wMinP = fminf(b.curMinP, b.prevMinP);
-    float wMaxP = fmaxf(b.curMaxP, b.prevMaxP);
-    float wMinT = fminf(b.curMinT, b.prevMinT);
-    float wMaxT = fmaxf(b.curMaxT, b.prevMaxT);
-
-    float loP = clampf(wMinP, (float)safePanMin, (float)safePanMax);
-    float hiP = clampf(wMaxP, (float)safePanMin, (float)safePanMax);
-    float loT = clampf(wMinT, (float)safeTiltMin, (float)safeTiltMax);
-    float hiT = clampf(wMaxT, (float)safeTiltMin, (float)safeTiltMax);
-
-    float spanP = hiP - loP;
-    float spanT = hiT - loT;
-
-    b.fsPan = curP;
-    b.fsTilt = curT;
-    b.fsDirPan = (b.dirPan >= 0.0f) ? 1.0f : -1.0f;
-    b.fsDirTilt = (b.dirTilt >= 0.0f) ? 1.0f : -1.0f;
-    b.fsMinPan = loP;
-    b.fsMaxPan = hiP;
-    b.fsMinTilt = loT;
-    b.fsMaxTilt = hiT;
-
-    b.fsMovePan  = (dimVal >= 15 && b.hasSample && spanP >= 3.0f);
-    b.fsMoveTilt = (dimVal >= 15 && b.hasSample && spanT >= 3.0f);
-    b.fsSpeedPan  = clampf(b.avgSpeedPan,  10.0f, 85.0f);
-    b.fsSpeedTilt = clampf(b.avgSpeedTilt, 10.0f, 85.0f);
+    b.fsPan = readDmx16(b.panCh, b.panFineCh);
+    b.fsTilt = readDmx16(b.tiltCh, b.tiltFineCh);
+    b.fsMinPan = clampf(b.fsPan - 26.0f, (float)safePanMin, (float)safePanMax);
+    b.fsMaxPan = clampf(b.fsPan + 26.0f, (float)safePanMin, (float)safePanMax);
+    b.fsMinTilt = clampf(b.fsTilt - 18.0f, (float)safeTiltMin, (float)safeTiltMax);
+    b.fsMaxTilt = clampf(b.fsTilt + 18.0f, (float)safeTiltMin, (float)safeTiltMax);
+    b.fsMovePan = (dimVal >= 15);
+    b.fsMoveTilt = (dimVal >= 15);
   }
+
+  // Mulai Replay Loop dari frame terbaru mundur halus (ping-pong) agar nol sentakan saat masuk failsafe
+  fsPlayPos = (fsRecCount > 1) ? (float)(fsRecCount - 1) : 0.0f;
+  fsPlayDir = -1.0f;
 }
 
 void tickFailsafeMotion(unsigned long now) {
   if (!failsafeActive) return;
   float dt = (now > lastFsStepMs) ? ((float)(now - lastFsStepMs) * 0.001f) : 0.025f;
-  if (dt > 0.1f) dt = 0.025f;
+  if (dt > 0.12f) dt = 0.025f;
   lastFsStepMs = now;
+
+  // MODE 0: HOLD LAST LOOK (Diam rapi di posisi, warna, dan dimmer terakhir)
+  if (failsafeMode == 0) {
+    memcpy(&dmxFrame[1], fsHoldSnapshot, 512);
+    return;
+  }
+
+  // MODE 1: REPLAY LOOP BUFFER (Putar ulang ping-pong mulus 40 Hz dari 4.8 detik rekaman Cue/FX terakhir!)
+  if (failsafeMode == 1) {
+    if (fsRecCount < 2) {
+      memcpy(&dmxFrame[1], fsHoldSnapshot, 512);
+      return;
+    }
+    float stepFrames = dt * (1000.0f / (float)FS_REC_INTERVAL_MS);
+    fsPlayPos += fsPlayDir * stepFrames;
+    float maxPos = (float)(fsRecCount - 1);
+    if (fsPlayPos <= 0.0f) {
+      fsPlayPos = 0.0f;
+      fsPlayDir = 1.0f;
+    } else if (fsPlayPos >= maxPos) {
+      fsPlayPos = maxPos;
+      fsPlayDir = -1.0f;
+    }
+
+    int oldestIdx = (fsRecCount < FS_REC_CAP) ? 0 : fsRecHead;
+    int idx0 = (int)floorf(fsPlayPos);
+    int idx1 = (idx0 + 1 < fsRecCount) ? (idx0 + 1) : idx0;
+    float frac = fsPlayPos - (float)idx0;
+    int slot0 = (oldestIdx + idx0) % FS_REC_CAP;
+    int slot1 = (oldestIdx + idx1) % FS_REC_CAP;
+
+    // Salin frame dasar (warna, gobo, dimmer, par, strobe ikut sinkron 100%)
+    const uint8_t* f0 = fsRecBuf[slot0];
+    const uint8_t* f1 = fsRecBuf[slot1];
+    memcpy(&dmxFrame[1], (frac < 0.5f) ? f0 : f1, 512);
+
+    // Interpolasi halus 16-bit Pan & Tilt semua Beam agar gerak 40 Hz bebas patah-patah
+    for (int i = 0; i < beamCount; i++) {
+      BeamTrack& b = beams[i];
+      if (b.panCh >= 1 && b.panCh <= 512) {
+        float p0 = (float)f0[b.panCh - 1] + ((b.panFineCh >= 1 && b.panFineCh <= 512) ? ((float)f0[b.panFineCh - 1] / 256.0f) : 0.0f);
+        float p1 = (float)f1[b.panCh - 1] + ((b.panFineCh >= 1 && b.panFineCh <= 512) ? ((float)f1[b.panFineCh - 1] / 256.0f) : 0.0f);
+        float pCur = p0 + (p1 - p0) * frac;
+        b.fsPan = pCur;
+        writeDmx16(b.panCh, b.panFineCh, pCur);
+      }
+      if (b.tiltCh >= 1 && b.tiltCh <= 512) {
+        float t0 = (float)f0[b.tiltCh - 1] + ((b.tiltFineCh >= 1 && b.tiltFineCh <= 512) ? ((float)f0[b.tiltFineCh - 1] / 256.0f) : 0.0f);
+        float t1 = (float)f1[b.tiltCh - 1] + ((b.tiltFineCh >= 1 && b.tiltFineCh <= 512) ? ((float)f1[b.tiltFineCh - 1] / 256.0f) : 0.0f);
+        float tCur = t0 + (t1 - t0) * frac;
+        b.fsTilt = tCur;
+        writeDmx16(b.tiltCh, b.tiltFineCh, tCur);
+      }
+    }
+    return;
+  }
+
+  // MODE 2: SYNC SAFE SWEEP (1 jam fase tunggal bersama -> seluruh Beam kompak & simetris di batas aman!)
+  fsSyncPhase += dt * 1.15f; // ~5.5 detik per siklus penuh (elegan & aman)
+  if (fsSyncPhase > 6.2831853f) fsSyncPhase -= 6.2831853f;
+  float sPan = sinf(fsSyncPhase);
+  float sTilt = sinf(fsSyncPhase * 0.5f);
 
   for (int i = 0; i < beamCount; i++) {
     BeamTrack& b = beams[i];
-    if (b.fsMovePan) {
-      float span = fmaxf(1.0f, b.fsMaxPan - b.fsMinPan);
-      float u = clampf((b.fsPan - b.fsMinPan) / span, 0.0f, 1.0f);
-      float ease = 0.38f + 0.62f * sinf(u * 3.1415926f);
-      b.fsPan += b.fsDirPan * b.fsSpeedPan * ease * dt;
-      if (b.fsPan >= b.fsMaxPan) { b.fsPan = b.fsMaxPan; b.fsDirPan = -1.0f; }
-      else if (b.fsPan <= b.fsMinPan) { b.fsPan = b.fsMinPan; b.fsDirPan = 1.0f; }
-      writeDmx16(b.panCh, b.panFineCh, b.fsPan);
-    }
-
-    if (b.fsMoveTilt) {
-      float span = fmaxf(1.0f, b.fsMaxTilt - b.fsMinTilt);
-      float u = clampf((b.fsTilt - b.fsMinTilt) / span, 0.0f, 1.0f);
-      float ease = 0.38f + 0.62f * sinf(u * 3.1415926f);
-      b.fsTilt += b.fsDirTilt * b.fsSpeedTilt * ease * dt;
-      if (b.fsTilt >= b.fsMaxTilt) { b.fsTilt = b.fsMaxTilt; b.fsDirTilt = -1.0f; }
-      else if (b.fsTilt <= b.fsMinTilt) { b.fsTilt = b.fsMinTilt; b.fsDirTilt = 1.0f; }
-      writeDmx16(b.tiltCh, b.tiltFineCh, b.fsTilt);
-    }
+    if (!b.fsMovePan) continue;
+    float midP = 0.5f * (b.fsMinPan + b.fsMaxPan);
+    float ampP = 0.5f * (b.fsMaxPan - b.fsMinPan);
+    float midT = 0.5f * (b.fsMinTilt + b.fsMaxTilt);
+    float ampT = 0.5f * (b.fsMaxTilt - b.fsMinTilt);
+    // Simetris kiri-kanan untuk Beam sisi kanan
+    float dirSign = (beamCount > 1 && i >= (beamCount / 2)) ? -1.0f : 1.0f;
+    b.fsPan = clampf(midP + sPan * ampP * dirSign, (float)safePanMin, (float)safePanMax);
+    b.fsTilt = clampf(midT + sTilt * ampT, (float)safeTiltMin, (float)safeTiltMax);
+    writeDmx16(b.panCh, b.panFineCh, b.fsPan);
+    writeDmx16(b.tiltCh, b.tiltFineCh, b.fsTilt);
   }
 }
 
@@ -927,6 +1000,7 @@ void loop() {
             intentionalStop = true;
             failsafeActive = false;
             reconnectBlending = false;
+            clearFailsafeRecBuffer();
             lastPktTime = now;
             ledState = false;
             if (!otaEnabled) digitalWrite(STATUS_LED, LOW);
@@ -956,6 +1030,7 @@ void loop() {
             lastPktTime = now;
             trackLiveMotion(now);
             if (reconnectBlending) applyReconnectBlend(now);
+            recordFailsafeFrame(now);
 
             if (!otaEnabled && bootBtnDownSince == 0) {
               ledState = !ledState;

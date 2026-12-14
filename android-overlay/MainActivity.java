@@ -48,9 +48,22 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    public void onResume() {
+        super.onResume();
+        try {
+            if (this.bridge != null && this.bridge.getWebView() != null) {
+                this.bridge.getWebView().evaluateJavascript(
+                    "window.dispatchEvent(new Event('zaskia_app_resume'));",
+                    null
+                );
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    @Override
     public void onPause() {
         super.onPause();
-        // Jaga WebView JS & Web Worker timer tetap berdetak 35Hz saat minimize agar gerakan Beam mulus
         keepWebViewTimersAliveIfArtNetRunning();
     }
 

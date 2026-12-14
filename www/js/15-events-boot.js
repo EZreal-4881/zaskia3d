@@ -1569,58 +1569,116 @@ function bindEvents() {
     syncFadersAndRig(); markDmxDirty(); persist(); showToast("Kalibrasi lampu direset.");
   };
 
-  // TAB 7: DMX, PRESET LIBRARY & FOLDER ZASKIA3D
-  $("#btnApplyPreset").onclick = () => applyPresetById($("#presetSelect").value);
-  $("#btnDelPreset").onclick = () => {
-    if (guardLiveLocked("Hapus Profil")) return;
-    const id = $("#presetSelect").value;
-    const idx = state.profileBank.findIndex((p) => p.id === id);
-    if (idx < 0 || state.profileBank[idx].builtin) { showToast("Profil bawaan tidak bisa dihapus.", "warn"); return; }
-    const delName = state.profileBank[idx].name;
-    state.profileBank.splice(idx, 1);
-    ensureProfileBankIntegrity();
-    renderPresetLibraryUI(); renderProfileEditor(); syncSelectionUI(); syncFadersAndRig(); persist(true);
-    showToast(`Profil custom "${delName}" dihapus.`);
-  };
-  $("#btnSaveCurPreset").onclick = () => duplicateProfileById(activeProfEditId);
-  $("#btnExportPreset").onclick = () => {
-    const prof = getProfileById(activeProfEditId, activeProfTab);
-    const obj = Object.assign({ app: "zaskia3d_preset" }, prof);
-    const fname = ((prof.name || "preset").replace(/[^a-zA-Z0-9_-]/g, "_") || "preset") + ".json";
-    saveToZaskiaFolder("Preset", fname, JSON.stringify(obj, null, 2), "application/json");
-  };
-  $("#btnBrowsePresetFolder").onclick = () => {
-    const box = $("#presetFolderList");
-    const hidden = box.classList.toggle("hidden");
-    if (!hidden) refreshZaskiaFolderList("Preset", "#presetFolderList");
-  };
-  $("#impPresetFile").onchange = (e) => {
-    const file = e.target.files && e.target.files[0];
-    e.target.value = "";
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const parsed = addProfileToBank(parseImportedPresetFile(file.name, String(reader.result || "")));
-        renderPresetLibraryUI();
-        $("#presetSelect").value = parsed.id;
-        applyPresetById(parsed.id);
-      } catch (err) {
-        showToast("Gagal impor preset: " + (err.message || err), "bad");
-      }
-    };
-    reader.readAsText(file);
-  };
-
-  $$(".univ-btn").forEach((btn) => {
-    btn.onclick = () => {
-      state.maxCh = Number(btn.dataset.ch) === 512 ? 512 : 256;
-      syncMasterBarUI(); syncFadersAndRig(); renderDMX(true); persist();
+  // TAB 7: DMX PRO FINAL BUILD (FLIP CARDS · 2048CH · PATCH MAP · PARK · DIP · MERGE PRESET)
+  $$(".dmx-net-tab").forEach((b) => {
+    b.onclick = () => { dmxNetTab = b.dataset.dntab || "artnet"; syncDmxProUI(); };
+  });
+  $$(".dmx-patch-tab").forEach((b) => {
+    b.onclick = () => { dmxPatchTab = b.dataset.dptab || "map"; syncDmxProUI(); };
+  });
+  $$(".dmx-prof-tab").forEach((b) => {
+    b.onclick = () => {
+      dmxProfTab = b.dataset.dproftab || "editor";
+      syncDmxProUI();
+      if (dmxProfTab === "io") refreshZaskiaFolderList("Preset", "#presetFolderList");
     };
   });
-  $("#btnAutoPatch16").onclick = () => autoPatchDmx("block16");
-  $("#btnAutoPatchTight").onclick = () => autoPatchDmx("tight");
-  $("#dmxSource").onchange = () => renderDMX(true);
+
+  // Batas Konsol: 256 / 512 / 1024 / 2048 Ch
+  $$(".univ-btn").forEach((btn) => {
+    btn.onclick = () => {
+      const ch = Number(btn.dataset.ch);
+      state.maxCh = [256, 512, 1024, 2048].includes(ch) ? ch : 256;
+      syncMasterBarUI(); syncFadersAndRig(); renderDMX(true); syncDmxProUI(); persist();
+      showToast(`Batas DMX diset ke ${state.maxCh} Ch (${Math.ceil(state.maxCh / 512)} Universe).`);
+    };
+  });
+
+  // Auto-Patch 4 Mode
+  if ($("#btnAutoPatch16"))    $("#btnAutoPatch16").onclick = () => autoPatchDmx("block16");
+  if ($("#btnAutoPatch32"))    $("#btnAutoPatch32").onclick = () => autoPatchDmx("block32");
+  if ($("#btnAutoPatchGroup")) $("#btnAutoPatchGroup").onclick = () => autoPatchDmx("bygroup");
+  if ($("#btnAutoPatchTight")) $("#btnAutoPatchTight").onclick = () => autoPatchDmx("tight");
+
+  // Patch Map Quick Inspector (Ubah Alamat & Kedip Cek Unit 2 dtk)
+  if ($("#btnDmxPiApply")) {
+    $("#btnDmxPiApply").onclick = () => {
+      if (guardLiveLocked("Ubah Alamat DMX")) return;
+      const f = state.fx[dmxPatchSelectedFx];
+      const inp = $("#dmxPiAddrInp");
+      if (!f || !inp) return;
+      pushUndo();
+      f.addr = Math.round(safeNum(inp.value, 1, state.maxCh, f.addr));
+      syncFadersAndRig();
+      if (typeof refreshFixture3DLabels === "function") refreshFixture3DLabels();
+      renderTestRawUI(); renderDMX(true); renderDmxPatchMap(); renderDipSwitchCalculator(); persist(true);
+      showToast(`Alamat L${dmxPatchSelectedFx + 1} diubah ke ${formatDmxChShort(f.addr)}.`, "ok");
+    };
+  }
+  if ($("#btnDmxPiIdentify")) {
+    $("#btnDmxPiIdentify").onclick = () => triggerDmxUnitIdentify(dmxPatchSelectedFx);
+  }
+
+  // Smart Monitor & DMX Channel Park Modal
+  if ($("#dmxMonRange")) $("#dmxMonRange").onchange = () => { if ($("#dmxLiveMonGrid")) $("#dmxLiveMonGrid").dataset.sig = ""; renderLiveDmxMonitor(); };
+  if ($("#dmxMonUnivSel")) $("#dmxMonUnivSel").onchange = (e) => { dmxMonUniv = clamp(Number(e.target.value) || 0, 0, 3); if ($("#dmxLiveMonGrid")) $("#dmxLiveMonGrid").dataset.sig = ""; renderLiveDmxMonitor(); };
+  if ($("#chkDmxMonLabels")) $("#chkDmxMonLabels").onchange = (e) => { dmxMonShowLabels = e.target.checked; if ($("#dmxLiveMonGrid")) $("#dmxLiveMonGrid").dataset.sig = ""; renderLiveDmxMonitor(); };
+  if ($("#btnDmxUnparkAll")) $("#btnDmxUnparkAll").onclick = () => clearAllDmxParks(true);
+
+  if ($("#btnDmxParkClose")) $("#btnDmxParkClose").onclick = closeDmxParkModal;
+  if ($("#dmxParkModal")) $("#dmxParkModal").onclick = (e) => { if (e.target === $("#dmxParkModal")) closeDmxParkModal(); };
+  if ($("#dmxParkSlider")) {
+    $("#dmxParkSlider").oninput = (e) => {
+      if ($("#dmxParkNum")) $("#dmxParkNum").value = e.target.value;
+      if (dmxParkEditCh > 0 && dmxPark[dmxParkEditCh] !== undefined) { dmxPark[dmxParkEditCh] = Number(e.target.value); renderLiveDmxMonitor(); }
+    };
+  }
+  if ($("#dmxParkNum")) {
+    $("#dmxParkNum").oninput = (e) => {
+      const v = clamp(Math.round(Number(e.target.value) || 0), 0, 255);
+      if ($("#dmxParkSlider")) $("#dmxParkSlider").value = String(v);
+      if (typeof updateAllFaderTracks === "function") updateAllFaderTracks();
+    };
+  }
+  $$(".dpark-preset").forEach((b) => {
+    b.onclick = () => {
+      const v = Number(b.dataset.val);
+      if ($("#dmxParkSlider")) $("#dmxParkSlider").value = String(v);
+      if ($("#dmxParkNum")) $("#dmxParkNum").value = String(v);
+      if (typeof updateAllFaderTracks === "function") updateAllFaderTracks();
+    };
+  });
+  if ($("#btnDmxParkSave")) {
+    $("#btnDmxParkSave").onclick = () => {
+      const v = Number(($("#dmxParkNum") && $("#dmxParkNum").value) || 0);
+      applyDmxPark(dmxParkEditCh, v);
+      closeDmxParkModal();
+    };
+  }
+  if ($("#btnDmxParkRelease")) {
+    $("#btnDmxParkRelease").onclick = () => {
+      releaseDmxPark(dmxParkEditCh);
+      closeDmxParkModal();
+    };
+  }
+
+  // Kalkulator DIP Switch 9-Pin
+  if ($("#dipFxSelect")) {
+    $("#dipFxSelect").onchange = (e) => {
+      if (e.target.value === "manual") return;
+      const f = state.fx[Number(e.target.value)];
+      if (f) {
+        if ($("#dipAddrInp")) $("#dipAddrInp").value = String(f.addr);
+        renderDipSwitchCalculator();
+      }
+    };
+  }
+  if ($("#dipAddrInp")) {
+    $("#dipAddrInp").oninput = (e) => renderDipSwitchCalculator(Number(e.target.value));
+  }
+
+  // Tabel DMX & Editor Profil
+  if ($("#dmxSource")) $("#dmxSource").onchange = () => renderDMX(true);
   $$(".prof-tab").forEach((btn) => {
     btn.onclick = () => {
       activeProfTab = btn.dataset.ptype;
@@ -1629,38 +1687,94 @@ function bindEvents() {
       renderProfileEditor();
     };
   });
-  $("#btnCopyDmx").onclick = () => { renderDMX(true); const ok = copyToClipboard(dmxTxtCache); showToast(ok ? "Tabel DMX tersalin!" : "Gagal menyalin.", ok ? "ok" : "bad"); };
+  if ($("#btnCopyDmx")) $("#btnCopyDmx").onclick = () => { renderDMX(true); const ok = copyToClipboard(dmxTxtCache); showToast(ok ? "Tabel DMX tersalin!" : "Gagal menyalin.", ok ? "ok" : "bad"); };
 
-  // Dedicated Folder Documents/Zaskia3D Export & Import
-  $("#btnRefreshFolder").onclick = () => refreshZaskiaFolderList("Proyek", "#folderProyekList");
-  const makeExport = () => { $("#expText").value = buildExportText($("#expFormat").value); $("#expStatus").textContent = "Teks ekspor siap. Tekan Simpan File."; };
-  $("#btnExpMake").onclick = makeExport;
-  $("#expFormat").onchange = makeExport;
-  $("#btnExpCopy").onclick = () => { if (!$("#expText").value.trim()) makeExport(); const ok = copyToClipboard($("#expText").value); showToast(ok ? "Teks tersalin!" : "Gagal menyalin.", ok ? "ok" : "bad"); };
-  $("#btnExpDownload").onclick = () => {
-    const fmt = $("#expFormat").value;
-    const content = buildExportText(fmt);
-    $("#expText").value = content;
-    const stamp = new Date().toISOString().slice(0, 10);
-    if (fmt === "json") saveToZaskiaFolder("Proyek", `zaskia3d-proyek_${stamp}.json`, content, "application/json");
-    else if (fmt === "csv") saveToZaskiaFolder("Proyek", `zaskia3d-dmx_${stamp}.csv`, content, "text/csv");
-    else saveToZaskiaFolder("Proyek", `zaskia3d-cue_${stamp}.txt`, content, "text/plain");
-  };
-  $("#btnImpText").onclick = () => { const res = importProjectJson($("#expText").value); $("#expStatus").textContent = res.msg; showToast(res.msg, res.ok ? "ok" : "bad"); };
-  $("#impFile").onchange = (e) => {
-    const file = e.target.files && e.target.files[0];
-    e.target.value = "";
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const txt = String(reader.result || "");
-      $("#expText").value = txt;
-      const res = importProjectJson(txt);
-      $("#expStatus").textContent = res.msg;
-      showToast(res.msg, res.ok ? "ok" : "bad");
+  // Ekspor Per-Tipe & Impor Merge Anti-Timpa Multi-File
+  if ($("#btnExportPreset")) {
+    $("#btnExportPreset").onclick = () => {
+      const scope = ($("#presetExportScope") && $("#presetExportScope").value) || "active";
+      exportPresetsByScope(scope);
     };
-    reader.readAsText(file);
-  };
+  }
+  if ($("#btnBrowsePresetFolder")) {
+    $("#btnBrowsePresetFolder").onclick = () => refreshZaskiaFolderList("Preset", "#presetFolderList");
+  }
+  if ($("#impPresetFile")) {
+    $("#impPresetFile").onchange = async (e) => {
+      const files = Array.from((e.target && e.target.files) || []);
+      e.target.value = "";
+      if (!files.length) return;
+      const flt = ($("#presetImportFilter") && $("#presetImportFilter").value) || "auto";
+      try {
+        const entries = await Promise.all(files.map((f) => new Promise((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve({ name: f.name, text: String(r.result || "") });
+          r.onerror = () => reject(new Error("Gagal membaca " + f.name));
+          r.readAsText(f);
+        })));
+        const res = importPresetTextsNonDestructive(entries, flt);
+        if ($("#presetImportSummary")) $("#presetImportSummary").textContent = res.msg;
+        showToast(res.msg, res.ok ? "ok" : "warn");
+      } catch (err) {
+        const msg = "Gagal impor preset: " + (err.message || err);
+        if ($("#presetImportSummary")) $("#presetImportSummary").textContent = msg;
+        showToast(msg, "bad");
+      }
+    };
+  }
+
+  // Dedicated Folder Documents/Zaskia3D Proyek Export (1-Klik Otomatis Segar!) & Import
+  if ($("#btnRefreshFolder")) $("#btnRefreshFolder").onclick = () => refreshZaskiaFolderList("Proyek", "#folderProyekList");
+  const makeExport = () => { $("#expText").value = buildExportText($("#expFormat").value); $("#expStatus").textContent = "Teks ekspor siap."; };
+  if ($("#btnExpMake")) $("#btnExpMake").onclick = makeExport;
+  if ($("#expFormat")) $("#expFormat").onchange = makeExport;
+  if ($("#btnExpCopy")) {
+    $("#btnExpCopy").onclick = () => {
+      const fresh = buildExportText($("#expFormat").value);
+      $("#expText").value = fresh;
+      const ok = copyToClipboard(fresh);
+      showToast(ok ? "Data ekspor terbaru tersalin!" : "Gagal menyalin.", ok ? "ok" : "bad");
+    };
+  }
+  if ($("#btnExpDownload")) {
+    $("#btnExpDownload").onclick = () => {
+      const fmt = $("#expFormat").value;
+      const content = buildExportText(fmt);
+      $("#expText").value = content;
+      const stamp = new Date().toISOString().slice(0, 10);
+      if (fmt === "json") saveToZaskiaFolder("Proyek", `zaskia3d-proyek_${stamp}.json`, content, "application/json");
+      else if (fmt === "csv") saveToZaskiaFolder("Proyek", `zaskia3d-dmx_${stamp}.csv`, content, "text/csv");
+      else saveToZaskiaFolder("Proyek", `zaskia3d-cue_${stamp}.txt`, content, "text/plain");
+    };
+  }
+  if ($("#btnImpText")) $("#btnImpText").onclick = () => { const res = importProjectJson($("#expText").value); $("#expStatus").textContent = res.msg; showToast(res.msg, res.ok ? "ok" : "bad"); };
+  if ($("#impFile")) {
+    $("#impFile").onchange = (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const txt = String(reader.result || "");
+        $("#expText").value = txt;
+        const res = importProjectJson(txt);
+        $("#expStatus").textContent = res.msg;
+        showToast(res.msg, res.ok ? "ok" : "bad");
+      };
+      reader.readAsText(file);
+    };
+  }
+
+  // Tab Indikator: Flip Kesehatan HP <-> Izin Aplikasi Android
+  $$(".ind-health-tab").forEach((b) => {
+    b.onclick = () => { indHealthTab = b.dataset.ihtab || "health"; syncIndHealthFlipUI(); };
+  });
+  if ($("#btnPermGrantAll"))     $("#btnPermGrantAll").onclick = requestAllAppPermissions;
+  if ($("#btnPermRefresh"))      $("#btnPermRefresh").onclick = () => checkAppPermissionsUI(true);
+  if ($("#btnPermOpenSettings")) $("#btnPermOpenSettings").onclick = openNativeAppSettings;
+  window.addEventListener("zaskia_app_resume", () => {
+    if (typeof checkAppPermissionsUI === "function") checkAppPermissionsUI(false);
+  });
 
   // Palettes Save
   $("#btnSavePosPal").onclick = () => {
@@ -1750,7 +1864,25 @@ function bindEvents() {
   $("#chkWakeLock").onchange = (e) => { state.artnet.wakeLock = e.target.checked; applyWakeLock(state.artnet.wakeLock); persist(); };
   if ($("#chkArtNetFailsafe")) $("#chkArtNetFailsafe").onchange = (e) => { state.artnet.failsafeEnabled = e.target.checked; initArtNetHeader(false); sendFailsafeConfigToEsp32(); syncArtNetUI(); persist(); showToast(state.artnet.failsafeEnabled ? `🛡 Failsafe Auto-Lanjut Gerak ON (${state.artnet.failsafeTimeoutSec}s)` : "Failsafe Auto-Lanjut Gerak dimatikan."); };
   if ($("#artnetFsTimeout")) $("#artnetFsTimeout").onchange = (e) => { state.artnet.failsafeTimeoutSec = safeNum(e.target.value, 0.5, 60, 2.5); initArtNetHeader(false); sendFailsafeConfigToEsp32(); syncArtNetUI(); persist(); };
-  $("#dmxMonRange").onchange = () => renderLiveDmxMonitor();
+  if ($("#artnetFsMode")) {
+    $("#artnetFsMode").onchange = (e) => {
+      const m = Number(e.target.value);
+      state.artnet.failsafeMode = [0, 1, 2].includes(m) ? m : 1;
+      sendFailsafeConfigToEsp32();
+      syncArtNetUI();
+      persist();
+      const lbls = ["Hold Last Look (Diam Rapi)", "Replay Loop Buffer (Ikut Cue)", "Sync Safe Sweep (Ayun Kompak)"];
+      showToast("🛡 Mode Failsafe ESP32: " + lbls[state.artnet.failsafeMode], "ok");
+    };
+  }
+  if ($("#chkArtNetAutoStart")) {
+    $("#chkArtNetAutoStart").onchange = (e) => {
+      state.artnet.autoStart = e.target.checked;
+      syncArtNetUI();
+      persist();
+      showToast(state.artnet.autoStart ? "⚡ Auto-Start Art-Net ON — otomatis kirim saat app dibuka." : "Auto-Start Art-Net dimatikan.");
+    };
+  }
 
   // ESP32 Pro Control Events (TX Power, Kanal, Timing DMX, Dual Wi-Fi, SSID/Hidden, OTA & Monitor On/Off)
   if ($("#btnEsp32MonToggle")) $("#btnEsp32MonToggle").onclick = toggleEsp32Monitor;
@@ -1846,6 +1978,11 @@ function bindEvents() {
       if ($("#faderPrecModal") && !$("#faderPrecModal").classList.contains("hidden")) {
         e.preventDefault();
         closeFaderPrecisionPopover();
+        return;
+      }
+      if ($("#dmxParkModal") && !$("#dmxParkModal").classList.contains("hidden")) {
+        e.preventDefault();
+        closeDmxParkModal();
         return;
       }
       if ($("#copyAttrModal") && !$("#copyAttrModal").classList.contains("hidden")) {
@@ -2055,7 +2192,17 @@ window.onload = function () {
   if (typeof syncFaderProUI === "function") syncFaderProUI();
   if (typeof renderLiveColorGrid === "function") renderLiveColorGrid();
   if (typeof syncLiveDeckProUI === "function") syncLiveDeckProUI();
-  pushSystemLog("Zaskia3D v7.8.0 (Tab Live Pro Final Build + Console Faders) siap digunakan.");
+  if (typeof syncDmxProUI === "function") syncDmxProUI();
+  if (typeof syncIndHealthFlipUI === "function") syncIndHealthFlipUI();
+  if (typeof checkAppPermissionsUI === "function") checkAppPermissionsUI(false);
+  pushSystemLog("Zaskia3D v7.9.0 (Tab DMX Pro Final Build + ESP32 & Native BG) siap digunakan.");
+  if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {
+    setTimeout(() => {
+      if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {
+        toggleArtNetEnabled();
+      }
+    }, 450);
+  }
   fitCanvas();
 
   fpsLastTime = performance.now();
