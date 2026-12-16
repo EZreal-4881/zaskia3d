@@ -11,6 +11,7 @@ let encyAiMessages = []; // { role:"user"|"ai", text, badge, thoughtTitle, thoug
 let encyAiStyle = "ringkas"; // "ringkas" | "detail"
 let encyAiBusy = false;
 let encyAiAbortCtrl = null;
+let encyAiReqSeq = 0;
 let encyAiCardContext = null;
 let encyAiStepText = "";
 let encyAiStartedAtMs = 0;
@@ -426,6 +427,7 @@ function buildEncyRecentHistoryText() {
 }
 
 function abortEncyAiRequest(silent = false) {
+  encyAiReqSeq++;
   if (encyAiAbortCtrl) {
     try { encyAiAbortCtrl.abort(); } catch (e) {}
     encyAiAbortCtrl = null;
@@ -443,9 +445,13 @@ async function sendEncyAiQuestion(rawText) {
   const question = String(rawText || "").trim();
   if (!question || encyAiBusy) return;
 
+  const recentHistoryTxt = buildEncyRecentHistoryText();
   encyAiMessages.push({ role: "user", text: question });
   if ($("#encyAiInp")) $("#encyAiInp").value = "";
   encyAiBusy = true;
+  const reqId = ++encyAiReqSeq;
+  const extCtrl = new AbortController();
+  encyAiAbortCtrl = extCtrl;
   startEncyAiLoadingTicker(`🔍 Memindai ${ENCY_CARDS.length} kartu & membaca status rig/DMX/ESP32...`);
   syncEncyAiControls();
   renderEncyAiChat();
@@ -474,17 +480,15 @@ async function sendEncyAiQuestion(rawText) {
   try {
     let replyObj = null;
     if (prov !== "offline" && hasKey && (prov === "termux" || navigator.onLine !== false)) {
-      const extCtrl = new AbortController();
-      encyAiAbortCtrl = extCtrl;
       const sysP = buildEncyAiSystemInstruction(topCards, snap);
-      const usrP = buildEncyRecentHistoryText() + "Pertanyaan sekarang: " + question;
+      const usrP = recentHistoryTxt + "Pertanyaan sekarang: " + question;
       const out = await callUniversalAiChat({
         provider: prov,
         feature: "Tanya AI Ensiklopedia",
         systemPrompt: sysP,
         userPrompt: usrP,
         temperature: 0.35,
-        maxTokens: encyAiStyle === "ringkas" ? 420 : 820,
+        maxTokens: encyAiStyle === "ringkas" ? 2048 : 3072,
         externalSignal: extCtrl.signal,
         countsAsFallback: true,
         onStep: (m) => updateEncyAiStep("🧠 " + m)
@@ -507,8 +511,10 @@ async function sendEncyAiQuestion(rawText) {
         : "Sedang offline (tanpa internet) — dijawab otomatis oleh mesin lokal.";
       replyObj = buildOfflineEncyAiAnswer(question, note);
     }
+    if (reqId !== encyAiReqSeq) return;
     encyAiMessages.push({ role: "ai", ...replyObj });
   } catch (err) {
+    if (reqId !== encyAiReqSeq) return;
     const isCancel = err && err.name === "AbortError" && !err.isTimeout;
     const rawMsg = (err && err.message) ? err.message : String(err);
     const note = isCancel
@@ -518,11 +524,13 @@ async function sendEncyAiQuestion(rawText) {
     fb.badge = isCancel ? "⏹ Dibatalkan · Offline Lokal" : "⚠ Fallback Offline (Cek Tab Indikator)";
     encyAiMessages.push({ role: "ai", ...fb });
   } finally {
-    stopEncyAiLoadingTicker();
-    encyAiBusy = false;
-    encyAiAbortCtrl = null;
-    syncEncyAiControls();
-    renderEncyAiChat();
+    if (reqId === encyAiReqSeq) {
+      stopEncyAiLoadingTicker();
+      encyAiBusy = false;
+      encyAiAbortCtrl = null;
+      syncEncyAiControls();
+      renderEncyAiChat();
+    }
   }
 }
 
@@ -606,6 +614,9 @@ async function handleEncyManualPhotoUpload(file) {
   }
 
   encyAiBusy = true;
+  const reqId = ++encyAiReqSeq;
+  const extCtrl = new AbortController();
+  encyAiAbortCtrl = extCtrl;
   encyAiMessages.push({ role: "user", text: `📷 Menganalisa foto manual DMX: ${file.name}` });
   startEncyAiLoadingTicker("📷 Mengompresi foto manual DMX agar ringan di RAM...");
   syncEncyAiControls();
@@ -613,6 +624,7 @@ async function handleEncyManualPhotoUpload(file) {
 
   try {
     const comp = await compressImageFileToJpegBase64(file, 1280, 0.78);
+    if (reqId !== encyAiReqSeq || extCtrl.signal.aborted) return;
     updateEncyAiStep(`🧠 Mengirim foto (${comp.approxKb} KB) ke ${getAiProviderLabel(prov)}...`);
 
     const prompt =
@@ -620,8 +632,6 @@ async function handleEncyManualPhotoUpload(file) {
       '{"name":"Nama Lampu","type":"beam|par|strobe","footprint":16,"channels":[{"ch":1,"label":"Color Wheel","key":"col"}],"notes":"catatan singkat"}\n' +
       'Daftar nilai "key" yang valid: pan, panFine, tilt, tiltFine, col, dim, strobe, gobo, prism, prot, prism2, fx, zoom, focus, ptSpeed, reset, lamp, ringDim, ringCol, ringFx, r, g, b, w, macro, speed, aux1, atau "" jika tidak cocok.';
 
-    const extCtrl = new AbortController();
-    encyAiAbortCtrl = extCtrl;
     const out = await callUniversalAiChat({
       provider: prov,
       feature: "Foto Manual DMX",
@@ -634,6 +644,7 @@ async function handleEncyManualPhotoUpload(file) {
       externalSignal: extCtrl.signal,
       onStep: (m) => updateEncyAiStep("📷 " + m)
     });
+    if (reqId !== encyAiReqSeq) return;
 
     const clean = out.text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
     const s = clean.indexOf("{"), e = clean.lastIndexOf("}");
@@ -651,6 +662,7 @@ async function handleEncyManualPhotoUpload(file) {
         return { ch: Math.round(Number(c.ch)), label: String(c.label || ("Ch " + c.ch)).slice(0, 32), key: guessed };
       })
       .sort((a, b) => a.ch - b.ch);
+    if (!channels.length) throw new Error("Nomor channel valid (1–32) tidak ditemukan pada foto.");
 
     const footprint = clamp(Math.max(Number(parsed.footprint) || 0, channels.length ? channels[channels.length - 1].ch : 16), 1, 32);
     const previewData = {
@@ -672,6 +684,7 @@ async function handleEncyManualPhotoUpload(file) {
       manualPreview: previewData
     });
   } catch (err) {
+    if (reqId !== encyAiReqSeq) return;
     const msg = (err && err.message) ? err.message : String(err);
     encyAiMessages.push({
       role: "ai",
@@ -683,22 +696,25 @@ async function handleEncyManualPhotoUpload(file) {
       ]
     });
   } finally {
-    stopEncyAiLoadingTicker();
-    encyAiBusy = false;
-    encyAiAbortCtrl = null;
-    syncEncyAiControls();
-    renderEncyAiChat();
+    if (reqId === encyAiReqSeq) {
+      stopEncyAiLoadingTicker();
+      encyAiBusy = false;
+      encyAiAbortCtrl = null;
+      syncEncyAiControls();
+      renderEncyAiChat();
+    }
   }
 }
 
 function saveManualPreviewAsProfile(preview) {
   if (guardLiveLocked("Simpan Profil dari Foto")) return;
-  if (!preview || !Array.isArray(preview.channels)) return;
+  if (!preview || preview.saved || !Array.isArray(preview.channels) || !preview.channels.length) return;
   const newOffs = {};
   Object.keys(makeDefaultOffsForType(preview.type)).forEach((k) => { newOffs[k] = 0; });
   preview.channels.forEach((row) => {
     if (row.key && newOffs.hasOwnProperty(row.key)) newOffs[row.key] = row.ch;
   });
+  pushUndo();
   const created = addProfileToBank({
     id: "prof_" + preview.type + "_" + Date.now(),
     name: preview.name || ("Profil Foto " + preview.footprint + "CH"),
@@ -768,10 +784,15 @@ function syncEncyAiControls() {
   const cancelBtn = $("#btnEncyAiCancel");
   const inp = $("#encyAiInp");
   const photoLbl = $("#lblEncyAiPhoto");
+  const photoInp = $("#encyAiPhotoInp");
   if (sendBtn) sendBtn.classList.toggle("hidden", encyAiBusy);
   if (cancelBtn) cancelBtn.classList.toggle("hidden", !encyAiBusy);
   if (inp) inp.disabled = encyAiBusy;
-  if (photoLbl) photoLbl.classList.toggle("opacity-50", encyAiBusy);
+  if (photoInp) photoInp.disabled = encyAiBusy;
+  if (photoLbl) {
+    photoLbl.classList.toggle("opacity-50", encyAiBusy);
+    photoLbl.classList.toggle("pointer-events-none", encyAiBusy);
+  }
 
   const stBtn = $("#btnEncyAiStyle");
   if (stBtn) {
@@ -781,10 +802,11 @@ function syncEncyAiControls() {
   const modePill = $("#encyAiEnginePill");
   if (modePill) {
     const prov = getActiveOnlineProvider();
+    const hasKey = prov === "termux" || !!getAiProviderKey(prov);
     const tSec = Math.round((typeof getAiTimeoutMs === "function" ? getAiTimeoutMs() : 30000) / 1000);
     if (prov === "termux") modePill.textContent = `📱 Termux · ${tSec}s`;
-    else if (prov === "openrouter" && navigator.onLine !== false) modePill.textContent = `🔀 OpenRouter · ${tSec}s`;
-    else if (prov === "gemini" && navigator.onLine !== false) modePill.textContent = `🌐 Gemini · ${tSec}s`;
+    else if (prov === "openrouter" && hasKey && navigator.onLine !== false) modePill.textContent = `🔀 OpenRouter · ${tSec}s`;
+    else if (prov === "gemini" && hasKey && navigator.onLine !== false) modePill.textContent = `🌐 Gemini · ${tSec}s`;
     else modePill.textContent = "⚡ Offline Lokal (Siap)";
   }
 }
@@ -888,11 +910,13 @@ function renderEncyAiChat() {
       head.className = "flex flex-wrap items-center gap-1.5";
       const nmInp = document.createElement("input");
       nmInp.type = "text"; nmInp.value = mp.name; nmInp.className = "inp inp-sm flex-1 min-w-[120px] font-semibold";
+      nmInp.disabled = !!mp.saved;
       nmInp.onchange = (e) => { mp.name = e.target.value.trim().slice(0, 44) || mp.name; };
       const tpSel = document.createElement("select");
       tpSel.className = "inp inp-sm";
       [["beam","Beam"],["par","Par LED"],["strobe","Strobe"]].forEach(([v,t]) => tpSel.add(new Option(t, v)));
       tpSel.value = mp.type;
+      tpSel.disabled = !!mp.saved;
       tpSel.onchange = (e) => { mp.type = e.target.value; renderEncyAiChat(); };
       head.append(nmInp, tpSel);
       box.appendChild(head);
@@ -910,7 +934,15 @@ function renderEncyAiChat() {
         ks.add(new Option("— Lewati", ""));
         validKeys.forEach((k) => ks.add(new Option(CHANNEL_LABELS[k] || k, k)));
         ks.value = validKeys.includes(chObj.key) ? chObj.key : "";
-        ks.onchange = (e) => { chObj.key = e.target.value; };
+        ks.disabled = !!mp.saved;
+        ks.onchange = (e) => {
+          const nextK = e.target.value;
+          if (nextK) {
+            mp.channels.forEach((other) => { if (other !== chObj && other.key === nextK) other.key = ""; });
+          }
+          chObj.key = nextK;
+          renderEncyAiChat();
+        };
         r.appendChild(ks);
         rows.appendChild(r);
       });

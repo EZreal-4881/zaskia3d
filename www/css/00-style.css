@@ -2151,7 +2151,7 @@ input[type="range"].fader.eq16-band-slider::-moz-range-track {
    - Kanan 50%: Panel Tab Kontrol penuh dari atas ke bawah dengan scroll mandiri
    - Studio Edit 3D fullscreen tetap mempertahankan split 70/30 miliknya
    ============================================================================ */
-@media (orientation: landscape) and (min-width: 560px) {
+@media (orientation: landscape) and (min-width: 560px) and (max-width: 1023px) {
   .workspace {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -2882,4 +2882,204 @@ input[type="range"].fader.eq16-band-slider::-moz-range-track {
   border-radius: 8px;
   border: 1px solid var(--line);
   background: var(--bg);
+}
+
+/* ============================================================================
+   Zaskia3D: Keyboard Custom, Tester Visual (Lazy-Mount) & Tab Log Error
+   ============================================================================ */
+#customKbdStatusPill,
+.kbd-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  line-height: 1.25;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+#customKbdStatusPill.is-ok,
+.kbd-status-pill.is-ok {
+  color: var(--ok);
+  border-color: rgba(52, 211, 153, 0.55);
+  background: rgba(52, 211, 153, 0.12);
+}
+#customKbdStatusPill.is-warn,
+.kbd-status-pill.is-warn {
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.6);
+  background: rgba(245, 158, 11, 0.14);
+}
+#customKbdStatusPill.is-bad,
+.kbd-status-pill.is-bad {
+  color: var(--bad);
+  border-color: rgba(248, 113, 113, 0.58);
+  background: var(--bad-bg, rgba(248, 113, 113, 0.12));
+}
+#customKbdStatusPill.is-off,
+.kbd-status-pill.is-off {
+  color: var(--mute);
+  border-color: var(--line);
+  background: rgba(148, 163, 184, 0.10);
+}
+@keyframes kbdWakeFlash {
+  0%   { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.85); transform: scale(1.03); }
+  55%  { box-shadow: 0 0 14px 3px rgba(56, 189, 248, 0.65); transform: scale(1.01); }
+  100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); transform: scale(1); }
+}
+#customKbdStatusPill.is-wake-flash {
+  animation: kbdWakeFlash 0.5s ease-out;
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+
+.custom-hk-badge {
+  position: absolute;
+  right: 5px;
+  bottom: 4px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+  color: var(--ink);
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.42);
+  pointer-events: none;
+  max-width: calc(100% - 10px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.custom-tile.is-key-held {
+  transform: scale(0.96);
+  border-color: var(--cyan) !important;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.5), inset 0 0 12px rgba(56, 189, 248, 0.28);
+}
+
+/* Visual Keyboard Tester (Lazy-Mount) */
+.kbd-board-wrap {
+  overflow-x: auto;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+.kbd-blocks {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: max-content;
+}
+.kbd-block {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.kbd-row {
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+}
+.kbd-key {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 3px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--panel-2, rgba(30, 41, 59, 0.8));
+  color: var(--ink);
+  font-size: 9px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  user-select: none;
+  flex-shrink: 0;
+  text-align: center;
+  line-height: 1.05;
+  transition: background-color 0.06s ease, border-color 0.06s ease, transform 0.06s ease;
+}
+.kbd-key.w-u1    { width: 26px; }
+.kbd-key.w-u125  { width: 33px; }
+.kbd-key.w-u15   { width: 40px; }
+.kbd-key.w-u175  { width: 47px; }
+.kbd-key.w-u2    { width: 55px; }
+.kbd-key.w-u225  { width: 62px; }
+.kbd-key.w-space { width: 158px; }
+.kbd-key.is-gap  { visibility: hidden; pointer-events: none; }
+.kbd-key.is-mapped {
+  border-color: rgba(168, 85, 247, 0.78);
+  background: rgba(168, 85, 247, 0.18);
+  color: #f3e8ff;
+}
+.kbd-key.is-tested::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ok);
+}
+.kbd-key.is-down {
+  background: rgba(56, 189, 248, 0.38);
+  border-color: var(--cyan);
+  color: #ffffff;
+  transform: translateY(1px);
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.65);
+}
+
+/* Tab Indikator: Log Error & Diagnosa Lampu */
+.ind-log-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border-left: 3px solid transparent;
+  font-size: 10.5px;
+  line-height: 1.35;
+  word-break: break-word;
+}
+.ind-log-row + .ind-log-row {
+  margin-top: 3px;
+}
+.ind-log-row.is-err {
+  color: var(--bad);
+  background: var(--bad-bg, rgba(248, 113, 113, 0.12));
+  border-left-color: var(--bad);
+}
+.ind-log-row.is-warn {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.11);
+  border-left-color: #f59e0b;
+}
+.ind-log-row.is-ok {
+  color: var(--ok);
+  background: rgba(52, 211, 153, 0.09);
+  border-left-color: var(--ok);
+}
+.ind-log-code {
+  display: inline-block;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid currentColor;
+  flex-shrink: 0;
 }

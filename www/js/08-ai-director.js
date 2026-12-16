@@ -377,6 +377,7 @@ function applyAiDirectorChoice(phase, nowMs, instant = false, forceBypassLock = 
   if (picked && picked.kind === "cue") {
     aiDir.currentCueBtnId = picked.val;
     aiDir.currentItemKey = picked.key;
+    aiDir.currentPattern = patPool.find((p) => p !== aiDir.currentPattern) || patPool[0] || "ballyhoo";
   } else {
     aiDir.currentCueBtnId = null;
     aiDir.currentPattern = (picked && picked.val) ? picked.val : "ballyhoo";
@@ -596,11 +597,16 @@ function evalAiDirectorForFixture(i, f, fxTime) {
       const pt = calcAim(norm * halfW * 0.5, state.aimY, halfD * 0.25);
       out.pan = pt.pan; out.tilt = pt.tilt;
     }
-    out.dim = 185;
+    if (f.type === "strobe") {
+      out.dim = 0; out.r = 0; out.g = 0; out.b = 0; out.w = 0; out.macro = 0;
+    } else {
+      out.dim = 185;
+    }
     out.col = dmxA;
     out.gobo = 85;
     out.prism = 0; out.prot = 0; out.strobe = 0;
   } else if (phase === "mc") {
+    let usedMcCue = false;
     if (aiDir.currentCueBtnId) {
       const fCue = findCueButtonAnywhere(aiDir.currentCueBtnId);
       const mcCueTargets = fCue ? resolveCueTargetIndices(fCue.btn.target || "all") : [];
@@ -610,17 +616,21 @@ function evalAiDirectorForFixture(i, f, fxTime) {
         if (f.type !== "beam") {
           out.r = st.r ?? out.r; out.g = st.g ?? out.g; out.b = st.b ?? out.b; out.w = st.w ?? out.w;
         }
+        usedMcCue = true;
       }
-    } else if (f.type === "beam") {
-      const pt = calcAim(norm * halfW * 0.55, state.stage.trussH + 1.4, halfD * 0.65);
-      out.pan = pt.pan; out.tilt = pt.tilt;
-      out.dim = 128;
-      out.col = getAiWheelDmxByName("Warm", 85, prof);
-      out.zoom = 75;
-    } else if (f.type === "par") {
-      out.dim = 175; out.r = 255; out.g = 225; out.b = 175; out.w = 180;
-    } else if (f.type === "strobe") {
-      out.dim = 0; out.r = 0; out.g = 0; out.b = 0; out.w = 0; out.macro = 0;
+    }
+    if (!usedMcCue) {
+      if (f.type === "beam") {
+        const pt = calcAim(norm * halfW * 0.55, state.stage.trussH + 1.4, halfD * 0.65);
+        out.pan = pt.pan; out.tilt = pt.tilt;
+        out.dim = 128;
+        out.col = getAiWheelDmxByName("Warm", 85, prof);
+        out.zoom = 75;
+      } else if (f.type === "par") {
+        out.dim = 175; out.r = 255; out.g = 225; out.b = 175; out.w = 180;
+      } else if (f.type === "strobe") {
+        out.dim = 0; out.r = 0; out.g = 0; out.b = 0; out.w = 0; out.macro = 0;
+      }
     }
     out.strobe = 0; out.prism = 0; out.prot = 0; out.gobo = 0;
   } else if (phase === "standby") {
@@ -926,11 +936,15 @@ async function toggleAiCalibration() {
   showToast("🎚 Kalibrasi berjalan (maks 30 dtk) — klik tombol lagi kapan saja untuk simpan cepat!", "info");
 }
 
+let aiDirStarting = false;
+
 async function toggleAiDirector() {
   if (aiDir.active) {
     stopAiDirector();
     return;
   }
+  if (aiDirStarting) return;
+  aiDirStarting = true;
   acquireMicOwner("ai");
   if (autoBusk.active) { autoBusk.active = false; syncAutoBuskUI(); }
 
@@ -1027,6 +1041,8 @@ async function toggleAiDirector() {
     syncAiDirectorUI();
   } catch (err) {
     showToast("Gagal membuka audio input: " + (err.message || err), "bad");
+  } finally {
+    aiDirStarting = false;
   }
 }
 
@@ -1153,6 +1169,7 @@ function syncAiDirectorUI() {
 function setAiDirectorProfile(dnaKey) {
   if (!AI_DNA_PROFILES[dnaKey]) return;
   state.aiDirector.profile = dnaKey;
+  if (aiDir.hybridHint) aiDir.hybridHint.profile = "";
   if (aiDir.active) applyAiDirectorChoice(aiDir.phase === "standby" ? "intro" : aiDir.phase, activeNowMs || performance.now(), false, true);
   persist();
   syncAiDirectorUI();
@@ -1561,7 +1578,7 @@ function toggleAiHybridMode() {
   const on = state.aiDirector.hybridEnabled;
   if (on) {
     const prov = getActiveOnlineProvider();
-    const caps = getActiveAiCapabilities();
+    const caps = getActiveAiCapabilities(prov);
     if (prov === "offline" || prov === "termux" || !getAiProviderKey(prov)) {
       if ($("#aiHybridStatus")) $("#aiHybridStatus").textContent = "⚠ API Key Gemini/OpenRouter kosong — tetap jalan 100% offline sampai API Key diisi di Universal AI Hub.";
       showToast("AI Hybrid ON (isi API Key Gemini atau OpenRouter di kartu bawah).", "warn");
@@ -1639,6 +1656,7 @@ function captureAiClipWavBase64(durMs = 4500) {
       return;
     }
     const ctx = aiDir.ctx;
+    const srcAnalyser = aiDir.analyser;
     const sr = ctx.sampleRate || 44100;
     const chunks = [];
     let totalSamples = 0;
@@ -1652,7 +1670,7 @@ function captureAiClipWavBase64(durMs = 4500) {
     const finish = () => {
       if (done) return;
       done = true;
-      try { aiDir.analyser.disconnect(proc); } catch (e) {}
+      try { srcAnalyser.disconnect(proc); } catch (e) {}
       try { proc.disconnect(); muteGain.disconnect(); } catch (e) {}
       if (!totalSamples) {
         reject(new Error("Sampel audio kosong."));
@@ -1674,7 +1692,7 @@ function captureAiClipWavBase64(durMs = 4500) {
       if (totalSamples >= maxSamples) finish();
     };
 
-    aiDir.analyser.connect(proc);
+    srcAnalyser.connect(proc);
     proc.connect(muteGain);
     muteGain.connect(ctx.destination);
     setTimeout(finish, durMs + 350);
@@ -1700,6 +1718,7 @@ async function runAiHybridCheck(reason = "manual") {
 
   try {
     const wavB64 = await captureAiClipWavBase64(4500);
+    if (!aiDir.active) return;
     const prompt =
       "Kamu asisten operator lampu panggung Zaskia3D. Dengarkan klip audio 4.5 detik ini dan balas HANYA 1 objek JSON valid tanpa markdown: " +
       '{"kind":"music|mc|silent","mood":"warm|bright|hype|chill","genre":"koplo|pop|dj|akustik|formal|mc","note":"maks 4 kata"}';
@@ -1726,6 +1745,7 @@ async function runAiHybridCheck(reason = "manual") {
     const mappedProfile = mapHybridGenreToProfile(genre);
     const note = String(parsed.note || genre || mood).slice(0, 36);
 
+    if (!aiDir.active) return;
     aiDir.hybridHint = {
       kind,
       mood,

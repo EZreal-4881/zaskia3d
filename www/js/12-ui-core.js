@@ -16,17 +16,23 @@ function switchTab(tabName) {
   $$(".tab-panel").forEach((p) => p.classList.toggle("hidden", p.id !== "panel-" + tabName));
   const sc = $("#ctrlScroll");
   if (sc) sc.scrollTop = 0;
-  if (tabName !== "indikator" && typeof ramMonitorActive !== "undefined" && ramMonitorActive) {
-    stopRamMonitor(true);
+  if (tabName !== "indikator") {
+    if (typeof ramMonitorActive !== "undefined" && ramMonitorActive) stopRamMonitor(true);
+    if (typeof unmountKeyboardTesterUI === "function") unmountKeyboardTesterUI();
+  }
+  if (tabName !== "custom" && typeof cancelKbdLearn === "function") {
+    cancelKbdLearn();
   }
   if (tabName !== "cue" && typeof clearEditStepPreview === "function") {
     clearEditStepPreview();
   }
   if (tabName === "indikator") {
     renderIndikatorTab(true);
+    if (typeof syncIndHealthFlipUI === "function") syncIndHealthFlipUI();
     if (typeof checkAppPermissionsUI === "function") checkAppPermissionsUI(false);
   } else if (tabName === "custom") {
     renderCustomBoard();
+    if (typeof syncCustomKbdStatusUI === "function") syncCustomKbdStatusUI();
   } else if (tabName === "ai") {
     syncAiDirectorUI();
     syncAiGenUI();
@@ -150,12 +156,19 @@ function getChannelTargetsSorted(key) {
     .sort((a, b) => (state.fx[a].x - state.fx[b].x) || (a - b));
 }
 
+function getPrimaryFixtureForChannel(key) {
+  const ordered = getChannelTargetsSorted(key);
+  const actIdx = getActiveIdx();
+  if (ordered.includes(actIdx)) return state.fx[actIdx];
+  return ordered.length ? state.fx[ordered[0]] : state.fx[actIdx];
+}
+
 function captureFaderDragBaseline(key, startSliderVal) {
   const ordered = getChannelTargetsSorted(key);
   const baseVals = {};
   ordered.forEach((idx) => { baseVals[idx] = Number(state.fx[idx][key] ?? 0); });
   const activeIdx = getActiveIdx();
-  const activeFx = state.fx[activeIdx];
+  const activeFx = getPrimaryFixtureForChannel(key);
   faderDragSnap = {
     key,
     startSliderVal: Number(startSliderVal),
@@ -169,10 +182,9 @@ function captureFaderDragBaseline(key, startSliderVal) {
 
 function applyFaderChannelValue(key, rawVal, forceAbsolute = false) {
   const val = clamp(Number(rawVal) || 0, 0, 255);
-  const activeIdx = getActiveIdx();
-  const activeFx = state.fx[activeIdx];
-  const activeProf = activeFx ? getFixtureProfile(activeFx) : null;
-  const activeSideRight = !!(activeFx && activeFx.x > 0.05);
+  const refFx = getPrimaryFixtureForChannel(key);
+  const refProf = refFx ? getFixtureProfile(refFx) : null;
+  const refSideRight = !!(refFx && refFx.x > 0.05);
 
   const ordered = (!forceAbsolute && faderDragSnap && faderDragSnap.key === key)
     ? faderDragSnap.ordered
@@ -183,7 +195,7 @@ function applyFaderChannelValue(key, rawVal, forceAbsolute = false) {
   if (useFan || useRel) {
     const snap = (faderDragSnap && faderDragSnap.key === key)
       ? faderDragSnap
-      : captureFaderDragBaseline(key, activeFx ? Number(activeFx[key] ?? 0) : val);
+      : captureFaderDragBaseline(key, refFx ? Number(refFx[key] ?? 0) : val);
     const delta = val - snap.startSliderVal;
     const n = snap.ordered.length;
 
@@ -210,11 +222,11 @@ function applyFaderChannelValue(key, rawVal, forceAbsolute = false) {
       const f = state.fx[idx];
       if (!f) return;
       const p = getFixtureProfile(f);
-      if (key === "pan" && state.mirrorPan && sel.size > 1) {
+      if (key === "pan" && state.mirrorPan && ordered.length > 1) {
         const isRight = f.x > 0.05;
-        f.pan = (isRight !== activeSideRight) ? Number((255 - val).toFixed(2)) : val;
-      } else if (key === "col" && f.type === "beam" && activeProf && p && activeProf.id !== p.id && activeProf.useColorWheel && p.useColorWheel) {
-        f.col = mapColorDmxBetweenProfiles(val, activeProf, p);
+        f.pan = (isRight !== refSideRight) ? Number((255 - val).toFixed(2)) : val;
+      } else if (key === "col" && f.type === "beam" && refProf && p && refProf.id !== p.id && refProf.useColorWheel && p.useColorWheel) {
+        f.col = mapColorDmxBetweenProfiles(val, refProf, p);
       } else {
         f[key] = (key === "pan" || key === "tilt") ? Number(val.toFixed(2)) : Math.round(val);
       }
@@ -400,7 +412,7 @@ function buildContextFaders(fxType) {
   const fxSig = faderViewMode === "dimbank"
     ? state.fx.map((f, idx) => `${idx}:${f.type}:${sel.has(idx) ? 1 : 0}`).join("|")
     : Array.from(activeKeys).sort().join(",");
-  const modeSig = `${isRawDirectSel ? "RAW" + (activePrimaryProf ? activePrimaryProf.footprint : 16) : ""}|${faderViewMode}|${faderAttrBank}|${hasBeam ? "B" : ""}${hasNonBeam ? "N" : ""}|${fxSig}`;
+  const modeSig = `${isRawDirectSel ? "RAW" + (activePrimaryProf ? activePrimaryProf.footprint : 16) + "@" + (activeSel[0] ? activeSel[0].addr : 1) : ""}|${faderViewMode}|${faderAttrBank}|${hasBeam ? "B" : ""}${hasNonBeam ? "N" : ""}|${fxSig}`;
   if (renderedFaderMode === modeSig) return;
   renderedFaderMode = modeSig;
 
@@ -568,8 +580,8 @@ function buildContextFaders(fxType) {
       // MODE 2: KONSOL VERTIKAL ALA MIXER FISIK
       const rack = document.createElement("div");
       rack.className = "vfader-rack thin-scroll";
-      const actFx = state.fx[getActiveIdx()];
       defs.forEach(([key, label, extraCls, , shortLbl]) => {
+        const pFx = getPrimaryFixtureForChannel(key);
         const strip = document.createElement("div");
         strip.className = "vfader-strip";
 
@@ -587,7 +599,7 @@ function buildContextFaders(fxType) {
         track.id = "fad_" + key;
         track.className = "vfader-track" + vColCls;
         track.innerHTML = '<div class="vfader-groove"></div><div class="vfader-fill"></div><div class="vfader-cap"></div>';
-        const curVal = actFx ? Number(actFx[key] ?? 0) : 0;
+        const curVal = pFx ? Number(pFx[key] ?? 0) : 0;
         setVerticalTrackVisual(track, curVal);
 
         const outBtn = document.createElement("button");
@@ -605,7 +617,7 @@ function buildContextFaders(fxType) {
           key === "pan" || key === "tilt",
           (vStart) => {
             pushUndo();
-            const fCur = state.fx[getActiveIdx()];
+            const fCur = getPrimaryFixtureForChannel(key);
             captureFaderDragBaseline(key, (faderRelMode || faderFanMode !== "off") ? vStart : (fCur ? Number(fCur[key] ?? 0) : vStart));
           },
           (v) => applyFaderChannelValue(key, v, false),
@@ -618,8 +630,8 @@ function buildContextFaders(fxType) {
       fadHost.appendChild(rack);
     } else {
       // MODE 1: BARIS HORIZONTAL GAYA FADER KONSOL (v7.8.0 · Directional Lock + Tombol Presisi)
-      const actFxH = state.fx[getActiveIdx()];
       defs.forEach(([key, label, extraCls]) => {
+        const pFx = getPrimaryFixtureForChannel(key);
         const row = document.createElement("div");
         row.className = "grid grid-cols-[96px_1fr_48px] items-center gap-2";
 
@@ -637,7 +649,7 @@ function buildContextFaders(fxType) {
         track.id = "fad_" + key;
         track.className = "hfader-track" + hColCls;
         track.innerHTML = '<div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div>';
-        const curVal = actFxH ? Number(actFxH[key] ?? 0) : 0;
+        const curVal = pFx ? Number(pFx[key] ?? 0) : 0;
         setHorizontalTrackVisual(track, curVal, 255);
 
         const outBtn = document.createElement("button");
@@ -653,7 +665,7 @@ function buildContextFaders(fxType) {
           key === "pan" || key === "tilt",
           (vStart) => {
             pushUndo();
-            const fCur = state.fx[getActiveIdx()];
+            const fCur = getPrimaryFixtureForChannel(key);
             captureFaderDragBaseline(key, (faderRelMode || faderFanMode !== "off") ? vStart : (fCur ? Number(fCur[key] ?? 0) : vStart));
           },
           (v) => applyFaderChannelValue(key, v, false),
@@ -783,11 +795,13 @@ function renderProfileEditor() {
     const idx = state.profileBank.findIndex((p) => p.id === prof.id);
     if (idx < 0) return;
     const delName = state.profileBank[idx].name;
+    pushUndo();
     state.profileBank.splice(idx, 1);
     ensureProfileBankIntegrity();
     const firstSame = state.profileBank.find((p) => p.type === pType);
     if (firstSame) activeProfEditId = firstSame.id;
-    renderProfileEditor(); syncSelectionUI(); syncFadersAndRig(); persist(true);
+    renderedFaderMode = "";
+    renderProfileEditor(); syncSelectionUI(); syncFadersAndRig(); renderDMX(true); renderTestRawUI(); persist(true);
     showToast(`Profil custom "${delName}" dihapus.`);
   };
   selBar.append(pSel, btnDupP, btnApplyEditP, btnDelP);
@@ -821,7 +835,10 @@ function renderProfileEditor() {
     if (guardLiveLocked("Edit Profil")) { e.target.value = String(prof.footprint); return; }
     prof.footprint = Math.round(safeNum(e.target.value, 1, 32, prof.footprint));
     e.target.value = String(prof.footprint);
-    renderPresetLibraryUI(); syncFadersAndRig(); if (typeof refreshFixture3DLabels === "function") refreshFixture3DLabels(); renderTestRawUI(); renderDMX(true); persist();
+    renderPresetLibraryUI(); syncFadersAndRig(); if (typeof refreshFixture3DLabels === "function") refreshFixture3DLabels();
+    if (typeof testRaw !== "undefined") testRaw.mappedSampleSig = "";
+    if (typeof renderTestRawUI === "function") renderTestRawUI();
+    renderDMX(true); persist();
   };
   fpLbl.appendChild(fpInp);
 
@@ -833,6 +850,7 @@ function renderProfileEditor() {
   angInp.value = String(prof.defaultAngle ?? TYPE_META[pType].defaultAngle);
   angInp.className = "inp inp-sm font-mono w-full text-center";
   angInp.onchange = (e) => {
+    if (guardLiveLocked("Edit Profil")) { renderProfileEditor(); return; }
     prof.defaultAngle = safeNum(e.target.value, 1, 120, TYPE_META[pType].defaultAngle);
     e.target.value = String(prof.defaultAngle);
     persist();
@@ -850,7 +868,10 @@ function renderProfileEditor() {
     if (title) l.title = title;
     const c = document.createElement("input");
     c.type = "checkbox"; c.checked = !!checked; c.className = "accent-amber-400";
-    c.onchange = (e) => { cb(e.target.checked); renderDMX(true); persist(); };
+    c.onchange = (e) => {
+      if (guardLiveLocked("Edit Profil")) { renderProfileEditor(); return; }
+      cb(e.target.checked); renderDMX(true); persist();
+    };
     l.append(c, document.createTextNode(txt));
     return l;
   };
@@ -882,6 +903,7 @@ function renderProfileEditor() {
       inp.type = "number"; inp.min = String(mn); inp.max = String(mx); inp.step = String(stp); inp.value = String(val);
       inp.className = "inp inp-sm font-mono w-full text-center";
       inp.onchange = (e) => {
+        if (guardLiveLocked("Edit Profil")) { renderProfileEditor(); return; }
         prof[k] = safeNum(e.target.value, mn, mx, val);
         e.target.value = String(prof[k]);
         renderDMX(true); persist();
@@ -906,7 +928,10 @@ function renderProfileEditor() {
     l.className = "inline-flex items-center gap-1 cursor-pointer select-none";
     const c = document.createElement("input");
     c.type = "checkbox"; c.checked = !!checked; c.className = "accent-amber-400";
-    c.onchange = (e) => { cb(e.target.checked); renderDMX(true); persist(); };
+    c.onchange = (e) => {
+      if (guardLiveLocked("Edit Profil")) { renderProfileEditor(); return; }
+      cb(e.target.checked); renderDMX(true); persist();
+    };
     l.append(c, document.createTextNode(txt));
     return l;
   };
@@ -930,6 +955,7 @@ function renderProfileEditor() {
     inp.type = "number"; inp.min = "0"; inp.max = "255"; inp.value = String(sh[k] ?? 0);
     inp.className = "inp inp-sm font-mono w-full text-center";
     inp.onchange = (e) => {
+      if (guardLiveLocked("Edit Profil")) { renderProfileEditor(); return; }
       sh[k] = Math.round(safeNum(e.target.value, 0, 255, sh[k]));
       e.target.value = String(sh[k]);
       sendFailsafeConfigToEsp32();
@@ -958,7 +984,8 @@ function renderProfileEditor() {
       e.target.value = String(prof.offs[k]);
       renderedFaderMode = "";
       syncFadersAndRig();
-      renderTestRawUI();
+      if (typeof testRaw !== "undefined") testRaw.mappedSampleSig = "";
+      if (typeof renderTestRawUI === "function") renderTestRawUI();
       renderDMX(true);
       sendFailsafeConfigToEsp32();
       persist();
@@ -986,6 +1013,7 @@ function renderProfileEditor() {
   btnCapLoc.className = "btn btn-xs btn-cyan no-pin";
   btnCapLoc.textContent = "Ambil dari Lampu Aktif";
   btnCapLoc.onclick = () => {
+    if (guardLiveLocked("Edit Profil")) { renderProfileEditor(); return; }
     const f = state.fx[getActiveIdx()];
     if (!f || f.type !== pType) { showToast(`Pilih dulu 1 lampu tipe ${TYPE_META[pType].label}.`, "warn"); return; }
     Object.keys(prof.locate).forEach((k) => { if (f[k] !== undefined) prof.locate[k] = Math.round(f[k]); });
@@ -1008,6 +1036,7 @@ function renderProfileEditor() {
     inp.className = "inp inp-sm font-mono w-full text-center";
     inp.style.minHeight = "24px";
     inp.onchange = (e) => {
+      if (guardLiveLocked("Edit Profil")) { renderProfileEditor(); return; }
       prof.locate[k] = Math.round(safeNum(e.target.value, 0, 255, prof.locate[k] ?? 0));
       e.target.value = String(prof.locate[k]);
       persist();
@@ -1045,6 +1074,7 @@ function renderProfileEditor() {
       inp.className = "inp inp-sm w-12 font-mono text-center";
       inp.style.minHeight = "24px";
       inp.onchange = (e) => {
+        if (guardLiveLocked("Edit Profil")) { renderProfileEditor(); return; }
         slot.dmx = Math.round(safeNum(e.target.value, 0, 255, slot.dmx));
         e.target.value = String(slot.dmx);
         renderColorSwatches();
@@ -1144,10 +1174,13 @@ function syncSelectionUI() {
         pushUndo();
         const delKey = "grp:" + grp.id;
         state.customGroups.splice(gIdx, 1);
+        if (state.pp && state.pp.target === delKey) state.pp.target = "all";
+        if (state.ppPar && state.ppPar.target === delKey) state.ppPar.target = "all";
+        if (state.ppStrobe && state.ppStrobe.target === delKey) state.ppStrobe.target = "all";
         (state.cueBanks || []).forEach((bk) => (bk.buttons || []).forEach((btn) => {
           if (btn.target === delKey) btn.target = "all";
         }));
-        syncSelectionUI(); syncChaseUI(); renderSplitColorSelects(); renderCueList(); persist();
+        syncSelectionUI(); syncPatternUI(); syncChaseUI(); renderSplitColorSelects(); renderCueList(); persist();
       };
       wrap.append(b, del);
       grpHost.appendChild(wrap);
@@ -1217,6 +1250,10 @@ function syncFadersAndRig() {
 
   buildContextFaders(f.type);
 
+  const selList = Array.from(sel).map((i) => state.fx[i]).filter(Boolean);
+  const activeSel = selList.length ? selList : (state.fx[0] ? [state.fx[0]] : []);
+  const isRawDirectSel = activeSel.length > 0 && activeSel.every((fxItem) => { const p = getFixtureProfile(fxItem); return !!(p && p.isRawDirect); });
+
   if (faderViewMode === "dimbank") {
     state.fx.forEach((fxItem, fi) => {
       const tr = $("#dimbank_tr_" + fi);
@@ -1230,14 +1267,15 @@ function syncFadersAndRig() {
         if (dot) dot.style.background = fixtureColorToCss(fxItem);
       }
     });
-  } else if (getFixtureProfile(f) && getFixtureProfile(f).isRawDirect) {
-    const fp = clamp(Math.round(getFixtureProfile(f).footprint || 16), 1, 32);
-    if (!Array.isArray(f.rawCh)) f.rawCh = new Array(fp).fill(0);
+  } else if (isRawDirectSel) {
+    const actF = activeSel[0];
+    const fp = clamp(Math.round((getFixtureProfile(actF) && getFixtureProfile(actF).footprint) || 16), 1, 32);
+    if (!Array.isArray(actF.rawCh)) actF.rawCh = new Array(fp).fill(0);
     for (let c = 1; c <= fp; c++) {
       const ctrl = $("#fad_raw_" + c);
       const out = $("#out_raw_" + c);
       if (!ctrl || !out) continue;
-      const rv = Number(f.rawCh[c - 1] || 0);
+      const rv = Number(actF.rawCh[c - 1] || 0);
       if (ctrl.classList.contains("hfader-track")) setHorizontalTrackVisual(ctrl, rv, 255);
       else setVerticalTrackVisual(ctrl, rv);
       out.textContent = String(Math.round(rv));
@@ -1247,7 +1285,8 @@ function syncFadersAndRig() {
       const ctrl = $("#fad_" + k);
       const out = $("#out_" + k);
       if (!ctrl || !out) return;
-      const rawVal = f[k] ?? 0;
+      const pFx = getPrimaryFixtureForChannel(k);
+      const rawVal = pFx ? (pFx[k] ?? 0) : 0;
       if (ctrl.tagName === "INPUT") ctrl.value = String(rawVal);
       else if (ctrl.classList.contains("hfader-track")) setHorizontalTrackVisual(ctrl, rawVal, 255);
       else setVerticalTrackVisual(ctrl, rawVal);
@@ -1396,9 +1435,10 @@ function syncMasterBarUI() {
 
   $("#btnAimMode").setAttribute("aria-pressed", String(aimMode));
   $("#aimBadge").classList.toggle("hidden", !aimMode);
-  $("#aimBadgeY").textContent = Number(state.aimY).toFixed(1);
-  if ($("#aimQuickYLabel")) $("#aimQuickYLabel").textContent = Number(state.aimY).toFixed(1);
-  $("#aimHeightPreset").value = String(state.aimY);
+  const tapY = Number(state.tapAimY ?? 0);
+  $("#aimBadgeY").textContent = tapY.toFixed(1);
+  if ($("#aimQuickYLabel")) $("#aimQuickYLabel").textContent = tapY.toFixed(1);
+  $("#aimHeightPreset").value = String(tapY);
   $("#stageCanvas").classList.toggle("aim-cursor", aimMode);
 
   $$(".univ-btn").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.ch) === state.maxCh)));
@@ -1473,6 +1513,10 @@ function applySavedFxPreset(p, autoStart = false) {
       colA: p.colA || state.ppPar.colA, colB: p.colB || state.ppPar.colB
     });
     if (autoStart) requestFxStart("par", false);
+    else if (parPatActive && !fxStopping.par) {
+      const tg = resolvePatternTargetsForType("par", state.ppPar.target || "all");
+      if (tg.length) parPatTargets = tg;
+    }
   } else if (fk === "strobe") {
     Object.assign(state.ppStrobe, {
       type: p.type, intensity: p.intensity ?? 100, period: p.period, beats: p.beats || 2,
@@ -1482,6 +1526,10 @@ function applySavedFxPreset(p, autoStart = false) {
       colA: p.colA || state.ppStrobe.colA, colB: p.colB || state.ppStrobe.colB
     });
     if (autoStart) requestFxStart("strobe", false);
+    else if (strobePatActive && !fxStopping.strobe) {
+      const tg = resolvePatternTargetsForType("strobe", state.ppStrobe.target || "all");
+      if (tg.length) strobePatTargets = tg;
+    }
   } else {
     const pSz = p.size ?? 42;
     Object.assign(state.pp, {
@@ -1492,6 +1540,10 @@ function applySavedFxPreset(p, autoStart = false) {
       shuffle: !!p.shuffle, shuffleSeed: p.shuffleSeed || 1, target: p.target || "all"
     });
     if (autoStart) requestFxStart("beam", false);
+    else if (patTargets && patTargets.length && !fxStopping.beam) {
+      const tg = resolvePatternTargetsForType("beam", state.pp.target || "all");
+      if (tg.length) patTargets = tg;
+    }
   }
   persist(); syncPatternUI();
   showToast(`Pola "${p.name}" diterapkan.`);
@@ -1591,12 +1643,17 @@ function syncPatternUI() {
   const isRunningTab = tp === "beam" ? beamRunning : (tp === "par" ? parRunning : strRunning);
   const isOneShotTab = !!fxOneShot[tp];
   const runLbl = tp === "beam" ? "Pola Beam" : (tp === "par" ? "Pola Par" : "Pola Strobe");
+  const pinTypeLbl = tp === "par" ? "Par" : (tp === "strobe" ? "Strobe" : "Beam");
   if ($("#btnPatToggle")) {
     $("#btnPatToggle").textContent = isRunningTab ? `■ Stop ${runLbl}` : `▶ Jalankan ${runLbl}`;
     $("#btnPatToggle").setAttribute("aria-pressed", String(isRunningTab));
+    $("#btnPatToggle").dataset.pinKey = "fxtoggle:" + tp;
+    $("#btnPatToggle").dataset.pinLabel = "▶ Pola " + pinTypeLbl;
   }
   if ($("#btnPatOneShot")) {
     $("#btnPatOneShot").setAttribute("aria-pressed", String(isOneShotTab));
+    $("#btnPatOneShot").dataset.pinKey = "fxoneshot:" + tp;
+    $("#btnPatOneShot").dataset.pinLabel = "1× Pola " + pinTypeLbl;
   }
 
   if ($("#patTargetInfo")) {
@@ -1682,6 +1739,8 @@ function syncPatternUI() {
   if ($("#btnPatMirror")) {
     $("#btnPatMirror").setAttribute("aria-pressed", String(!!curCfg.mirror));
     $("#btnPatMirror").textContent = curCfg.mirror ? "⇄ Mirror: ON" : "⇄ Mirror/Wings";
+    $("#btnPatMirror").dataset.pinKey = "fxmirror:" + tp;
+    $("#btnPatMirror").dataset.pinLabel = "⇄ Mirror " + pinTypeLbl;
   }
   if ($("#btnPatShuffle")) $("#btnPatShuffle").setAttribute("aria-pressed", String(!!curCfg.shuffle));
   if ($("#btnPatReshuffle")) $("#btnPatReshuffle").classList.toggle("hidden", !curCfg.shuffle);
@@ -1713,6 +1772,7 @@ function syncPatternUI() {
       ul.innerHTML = '<li class="text-xs t-mute italic py-2">Belum ada preset pola/kombo tersimpan.</li>';
     } else {
       state.patterns.forEach((p, idx) => {
+        if (!p.id) p.id = "pat_" + idx + "_" + Date.now();
         const li = document.createElement("li");
         li.className = "flex flex-wrap items-center gap-2 p-2 rounded-xl border t-panel-2";
         const info = document.createElement("div");
@@ -1748,7 +1808,7 @@ function syncPatternUI() {
 
         const btnUse = document.createElement("button");
         btnUse.className = "btn btn-xs btn-cyan"; btnUse.textContent = fxKind === "combo" ? "▶ Pakai" : "Pakai";
-        btnUse.dataset.pinKey = "patpreset:" + idx;
+        btnUse.dataset.pinKey = "patpreset:" + p.id;
         btnUse.dataset.pinLabel = (fxKind === "combo" ? "⭐ " : "Pola: ") + p.name;
         btnUse.onclick = () => applySavedFxPreset(p, fxKind === "combo");
         const btnDel = document.createElement("button");
@@ -2036,6 +2096,7 @@ function renderCueList() {
         if (sl) {
           sl.targetIndices = resolveCueTargetIndices(btn.target || "all");
           sl.targetSet = new Set(sl.targetIndices);
+          if (!sl.targetIndices.length) stopCueSlotByBtnId(btn.id, false, true);
         }
         persist(); renderCueList();
       };
@@ -2146,7 +2207,11 @@ function renderCueList() {
         const tIdxs = resolveCueTargetIndices(btn.target || "all");
         tIdxs.forEach((fi) => {
           if (state.fx[fi] && curStepObj.state && curStepObj.state[fi]) {
+            const prevRaw = Array.isArray(state.fx[fi].rawCh) ? state.fx[fi].rawCh : new Array(16).fill(0);
             Object.assign(state.fx[fi], curStepObj.state[fi]);
+            state.fx[fi].rawCh = Array.isArray(curStepObj.state[fi].rawCh) ? curStepObj.state[fi].rawCh.slice(0, 32) : prevRaw;
+            state.fx[fi].reset = 0;
+            state.fx[fi].lamp = 0;
           }
         });
         syncFadersAndRig(); markDmxDirty(); persist(); renderCueList();
@@ -2523,7 +2588,7 @@ function openMonitor3D() {
 function openEdit3D() {
   if (guardLiveLocked("Studio Edit 3D")) return;
   if (stageMode === "edit") return;
-  edit3dBackupSnapshot = JSON.stringify({ stage: state.stage, fx: state.fx });
+  edit3dBackupSnapshot = JSON.stringify({ stage: state.stage, fx: state.fx, cues: state.cues, cueBanks: state.cueBanks, cueDraftSteps });
   stageMode = "edit";
   monitorAutoOrbit = false;
   monitorCleanView = false;
@@ -2551,6 +2616,8 @@ function closeStage3DMode(saveEdit = true) {
           const bak = JSON.parse(edit3dBackupSnapshot);
           prevSnapObj.stage = bak.stage;
           prevSnapObj.fx = bak.fx;
+          prevSnapObj.cues = bak.cues;
+          prevSnapObj.cueBanks = bak.cueBanks;
           undoStack.push(JSON.stringify(prevSnapObj));
           if (undoStack.length > MAX_UNDO) undoStack.shift();
           redoStack = [];
@@ -2565,7 +2632,12 @@ function closeStage3DMode(saveEdit = true) {
         const bak = JSON.parse(edit3dBackupSnapshot);
         state.stage = sanitizeStageData(bak.stage);
         state.fx = bak.fx;
+        state.cues = bak.cues;
+        state.cueBanks = bak.cueBanks;
+        cueDraftSteps = Array.isArray(bak.cueDraftSteps) ? bak.cueDraftSteps : [];
         rebuild3D();
+        if (typeof renderCueList === "function") renderCueList();
+        if (typeof renderCueDraftUI === "function") renderCueDraftUI();
       } catch (e) {}
       showToast("Perubahan Edit 3D dibatalkan.");
     }
@@ -3200,11 +3272,13 @@ function renderEdit3DDrawerBody() {
       const twin = Object.assign({}, f, {
         x: Number((-f.x).toFixed(2)),
         baseYaw: mirYaw,
-        addr: clamp(maxEnd + 1, 1, state.maxCh)
+        addr: typeof findNextFreeDmxAddr === "function" ? findNextFreeDmxAddr(getFixtureFootprint(f), 1, state.maxCh) : clamp(maxEnd + 1, 1, state.maxCh),
+        rawCh: Array.isArray(f.rawCh) ? f.rawCh.slice(0, 32) : new Array(16).fill(0)
       });
       state.fx.push(twin);
       state.cues.forEach((q) => q.state.push(Object.assign({}, q.state[actIdx] || makeFixtureState(twin))));
       state.cueBanks.forEach((bk) => bk.buttons.forEach((btn) => btn.steps.forEach((stItem) => stItem.state.push(Object.assign({}, stItem.state[actIdx] || makeFixtureState(twin))))));
+      cueDraftSteps.forEach((stItem) => { if (Array.isArray(stItem.state)) stItem.state.push(makeFixtureState(twin)); });
       sel = new Set([state.fx.length - 1]);
       rebuild3D();
       renderEdit3DDrawerBody();
@@ -3499,7 +3573,8 @@ function setupFaderXyPadEvents() {
     orderedBeams.forEach((bi) => {
       basePt[bi] = { pan: Number(state.fx[bi].pan || 0), tilt: Number(state.fx[bi].tilt || 0) };
     });
-    const actFx = state.fx[getActiveIdx()] || state.fx[orderedBeams[0]];
+    const actIdx = getActiveIdx();
+    const actFx = orderedBeams.includes(actIdx) ? state.fx[actIdx] : state.fx[orderedBeams[0]];
     activeRight = !!(actFx && actFx.x > 0.05);
     applyDrag(e.clientX, e.clientY);
   });
@@ -3648,7 +3723,7 @@ function openFaderPrecisionPopover(target) {
     const fx = state.fx[target.fxIdx];
     curVal = fx ? Math.round(fx.dim ?? 0) : 0;
   } else {
-    const fx = state.fx[getActiveIdx()];
+    const fx = getPrimaryFixtureForChannel(target.key);
     curVal = fx ? Number(fx[target.key] ?? 0) : 0;
     isFine = (target.key === "pan" || target.key === "tilt");
   }
@@ -3661,7 +3736,7 @@ function openFaderPrecisionPopover(target) {
   const inp = $("#faderPrecValInp");
   if (inp) {
     inp.step = isFine ? "0.25" : "1";
-    inp.value = isFine ? Number(curVal).toFixed(1) : String(Math.round(curVal));
+    inp.value = isFine ? String(Number(Number(curVal).toFixed(2))) : String(Math.round(curVal));
   }
   modal.classList.remove("hidden");
   if (inp) setTimeout(() => { try { inp.focus(); inp.select(); } catch (e) {} }, 40);
@@ -3678,7 +3753,7 @@ function commitFaderPrecisionValue(rawVal, closeAfter = false) {
   const inp = $("#faderPrecValInp");
   if (inp) {
     const isFine = faderPrecTarget.mode === "channel" && (faderPrecTarget.key === "pan" || faderPrecTarget.key === "tilt");
-    inp.value = isFine ? v.toFixed(1) : String(Math.round(v));
+    inp.value = isFine ? String(Number(v.toFixed(2))) : String(Math.round(v));
   }
   pushUndo();
   if (faderPrecTarget.mode === "raw") {
@@ -3748,15 +3823,26 @@ function executeCopyAttributes() {
     return;
   }
 
+  const dstIndices = Array.from(sel).filter((dstIdx) => dstIdx !== srcIdx && state.fx[dstIdx]);
+  if (!dstIndices.length) {
+    closeCopyAttrModal();
+    showToast("Pilih lampu tujuan selain lampu sumber dulu.", "warn");
+    return;
+  }
+
   let copied = 0;
   pushUndo();
   stopPlayback(false);
 
-  sel.forEach((dstIdx) => {
-    if (dstIdx === srcIdx) return;
+  dstIndices.forEach((dstIdx) => {
     const dst = state.fx[dstIdx];
-    if (!dst) return;
     const dstProf = getFixtureProfile(dst);
+
+    if (srcProf && srcProf.isRawDirect && dstProf && dstProf.isRawDirect) {
+      dst.rawCh = Array.isArray(src.rawCh)
+        ? src.rawCh.slice(0, 32)
+        : new Array(clamp(Math.round(dstProf.footprint || 16), 1, 32)).fill(0);
+    }
 
     if (doDim) dst.dim = src.dim;
     if (doPos && src.type === "beam" && dst.type === "beam") {
@@ -3777,7 +3863,7 @@ function executeCopyAttributes() {
         dst.r = src.r; dst.g = src.g; dst.b = src.b; dst.w = src.w;
       }
     }
-    if (doBeam && dst.type === "beam") {
+    if (doBeam && src.type === "beam" && dst.type === "beam") {
       dst.gobo = src.gobo || 0;
       dst.prism = src.prism || 0;
       dst.prot = src.prot || 0;
@@ -3788,11 +3874,11 @@ function executeCopyAttributes() {
     }
     if (doOther) {
       dst.strobe = src.strobe || 0;
-      if (dst.type === "beam") {
+      if (src.type === "beam" && dst.type === "beam") {
         dst.ringDim = src.ringDim || 0;
         dst.ringCol = src.ringCol || 0;
         dst.ringFx = src.ringFx || 0;
-      } else {
+      } else if (src.type !== "beam" && dst.type !== "beam") {
         dst.macro = src.macro || 0;
         dst.speed = src.speed || 0;
         dst.aux1 = src.aux1 || 0;
@@ -3936,8 +4022,10 @@ function populateRigAddProfiles() {
   if (!tSel || !pSel) return;
   const t = TYPE_META[tSel.value] ? tSel.value : "beam";
   const profs = (state.profileBank || []).filter((p) => p.type === t);
+  const prevProfId = pSel.value;
   pSel.innerHTML = "";
   profs.forEach((p) => pSel.add(new Option(`${p.name} (${p.footprint}CH · blok ${getBlockSizeForFootprint(p.footprint)})`, p.id)));
+  if (prevProfId && profs.some((p) => p.id === prevProfId)) pSel.value = prevProfId;
   const cap = getRigCapacitySummary();
   const selProf = getProfileById(pSel.value, t);
   const blk = getBlockSizeForFootprint(selProf ? selProf.footprint : 16);

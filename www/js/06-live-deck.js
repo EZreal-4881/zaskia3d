@@ -45,7 +45,7 @@ function captureBuskFadeFrom() {
     return;
   }
   const fxTime = getFxTimeSec(activeNowSec);
-  const fromArr = state.fx.map((f, i) => Object.assign({}, computeEffectiveFixtureOutput(i, f, fxTime, true, true)));
+  const fromArr = state.fx.map((f, i) => Object.assign({}, computeEffectiveFixtureOutput(i, f, fxTime, true, false)));
   liveBuskBlend = {
     t0Ms: activeNowMs || performance.now(),
     durMs: Math.round(fadeSec * 1000),
@@ -107,6 +107,13 @@ function syncLiveDeckProUI() {
   if ($("#liveDotBusk")) $("#liveDotBusk").classList.toggle("hidden", !autoBusk.active);
   if ($("#liveDotMic"))  $("#liveDotMic").classList.toggle("hidden", !micBeat.active);
 
+  const beamFxOn = !!(patTargets && patTargets.length && !fxStopping.beam);
+  $$(".live-fx-pad").forEach((b) => {
+    const on = b.dataset.fx !== "stop" && beamFxOn && state.pp && state.pp.type === b.dataset.fx;
+    b.setAttribute("aria-pressed", String(on));
+    b.classList.toggle("is-active", on);
+  });
+
   // Live Optics buttons & Strobe fader visual
   const opt = liveOverride.optics || {};
   $$(".live-opt-btn").forEach((b) => {
@@ -116,6 +123,7 @@ function syncLiveDeckProUI() {
     b.setAttribute("aria-pressed", String(active));
   });
   if ($("#btnLiveOptSpin")) $("#btnLiveOptSpin").setAttribute("aria-pressed", String(!!opt.spin));
+  if ($("#btnLiveStrobeKill")) $("#btnLiveStrobeKill").setAttribute("aria-pressed", String(opt.strobe === 0));
   if ($("#btnLiveClearOpt")) $("#btnLiveClearOpt").classList.toggle("hidden", !optOn);
   if ($("#liveOptStatus")) {
     if (optOn) {
@@ -223,9 +231,9 @@ function syncLiveOverrideUI() {
   syncCustomBoardActiveStates();
 }
 
-function clearLiveLookOverride(showMsg = false) {
+function clearLiveLookOverride(showMsg = false, skipBuskCapture = false) {
   if (!liveOverride.look) return;
-  captureBuskFadeFrom();
+  if (!skipBuskCapture) captureBuskFadeFrom();
   const prevKey = liveOverride.look;
   const nowMs = activeNowMs || performance.now();
   liveOverride.look = null;
@@ -249,7 +257,18 @@ function applyQuickLook(lookKey) {
     if (guardLiveLocked("Rekam Look Instan")) { lookRecMode = false; syncLiveOverrideUI(); return; }
     pushUndo();
     if (!state.customLooks || typeof state.customLooks !== "object") state.customLooks = {};
-    state.customLooks[lookKey] = { state: snapAll(false) };
+    const fxT = getFxTimeSec(activeNowSec);
+    const recArr = state.fx.map((f, i) => {
+      const eff = typeof computeEffectiveFixtureOutput === "function"
+        ? computeEffectiveFixtureOutput(i, f, fxT, true, true)
+        : makeFixtureState(f);
+      return Object.assign({}, makeFixtureState(f), eff, {
+        reset: 0,
+        lamp: 0,
+        rawCh: Array.isArray(eff.rawCh) ? eff.rawCh.slice(0, 32) : (Array.isArray(f.rawCh) ? f.rawCh.slice(0, 32) : undefined)
+      });
+    });
+    state.customLooks[lookKey] = { state: recArr };
     lookRecMode = false;
     persist(true);
     syncLiveOverrideUI();
@@ -270,13 +289,30 @@ function applyQuickLook(lookKey) {
 
   captureBuskFadeFrom();
   // KLIK 1 (ON) atau pindah antar-Look -> Pause Cue sementara tanpa mereset Fader/FX/Cue!
-  if (!liveOverride.look && cueSlots.length) {
-    cueSlots.forEach((sl) => {
-      if (sl && !sl.pausedByLook) {
-        sl.pausedByLook = true;
-        sl.lookPauseMs = nowMs;
-      }
-    });
+  const slotTouchesBeam = (sl) => !!(sl && Array.isArray(sl.targetIndices) && sl.targetIndices.some((idx) => state.fx[idx] && state.fx[idx].type === "beam"));
+  if (cueSlots.length) {
+    if (lookKey === "park") {
+      cueSlots.forEach((sl) => {
+        if (!sl) return;
+        if (slotTouchesBeam(sl)) {
+          if (!sl.pausedByLook) { sl.pausedByLook = true; sl.lookPauseMs = nowMs; }
+        } else if (sl.pausedByLook) {
+          if (!sl.paused) {
+            const pauseDur = Math.max(0, nowMs - sl.lookPauseMs);
+            sl.stepT0Ms += pauseDur;
+            sl.lastBeatTickMs += pauseDur;
+          }
+          sl.pausedByLook = false;
+        }
+      });
+    } else {
+      cueSlots.forEach((sl) => {
+        if (sl && !sl.pausedByLook) {
+          sl.pausedByLook = true;
+          sl.lookPauseMs = nowMs;
+        }
+      });
+    }
   }
   notifyAiOperatorOverride("look:" + lookKey);
   liveOverride.look = lookKey;
@@ -415,6 +451,7 @@ function applyLiveOpticOverride(kind, val = null) {
   const opt = liveOverride.optics;
   if (kind === "spin") {
     opt.spin = !opt.spin;
+    if (opt.spin && opt.prism === 0) opt.prism = null;
   } else if (kind === "kill_strobe") {
     opt.strobe = (opt.strobe === 0) ? null : 0;
     triggerBeamFxRefresh(null, 150);
@@ -441,9 +478,9 @@ function clearLiveOpticsOverride() {
 function releaseAllLiveOverrides() {
   const hadAny = !!(liveOverride.look || liveOverride.color || hasActiveLiveOptics());
   lookRecMode = false;
-  if (liveOverride.look) clearLiveLookOverride(false);
+  if (hadAny) captureBuskFadeFrom();
+  if (liveOverride.look) clearLiveLookOverride(false, true);
   if (liveOverride.color) {
-    captureBuskFadeFrom();
     liveOverride.color = null;
   }
   if (hasActiveLiveOptics()) clearLiveOpticsOverride();
@@ -541,6 +578,8 @@ function tickAutoBusk(nowMs, forceNow = false) {
     state.pp.mirror = true;
     state.pp.spread = (idx % 2 === 0) ? 25 : 40;
     patTargets = beams;
+    fxStopping.beam = false;
+    if (!state.fxMaster || state.fxMaster.softSec <= 0.02) fxSoftEnv.beam = 1;
   }
 
   const pair = pool.cols[idx % pool.cols.length];
@@ -590,6 +629,8 @@ function tickAutoBusk(nowMs, forceNow = false) {
       state.chase.target = state.fx.some((f) => f.type !== "beam") ? "all" : "beam";
       state.chase.dimMode = (idx % 2 === 0) ? "wings_out" : "odd_even";
       chaseRunning = true;
+      fxStopping.chase = false;
+      if (!state.fxMaster || state.fxMaster.softSec <= 0.02) fxSoftEnv.chase = 1;
     } else {
       chaseRunning = false;
     }

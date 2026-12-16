@@ -514,26 +514,26 @@ function getChasePeriodSec() {
 }
 
 function tpUsesPerUnitSpread(tp) {
-  return tp === "wings_out" || tp === "wings_in" || tp === "bolt_lr" || tp === "bolt_rl" || tp === "pingpong" || tp === "oddeven_can";
+  return tp === "wings_out" || tp === "wings_in" || tp === "bolt_lr" || tp === "bolt_rl" || tp === "pingpong" || tp === "oddeven_can" || tp === "rainbow_run" || tp === "police_split" || tp === "cyan_pink";
 }
 
 function resolvePatternTargetsForType(typeKey, targetMode = "all") {
   const sortByX = (a, b) => (state.fx[a].x - state.fx[b].x) || (a - b);
   const allOfType = state.fx
     .map((f, i) => ({ f, i }))
-    .filter(({ f }) => f.type === typeKey)
+    .filter(({ f }) => f.type === typeKey && !(getFixtureProfile(f) && getFixtureProfile(f).isRawDirect))
     .sort((a, b) => a.f.x - b.f.x || a.i - b.i)
     .map((o) => o.i);
   if (!allOfType.length) return [];
   const t = String(targetMode || "all");
   if (t === "selected") {
-    const chosen = Array.from(sel).filter((i) => state.fx[i] && state.fx[i].type === typeKey).sort(sortByX);
+    const chosen = Array.from(sel).filter((i) => state.fx[i] && state.fx[i].type === typeKey && !(getFixtureProfile(state.fx[i]) && getFixtureProfile(state.fx[i]).isRawDirect)).sort(sortByX);
     return chosen.length ? chosen : allOfType;
   }
   if (t.startsWith("grp:")) {
     const grp = (state.customGroups || []).find((g) => g.id === t.slice(4));
     if (grp) {
-      const matched = grp.indices.filter((i) => state.fx[i] && state.fx[i].type === typeKey).sort(sortByX);
+      const matched = grp.indices.filter((i) => state.fx[i] && state.fx[i].type === typeKey && !(getFixtureProfile(state.fx[i]) && getFixtureProfile(state.fx[i]).isRawDirect)).sort(sortByX);
       return matched;
     }
     return [];
@@ -563,12 +563,13 @@ function getChaseTargetIndices() {
     const grp = (state.customGroups || []).find((g) => g.id === gid);
     if (!grp) return [];
     return grp.indices
-      .filter((i) => state.fx[i])
+      .filter((i) => state.fx[i] && !(getFixtureProfile(state.fx[i]) && getFixtureProfile(state.fx[i]).isRawDirect))
       .sort((a, b) => state.fx[a].x - state.fx[b].x || a - b);
   }
   return state.fx
     .map((f, i) => ({ f, i }))
     .filter(({ f }) => {
+      if (getFixtureProfile(f) && getFixtureProfile(f).isRawDirect) return false;
       if (t === "all") return true;
       if (t === "both") return f.type === "par" || f.type === "strobe";
       return f.type === t;
@@ -619,7 +620,8 @@ function aimFixtureAtPoint(f, tx, ty, tz) {
   const yawRad = (f.baseYaw || 0) * DEG2RAD;
   const standing = f.mount === "standing";
   const hx = f.x;
-  const hy = f.y + (standing ? 0.16 : -0.16);
+  const pivotAbs = f.type === "beam" ? 0.295 : (f.type === "par" ? 0.20 : 0.09);
+  const hy = f.y + (standing ? pivotAbs : -pivotAbs);
   const hz = f.z;
   const vx = tx - hx, vy = ty - hy, vz = tz - hz;
   const len = Math.hypot(vx, vy, vz);
@@ -632,14 +634,20 @@ function aimFixtureAtPoint(f, tx, ty, tz) {
   let lz = -dx * sy + dz * cy;
   if (standing) { lx = -lx; ly = -ly; }
 
-  const tBase = Math.acos(clamp(-ly, -1, 1));
-  if (Math.sin(tBase) < 1e-4) { f.tilt = 127.5; return; }
-
-  const pBase = Math.atan2(-lx, -lz);
   const panRange = f.panRange || 540;
   const tiltRange = f.tiltRange || 270;
   const maxPanRad = (panRange / 2) * DEG2RAD;
   const maxTiltRad = (tiltRange / 2) * DEG2RAD;
+
+  const tBase = Math.acos(clamp(-ly, -1, 1));
+  if (tBase < 1e-4) { f.tilt = 127.5; return; }
+  if (tBase > Math.PI - 1e-4) {
+    const clampedT = clamp(Math.PI, -maxTiltRad, maxTiltRad);
+    f.tilt = clamp(((clampedT * RAD2DEG) / tiltRange + 0.5) * 255, 0, 255);
+    return;
+  }
+
+  const pBase = Math.atan2(-lx, -lz);
 
   const candidates = [
     [pBase, tBase],
@@ -671,7 +679,7 @@ function evalCustomPatternForFixture(fxIdx, rank, totalCount, tmSec, ppCfg) {
   const mt = computeMatricksRank(rank, totalCount, ppCfg);
   const cyc = computeDirectedCyclePos(tmSec / period, ppCfg.dirMode, !!ppCfg.rev);
   let phase = 2 * Math.PI * (cyc + ((ppCfg.spread || 0) / 100) * (mt.phaseRank / mt.phaseDenom));
-  if ((ppCfg.type === "cancan" || ppCfg.type === "helix") && rank % 2 === 1) phase += Math.PI;
+  if ((ppCfg.type === "cancan" || ppCfg.type === "helix") && mt.phaseRank % 2 === 1) phase += Math.PI;
   const res = def[1](phase);
   let a = res[0];
   let b = res[1];
@@ -704,11 +712,11 @@ function evalCustomChaseForFixture(fxIdx, tmSec, chCfg, allowMicStep = false) {
   let list;
   if (typeof t === "string" && t.startsWith("grp:")) {
     const grp = (state.customGroups || []).find((g) => g.id === t.slice(4));
-    list = grp ? grp.indices.filter((idx) => state.fx[idx]).sort((a, b) => state.fx[a].x - state.fx[b].x || a - b) : [];
+    list = grp ? grp.indices.filter((idx) => state.fx[idx] && !(getFixtureProfile(state.fx[idx]) && getFixtureProfile(state.fx[idx]).isRawDirect)).sort((a, b) => state.fx[a].x - state.fx[b].x || a - b) : [];
   } else {
     list = state.fx
       .map((x, idx) => ({ f: x, i: idx }))
-      .filter(({ f: x }) => t === "all" ? true : (t === "both" ? (x.type === "par" || x.type === "strobe") : x.type === t))
+      .filter(({ f: x }) => !(getFixtureProfile(x) && getFixtureProfile(x).isRawDirect) && (t === "all" ? true : (t === "both" ? (x.type === "par" || x.type === "strobe") : x.type === t)))
       .sort((a, b) => a.f.x - b.f.x || a.i - b.i)
       .map((o) => o.i);
   }
@@ -729,7 +737,9 @@ function evalCustomChaseForFixture(fxIdx, tmSec, chCfg, allowMicStep = false) {
   const period = state.bpmSync ? Math.max(0.125, (chCfg.beats || 2) * beatSec) : Math.max(0.2, chCfg.period || 2);
   let u;
   if (allowMicStep && micBeat.active && micBeat.action === "chase") {
-    u = ((micBeat.manualChaseStep % Math.max(1, n)) + 0.01) / Math.max(1, n);
+    const dmPre = chCfg.dimMode || "none";
+    const micSteps = dmPre === "odd_even" ? 2 : ((dmPre === "wings_in" || dmPre === "wings_out") ? Math.max(1, Math.ceil(n / 2)) : Math.max(1, n));
+    u = ((micBeat.manualChaseStep % micSteps) + 0.01) / micSteps;
   } else {
     const cyc = computeDirectedCyclePos(tmSec / period, chCfg.dirMode || "fwd", false);
     u = phase01(2 * Math.PI * cyc);
@@ -808,14 +818,13 @@ function evalCustomChaseForFixture(fxIdx, tmSec, chCfg, allowMicStep = false) {
    ============================================================================ */
 function requestFxStart(kind, isOneShot = false) {
   const softSec = Number((state.fxMaster && state.fxMaster.softSec) || 0);
-  const fxT = getFxTimeSec(activeNowSec);
   if (kind === "beam") {
     const tg = resolvePatternTargetsForType("beam", (state.pp && state.pp.target) || "all");
     if (!tg.length) { showToast("Tidak ada Beam yang cocok dengan target Pola.", "warn"); return false; }
     patTargets = tg;
     fxStopping.beam = false;
     if (softSec <= 0.02) fxSoftEnv.beam = 1;
-    fxOneShot.beam = isOneShot ? { startFxTime: fxT, periodSec: getEffectivePeriodSec() } : null;
+    fxOneShot.beam = isOneShot ? { elapsedSec: 0, periodSec: getEffectivePeriodSec() } : null;
   } else if (kind === "par") {
     const tg = getParPatternTargetIndices();
     if (!tg.length) { showToast("Tidak ada Par LED yang cocok dengan target Pola.", "warn"); return false; }
@@ -823,7 +832,7 @@ function requestFxStart(kind, isOneShot = false) {
     parPatActive = true;
     fxStopping.par = false;
     if (softSec <= 0.02) fxSoftEnv.par = 1;
-    fxOneShot.par = isOneShot ? { startFxTime: fxT, periodSec: getParEffectivePeriodSec() } : null;
+    fxOneShot.par = isOneShot ? { elapsedSec: 0, periodSec: getParEffectivePeriodSec() } : null;
   } else if (kind === "strobe") {
     const tg = getStrobePatternTargetIndices();
     if (!tg.length) { showToast("Tidak ada Strobe yang cocok dengan target Pola.", "warn"); return false; }
@@ -831,7 +840,7 @@ function requestFxStart(kind, isOneShot = false) {
     strobePatActive = true;
     fxStopping.strobe = false;
     if (softSec <= 0.02) fxSoftEnv.strobe = 1;
-    fxOneShot.strobe = isOneShot ? { startFxTime: fxT, periodSec: getStrobeEffectivePeriodSec() } : null;
+    fxOneShot.strobe = isOneShot ? { elapsedSec: 0, periodSec: getStrobeEffectivePeriodSec() } : null;
   } else if (kind === "chase") {
     if (!getChaseTargetIndices().length) { showToast("Tidak ada lampu yang cocok dengan target Chase.", "warn"); return false; }
     chaseRunning = true;
@@ -876,16 +885,18 @@ function stopAllFxAndChase(instant = false) {
 function tickFxEnvelopesAndOneShot(tmSec, dtSec) {
   const softSec = Number((state.fxMaster && state.fxMaster.softSec) || 0);
   const rate = softSec > 0.02 ? (dtSec / softSec) : 100;
-  const fxT = getFxTimeSec(tmSec);
   let uiChanged = false;
 
   // Check One-Shot 1x completion
   ["beam", "par", "strobe"].forEach((k) => {
     const os = fxOneShot[k];
-    if (os && (fxT - os.startFxTime) >= os.periodSec) {
-      fxOneShot[k] = null;
-      requestFxStop(k, false);
-      uiChanged = true;
+    if (os) {
+      if (!fxFrozen) os.elapsedSec += dtSec * fxSpeedMul;
+      if (os.elapsedSec >= os.periodSec) {
+        fxOneShot[k] = null;
+        requestFxStop(k, false);
+        uiChanged = true;
+      }
     }
   });
 

@@ -8,6 +8,7 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
+import android.hardware.input.InputManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -15,11 +16,15 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Debug;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.os.Process;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Base64;
+import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.view.WindowManager;
 
 import com.getcapacitor.JSArray;
@@ -62,13 +67,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
         })
     }
 )
-public class ArtNetPlugin extends Plugin {
+public class ArtNetPlugin extends Plugin implements InputManager.InputDeviceListener {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final ExecutorService probeExecutor = Executors.newSingleThreadExecutor();
     private final Object pendingLock = new Object();
     private final Map<Integer, PendingFrame> pendingByUniv = new LinkedHashMap<>();
     private final AtomicBoolean drainingFrames = new AtomicBoolean(false);
     private volatile String lastSendError = "";
+    private InputManager inputManager;
+    private volatile boolean lastKbdConnected = false;
 
     private static final class PendingFrame {
         final byte[] data;
@@ -122,9 +129,86 @@ public class ArtNetPlugin extends Plugin {
         });
     }
 
+    private JSObject buildKeyboardStatusObj() {
+        int count = 0;
+        String firstName = "";
+        int[] ids = InputDevice.getDeviceIds();
+        if (ids != null) {
+            for (int id : ids) {
+                InputDevice dev = InputDevice.getDevice(id);
+                if (dev == null || dev.isVirtual()) continue;
+                if ((dev.getSources() & InputDevice.SOURCE_KEYBOARD) != InputDevice.SOURCE_KEYBOARD) continue;
+                boolean valid = dev.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC;
+                if (!valid) {
+                    boolean[] has = dev.hasKeys(
+                        KeyEvent.KEYCODE_A,
+                        KeyEvent.KEYCODE_SPACE,
+                        KeyEvent.KEYCODE_0,
+                        KeyEvent.KEYCODE_NUMPAD_0,
+                        KeyEvent.KEYCODE_NUMPAD_1
+                    );
+                    if (has != null) {
+                        for (boolean b : has) {
+                            if (b) { valid = true; break; }
+                        }
+                    }
+                }
+                if (valid) {
+                    count++;
+                    if (firstName.isEmpty()) {
+                        String nm = dev.getName();
+                        firstName = (nm != null && !nm.trim().isEmpty()) ? nm.trim() : "Keyboard Fisik";
+                    }
+                }
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("native", true);
+        ret.put("connected", count > 0);
+        ret.put("name", firstName);
+        ret.put("count", count);
+        return ret;
+    }
+
+    private void emitKeyboardStateChanged() {
+        JSObject st = buildKeyboardStatusObj();
+        lastKbdConnected = st.optBoolean("connected", false);
+        notifyListeners("keyboardStateChanged", st);
+    }
+
+    @Override
+    public void onInputDeviceAdded(int deviceId) {
+        emitKeyboardStateChanged();
+    }
+
+    @Override
+    public void onInputDeviceRemoved(int deviceId) {
+        emitKeyboardStateChanged();
+    }
+
+    @Override
+    public void onInputDeviceChanged(int deviceId) {
+        emitKeyboardStateChanged();
+    }
+
     @Override
     public void load() {
         executor.execute(() -> ArtNetForegroundService.ensureSocketReady(getContext()));
+        Context ctx = getContext();
+        if (ctx != null) {
+            inputManager = (InputManager) ctx.getSystemService(Context.INPUT_SERVICE);
+            if (inputManager != null) {
+                try {
+                    inputManager.registerInputDeviceListener(this, new Handler(Looper.getMainLooper()));
+                } catch (Exception ignored) {}
+            }
+        }
+        lastKbdConnected = buildKeyboardStatusObj().optBoolean("connected", false);
+    }
+
+    @PluginMethod
+    public void getKeyboardStatus(PluginCall call) {
+        call.resolve(buildKeyboardStatusObj());
     }
 
     @PluginMethod
@@ -850,6 +934,9 @@ public class ArtNetPlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        if (inputManager != null) {
+            try { inputManager.unregisterInputDeviceListener(this); } catch (Exception ignored) {}
+        }
         executor.shutdownNow();
         probeExecutor.shutdownNow();
         if (!ArtNetForegroundService.isRunning()) {

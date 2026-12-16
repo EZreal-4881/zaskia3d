@@ -620,7 +620,7 @@ function rebuildStageEnvironment() {
       const pm = new THREE.Mesh(pGeo, matRoof);
       pm.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, 0);
       pm.rotation.x = Math.PI / 2;
-      pm.rotation.y = -Math.atan2(y1 - y0, x1 - x0);
+      pm.rotation.y = Math.atan2(y1 - y0, x1 - x0);
       stageEnvGroup.add(pm);
     }
   }
@@ -1474,7 +1474,7 @@ function update3D(tmSec, dtSec) {
     if (o.ringLed && prof && prof.offs) {
       const hasRingCh = (prof.offs.ringDim > 0 || prof.offs.ringCol > 0 || prof.offs.ringFx > 0);
       const rDimVal = prof.offs.ringDim > 0 ? (eff.ringDim || 0) : ((eff.ringCol > 0 || eff.ringFx > 0) ? 255 : 0);
-      const rBri = (rDimVal / 255) * masterFactor;
+      const rBri = testRaw.active ? ((rDimVal / 255) * masterFactor) : (rDimVal / 255);
       o.ringLed.visible = hasRingCh && rBri > 0.03;
       if (o.ringLed.visible) {
         if ((eff.ringFx || 0) > 10) {
@@ -1726,7 +1726,7 @@ function setupCanvasInteractions() {
   };
 
   canvas.addEventListener("pointerdown", (e) => {
-    canvas.setPointerCapture(e.pointerId);
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
     pointers.set(e.pointerId, [e.clientX, e.clientY]);
     if (pointers.size === 1) {
       movedDist = 0;
@@ -1798,6 +1798,7 @@ function setupCanvasInteractions() {
   };
   canvas.addEventListener("pointerup", endPointer);
   canvas.addEventListener("pointercancel", endPointer);
+  canvas.addEventListener("lostpointercapture", endPointer);
 
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
@@ -1819,12 +1820,39 @@ function handleStageTap(e) {
 
   // Mode Bidik Target (only outside Edit 3D)
   if (aimMode && stageMode !== "edit") {
-    const deckH = clamp(Number(state.stage.deckH) || 0, 0, 1.5);
-    _aimPlane.constant = -(state.aimY + deckH);
-    const hit = _raycaster.ray.intersectPlane(_aimPlane, _hitPt);
+    const tapY = safeNum(state.tapAimY, 0, 4, 0);
+    const st = state.stage;
+    const deckH = clamp(Number(st.deckH) || 0, 0, 1.5);
+    const halfW = st.width * 0.5;
+    const halfD = st.depth * 0.5;
+    let hit = null;
+    let onDeck = false;
+    let targetY = tapY;
+    if (deckH > 0.02) {
+      _aimPlane.constant = -(tapY + deckH);
+      const deckHit = _raycaster.ray.intersectPlane(_aimPlane, _hitPt);
+      if (deckHit) {
+        let inBounds = Math.abs(_hitPt.x) <= halfW && Math.abs(_hitPt.z) <= halfD;
+        if (!inBounds && st.catwalk) {
+          const { cwLen, cwW } = getCatwalkDims(st);
+          inBounds = Math.abs(_hitPt.x) <= cwW * 0.5 && _hitPt.z >= halfD && _hitPt.z <= halfD + cwLen;
+        }
+        if (inBounds) {
+          hit = deckHit;
+          onDeck = true;
+          targetY = tapY + deckH;
+        }
+      }
+    }
+    if (!hit) {
+      _aimPlane.constant = -tapY;
+      hit = _raycaster.ray.intersectPlane(_aimPlane, _hitPt);
+      targetY = tapY;
+    }
     if (hit) {
-      const maxX = state.stage.width / 2 + 2;
-      const maxZ = state.stage.depth / 2 + 2;
+      const cwExtra = st.catwalk ? getCatwalkDims(st).cwLen : 0;
+      const maxX = halfW + 6;
+      const maxZ = halfD + cwExtra + 6;
       const tx = clamp(_hitPt.x, -maxX, maxX);
       const tz = clamp(_hitPt.z, -maxZ, maxZ);
       pushUndo();
@@ -1835,7 +1863,7 @@ function handleStageTap(e) {
         const f = state.fx[idx];
         if (!f) return;
         if (f.type === "beam" || activeTab === "rig") {
-          aimFixtureAtPoint(f, tx, state.aimY + deckH, tz);
+          aimFixtureAtPoint(f, tx, targetY, tz);
           aimedCount++;
         }
       });
@@ -1846,10 +1874,12 @@ function handleStageTap(e) {
       }
 
       if (aimReticleGroup) {
+        const stemBaseY = onDeck ? deckH : 0;
         aimReticleGroup.position.set(tx, 0, tz);
-        aimReticleRing.position.y = Math.max(0.04, state.aimY + deckH);
-        aimReticleStem.visible = (state.aimY + deckH) > 0.05;
-        aimReticleStem.scale.set(1, Math.max(0.01, state.aimY + deckH), 1);
+        aimReticleRing.position.y = Math.max(0.04, targetY);
+        aimReticleStem.visible = (targetY - stemBaseY) > 0.05;
+        aimReticleStem.position.y = stemBaseY;
+        aimReticleStem.scale.set(1, Math.max(0.01, targetY - stemBaseY), 1);
         aimReticleAlpha = 1.0;
         aimReticleGroup.visible = true;
       }
@@ -1886,6 +1916,8 @@ function handleStageTap(e) {
     } else {
       sel = new Set([idx]);
     }
+    renderedFaderMode = "";
+    if (typeof renderColorSwatches === "function") renderColorSwatches();
     syncSelectionUI();
     syncFadersAndRig();
     if (stageMode === "edit" && typeof renderEdit3DDrawerBody === "function") {

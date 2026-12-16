@@ -44,20 +44,31 @@ function syncPrimaryCueRunnerRef() {
 function cloneSnapStateArr(srcArr) {
   return state.fx.map((f, i) => {
     const s = (srcArr && srcArr[i]) ? srcArr[i] : makeFixtureState(f);
-    return Object.assign({}, makeFixtureState(f), s);
+    return Object.assign({}, makeFixtureState(f), s, {
+      rawCh: Array.isArray(s.rawCh) ? s.rawCh.slice(0, 32) : (Array.isArray(f.rawCh) ? f.rawCh.slice(0, 32) : undefined)
+    });
   });
 }
 
 function captureCurrentLiveForCueFrom(targetSet = null) {
   const fxTime = getFxTimeSec(activeNowSec);
   return state.fx.map((f, i) => {
-    const sl = findActiveCueSlotForFixture(i);
-    if (sl && sl.curOutput && sl.curOutput[i]) {
-      return Object.assign({}, makeFixtureState(f), sl.curOutput[i]);
-    }
     if (targetSet && targetSet.has(i) && typeof computeEffectiveFixtureOutput === "function") {
       const eff = computeEffectiveFixtureOutput(i, f, fxTime, true);
-      return Object.assign({}, makeFixtureState(f), eff);
+      return Object.assign({}, makeFixtureState(f), eff, {
+        reset: 0,
+        lamp: 0,
+        rawCh: Array.isArray(eff.rawCh) ? eff.rawCh.slice(0, 32) : (Array.isArray(f.rawCh) ? f.rawCh.slice(0, 32) : undefined)
+      });
+    }
+    const sl = findActiveCueSlotForFixture(i);
+    if (sl && sl.curOutput && sl.curOutput[i]) {
+      const cs = sl.curOutput[i];
+      return Object.assign({}, makeFixtureState(f), cs, {
+        reset: 0,
+        lamp: 0,
+        rawCh: Array.isArray(cs.rawCh) ? cs.rawCh.slice(0, 32) : (Array.isArray(f.rawCh) ? f.rawCh.slice(0, 32) : undefined)
+      });
     }
     return makeFixtureState(f);
   });
@@ -159,6 +170,11 @@ function startCueButton(btnId, mode = "button", bankBtnIdx = 0, carryMs = 0, ref
     return false;
   }
 
+  if (typeof editStepPreviewKey !== "undefined" && editStepPreviewKey) {
+    clearEditStepPreview();
+    if (activeTab === "cue" && cueViewEditMode && typeof renderCueList === "function") renderCueList();
+  }
+
   const fromSnap = captureCurrentLiveForCueFrom(targetSet);
   lastCueIdx = idx;
 
@@ -242,6 +258,22 @@ function findNextPlayableBankBtnIdx(bk, startFromIdx, allowWrap = false) {
   }
   if (allowWrap) {
     for (let i = 0; i < Math.min(startFromIdx, n); i++) {
+      const b = bk.buttons[i];
+      if (b && b.steps && b.steps.length && resolveCueTargetIndices(b.target || "all").length > 0) return i;
+    }
+  }
+  return -1;
+}
+
+function findPrevPlayableBankBtnIdx(bk, startFromIdx, allowWrap = true) {
+  if (!bk || !Array.isArray(bk.buttons) || !bk.buttons.length) return -1;
+  const n = bk.buttons.length;
+  for (let i = Math.min(n - 1, startFromIdx); i >= 0; i--) {
+    const b = bk.buttons[i];
+    if (b && b.steps && b.steps.length && resolveCueTargetIndices(b.target || "all").length > 0) return i;
+  }
+  if (allowWrap) {
+    for (let i = n - 1; i > Math.max(-1, startFromIdx); i--) {
       const b = bk.buttons[i];
       if (b && b.steps && b.steps.length && resolveCueTargetIndices(b.target || "all").length > 0) return i;
     }
@@ -361,7 +393,12 @@ function cueGoNext() {
   const sl = pickPreferredCueSlotForGo(bk);
   if (!sl) {
     const startIdx = (lastCueIdx >= 0 && lastCueIdx + 1 < bk.buttons.length) ? (lastCueIdx + 1) : 0;
-    startCueButton(bk.buttons[startIdx].id, "bank", startIdx, 0, nowMs);
+    const playableIdx = findNextPlayableBankBtnIdx(bk, startIdx, true);
+    if (playableIdx < 0) {
+      showToast("Tidak ada Tombol Cue yang cocok dengan lampu di Rig saat ini.", "warn");
+      return;
+    }
+    startCueButton(bk.buttons[playableIdx].id, "bank", playableIdx, 0, nowMs);
     return;
   }
   if (typeof clearLiveLookOverride === "function") clearLiveLookOverride(false);
@@ -378,7 +415,12 @@ function cueGoNext() {
   const slotBk = state.cueBanks.find((b) => b.id === sl.bankId) || bk;
   if (!slotBk.buttons.length) return;
   const curIdx = slotBk.buttons.findIndex((x) => x.id === sl.btnId);
-  const nextIdx = ((curIdx >= 0 ? curIdx : sl.btnIdx) + 1) % slotBk.buttons.length;
+  const searchFrom = ((curIdx >= 0 ? curIdx : sl.btnIdx) + 1) % slotBk.buttons.length;
+  const nextIdx = findNextPlayableBankBtnIdx(slotBk, searchFrom, true);
+  if (nextIdx < 0) {
+    showToast("Tidak ada Tombol Cue yang cocok dengan lampu di Rig saat ini.", "warn");
+    return;
+  }
   startCueButton(slotBk.buttons[nextIdx].id, sl.mode === "bank" ? "bank" : "button", nextIdx, 0, nowMs);
 }
 
@@ -388,7 +430,12 @@ function cueGoBack() {
   if (!bk.buttons.length) return;
   const sl = pickPreferredCueSlotForGo(bk);
   if (!sl) {
-    const prevIdx = lastCueIdx > 0 ? Math.min(lastCueIdx - 1, bk.buttons.length - 1) : bk.buttons.length - 1;
+    const startIdx = lastCueIdx > 0 ? Math.min(lastCueIdx - 1, bk.buttons.length - 1) : bk.buttons.length - 1;
+    const prevIdx = findPrevPlayableBankBtnIdx(bk, startIdx, true);
+    if (prevIdx < 0) {
+      showToast("Tidak ada Tombol Cue yang cocok dengan lampu di Rig saat ini.", "warn");
+      return;
+    }
     startCueButton(bk.buttons[prevIdx].id, "button", prevIdx, 0, nowMs);
     return;
   }
@@ -409,7 +456,12 @@ function cueGoBack() {
   if (!slotBk.buttons.length) return;
   const curIdx = slotBk.buttons.findIndex((x) => x.id === sl.btnId);
   const safeCur = curIdx >= 0 ? curIdx : 0;
-  const prevIdx = safeCur <= 0 ? slotBk.buttons.length - 1 : safeCur - 1;
+  const searchFrom = safeCur <= 0 ? slotBk.buttons.length - 1 : safeCur - 1;
+  const prevIdx = findPrevPlayableBankBtnIdx(slotBk, searchFrom, true);
+  if (prevIdx < 0) {
+    showToast("Tidak ada Tombol Cue yang cocok dengan lampu di Rig saat ini.", "warn");
+    return;
+  }
   startCueButton(slotBk.buttons[prevIdx].id, sl.mode, prevIdx, 0, nowMs);
 }
 
@@ -501,6 +553,16 @@ function tickSingleCueSlot(sl, nowMs) {
       out.macro = snapped ? (b.macro ?? 0) : (a.macro ?? 0);
       out.speed = snapped ? (b.speed ?? 0) : (a.speed ?? 0);
       out.aux1  = snapped ? (b.aux1 ?? 0)  : (a.aux1 ?? 0);
+    }
+    if (Array.isArray(a.rawCh) || Array.isArray(b.rawCh)) {
+      const len = Math.max(a.rawCh?.length || 0, b.rawCh?.length || 0, 16);
+      const rawOut = new Array(len);
+      for (let c = 0; c < len; c++) {
+        const va = a.rawCh?.[c] ?? 0;
+        const vb = b.rawCh?.[c] ?? 0;
+        rawOut[c] = Math.round(va + (vb - va) * ease);
+      }
+      out.rawCh = rawOut;
     }
   }
 
@@ -752,8 +814,38 @@ function sanitizeImportedCueButton(rawBtn, fallbackIdx = 0) {
   const steps = rawSteps.slice(0, 48).map((st) => {
     const stArr = Array.isArray(st && st.state) ? st.state : [];
     const mappedState = state.fx.map((m, i) => {
+      const base = makeFixtureState(m);
       const s = (stArr[i] && typeof stArr[i] === "object") ? stArr[i] : {};
-      return Object.assign({}, makeFixtureState(m), s);
+      const colVal = Math.round(safeNum(s.col, 0, 255, base.col));
+      const fbRgbw = legacyColToRgbw(colVal);
+      return {
+        pan: safeNum(s.pan, 0, 255, base.pan),
+        tilt: safeNum(s.tilt, 0, 255, base.tilt),
+        dim: Math.round(safeNum(s.dim, 0, 255, base.dim)),
+        col: colVal,
+        r: Math.round(safeNum(s.r, 0, 255, m.type === "beam" ? fbRgbw[0] : base.r)),
+        g: Math.round(safeNum(s.g, 0, 255, m.type === "beam" ? fbRgbw[1] : base.g)),
+        b: Math.round(safeNum(s.b, 0, 255, m.type === "beam" ? fbRgbw[2] : base.b)),
+        w: Math.round(safeNum(s.w, 0, 255, base.w)),
+        strobe: Math.round(safeNum(s.strobe, 0, 255, base.strobe)),
+        prism: Math.round(safeNum(s.prism, 0, 255, base.prism)),
+        prot: Math.round(safeNum(s.prot, 0, 255, base.prot)),
+        prism2: Math.round(safeNum(s.prism2, 0, 255, base.prism2)),
+        fx: Math.round(safeNum(s.fx, 0, 255, base.fx)),
+        zoom: Math.round(safeNum(s.zoom, 0, 255, base.zoom)),
+        gobo: Math.round(safeNum(s.gobo, 0, 255, base.gobo)),
+        focus: Math.round(safeNum(s.focus, 0, 255, base.focus)),
+        ptSpeed: Math.round(safeNum(s.ptSpeed, 0, 255, base.ptSpeed)),
+        reset: 0,
+        lamp: 0,
+        ringDim: Math.round(safeNum(s.ringDim, 0, 255, base.ringDim)),
+        ringCol: Math.round(safeNum(s.ringCol, 0, 255, base.ringCol)),
+        ringFx: Math.round(safeNum(s.ringFx, 0, 255, base.ringFx)),
+        macro: Math.round(safeNum(s.macro, 0, 255, base.macro)),
+        speed: Math.round(safeNum(s.speed, 0, 255, base.speed)),
+        aux1: Math.round(safeNum(s.aux1, 0, 255, base.aux1)),
+        rawCh: Array.isArray(s.rawCh) ? s.rawCh.slice(0, 32).map((v) => Math.round(safeNum(v, 0, 255, 0))) : undefined
+      };
     });
     return {
       time: safeNum(st && st.time, 0, 60, 1.0),
@@ -910,6 +1002,7 @@ function parseImportedCueJson(rawText) {
 }
 
 function appendImportedCueButtonsToActiveBank(buttons) {
+  if (guardLiveLocked("Impor Cue")) return 0;
   if (!Array.isArray(buttons) || !buttons.length) return 0;
   const bk = getActiveCueBank();
   pushUndo();
@@ -958,14 +1051,20 @@ function bakeDynamicFxForMixerPreview(btn, stepCount = 8) {
   const savedChasePeriod = (dfx.chaseActive && dfx.chase)
     ? (state.bpmSync ? Math.max(0.125, (dfx.chase.beats || 2) * (60 / clamp(state.bpm, 40, 240))) : Math.max(0.2, dfx.chase.period || 2))
     : getChasePeriodSec();
-  const period = dfx.patActive && dfx.pp
+  let period = dfx.patActive && dfx.pp
     ? (state.bpmSync ? Math.max(0.25, (dfx.pp.beats || 4) * (60 / clamp(state.bpm, 40, 240))) : Math.max(0.5, dfx.pp.period || 4))
     : (dfx.parPatActive && dfx.ppPar ? getParEffectivePeriodSec(dfx.ppPar)
     : (dfx.strobePatActive && dfx.ppStrobe ? getStrobeEffectivePeriodSec(dfx.ppStrobe) : savedChasePeriod));
+  const primaryDir = (dfx.patActive && dfx.pp)
+    ? dfx.pp.dirMode
+    : ((dfx.parPatActive && dfx.ppPar) ? dfx.ppPar.dirMode
+    : ((dfx.strobePatActive && dfx.ppStrobe) ? dfx.ppStrobe.dirMode
+    : (dfx.chaseActive && dfx.chase ? dfx.chase.dirMode : "fwd")));
+  if (primaryDir === "bounce") period *= 2;
   const baseState = (btn.steps && btn.steps[0] && btn.steps[0].state) ? btn.steps[0].state : snapAll(false);
-  const beams = getBeamIndicesSorted();
-  const pars = getParIndicesSorted();
-  const strs = getStrobeIndicesSorted();
+  const beams = getBeamIndicesSorted().filter((idx) => tgtSet.has(idx));
+  const pars = getParIndicesSorted().filter((idx) => tgtSet.has(idx) && !(getFixtureProfile(state.fx[idx]) && getFixtureProfile(state.fx[idx]).isRawDirect));
+  const strs = getStrobeIndicesSorted().filter((idx) => tgtSet.has(idx) && !(getFixtureProfile(state.fx[idx]) && getFixtureProfile(state.fx[idx]).isRawDirect));
 
   const outSteps = [];
   for (let k = 0; k < stepCount; k++) {

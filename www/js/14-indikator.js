@@ -113,20 +113,240 @@ function initBatteryMonitor() {
   }).catch(() => {});
 }
 
+let indLogFilter = "all";
+
+function normalizeSystemLogEntry(entry) {
+  if (entry && typeof entry === "object") {
+    return {
+      ts: String(entry.ts || "--:--:--"),
+      msg: String(entry.msg || ""),
+      level: String(entry.level || "info").toLowerCase(),
+      code: String(entry.code || "").trim()
+    };
+  }
+  const raw = String(entry || "");
+  const m = raw.match(/^\[(\d{2}:\d{2}:\d{2})\]\s*(.*)$/);
+  const ts = m ? m[1] : "--:--:--";
+  const msg = m ? m[2] : raw;
+  let level = "info";
+  if (/gagal|error|putus|brownout|timeout|ditolak/i.test(msg)) level = "err";
+  else if (/peringatan|warn|idle|lemah|bentrok/i.test(msg)) level = "warn";
+  return { ts, msg, level, code: "" };
+}
+
+function syncIndLogErrBadge() {
+  const badge = $("#indLogErrBadge");
+  if (!badge) return;
+  let errCnt = 0;
+  for (let i = 0; i < systemEventLogs.length; i++) {
+    if (normalizeSystemLogEntry(systemEventLogs[i]).level === "err") errCnt++;
+  }
+  badge.textContent = String(errCnt > 99 ? "99+" : errCnt);
+  badge.classList.toggle("hidden", errCnt === 0);
+}
+
 function renderIndikatorLogs() {
+  syncIndLogErrBadge();
+  $$(".ind-log-filter").forEach((b) => {
+    b.setAttribute("aria-pressed", String((b.dataset.lfilt || "all") === indLogFilter));
+  });
   const host = $("#indLogList");
   if (!host) return;
-  if (!systemEventLogs.length) {
-    host.innerHTML = '<div class="t-mute italic">Belum ada catatan kejadian.</div>';
+  const entries = systemEventLogs.map(normalizeSystemLogEntry);
+  const filtered = entries.filter((e) => {
+    if (indLogFilter === "err") return e.level === "err";
+    if (indLogFilter === "warn") return e.level === "warn";
+    if (indLogFilter === "sys") {
+      return /^(KBD|DMX|ARTNET|ESP)/i.test(e.code) || /keyboard|kbd|dmx|art-?net|esp32|wi-?fi|failsafe/i.test(e.msg);
+    }
+    return true;
+  });
+  const sig = indLogFilter + "|" + filtered.slice(0, 60).map((e) => `${e.ts}|${e.level}|${e.code}|${e.msg}`).join("\n");
+  if (host.dataset.sig === sig) return;
+  host.dataset.sig = sig;
+  if (!filtered.length) {
+    host.innerHTML = '<div class="t-mute italic">Belum ada catatan pada filter ini.</div>';
     return;
   }
   host.innerHTML = "";
-  systemEventLogs.slice(0, 10).forEach((line) => {
+  filtered.slice(0, 60).forEach((e) => {
+    const row = document.createElement("div");
+    const lvlCls = e.level === "err" ? " is-err" : (e.level === "warn" ? " is-warn" : (e.level === "ok" ? " is-ok" : ""));
+    row.className = "ind-log-row" + lvlCls;
+    const tsEl = document.createElement("span");
+    tsEl.className = "font-mono t-mute shrink-0 text-[9.5px]";
+    tsEl.textContent = `[${e.ts}]`;
+    row.appendChild(tsEl);
+    if (e.code) {
+      const cd = document.createElement("span");
+      cd.className = "ind-log-code";
+      cd.textContent = `[${e.code}]`;
+      row.appendChild(cd);
+    }
+    const msgEl = document.createElement("span");
+    msgEl.className = "flex-1 min-w-0";
+    msgEl.textContent = e.msg;
+    row.appendChild(msgEl);
+    host.appendChild(row);
+  });
+}
+
+function runLampConnectionDiagnostic() {
+  const host = $("#indLampDiagResult");
+  if (!host) return;
+  const findings = [];
+  const addFinding = (sev, title, detail) => findings.push({ sev, title, detail });
+
+  // 1. Jalur HP -> Wi-Fi -> ESP32
+  if (!state.artnet || !state.artnet.enabled) {
+    addFinding("err", "1. Art-Net DMX sedang OFF", "Aktifkan saklar Art-Net di Tab DMX / Indikator agar sinyal dikirim ke ESP32.");
+  } else {
+    const anParts = [
+      `Target ${state.artnet.ip || "192.168.4.1"}:${state.artnet.port || 6454}`,
+      `Native: ${artNetNativeReady ? "Ya" : "Browser"}`,
+      `Wi-Fi Bound: ${artNetWifiBound ? "Ya" : "Belum"}`,
+      `Rate: ${artNetPps || 0} pkt/dtk`
+    ];
+    if (artNetLastErr) {
+      addFinding("err", "1. Error Pengiriman Art-Net", `${artNetLastErr} (${anParts.join(" · ")})`);
+    } else if (artNetNativeReady && !artNetWifiBound) {
+      addFinding("warn", "1. Wi-Fi Belum Terikat ke AP ESP32", `Pastikan HP terhubung ke Wi-Fi ESP32 & matikan data seluler otomatis. (${anParts.join(" · ")})`);
+    } else if ((artNetPps || 0) <= 0) {
+      addFinding("warn", "1. Paket Art-Net 0 pkt/dtk", anParts.join(" · "));
+    } else {
+      addFinding("ok", "1. Jalur HP → Wi-Fi → ESP32 Aktif", anParts.join(" · "));
+    }
+  }
+  if (typeof esp32Monitor !== "undefined" && esp32Monitor.enabled) {
+    const st = esp32Monitor.status;
+    const stale = !st || (esp32Monitor.lastReplyMs > 0 && (Date.now() - esp32Monitor.lastReplyMs) > 5000);
+    if (stale) {
+      addFinding("warn", "1b. Monitor ESP32 Timeout", "ESP32 tidak membalas paket status >5 detik. Cek IP target & koneksi Wi-Fi.");
+    } else {
+      const flags = [];
+      if (st.brownout) flags.push("BROWNOUT (Catu daya ESP32 drop!)");
+      if (st.fallbackAp) flags.push("Fallback AP aktif");
+      if (st.otaEnabled) flags.push("Mode OTA aktif");
+      if (flags.length) addFinding(st.brownout ? "err" : "warn", "1b. Status Peringatan ESP32", flags.join(" · "));
+    }
+  }
+
+  // 2. Universe & Alamat
+  const baseUniv = Number(state.artnet && state.artnet.universe) || 0;
+  const maxCh = clamp(Number(state.maxCh) || 256, 1, 2048);
+  const hiAddrFx = state.fx.map((f, i) => ({ f, i })).filter(({ f }) => (Number(f.addr) || 1) > 512);
+  if (baseUniv > 0 || hiAddrFx.length > 0) {
+    const notes = [];
+    if (baseUniv > 0) notes.push(`Universe dasar = ${baseUniv} (node ESP32 standar umumnya membaca Universe 0)`);
+    if (hiAddrFx.length > 0) notes.push(`${hiAddrFx.length} unit berada di Ch > 512 (${hiAddrFx.map((x) => "L" + (x.i + 1) + "@" + x.f.addr).join(", ")})`);
+    addFinding("warn", "2. Peringatan Universe / Alamat > 512", notes.join(" · "));
+  } else {
+    addFinding("ok", "2. Universe & Alamat Normal", `Universe 0 · Batas ${maxCh} Ch · ${state.fx.length} lampu dalam rentang 1–512.`);
+  }
+
+  // 3. Penghalang Layer Software & Konflik DMX
+  const blockers = [];
+  if (typeof testRaw !== "undefined" && testRaw.active) blockers.push("Gate A Test Raw 16CH AKTIF (mem-bypass mesin Live)");
+  if (typeof faderBlind !== "undefined" && faderBlind) blockers.push("Blind Edit AKTIF (output fisik ditahan di frame lama)");
+  if (blackout) blockers.push("BLACKOUT AKTIF (semua dimmer dipaksa 0)");
+  if (masterDim < 10) blockers.push(`Master Dimmer rendah (${masterDim}%)`);
+  if (groupSubDim) {
+    if ((groupSubDim.beam ?? 100) <= 0) blockers.push("Submaster Beam 0%");
+    if ((groupSubDim.par ?? 100) <= 0) blockers.push("Submaster Par 0%");
+    if ((groupSubDim.strobe ?? 100) <= 0) blockers.push("Submaster Strobe 0%");
+  }
+  if (typeof faderHighlight !== "undefined" && faderHighlight) blockers.push(`Highlight (HL) AKTIF (hanya ${sel.size} lampu terpilih yang menyala)`);
+  const parkCnt = Object.keys(dmxPark || {}).length;
+  if (parkCnt > 0) blockers.push(`DMX Park mengunci ${parkCnt} channel`);
+  if (typeof analyzeDmxChannels === "function") {
+    const an = analyzeDmxChannels();
+    if (an && an.conflicts && an.conflicts.length) blockers.push(`${an.conflicts.length} channel bentrok antar-lampu`);
+    if (an && an.outOfRange && an.outOfRange.length) blockers.push(`${an.outOfRange.length} lampu melebihi batas maxCh (${maxCh})`);
+  }
+  if (blockers.length) {
+    addFinding("warn", "3. Penghalang Layer / Konflik DMX", blockers.join(" · "));
+  } else {
+    addFinding("ok", "3. Layer Software & Peta DMX Bersih", "Tidak ada Blackout, Blind, Test Raw, Submaster 0%, maupun bentrok alamat.");
+  }
+
+  // 4. Byte Output Aktual (dmxUniverse 0-based) per unit L1..Ln
+  const lockDimNotes = [];
+  const unitLines = state.fx.map((f, idx) => {
+    const prof = getFixtureProfile(f);
+    const offs = prof.offs || {};
+    const base = Math.max(1, Number(f.addr) || 1);
+    const readOff = (k) => {
+      const o = Number(offs[k]) || 0;
+      if (o <= 0) return null;
+      const chIdx = base + o - 2; // 0-based index in dmxUniverse
+      return (chIdx >= 0 && chIdx < dmxUniverse.length) ? dmxUniverse[chIdx] : 0;
+    };
+    if (prof.isRawDirect) {
+      const b0 = dmxUniverse[base - 1] || 0;
+      const b1 = dmxUniverse[base] || 0;
+      const b2 = dmxUniverse[base + 1] || 0;
+      const b3 = dmxUniverse[base + 2] || 0;
+      return `L${idx + 1}@${base} [RAW]: ${b0},${b1},${b2},${b3}...`;
+    }
+    const dimB = readOff("dim");
+    const strB = readOff("strobe");
+    const rB = readOff("r"), gB = readOff("g"), bB = readOff("b"), wB = readOff("w");
+    const panB = readOff("pan"), tiltB = readOff("tilt");
+    if (f.type === "beam" && prof.lockDim255 && (dimB === null || dimB < 15)) {
+      const effNow = typeof computeEffectiveFixtureOutput === "function" ? computeEffectiveFixtureOutput(idx, f, getFxTimeSec(activeNowSec)) : null;
+      if (!effNow || (effNow.dim || 0) < 15) {
+        lockDimNotes.push(`L${idx + 1} (Dim < 15 · mode 255-Lock akan membuka dimmer penuh begitu naik ≥15)`);
+      }
+    }
+    const parts = [];
+    if (dimB !== null) parts.push(`D:${dimB}`);
+    if (strB !== null) parts.push(`Sh:${strB}`);
+    if (rB !== null || gB !== null || bB !== null) parts.push(`RGB:${rB ?? 0}/${gB ?? 0}/${bB ?? 0}${wB !== null ? "/" + wB : ""}`);
+    if (panB !== null || tiltB !== null) parts.push(`PT:${panB ?? 0}/${tiltB ?? 0}`);
+    return `L${idx + 1}@${base}: ${parts.join(" ") || "0"}`;
+  });
+  if (lockDimNotes.length) {
+    addFinding("warn", "4b. Catatan Dim 255-Lock Beam", lockDimNotes.join(" · "));
+  }
+
+  host.innerHTML = "";
+  findings.forEach((item) => {
     const d = document.createElement("div");
-    d.className = "truncate";
-    d.textContent = line;
+    d.className = "ind-log-row " + (item.sev === "err" ? "is-err" : (item.sev === "warn" ? "is-warn" : "is-ok"));
+    d.innerHTML = `<div class="min-w-0 flex-1"><div class="font-bold">${item.title}</div><div class="opacity-90">${item.detail}</div></div>`;
     host.appendChild(d);
   });
+
+  const byteBox = document.createElement("div");
+  byteBox.className = "p-1.5 rounded border t-line t-panel-2 font-mono text-[9.5px] space-y-0.5";
+  const byteTitle = document.createElement("div");
+  byteTitle.className = "font-bold t-ink";
+  byteTitle.textContent = "4. Byte Output Aktual (dmxUniverse):";
+  byteBox.appendChild(byteTitle);
+  unitLines.forEach((ln) => {
+    const r = document.createElement("div");
+    r.className = "t-mute truncate";
+    r.textContent = ln;
+    byteBox.appendChild(r);
+  });
+  host.appendChild(byteBox);
+
+  const hasSoftIssue = findings.some((x) => x.sev === "err" || x.sev === "warn");
+  if (!hasSoftIssue) {
+    const chk = document.createElement("div");
+    chk.className = "p-2 rounded border t-line text-[10px] space-y-1";
+    chk.style.background = "rgba(52, 211, 153, 0.07)";
+    chk.style.borderColor = "rgba(52, 211, 153, 0.42)";
+    chk.innerHTML =
+      `<div class="font-bold" style="color:var(--ok)">✓ Semua jalur software hijau — Cek 4 Poin Fisik jika lampu tetap diam:</div>` +
+      `<ol class="list-decimal pl-4 space-y-0.5 t-mute">` +
+      `<li>Cocokkan alamat DIP/LCD di bodi lampu dengan alamat di Zaskia3D (mis. L1 = Ch ${state.fx[0] ? state.fx[0].addr : 1}).</li>` +
+      `<li>Pastikan bodi lampu berada di mode <strong>DMX</strong> (bukan Auto, Sound, atau Slave).</li>` +
+      `<li>Cek kabel XLR DMX, polaritas D+/D- modul MAX485, serta catu daya &amp; ground.</li>` +
+      `<li>Jika lampu berkedip/tidak merespons di 35Hz, coba ubah <strong>Timing DMX ESP32 → Aman (25Hz)</strong> di Tab DMX.</li>` +
+      `</ol>`;
+    host.appendChild(chk);
+  }
 }
 
 let lastIndikatorTickMs = 0;
@@ -140,7 +360,7 @@ function renderIndikatorTab(force = false) {
   const ownerMap = { none: "Tidak Ada", ai: "AI Auto-Director", beat: "Live Mic Beat", monitor: "Tes Mic" };
   const sPill = $("#indMicStatePill");
   if (sPill) {
-    sPill.textContent = micLiveStats.active ? (aiDir.active && aiDir.isAppPlayer ? "● LAGU INTERNAL" : (micLiveStats.isPhoneSpeaker ? "● SPEAKER HP" : "● MIC AKTIF")) : "● MIC MATI";
+    sPill.textContent = micLiveStats.active ? (((aiDir.active && aiDir.isAppPlayer) || (micBeat.active && micBeat.isAppPlayer) || (micMonitor.active && micMonitor.isAppPlayer)) ? "● LAGU INTERNAL" : (micLiveStats.isPhoneSpeaker ? "● SPEAKER HP" : "● MIC AKTIF")) : "● MIC MATI";
     sPill.className = "ind-status-pill" + (micLiveStats.active ? " is-ok" : "");
   }
   const oPill = $("#indMicOwnerPill");
@@ -258,34 +478,38 @@ function renderIndikatorTab(force = false) {
       { id: "look",     name: "Look Instan",      on: !!liveOverride.look,  detail: liveOverride.look ? (LOOK_LABELS[liveOverride.look] || liveOverride.look) : "Mati", clear: () => { if (typeof clearLiveLookOverride === "function") clearLiveLookOverride(false); else { liveOverride.look = null; syncLiveOverrideUI(); } } },
       { id: "cue",      name: cueNames.length > 1 ? `Tombol Cue (${cueNames.length})` : "Tombol Cue", on: cueNames.length > 0, detail: cueNames.length ? cueNames.join(" + ") : "Mati", clear: () => stopPlayback(true) },
       { id: "ai",       name: "AI Auto-Director", on: !!aiDir.active,       detail: aiDir.active ? `Fase ${aiDir.phase.toUpperCase()}` : "Mati", clear: () => stopAiDirector() },
-      { id: "fx",       name: "FX Pola / Chase",  on: fxActive,             detail: fxActive ? [patTargets && patTargets.length ? ("B:" + state.pp.type) : "", parPatActive ? ("P:" + state.ppPar.type) : "", strobePatActive ? ("S:" + state.ppStrobe.type) : "", chaseRunning ? "Chase" : "", autoBusk.active ? "Auto-Busk" : ""].filter(Boolean).join(" + ") : "Mati", clear: () => { patTargets = null; parPatActive = false; strobePatActive = false; chaseRunning = false; autoBusk.active = false; syncPatternUI(); syncChaseUI(); syncAutoBuskUI(); } },
+      { id: "fx",       name: "FX Pola / Chase",  on: fxActive,             detail: fxActive ? [patTargets && patTargets.length ? ("B:" + state.pp.type) : "", parPatActive ? ("P:" + state.ppPar.type) : "", strobePatActive ? ("S:" + state.ppStrobe.type) : "", chaseRunning ? "Chase" : "", autoBusk.active ? "Auto-Busk" : ""].filter(Boolean).join(" + ") : "Mati", clear: () => { if (typeof stopAllFxAndChase === "function") stopAllFxAndChase(true); else { patTargets = null; parPatActive = false; strobePatActive = false; chaseRunning = false; } autoBusk.active = false; syncPatternUI(); syncChaseUI(); syncAutoBuskUI(); } },
       { id: "base",     name: "Fader Dasar",      on: true,                 detail: `Master ${masterDim}%`, clear: null }
     ];
-    lHost.innerHTML = "";
-    layers.forEach((ly) => {
-      const row = document.createElement("div");
-      row.className = "ind-layer-row" + (ly.on ? " is-on" : "");
-      const left = document.createElement("div");
-      left.className = "flex items-center gap-2 min-w-0";
-      const dot = document.createElement("span");
-      dot.className = "led-dot";
-      const txt = document.createElement("span");
-      txt.className = "truncate";
-      txt.innerHTML = `<strong>${ly.name}</strong> <span class="t-mute text-[10.5px]">· ${ly.detail}</span>`;
-      left.append(dot, txt);
-      row.appendChild(left);
-      if (ly.on && typeof ly.clear === "function") {
-        const xb = document.createElement("button");
-        xb.type = "button";
-        xb.className = "btn btn-xs btn-danger no-pin shrink-0";
-        xb.style.minHeight = "22px";
-        xb.textContent = "✕";
-        xb.title = "Matikan " + ly.name;
-        xb.onclick = () => { ly.clear(); renderIndikatorTab(true); };
-        row.appendChild(xb);
-      }
-      lHost.appendChild(row);
-    });
+    const layerSig = layers.map((ly) => `${ly.id}:${ly.on ? 1 : 0}:${ly.name}:${ly.detail}`).join("|");
+    if (force || lHost.dataset.sig !== layerSig) {
+      lHost.dataset.sig = layerSig;
+      lHost.innerHTML = "";
+      layers.forEach((ly) => {
+        const row = document.createElement("div");
+        row.className = "ind-layer-row" + (ly.on ? " is-on" : "");
+        const left = document.createElement("div");
+        left.className = "flex items-center gap-2 min-w-0";
+        const dot = document.createElement("span");
+        dot.className = "led-dot";
+        const txt = document.createElement("span");
+        txt.className = "truncate";
+        txt.innerHTML = `<strong>${ly.name}</strong> <span class="t-mute text-[10.5px]">· ${ly.detail}</span>`;
+        left.append(dot, txt);
+        row.appendChild(left);
+        if (ly.on && typeof ly.clear === "function") {
+          const xb = document.createElement("button");
+          xb.type = "button";
+          xb.className = "btn btn-xs btn-danger no-pin shrink-0";
+          xb.style.minHeight = "22px";
+          xb.textContent = "✕";
+          xb.title = "Matikan " + ly.name;
+          xb.onclick = () => { ly.clear(); renderIndikatorTab(true); };
+          row.appendChild(xb);
+        }
+        lHost.appendChild(row);
+      });
+    }
   }
 
   // 4. Monitor Kesehatan Beam Multi-Merek (Per-Fixture Profile)
@@ -370,7 +594,8 @@ function renderIndikatorTab(force = false) {
   if (ramMonitorActive && (nowMs - ramMonitorLastPollMs) >= 2000) {
     pollRamStatsNow();
   }
-  renderIndikatorLogs();
+  if (indHealthTab === "log") renderIndikatorLogs();
+  else syncIndLogErrBadge();
 }
 
 let ramMonitorActive = false;
@@ -517,6 +742,7 @@ async function performUniversalFactoryReset() {
       });
     }
   } catch (e) {}
+  try { if (typeof persistTimer !== "undefined" && persistTimer) { clearTimeout(persistTimer); persistTimer = null; } } catch (e) {}
   try {
     [STORAGE_KEY, THEME_KEY, ACCENT_KEY, GEMINI_KEY_STORAGE, OPENROUTER_KEY_STORAGE, GEMINI_MODELS_CACHE_KEY, OPENROUTER_MODELS_CACHE_KEY, CARD_COLLAPSE_KEY, typeof ENCY_FAV_KEY !== "undefined" ? ENCY_FAV_KEY : "zaskia3d_ency_favs", typeof ENCY_COLLAPSE_KEY !== "undefined" ? ENCY_COLLAPSE_KEY : "zaskia3d_ency_collapsed", typeof ENCY_SPLIT_KEY !== "undefined" ? ENCY_SPLIT_KEY : "zaskia3d_ency_list_mode"].forEach((k) => {
       try { localStorage.removeItem(k); } catch (e) {}
@@ -933,7 +1159,18 @@ function syncIndHealthFlipUI() {
   $$(".ind-health-tab").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.ihtab === indHealthTab)));
   if ($("#indHealthPane")) $("#indHealthPane").classList.toggle("hidden", indHealthTab !== "health");
   if ($("#indPermsPane"))  $("#indPermsPane").classList.toggle("hidden", indHealthTab !== "perms");
+  if ($("#indKbdPane"))    $("#indKbdPane").classList.toggle("hidden", indHealthTab !== "kbd");
+  if ($("#indLogPane"))    $("#indLogPane").classList.toggle("hidden", indHealthTab !== "log");
   if (indHealthTab === "perms") checkAppPermissionsUI(false);
+  if (indHealthTab === "kbd") {
+    if (typeof mountKeyboardTesterUI === "function") mountKeyboardTesterUI();
+  } else {
+    if (typeof unmountKeyboardTesterUI === "function") unmountKeyboardTesterUI();
+  }
+  if (indHealthTab === "log") {
+    runLampConnectionDiagnostic();
+    renderIndikatorLogs();
+  }
 }
 
 function renderAppPermissionsList(st) {

@@ -89,24 +89,47 @@ function materializeAiCueSpecsToButtons(specs) {
 
     const hasPat = !!(sp.pattern && PATTERNS_DEF[sp.pattern]);
     const hasChase = !!(sp.chaseMode && sp.chaseMode !== "none");
+    const fxSz = safeNum(sp.fxSize, 10, 100, 44);
     const dynamicFx = (hasPat || hasChase) ? {
       patActive: hasPat,
       pp: hasPat ? {
         type: sp.pattern,
-        size: safeNum(sp.fxSize, 10, 100, 44),
+        size: fxSz,
+        panSize: fxSz,
+        tiltSize: fxSz,
+        rotate: 0,
         period: safeNum(sp.fxPeriod, 0.8, 12, 3.2),
         beats: safeNum(sp.fxBeats, 1, 16, 4),
         spread: safeNum(sp.fxSpread, 0, 100, 25),
+        dirMode: "fwd",
         rev: false,
-        mirror: true
+        mirror: true,
+        block: 1,
+        group: 0,
+        shuffle: false,
+        shuffleSeed: 1,
+        target: "all"
       } : null,
+      parPatActive: false,
+      ppPar: null,
+      strobePatActive: false,
+      ppStrobe: null,
       chaseActive: hasChase,
       chase: hasChase ? {
         target: "beam",
         dimMode: ["chase_lr", "chase_rl", "wings_in", "wings_out", "odd_even", "sparkle"].includes(sp.chaseMode) ? sp.chaseMode : "wings_out",
+        waveform: "snap",
+        width: 35,
+        floor: 0,
+        dirMode: "fwd",
+        block: 1,
+        shuffle: false,
+        shuffleSeed: 1,
         colMode: "none",
         colA: "#ffffff",
         colB: "#00e5ff",
+        colC: "#ffb347",
+        colD: "#ff2ea6",
         period: 1.5,
         beats: 2
       } : null
@@ -375,10 +398,21 @@ Catatan: isi "steps" hanya jika multi-step (misal sapu kiri-kanan), jika 1 tampi
 function extractJsonArrayFromLlmText(txt) {
   let clean = String(txt || "").trim();
   clean = clean.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
-  const s = clean.indexOf("[");
-  const e = clean.lastIndexOf("]");
-  if (s >= 0 && e > s) clean = clean.slice(s, e + 1);
-  const parsed = JSON.parse(clean);
+  let parsed;
+  try {
+    parsed = JSON.parse(clean);
+  } catch (e) {
+    const iObj = clean.indexOf("{");
+    const iArr = clean.indexOf("[");
+    if (iObj >= 0 && (iArr < 0 || iObj < iArr)) {
+      const eObj = clean.lastIndexOf("}");
+      if (eObj > iObj) clean = clean.slice(iObj, eObj + 1);
+    } else if (iArr >= 0) {
+      const eArr = clean.lastIndexOf("]");
+      if (eArr > iArr) clean = clean.slice(iArr, eArr + 1);
+    }
+    parsed = JSON.parse(clean);
+  }
   return Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.cues) ? parsed.cues : [parsed]);
 }
 
@@ -498,8 +532,8 @@ function findModelMeta(provider, modelId) {
   return list.find((m) => m.id === modelId) || null;
 }
 
-function getActiveAiCapabilities() {
-  const eng = (state.aiGen && state.aiGen.engine) || "offline";
+function getActiveAiCapabilities(overrideProvider = null) {
+  const eng = overrideProvider || (state.aiGen && state.aiGen.engine) || "offline";
   if (eng === "offline") {
     return { provider: "offline", modelId: "Offline", hasKey: false, cue: true, chat: true, vision: false, audio: false, note: "Mode Offline Instan" };
   }
@@ -1017,8 +1051,11 @@ async function callUniversalAiChat(opts) {
       } else {
         const scanned = getScannedModelsForProvider("openrouter");
         const compat = scanned.filter((m) => (!opts.imageBase64 || m.vision) && (!opts.audioBase64 || m.audio));
+        const lastMeta = openrouterLastWorkingModel ? findModelMeta("openrouter", openrouterLastWorkingModel) : null;
+        const lastVisionOk = !opts.imageBase64 || (lastMeta ? !!lastMeta.vision : /(gemini|gpt-4o|gpt-4\.1|claude-3|claude-4|vl|vision)/i.test(openrouterLastWorkingModel));
+        const lastAudioOk = !opts.audioBase64 || (lastMeta ? !!lastMeta.audio : /(gemini-2|gemini-1\.5|gemini-flash|gpt-4o-audio)/i.test(openrouterLastWorkingModel));
         const pool = [
-          openrouterLastWorkingModel,
+          (lastVisionOk && lastAudioOk) ? openrouterLastWorkingModel : "",
           ...compat.slice(0, 4).map((m) => m.id),
           "google/gemini-2.5-flash",
           "google/gemini-2.5-flash-lite"
@@ -1042,7 +1079,7 @@ async function callUniversalAiChat(opts) {
           lastErr = err;
           if (err && err.name === "AbortError") throw err;
           const st = err && err.httpStatus;
-          if (chosen !== "auto" || st === 401 || st === 402 || st === 403 || st === 400) throw err;
+          if (chosen !== "auto" || st === 401 || st === 402 || st === 403) throw err;
         }
       }
       throw lastErr || new Error("Gagal menghubungi OpenRouter.ai");
@@ -1156,7 +1193,7 @@ async function testActiveAiModelConnection() {
       systemPrompt: "Balas hanya kata: OK",
       userPrompt: "Tes koneksi",
       temperature: 0,
-      maxTokens: 16
+      maxTokens: 1024
     });
     const sec = (out.latencyMs / 1000).toFixed(2);
     const caps = getActiveAiCapabilities();
@@ -1220,6 +1257,7 @@ function syncAiGenUI() {
 }
 
 async function runAiCueGenerator() {
+  if (guardLiveLocked("Buat Cue AI")) return;
   const promptText = ($("#aiPromptInput") && $("#aiPromptInput").value || "").trim();
   if (!promptText) {
     showToast("Tulis perintah Cue dulu atau klik salah satu contoh cepat.", "warn");

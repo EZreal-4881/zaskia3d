@@ -24,6 +24,11 @@ function loadAudioFile(file) {
     aiDir.hybridLastTrack = "";
   }
   $("#audioTrackName").textContent = file.name;
+  const sk = $("#audioSeek");
+  if (sk) {
+    sk.value = "0";
+    if (typeof updateFaderTrackFill === "function") updateFaderTrackFill(sk);
+  }
   $("#btnAudioPlay").textContent = "▶ Putar";
   $("#btnAudioPlay").setAttribute("aria-pressed", "false");
   $("#btnAnalyzeMusic").disabled = false;
@@ -38,6 +43,7 @@ function initAudioPlayer() {
   audioEl.addEventListener("loadedmetadata", () => {
     $("#audioSeek").max = String(audioEl.duration || 100);
     $("#audioSeek").disabled = false;
+    if (typeof updateFaderTrackFill === "function") updateFaderTrackFill($("#audioSeek"));
     $("#btnAudioPlay").disabled = false;
     $("#btnAudioSyncCue").disabled = false;
     const hasSegs = (state.autoShow && state.autoShow.segments && state.autoShow.segments.length > 0);
@@ -48,6 +54,7 @@ function initAudioPlayer() {
   audioEl.addEventListener("timeupdate", () => {
     if (!audioEl.duration) return;
     $("#audioSeek").value = String(audioEl.currentTime);
+    if (typeof updateFaderTrackFill === "function") updateFaderTrackFill($("#audioSeek"));
     $("#audioTime").textContent = `${fmtAudioSec(audioEl.currentTime)} / ${fmtAudioSec(audioEl.duration)}`;
   });
   audioEl.addEventListener("pause", () => {
@@ -136,8 +143,9 @@ function saveMicConfigFromRuntime() {
 
 function updateMicFilterRouting() {
   if (!micBeat.ctx || !micBeat.lpFilter || !micBeat.hpFilter) return;
-  micBeat.hpFilter.frequency.value = micBeat.bassIso ? 38 : 20;
-  micBeat.lpFilter.frequency.value = micBeat.bassIso ? 155 : 4200;
+  const spkBeat = !!(state.aiDirector && state.aiDirector.deviceId === "__phone_speaker__");
+  micBeat.hpFilter.frequency.value = micBeat.bassIso ? (spkBeat ? 120 : 38) : 20;
+  micBeat.lpFilter.frequency.value = micBeat.bassIso ? (spkBeat ? 300 : 155) : 4200;
 }
 
 
@@ -359,6 +367,7 @@ function applyAudioInputGainRealtime(rawVal) {
 
 const micMonitor = {
   active: false,
+  isAppPlayer: false,
   ctx: null,
   stream: null,
   gainNode: null,
@@ -528,12 +537,37 @@ async function toggleMicMonitor() {
   acquireMicOwner("monitor");
   try {
     const devId = (state.aiDirector && state.aiDirector.deviceId) || "";
-    const { ctx, stream, src, gainNode, eqFilters, silentGain, devLabel } = await openWebViewMicAudio(devId);
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 1024;
-    analyser.smoothingTimeConstant = 0.25;
-    src.connect(analyser);
-    analyser.connect(silentGain);
+    const isAppPlayer = (devId === "__app_player__");
+    let ctx, stream, gainNode, eqFilters, analyser, silentGain, devLabel;
+    if (isAppPlayer) {
+      if (!audioEl || !audioEl.src) {
+        showToast("Pilih file lagu MP3/WAV dulu di Bar Lagu atas untuk sumber Player Internal.", "warn");
+        return;
+      }
+      const bridge = ensureAppPlayerAudioGraph();
+      ctx = bridge.ctx;
+      gainNode = bridge.gainNode;
+      eqFilters = bridge.eqFilters;
+      analyser = bridge.analyser;
+      stream = null;
+      silentGain = null;
+      devLabel = "🎵 Pemutar Lagu Aplikasi (Internal)";
+      micMonitor.isAppPlayer = true;
+    } else {
+      micMonitor.isAppPlayer = false;
+      const opened = await openWebViewMicAudio(devId);
+      ctx = opened.ctx;
+      stream = opened.stream;
+      gainNode = opened.gainNode;
+      eqFilters = opened.eqFilters;
+      silentGain = opened.silentGain;
+      devLabel = opened.devLabel;
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      analyser.smoothingTimeConstant = 0.25;
+      opened.src.connect(analyser);
+      analyser.connect(silentGain);
+    }
 
     micMonitor.ctx = ctx;
     micMonitor.stream = stream;
@@ -559,9 +593,13 @@ async function toggleMicMonitor() {
 
 function stopMicMonitor(silent = false) {
   const wasActive = micMonitor.active;
+  const wasAppPlayer = micMonitor.isAppPlayer;
   micMonitor.active = false;
+  micMonitor.isAppPlayer = false;
   try { if (micMonitor.stream) micMonitor.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
-  try { if (micMonitor.ctx) micMonitor.ctx.close(); } catch (e) {}
+  if (!wasAppPlayer) {
+    try { if (micMonitor.ctx) micMonitor.ctx.close(); } catch (e) {}
+  }
   micMonitor.stream = null; micMonitor.ctx = null; micMonitor.gainNode = null; micMonitor.eqFilters = null; micMonitor.analyser = null; micMonitor.silentGain = null;
   resetMicLiveStatsIfIdle();
   syncIndikatorMicButtons();
@@ -590,7 +628,32 @@ async function toggleMicBeat() {
   acquireMicOwner("beat");
   try {
     const devId = (state.aiDirector && state.aiDirector.deviceId) || "";
-    const { ctx, stream, src, gainNode, eqFilters, silentGain, devLabel } = await openWebViewMicAudio(devId);
+    let ctx, stream, srcTail, gainNode, eqFilters, silentGain = null, devLabel;
+    let isAppPlayer = false;
+    let bridge = null;
+    if (devId === "__app_player__") {
+      if (!audioEl || !audioEl.src) {
+        showToast("Pilih file lagu MP3/WAV dulu di Bar Lagu atas untuk sumber Player Internal.", "warn");
+        return;
+      }
+      bridge = ensureAppPlayerAudioGraph();
+      ctx = bridge.ctx;
+      srcTail = (bridge.eqFilters && bridge.eqFilters.length) ? bridge.eqFilters[bridge.eqFilters.length - 1] : bridge.gainNode;
+      stream = null;
+      gainNode = bridge.gainNode;
+      eqFilters = bridge.eqFilters;
+      devLabel = "🎵 Pemutar Lagu Aplikasi (Internal)";
+      isAppPlayer = true;
+    } else {
+      const opened = await openWebViewMicAudio(devId);
+      ctx = opened.ctx;
+      stream = opened.stream;
+      srcTail = opened.src;
+      gainNode = opened.gainNode;
+      eqFilters = opened.eqFilters;
+      silentGain = opened.silentGain;
+      devLabel = opened.devLabel;
+    }
 
     // Filter Bandpass Bass 38-155 Hz untuk mengisolasi hentakan Kick/Sub-Bass dan menolak suara MC!
     const hp = ctx.createBiquadFilter();
@@ -608,19 +671,25 @@ async function toggleMicBeat() {
     analyser.fftSize = 512;
     analyser.smoothingTimeConstant = 0.35;
 
-    // Analyser spektrum penuh khusus pemantauan Tab Indikator (tidak memengaruhi filter bass)
-    const rawAnalyser = ctx.createAnalyser();
-    rawAnalyser.fftSize = 1024;
-    rawAnalyser.smoothingTimeConstant = 0.25;
-
-    src.connect(hp);
+    srcTail.connect(hp);
     hp.connect(lp);
     lp.connect(analyser);
-    analyser.connect(silentGain);
+    if (!isAppPlayer && silentGain) analyser.connect(silentGain);
 
-    src.connect(rawAnalyser);
-    rawAnalyser.connect(silentGain);
+    let rawAnalyser;
+    if (isAppPlayer) {
+      rawAnalyser = bridge.analyser;
+    } else {
+      // Analyser spektrum penuh khusus pemantauan Tab Indikator (tidak memengaruhi filter bass)
+      rawAnalyser = ctx.createAnalyser();
+      rawAnalyser.fftSize = 1024;
+      rawAnalyser.smoothingTimeConstant = 0.25;
+      srcTail.connect(rawAnalyser);
+      if (silentGain) rawAnalyser.connect(silentGain);
+    }
 
+    micBeat.isAppPlayer = isAppPlayer;
+    micBeat.appPlayerTapSrc = isAppPlayer ? srcTail : null;
     micBeat.stream = stream;
     micBeat.ctx = ctx;
     micBeat.gainNode = gainNode;
@@ -629,8 +698,8 @@ async function toggleMicBeat() {
     micBeat.lpFilter = lp;
     micBeat.analyser = analyser;
     micBeat.rawAnalyser = rawAnalyser;
-    micBeat.rawFreqBuf = new Uint8Array(rawAnalyser.frequencyBinCount);
-    micBeat.rawTimeBuf = new Uint8Array(rawAnalyser.fftSize);
+    micBeat.rawFreqBuf = rawAnalyser ? new Uint8Array(rawAnalyser.frequencyBinCount) : null;
+    micBeat.rawTimeBuf = rawAnalyser ? new Uint8Array(rawAnalyser.fftSize) : null;
     micBeat.buf = new Uint8Array(analyser.frequencyBinCount);
     micBeat.rollingAvg = 0.06;
     micBeat.rollingPeak = 0.25;
@@ -659,9 +728,22 @@ function stopMicBeat(silent = false) {
   micBeat.active = false;
   micBeat.pumpLevel = 0;
   micBeat.isSilent = false;
-  try { if (micBeat.stream) micBeat.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
-  try { if (micBeat.ctx) micBeat.ctx.close(); } catch (e) {}
+  if (micBeat.isAppPlayer) {
+    try { if (micBeat.appPlayerTapSrc && micBeat.hpFilter) micBeat.appPlayerTapSrc.disconnect(micBeat.hpFilter); } catch (e) {}
+    try { if (micBeat.hpFilter) micBeat.hpFilter.disconnect(); } catch (e) {}
+    try { if (micBeat.lpFilter) micBeat.lpFilter.disconnect(); } catch (e) {}
+    try { if (micBeat.analyser) micBeat.analyser.disconnect(); } catch (e) {}
+    micBeat.isAppPlayer = false;
+    micBeat.appPlayerTapSrc = null;
+  } else {
+    try { if (micBeat.stream) micBeat.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+    try { if (micBeat.ctx) micBeat.ctx.close(); } catch (e) {}
+  }
   micBeat.stream = null; micBeat.ctx = null; micBeat.gainNode = null; micBeat.eqFilters = null; micBeat.analyser = null; micBeat.rawAnalyser = null; micBeat.hpFilter = null; micBeat.lpFilter = null;
+  if (liveOverride && liveOverride.color && liveOverride.color.kind === "mic") {
+    liveOverride.color = null;
+    if (typeof syncLiveOverrideUI === "function") syncLiveOverrideUI();
+  }
   const fill = $("#micMeterFill");
   if (fill) fill.style.width = "0%";
   const dot = $("#micBeatDot");
@@ -702,6 +784,7 @@ function syncMicBeatUI() {
   }
   const info = $("#micLiveInfo");
   if (info && !micBeat.active) info.textContent = "Standby";
+  if (typeof syncLiveDeckProUI === "function") syncLiveDeckProUI();
   syncCustomBoardActiveStates();
 }
 
@@ -782,21 +865,40 @@ function tickMicBeat(nowMs) {
 
       if (micBeat.action === "chase") {
         micBeat.manualChaseStep++;
-        if (!chaseRunning) { chaseRunning = true; syncChaseUI(); }
+        if (!chaseRunning || fxStopping.chase) {
+          chaseRunning = true;
+          fxStopping.chase = false;
+          if (!state.fxMaster || state.fxMaster.softSec <= 0.02) fxSoftEnv.chase = 1;
+          syncChaseUI();
+        }
       } else if (micBeat.action === "snap") {
         const beams = getBeamIndicesSorted();
         if (beams.length) {
-          fxPhaseBaseSec -= 0.45;
-          if (!patTargets) { state.pp.type = "snap4"; patTargets = beams; syncPatternUI(); }
+          const snapPeriod = (typeof getEffectivePeriodSec === "function") ? getEffectivePeriodSec() : Math.max(0.5, state.pp.period || 4);
+          if (typeof nudgeFxPhaseSec === "function") nudgeFxPhaseSec(snapPeriod / 4);
+          if (!patTargets || fxStopping.beam) {
+            state.pp.type = "snap4";
+            patTargets = beams;
+            fxStopping.beam = false;
+            if (!state.fxMaster || state.fxMaster.softSec <= 0.02) fxSoftEnv.beam = 1;
+            syncPatternUI();
+          }
         }
       } else if (micBeat.action === "color") {
         const wheel = DEFAULT_BEAM_WHEEL;
         const nextSlot = wheel[(micBeat.manualChaseStep++) % wheel.length];
-        state.fx.forEach((f) => {
+        const cols = {};
+        state.fx.forEach((f, idx) => {
           const prof = getFixtureProfile(f);
-          if (f.type === "beam") f.col = mapColorNameToFixtureDmx(nextSlot.name, prof, nextSlot.dmx);
-          else { f.r = nextSlot.rgb[0]; f.g = nextSlot.rgb[1]; f.b = nextSlot.rgb[2]; f.w = nextSlot.name === "Putih" ? 220 : 0; }
+          if (prof && (prof.followLookAi === false || prof.isRawDirect)) return;
+          cols[idx] = {
+            name: nextSlot.name,
+            rgb: nextSlot.rgb.slice(0, 3),
+            w: nextSlot.name === "Putih" ? 220 : (nextSlot.name === "Warm" ? 180 : 0)
+          };
         });
+        liveOverride.color = { kind: "mic", key: "Mic: " + nextSlot.name, cols };
+        if (typeof syncLiveOverrideUI === "function") syncLiveOverrideUI();
       }
     }
   }
@@ -933,12 +1035,12 @@ function renderAutoShowTimeline() {
     tInp.type = "number"; tInp.min = "0"; tInp.step = "0.5"; tInp.value = String(seg.tSec);
     tInp.className = "inp inp-sm w-16 font-mono text-center";
     tInp.title = "Detik mulai";
-    tInp.onchange = (e) => { seg.tSec = Math.max(0, Number(e.target.value) || 0); persist(); renderAutoShowTimeline(); };
+    tInp.onchange = (e) => { if (guardLiveLocked("Edit Segmen Auto-Show")) { renderAutoShowTimeline(); return; } seg.tSec = Math.max(0, Number(e.target.value) || 0); persist(); renderAutoShowTimeline(); };
 
     const lblInp = document.createElement("input");
     lblInp.type = "text"; lblInp.value = seg.label || ("Segmen " + (idx + 1));
     lblInp.className = "inp inp-sm flex-1 min-w-[90px] font-semibold";
-    lblInp.onchange = (e) => { seg.label = e.target.value.slice(0, 28); persist(); };
+    lblInp.onchange = (e) => { if (guardLiveLocked("Edit Segmen Auto-Show")) { renderAutoShowTimeline(); return; } seg.label = e.target.value.slice(0, 28); persist(); };
 
     const btnDel = document.createElement("button");
     btnDel.className = "btn btn-xs btn-danger no-pin";
@@ -955,26 +1057,26 @@ function renderAutoShowTimeline() {
     patSel.add(new Option("Diam (Tanpa FX)", "none"));
     Object.entries(PATTERNS_DEF).forEach(([k, v]) => patSel.add(new Option(v[0], k)));
     patSel.value = seg.pat || "ballyhoo";
-    patSel.onchange = (e) => { seg.pat = e.target.value; persist(); };
+    patSel.onchange = (e) => { if (guardLiveLocked("Edit Segmen Auto-Show")) { renderAutoShowTimeline(); return; } seg.pat = e.target.value; persist(); };
 
     const colSel = document.createElement("select");
     colSel.className = "inp inp-sm w-24";
     wheel.forEach((w) => colSel.add(new Option(w.name, String(w.dmx))));
     colSel.value = String(seg.col ?? 0);
-    colSel.onchange = (e) => { seg.col = Number(e.target.value); persist(); };
+    colSel.onchange = (e) => { if (guardLiveLocked("Edit Segmen Auto-Show")) { renderAutoShowTimeline(); return; } seg.col = Number(e.target.value); persist(); };
 
     const spdSel = document.createElement("select");
     spdSel.className = "inp inp-sm w-16 font-mono";
     [[0.5, "½×"], [1, "1×"], [2, "2×"]].forEach(([v, t]) => spdSel.add(new Option(t, String(v))));
     spdSel.value = String(seg.speed || 1);
-    spdSel.onchange = (e) => { seg.speed = Number(e.target.value); persist(); };
+    spdSel.onchange = (e) => { if (guardLiveLocked("Edit Segmen Auto-Show")) { renderAutoShowTimeline(); return; } seg.speed = Number(e.target.value); persist(); };
 
     const mkChk = (txt, checked, cb) => {
       const l = document.createElement("label");
       l.className = "inline-flex items-center gap-1 cursor-pointer select-none";
       const c = document.createElement("input");
       c.type = "checkbox"; c.checked = !!checked; c.className = "accent-amber-400";
-      c.onchange = (e) => { cb(e.target.checked); persist(); };
+      c.onchange = (e) => { if (guardLiveLocked("Edit Segmen Auto-Show")) { renderAutoShowTimeline(); return; } cb(e.target.checked); persist(); };
       l.append(c, document.createTextNode(txt));
       return l;
     };
@@ -998,6 +1100,8 @@ function applyAutoShowSegment(seg) {
     state.pp.type = seg.pat;
     state.pp.mirror = true;
     patTargets = beams;
+    fxStopping.beam = false;
+    if (!state.fxMaster || state.fxMaster.softSec <= 0.02) fxSoftEnv.beam = 1;
   } else {
     patTargets = null;
   }
@@ -1023,6 +1127,10 @@ function applyAutoShowSegment(seg) {
   });
   state.chase.target = state.fx.some((f) => f.type !== "beam") ? "all" : "beam";
   chaseRunning = !!seg.chase;
+  if (chaseRunning) {
+    fxStopping.chase = false;
+    if (!state.fxMaster || state.fxMaster.softSec <= 0.02) fxSoftEnv.chase = 1;
+  }
   syncPatternUI();
   syncChaseUI();
   syncFadersAndRig();

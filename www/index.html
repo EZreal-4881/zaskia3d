@@ -89,7 +89,7 @@ tailwind.config = {
           <span id="hlBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-amber-200 text-slate-950 shadow">💡 HIGHLIGHT</span>
           <span id="dmxParkBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-rose-600 text-white shadow">🅿 DMX PARK</span>
           <span id="freezeBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-400 text-slate-950 shadow">❄ FREEZE</span>
-          <span id="aimBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-500 text-slate-950 shadow">BIDIK: Y=<span id="aimBadgeY">1.6</span>m</span>
+          <span id="aimBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-500 text-slate-950 shadow">BIDIK: Y=<span id="aimBadgeY">0.0</span>m</span>
           <span id="patBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-400 text-amber-950 shadow">FX AKTIF</span>
           <span id="chaseBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-semibold bg-fuchsia-500 text-white shadow">CHASE</span>
           <span id="buskBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-semibold bg-violet-500 text-white shadow">AUTO-BUSK</span>
@@ -169,10 +169,10 @@ tailwind.config = {
             <button class="btn btn-xs cam-preset" data-cam="side">Smp</button>
             <button class="btn btn-xs cam-preset" data-cam="3d">3D</button>
             <button id="btnAimMode" class="btn btn-xs" aria-pressed="false" title="Ketuk panggung 3D untuk membidik">🎯</button>
-            <select id="aimHeightPreset" class="inp inp-sm font-mono hidden sm:inline-block" style="min-height:27px;padding:2px 4px;font-size:11px" aria-label="Tinggi target bidik">
-              <option value="0">Y:0.0m</option>
+            <select id="aimHeightPreset" class="inp inp-sm font-mono" style="min-height:27px;padding:2px 4px;font-size:11px" aria-label="Tinggi target bidik">
+              <option value="0" selected>Y:0.0m</option>
               <option value="1">Y:1.0m</option>
-              <option value="1.6" selected>Y:1.6m</option>
+              <option value="1.6">Y:1.6m</option>
               <option value="2.5">Y:2.5m</option>
             </select>
             <button id="btnSimMotor" class="btn btn-xs hidden sm:inline-flex" aria-pressed="true" title="Simulasi kecepatan motor stepper">Motor</button>
@@ -250,6 +250,18 @@ tailwind.config = {
               <button id="btnCustomPickMode" class="btn btn-xs btn-cyan font-semibold no-pin" aria-pressed="false">🎯 + Pilih Tombol</button>
               <button id="btnCustomEditMode" class="btn btn-xs no-pin" aria-pressed="false">✎ Atur Susunan</button>
               <span class="text-[10.5px] t-mute ml-auto">Tombol asli tetap utuh</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5 pt-1.5 border-t t-line">
+              <button id="btnCustomKbdEnable" type="button" class="btn btn-xs btn-led font-semibold no-pin" aria-pressed="true" title="Aktif/matikan shortcut Keyboard fisik untuk Tab Custom">⌨ Kbd: ON</button>
+              <span id="customKbdStatusPill" class="kbd-status-pill is-bad">🔴 Putus / Belum Konek</span>
+              <div class="flex items-center gap-1 ml-auto">
+                <button id="btnCustomWakeKey" type="button" class="btn btn-xs no-pin" disabled title="Atur 1 tuts khusus untuk membangunkan keyboard Bluetooth tanpa memicu lampu">⚡ Wake Key</button>
+                <button id="btnCustomWakeKeyClear" type="button" class="btn btn-xs btn-danger no-pin hidden" title="Hapus Wake Key">×</button>
+              </div>
+            </div>
+            <div id="customKbdLearnBanner" class="hidden flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg border text-[11px]" style="border-color:rgba(245,158,11,0.6);background:rgba(245,158,11,0.12)">
+              <span id="customKbdLearnTxt" class="font-semibold">⌨ Tekan 1 tombol di keyboard fisik sekarang... (Esc untuk batal)</span>
+              <button id="btnCustomKbdLearnCancel" type="button" class="btn btn-xs btn-danger no-pin shrink-0">Batal</button>
             </div>
           </div>
 
@@ -1153,14 +1165,16 @@ tailwind.config = {
             <div id="indBeamGrid" class="grid grid-cols-2 gap-1.5"></div>
           </div>
 
-          <!-- 5. Flip 2-in-1: Kesehatan HP & Log ⇄ 🔐 Izin Aplikasi -->
-          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="ind_health" data-card-title="📱 Kesehatan HP, Log &amp; 🔐 Izin Aplikasi">
-            <div class="grid grid-cols-2 gap-1.5">
-              <button type="button" class="btn btn-xs ind-health-tab font-bold no-pin" data-ihtab="health" aria-pressed="true">📱 Kesehatan HP &amp; Log</button>
-              <button type="button" class="btn btn-xs ind-health-tab font-bold no-pin" data-ihtab="perms" aria-pressed="false">🔐 Izin Aplikasi<span id="indPermWarnDot" class="perm-warn-dot hidden"></span></button>
+          <!-- 5. Flip 4-in-1: Kesehatan HP ⇄ 🔐 Izin ⇄ ⌨ Keyboard ⇄ 📋 Log -->
+          <div class="p-3 rounded-xl border t-panel-2 space-y-2.5" data-card-id="ind_health" data-card-title="📱 Kesehatan HP, ⌨ Keyboard, 📋 Log &amp; 🔐 Izin">
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              <button type="button" class="btn btn-xs ind-health-tab font-bold no-pin" data-ihtab="health" aria-pressed="true">📱 HP &amp; RAM</button>
+              <button type="button" class="btn btn-xs ind-health-tab font-bold no-pin" data-ihtab="perms" aria-pressed="false">🔐 Izin<span id="indPermWarnDot" class="perm-warn-dot hidden"></span></button>
+              <button type="button" class="btn btn-xs ind-health-tab font-bold no-pin" data-ihtab="kbd" aria-pressed="false">⌨ Keyboard</button>
+              <button type="button" class="btn btn-xs ind-health-tab font-bold no-pin" data-ihtab="log" aria-pressed="false">📋 Log <span id="indLogErrBadge" class="hidden ml-1 px-1 rounded text-[9.5px] font-bold" style="background:var(--bad);color:#fff">0</span></button>
             </div>
 
-            <!-- PANE A: KESEHATAN HP, CEK RAM & LOG -->
+            <!-- PANE A: KESEHATAN HP & CEK RAM -->
             <div id="indHealthPane" class="space-y-2.5">
               <div class="grid grid-cols-3 gap-1.5 text-[11px] font-mono">
                 <div class="p-2 rounded-lg t-bg border t-line">
@@ -1208,13 +1222,6 @@ tailwind.config = {
                   </div>
                 </div>
               </div>
-              <div class="space-y-1">
-                <div class="flex items-center justify-between">
-                  <span class="text-[11px] font-semibold t-mute">Log Kejadian Terakhir</span>
-                  <button id="btnIndClearLog" type="button" class="btn btn-xs no-pin">Bersihkan</button>
-                </div>
-                <div id="indLogList" class="ind-log-list p-2 rounded-lg t-bg border t-line thin-scroll"></div>
-              </div>
               <div class="pt-2 border-t t-line flex flex-wrap items-center justify-between gap-2">
                 <span class="text-[10.5px] t-mute">Reset penuh seperti baru install (tahan 5 dtk):</span>
                 <button type="button" class="btn btn-xs hold-btn btn-reset-factory no-pin btn-factory-reset-trigger" title="Tahan 5 detik penuh untuk hapus semua data &amp; balik seperti baru install">
@@ -1237,6 +1244,31 @@ tailwind.config = {
                 <span class="flex-1">Jika izin pernah ditolak permanen atau ingin kunci Autostart/Recent Apps:</span>
                 <button id="btnPermOpenSettings" type="button" class="btn btn-xs btn-cyan shrink-0 no-pin">⚙ Info Aplikasi</button>
               </div>
+            </div>
+
+            <!-- PANE C: ⌨ TESTER VISUAL KEYBOARD (LAZY-MOUNT — 0% RAM SAAT TUTUP) -->
+            <div id="indKbdPane" class="hidden space-y-2"></div>
+
+            <!-- PANE D: 📋 LOG ERROR & DIAGNOSA KONEKSI LAMPU -->
+            <div id="indLogPane" class="hidden space-y-2">
+              <div id="indLampDiagCard" class="p-2 rounded-lg t-bg border t-line space-y-1.5">
+                <div class="flex flex-wrap items-center justify-between gap-1.5">
+                  <span class="text-[11px] font-bold t-ink">🩺 Diagnosa Jalur DMX &amp; Koneksi Lampu</span>
+                  <button id="btnIndRunLampDiag" type="button" class="btn btn-xs btn-cyan font-semibold no-pin">🔄 Cek Koneksi Lampu</button>
+                </div>
+                <div id="indLampDiagResult" class="space-y-1.5 text-[10.5px]"></div>
+              </div>
+              <div class="flex flex-wrap items-center gap-1">
+                <button type="button" class="btn btn-xs ind-log-filter no-pin" data-lfilt="all" aria-pressed="true">Semua</button>
+                <button type="button" class="btn btn-xs ind-log-filter no-pin" data-lfilt="err" aria-pressed="false">🔴 Error Saja</button>
+                <button type="button" class="btn btn-xs ind-log-filter no-pin" data-lfilt="warn" aria-pressed="false">⚠ Peringatan</button>
+                <button type="button" class="btn btn-xs ind-log-filter no-pin" data-lfilt="sys" aria-pressed="false">⌨/DMX</button>
+                <div class="flex items-center gap-1 ml-auto">
+                  <button id="btnIndCopyLog" type="button" class="btn btn-xs no-pin">📋 Salin</button>
+                  <button id="btnIndClearLog" type="button" class="btn btn-xs btn-danger no-pin">Bersihkan</button>
+                </div>
+              </div>
+              <div id="indLogList" class="ind-log-list p-2 rounded-lg t-bg border t-line thin-scroll"></div>
             </div>
           </div>
 

@@ -237,16 +237,18 @@ function getFilteredEncyCards() {
 }
 
 function highlightMatchInTitle(title, rawQuery) {
-  const escTitle = escapeEncyHtml(title);
+  const rawT = String(title || "");
   const q = String(rawQuery || "").trim().replace(/[^a-zA-Z0-9\s]/g, "").trim();
-  if (!q) return escTitle;
+  if (!q) return escapeEncyHtml(rawT);
   const firstWord = q.split(/\s+/)[0];
-  if (!firstWord) return escTitle;
+  if (!firstWord) return escapeEncyHtml(rawT);
   try {
     const re = new RegExp(`(${firstWord.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "ig");
-    return escTitle.replace(re, '<mark class="ency-mark">$1</mark>');
+    return rawT.split(re).map((part, idx) => (
+      idx % 2 === 1 ? `<mark class="ency-mark">${escapeEncyHtml(part)}</mark>` : escapeEncyHtml(part)
+    )).join("");
   } catch (e) {
-    return escTitle;
+    return escapeEncyHtml(rawT);
   }
 }
 
@@ -448,7 +450,7 @@ function updateEncyViewToggleUI() {
 
   const listTitle = $("#encyListBarTitle");
   if (listTitle) {
-    const cnt = encyFiltered.length || ENCY_CARDS.length;
+    const cnt = encyFiltered.length;
     listTitle.textContent = encyListMode === "hidden"
       ? `☰ Daftar Fitur (${cnt}) · Ketuk Split / ▲ untuk buka`
       : `☰ Daftar Fitur (${cnt})`;
@@ -551,6 +553,8 @@ function createEncyFlipSlide(card, idx) {
         el.textContent = nowFav ? "★" : "☆";
         el.title = nowFav ? "Hapus dari Favorit" : "Simpan ke Favorit";
       });
+      const listStar = document.querySelector(`#encyListView .ency-list-row[data-card-id="${card.id}"] .ency-row-fav`);
+      if (listStar) listStar.classList.toggle("hidden", !nowFav);
       renderEncyCats();
       if (encyCat === "fav" && !nowFav) renderEncyContent(null);
     };
@@ -727,7 +731,7 @@ function renderEncyContent(jumpCardId = null) {
       `<div class="flex items-center justify-between gap-2 w-full">` +
         `<span class="text-xs font-bold t-ink text-left leading-snug">${escapeEncyHtml(card.title)}</span>` +
         `<span class="flex items-center gap-1 shrink-0">` +
-          (isFav ? '<span style="color:#fbbf24;font-size:12px">★</span>' : "") +
+          `<span class="ency-row-fav${isFav ? "" : " hidden"}" style="color:#fbbf24;font-size:12px">★</span>` +
           `<span class="ency-sug-tag" style="border-color:${catMeta.accent};color:${catMeta.accent}">${escapeEncyHtml(card.badge)}</span>` +
         `</span>` +
       `</div>` +
@@ -775,7 +779,7 @@ function bindEncyclopediaEvents() {
   if (btnView) {
     btnView.onclick = () => {
       if (encyViewMode === "ai") {
-        setEncyViewMode("card", encyFiltered[encyActiveIdx] ? encyFiltered[encyActiveIdx].id : null);
+        setEncyViewMode("list", encyFiltered[encyActiveIdx] ? encyFiltered[encyActiveIdx].id : null);
         return;
       }
       setEncyListMode(encyListMode === "full" ? "split" : "full", false);

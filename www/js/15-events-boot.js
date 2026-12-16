@@ -179,13 +179,13 @@ function bindEvents() {
   });
   $("#btnFreeze").onclick = () => {
     fxFrozen = !fxFrozen;
-    if (fxFrozen) fxFrozenAtSec = activeNowSec;
-    else fxPhaseBaseSec += (activeNowSec - fxFrozenAtSec);
+    const nowS = activeNowSec || (performance.now() * 0.001);
+    fxClockLastSec = nowS;
+    fxFrozenAtSec = nowS;
     syncMasterBarUI();
   };
   $("#btnSyncBeat1").onclick = () => {
-    fxPhaseBaseSec = activeNowSec;
-    if (fxFrozen) fxFrozenAtSec = activeNowSec;
+    resetFxPhaseToBeat1(activeNowSec || (performance.now() * 0.001));
     showToast("↻ Fase FX & Chase di-reset ke Ketukan ke-1.");
   };
   $("#transFadeSec").onchange = (e) => { state.transFadeSec = Number(e.target.value) || 0; persist(); };
@@ -195,9 +195,9 @@ function bindEvents() {
   $$(".cam-preset").forEach((btn) => { btn.onclick = () => setCameraPreset(btn.dataset.cam); });
   $("#btnAimMode").onclick = () => {
     aimMode = !aimMode; syncMasterBarUI();
-    if (aimMode) showToast(`Mode Bidik aktif (Y=${state.aimY}m) — ketuk panggung 3D.`);
+    if (aimMode) showToast(`Mode Bidik aktif (Y=${Number(state.tapAimY ?? 0).toFixed(1)}m) — ketuk panggung 3D.`);
   };
-  $("#aimHeightPreset").onchange = (e) => { state.aimY = safeNum(e.target.value, 0, 4, 1.6); syncMasterBarUI(); persist(); };
+  $("#aimHeightPreset").onchange = (e) => { state.tapAimY = safeNum(e.target.value, 0, 4, 0); syncMasterBarUI(); persist(); };
 
   // Momentary Flash / Bump Buttons (FIXED: 140ms minimum hold + touch-safe!)
   const syncFlashBadge = () => {
@@ -313,7 +313,7 @@ function bindEvents() {
   }
 
   // Gerak & FX Cepat
-  $$(".live-pos-pad").forEach((b) => { b.onclick = () => applyPosPalette({ preset: b.dataset.pos }); });
+  $$(".live-pos-pad").forEach((b) => { b.onclick = () => applyPosPalette({ preset: b.dataset.pos }, true); });
   $$(".live-fx-pad").forEach((b) => {
     b.onclick = () => {
       const fxKey = b.dataset.fx;
@@ -493,6 +493,7 @@ function bindEvents() {
 
   // Universal AI Hub & AI Cue Generator Events (Gemini + OpenRouter.ai + Termux + Offline)
   $("#aiGenEngine").onchange = (e) => {
+    if (guardLiveLocked("Ubah Mesin AI")) { syncAiGenUI(); return; }
     state.aiGen.engine = e.target.value;
     aiModelSearchQuery = "";
     if ($("#aiModelSearchInp")) $("#aiModelSearchInp").value = "";
@@ -577,11 +578,18 @@ function bindEvents() {
   $("#btnAiGenRun").onclick = runAiCueGenerator;
 
   // TAB 0: CUSTOM SHOWBOARD & UNIVERSAL PIN PICKER (hanya dari Live, Fader, FX & Chase, Cue — Test/Rig/DMX tetap aktif normal!)
-  $("#customPageSelect").onchange = (e) => { state.activeCustomPageId = e.target.value; persist(); renderCustomBoard(); };
+  $("#customPageSelect").onchange = (e) => {
+    if (typeof releaseAllHeldKeyboardPins === "function") releaseAllHeldKeyboardPins();
+    if (typeof cancelKbdLearn === "function") cancelKbdLearn();
+    state.activeCustomPageId = e.target.value;
+    persist();
+    renderCustomBoard();
+  };
   $("#btnCustomAddPage").onclick = () => {
     if (guardLiveLocked("Tambah Halaman Custom")) return;
     const nm = prompt("Nama Halaman Custom Baru:", "Halaman " + (state.customPages.length + 1));
     if (!nm || !nm.trim()) return;
+    pushUndo();
     const np = { id: "page_" + Date.now(), name: nm.trim().slice(0, 32), items: [] };
     state.customPages.push(np);
     state.activeCustomPageId = np.id;
@@ -592,12 +600,16 @@ function bindEvents() {
     const pg = getActiveCustomPage();
     const nm = prompt("Nama baru untuk halaman ini:", pg.name);
     if (!nm || !nm.trim()) return;
+    pushUndo();
     pg.name = nm.trim().slice(0, 32);
     persist(); renderCustomBoard();
   };
   $("#btnCustomDelPage").onclick = () => {
     if (guardLiveLocked("Hapus Halaman")) return;
     if (state.customPages.length <= 1) { showToast("Minimal harus ada 1 halaman Custom.", "warn"); return; }
+    const pg = getActiveCustomPage();
+    if (!confirm(`Hapus halaman "${pg.name}" beserta ${pg.items.length} tombol di dalamnya?`)) return;
+    pushUndo();
     const idx = state.customPages.findIndex((p) => p.id === state.activeCustomPageId);
     if (idx >= 0) state.customPages.splice(idx, 1);
     state.activeCustomPageId = state.customPages[0].id;
@@ -617,8 +629,44 @@ function bindEvents() {
     if (guardLiveLocked("Atur Custom")) return;
     if (customPickMode) setCustomPickMode(false);
     customEditMode = !customEditMode;
+    if (!customEditMode && typeof cancelKbdLearn === "function") cancelKbdLearn();
     renderCustomBoard();
   };
+  if ($("#btnCustomKbdEnable")) {
+    $("#btnCustomKbdEnable").onclick = () => {
+      if (!state.customKbd || typeof state.customKbd !== "object") {
+        state.customKbd = { enabled: true, wakeKeyCode: "", wakeKeyLabel: "", idleWarnSec: 180 };
+      }
+      state.customKbd.enabled = !state.customKbd.enabled;
+      if (!state.customKbd.enabled && typeof releaseAllHeldKeyboardPins === "function") releaseAllHeldKeyboardPins();
+      persist();
+      if (typeof syncCustomKbdStatusUI === "function") syncCustomKbdStatusUI();
+    };
+  }
+  if ($("#btnCustomWakeKey")) {
+    $("#btnCustomWakeKey").onclick = () => {
+      if (guardLiveLocked("Atur Wake Key")) return;
+      if (typeof startKbdLearn === "function") startKbdLearn({ kind: "wake" });
+    };
+  }
+  if ($("#btnCustomWakeKeyClear")) {
+    $("#btnCustomWakeKeyClear").onclick = () => {
+      if (guardLiveLocked("Hapus Wake Key")) return;
+      if (!state.customKbd) return;
+      pushUndo();
+      state.customKbd.wakeKeyCode = "";
+      state.customKbd.wakeKeyLabel = "";
+      persist();
+      if (typeof syncCustomKbdStatusUI === "function") syncCustomKbdStatusUI();
+      if (typeof kbdRuntime !== "undefined" && kbdRuntime.testerMounted && typeof mountKeyboardTesterUI === "function") mountKeyboardTesterUI();
+      showToast("Wake Key dihapus.", "info");
+    };
+  }
+  if ($("#btnCustomKbdLearnCancel")) {
+    $("#btnCustomKbdLearnCancel").onclick = () => {
+      if (typeof cancelKbdLearn === "function") cancelKbdLearn();
+    };
+  }
 
   // Capture-phase interceptor untuk Mode Pilih Tombol (NON-DESTRUKTIF: tombol asli tidak pernah hilang!)
   $("#ctrlScroll").addEventListener("click", (e) => {
@@ -639,6 +687,7 @@ function bindEvents() {
       showToast(`"${info.label}" sudah ada di ${pg.name}.`, "warn");
       return;
     }
+    pushUndo();
     pg.items.push({
       id: "pin_" + Date.now() + "_" + Math.floor(Math.random() * 999),
       pinKey: info.pinKey,
@@ -1019,7 +1068,7 @@ function bindEvents() {
       ? (PAR_PATTERNS_DEF[src.type]?.name || "Par FX")
       : (fk === "strobe" ? (STROBE_PATTERNS_DEF[src.type]?.name || "Strobe FX") : (PATTERNS_DEF[src.type]?.[0] || "Beam FX"));
     pushUndo();
-    state.patterns.push(Object.assign({ name: labelDef.replace(/^★\s*/, "").slice(0, 28), fxKind: fk }, JSON.parse(JSON.stringify(src))));
+    state.patterns.push(Object.assign({ id: "pat_" + Date.now() + "_" + Math.floor(Math.random() * 999), name: labelDef.replace(/^★\s*/, "").slice(0, 28), fxKind: fk }, JSON.parse(JSON.stringify(src))));
     syncPatternUI(); persist(); showToast(`Preset pola ${fk.toUpperCase()} disimpan.`, "ok");
   };
   if ($("#btnPatSaveCombo")) {
@@ -1038,6 +1087,7 @@ function bindEvents() {
       if (!nm || !nm.trim()) return;
       pushUndo();
       state.patterns.push({
+        id: "pat_" + Date.now() + "_" + Math.floor(Math.random() * 999),
         name: nm.trim().slice(0, 32),
         fxKind: "combo",
         beamOn,
@@ -1067,22 +1117,44 @@ function bindEvents() {
       usePar = pTg.length ? pTg : false;
       period = usePar ? getParEffectivePeriodSec() : getChasePeriodSec();
       labelBase = usePar ? (PAR_PATTERNS_DEF[state.ppPar.type]?.name || "Par FX") : ("Chase " + state.chase.dimMode);
-      targetVal = hasChase && state.chase.target === "all" ? "all" : "par";
     } else if (fk === "strobe") {
       const sTg = (strobePatTargets && strobePatTargets.length) ? strobePatTargets : getStrobePatternTargetIndices();
       if (!sTg.length && !hasChase) { showToast("Tidak ada Strobe yang cocok untuk dijadikan Cue.", "warn"); return; }
       useStr = sTg.length ? sTg : false;
       period = useStr ? getStrobeEffectivePeriodSec() : getChasePeriodSec();
       labelBase = useStr ? (STROBE_PATTERNS_DEF[state.ppStrobe.type]?.name || "Strobe FX") : ("Chase " + state.chase.dimMode);
-      targetVal = hasChase && state.chase.target === "all" ? "all" : "strobe";
     } else {
       bTg = (patTargets && patTargets.length) ? patTargets : resolvePatternTargetsForType("beam", state.pp.target || "all");
       if (!bTg.length && !hasChase) { showToast("Tidak ada Pola Beam atau Chase untuk dijadikan Cue.", "warn"); return; }
       period = bTg.length ? getEffectivePeriodSec() : getChasePeriodSec();
       const pDef = PATTERNS_DEF[state.pp.type] || PATTERNS_DEF.ballyhoo;
       labelBase = bTg.length ? pDef[0] : ("Chase " + state.chase.dimMode);
-      targetVal = hasChase && state.chase.target !== "beam" ? "all" : "beam";
     }
+
+    const cfg = fk === "par" ? state.ppPar : (fk === "strobe" ? state.ppStrobe : state.pp);
+    const fxTg = fk === "par" ? (usePar || []) : (fk === "strobe" ? (useStr || []) : bTg);
+    const chTg = hasChase ? getChaseTargetIndices() : [];
+    if (!hasChase && cfg && cfg.target === "all") {
+      targetVal = fk;
+    } else if (!hasChase && cfg && typeof cfg.target === "string" && cfg.target.startsWith("grp:")) {
+      const grp = (state.customGroups || []).find((g) => g.id === cfg.target.slice(4));
+      const allMatchType = !!(grp && Array.isArray(grp.indices) && grp.indices.length > 0 && grp.indices.every((i) => state.fx[i] && state.fx[i].type === fk));
+      if (allMatchType) {
+        targetVal = cfg.target;
+      } else {
+        const unionIdxs = Array.from(new Set([...fxTg, ...chTg])).sort((a, b) => a - b);
+        targetVal = unionIdxs.length === state.fx.length ? "all" : ("sel:" + unionIdxs.join(","));
+      }
+    } else {
+      const unionIdxs = Array.from(new Set([...fxTg, ...chTg])).sort((a, b) => a - b);
+      targetVal = unionIdxs.length === state.fx.length ? "all" : ("sel:" + unionIdxs.join(","));
+    }
+
+    const hasPrimaryFx = fk === "par" ? !!usePar : (fk === "strobe" ? !!useStr : bTg.length > 0);
+    const activeDir = hasPrimaryFx
+      ? (fk === "par" ? state.ppPar.dirMode : (fk === "strobe" ? state.ppStrobe.dirMode : state.pp.dirMode))
+      : (state.chase && state.chase.dirMode);
+    if (activeDir === "bounce") period *= 2;
 
     pushUndo();
     const stepTime = Number((period / steps).toFixed(3));
@@ -1163,6 +1235,7 @@ function bindEvents() {
     if (guardLiveLocked("Tambah Bank")) return;
     const nm = prompt("Nama Bank Cue Baru:", "Bank " + (state.cueBanks.length + 1));
     if (!nm || !nm.trim()) return;
+    pushUndo();
     const nb = { id: "bank_" + Date.now(), name: nm.trim().slice(0, 32), buttons: [] };
     state.cueBanks.push(nb);
     state.activeCueBankId = nb.id;
@@ -1174,6 +1247,7 @@ function bindEvents() {
     const bk = getActiveCueBank();
     const nm = prompt("Nama baru untuk Bank ini:", bk.name);
     if (!nm || !nm.trim()) return;
+    pushUndo();
     bk.name = nm.trim().slice(0, 32);
     persist(); renderCueList();
   };
@@ -1214,6 +1288,11 @@ function bindEvents() {
       reader.onload = () => {
         try {
           const importedBtns = parseImportedCueJson(String(reader.result || ""));
+          if (liveLocked) {
+            openMixerGuideModal(null, importedBtns);
+            showToast("🔒 Live Lock aktif — Cue dibuka di Panduan Mixer (baca-saja).", "info");
+            return;
+          }
           const addNow = confirm(
             `Berhasil membaca ${importedBtns.length} Tombol Cue dari "${file.name}".\n\n` +
             `• OK = Tambahkan ke Bank Cue aktif (Cue lama aman) lalu buka Panduan Mixer.\n` +
@@ -1336,6 +1415,7 @@ function bindEvents() {
   // Builder: Dynamic Trigger Fields, Multi-step Recorder & Save Button
   if ($("#cbTrigger")) $("#cbTrigger").onchange = syncCueBuilderTriggerFields;
   $("#btnCbAddStep").onclick = () => {
+    if (guardLiveLocked("Rekam Step Cue")) return;
     const tVal = safeNum($("#cbFade").value, 0, 60, 1.0);
     const hVal = safeNum($("#cbHold").value, 0, 30, 0.3);
     cueDraftSteps.push({ time: tVal, hold: hVal, state: snapAll(false) });
@@ -1344,6 +1424,7 @@ function bindEvents() {
   };
   $("#btnCbClearDraft").onclick = () => { cueDraftSteps = []; renderCueDraftUI(); };
   $("#btnSaveCue").onclick = () => {
+    if (guardLiveLocked("Simpan Tombol Cue")) return;
     const bk = getActiveCueBank();
     const rawName = ($("#cbName").value || "").trim().slice(0, 36);
     const name = rawName || ("Cue " + (bk.buttons.length + 1));
@@ -1409,9 +1490,11 @@ function bindEvents() {
   const startMusicAutoShow = () => {
     if (!audioEl || !audioEl.src) { showToast("Pilih file MP3/WAV dulu.", "warn"); return; }
     if (!state.autoShow.segments.length) { showToast("Belum ada segmen show. Tekan Analisa dulu.", "warn"); return; }
+    if (typeof aiDir !== "undefined" && aiDir.active && typeof stopAiDirector === "function") stopAiDirector(true);
     stopPlayback(false, false);
     if (typeof clearLiveLookOverride === "function") clearLiveLookOverride(false);
     audioEl.currentTime = 0;
+    if (appPlayerAudioBridge.ctx && appPlayerAudioBridge.ctx.state === "suspended") { try { appPlayerAudioBridge.ctx.resume(); } catch (e) {} }
     audioEl.play().catch(() => showToast("Gagal memutar lagu.", "bad"));
     autoShowPlaying = true;
     autoShowActiveSegIdx = -1;
@@ -1444,19 +1527,32 @@ function bindEvents() {
   if ($("#btnTestSaveProfile")) $("#btnTestSaveProfile").onclick = saveLiveMappedProfileFromTest;
   $("#btnTestResetZero").onclick = () => { testRaw.values.fill(0); renderTestRawUI(); };
   $("#btnTestQuickLight").onclick = () => {
-    const sample = getTestTargetFixtureSample();
-    if (!sample) return;
-    const prof = getFixtureProfile(sample);
-    if (prof.offs.dim > 0) testRaw.values[prof.offs.dim - 1] = 255;
-    if (prof.offs.strobe > 0) testRaw.values[prof.offs.strobe - 1] = prof.shutter ? prof.shutter.open : 255;
-    if (prof.offs.pan > 0) testRaw.values[prof.offs.pan - 1] = 128;
-    if (prof.offs.tilt > 0) testRaw.values[prof.offs.tilt - 1] = 108;
+    const sampleFx = getTestTargetFixtureSample();
+    if (!sampleFx) { showToast("Tidak ada unit target aktif."); return; }
+    const prof = getFixtureProfile(sampleFx);
+    const profOffs = (prof && prof.offs) || {};
+    const getOff = (key) => {
+      const mappedCh = Object.entries(testRaw.mappedOffs || {}).find(([, k]) => k === key)?.[0];
+      return Number(mappedCh || profOffs[key] || 0);
+    };
+    const dimCh = getOff("dim");
+    const strCh = getOff("strobe");
+    const panCh = getOff("pan");
+    const tiltCh = getOff("tilt");
+    if (dimCh > 0) testRaw.values[dimCh - 1] = 255;
+    if (strCh > 0) testRaw.values[strCh - 1] = prof.shutter ? prof.shutter.open : 255;
+    if (panCh > 0) testRaw.values[panCh - 1] = 128;
+    if (tiltCh > 0) testRaw.values[tiltCh - 1] = 128;
+    ["r", "g", "b", "w"].forEach((ck) => {
+      const ch = getOff(ck);
+      if (ch > 0) testRaw.values[ch - 1] = 255;
+    });
     renderTestRawUI();
   };
   const saveShutterFromTest = (field, labelTxt) => {
-    const sample = getTestTargetFixtureSample();
-    if (!sample) return;
-    const prof = getFixtureProfile(sample);
+    const sampleFx = getTestTargetFixtureSample();
+    if (!sampleFx) { showToast("Tidak ada unit target untuk kalibrasi shutter."); return; }
+    const prof = getFixtureProfile(sampleFx);
     const shCh = Number(Object.entries(testRaw.mappedOffs).find(([, k]) => k === "strobe")?.[0] || prof.offs.strobe || 2);
     const val = clamp(Math.round(testRaw.values[shCh - 1] || 0), 0, 255);
     prof.shutter[field] = val;
@@ -1479,6 +1575,7 @@ function bindEvents() {
   });
 
   const onPtLimChange = () => {
+    if (guardLiveLocked("Pan/Tilt Limiter")) { syncFadersAndRig(); return; }
     state.ptLimit.enabled = $("#chkPtLimit").checked;
     state.ptLimit.panMin = Math.round(safeNum($("#limPanMin").value, 0, 127, 20));
     state.ptLimit.panMax = Math.round(safeNum($("#limPanMax").value, 128, 255, 235));
@@ -1496,36 +1593,39 @@ function bindEvents() {
 
   $$(".ptlim-preset").forEach((b) => {
     b.onclick = () => {
+      if (guardLiveLocked("Pan/Tilt Limiter")) { syncFadersAndRig(); return; }
       const k = b.dataset.plim;
       pushUndo();
       if (k === "full")       Object.assign(state.ptLimit, { enabled: true,  panMin: 20,  panMax: 235, tiltMin: 25, tiltMax: 220 });
       else if (k === "front") Object.assign(state.ptLimit, { enabled: true,  panMin: 55,  panMax: 200, tiltMin: 60, tiltMax: 195 });
       else if (k === "sky")   Object.assign(state.ptLimit, { enabled: true,  panMin: 30,  panMax: 225, tiltMin: 10, tiltMax: 135 });
       else                    Object.assign(state.ptLimit, { enabled: false, panMin: 0,   panMax: 255, tiltMin: 0,  tiltMax: 255 });
-      syncMasterBarUI(); drawPtLimiterCanvas(); sendFailsafeConfigToEsp32(); persist(true);
+      syncMasterBarUI(); syncFadersAndRig(); drawPtLimiterCanvas(); sendFailsafeConfigToEsp32(); persist(true);
     };
   });
   if ($("#btnPtLimCapMin")) {
     $("#btnPtLimCapMin").onclick = () => {
+      if (guardLiveLocked("Pan/Tilt Limiter")) { syncFadersAndRig(); return; }
       const f = state.fx[getActiveIdx()];
       if (!f || f.type !== "beam") { showToast("Pilih 1 lampu Beam dulu.", "warn"); return; }
       pushUndo();
       state.ptLimit.enabled = true;
       state.ptLimit.panMin = clamp(Math.round(f.pan), 0, Math.min(127, state.ptLimit.panMax - 10));
       state.ptLimit.tiltMin = clamp(Math.round(f.tilt), 0, Math.min(127, state.ptLimit.tiltMax - 10));
-      syncMasterBarUI(); drawPtLimiterCanvas(); sendFailsafeConfigToEsp32(); persist(true);
+      syncMasterBarUI(); syncFadersAndRig(); drawPtLimiterCanvas(); sendFailsafeConfigToEsp32(); persist(true);
       showToast(`📍 Batas Min diset dari L${getActiveIdx() + 1} (Pan ${state.ptLimit.panMin} · Tilt ${state.ptLimit.tiltMin}).`, "ok");
     };
   }
   if ($("#btnPtLimCapMax")) {
     $("#btnPtLimCapMax").onclick = () => {
+      if (guardLiveLocked("Pan/Tilt Limiter")) { syncFadersAndRig(); return; }
       const f = state.fx[getActiveIdx()];
       if (!f || f.type !== "beam") { showToast("Pilih 1 lampu Beam dulu.", "warn"); return; }
       pushUndo();
       state.ptLimit.enabled = true;
       state.ptLimit.panMax = clamp(Math.round(f.pan), Math.max(128, state.ptLimit.panMin + 10), 255);
       state.ptLimit.tiltMax = clamp(Math.round(f.tilt), Math.max(128, state.ptLimit.tiltMin + 10), 255);
-      syncMasterBarUI(); drawPtLimiterCanvas(); sendFailsafeConfigToEsp32(); persist(true);
+      syncMasterBarUI(); syncFadersAndRig(); drawPtLimiterCanvas(); sendFailsafeConfigToEsp32(); persist(true);
       showToast(`📍 Batas Max diset dari L${getActiveIdx() + 1} (Pan ${state.ptLimit.panMax} · Tilt ${state.ptLimit.tiltMax}).`, "ok");
     };
   }
@@ -1614,6 +1714,7 @@ function bindEvents() {
   // Info & Merek: Nama Label Custom, Tipe, Profil, Alamat, Sudut Lensa
   if ($("#fxLabelInp")) {
     $("#fxLabelInp").oninput = (e) => {
+      if (guardLiveLocked("Ubah Nama Lampu")) { syncFadersAndRig(); return; }
       const f = state.fx[getActiveIdx()];
       if (!f) return;
       f.label = String(e.target.value || "").slice(0, 18);
@@ -1624,16 +1725,15 @@ function bindEvents() {
   }
   $("#fxTypeSelect").onchange = (e) => {
     if (guardLiveLocked("Ganti Tipe Lampu")) { syncFadersAndRig(); return; }
+    const actFx = state.fx[getActiveIdx()];
+    if (!actFx) return;
     pushUndo();
     const newType = TYPE_META[e.target.value] ? e.target.value : "beam";
     const defProf = getProfileById(defaultProfileIdForType(newType), newType);
-    sel.forEach((i) => {
-      const fx = state.fx[i];
-      fx.type = newType;
-      fx.profileId = defProf.id;
-      fx.beamAngle = defProf.defaultAngle || TYPE_META[newType].defaultAngle;
-      applyLocateToFixture(fx);
-    });
+    actFx.type = newType;
+    actFx.profileId = defProf.id;
+    actFx.beamAngle = defProf.defaultAngle || TYPE_META[newType].defaultAngle;
+    applyLocateToFixture(actFx);
     ensureProfileBankIntegrity();
     if (patTargets) { patTargets = patTargets.filter((i) => state.fx[i] && state.fx[i].type === "beam"); if (!patTargets.length) patTargets = null; }
     if (parPatTargets) { parPatTargets = parPatTargets.filter((i) => state.fx[i] && state.fx[i].type === "par"); if (!parPatTargets.length) { parPatTargets = null; parPatActive = false; } }
@@ -1644,12 +1744,15 @@ function bindEvents() {
   if ($("#fxProfileSelect")) {
     $("#fxProfileSelect").onchange = (e) => {
       const autoConv = $("#chkAutoConvertCue") ? $("#chkAutoConvertCue").checked : true;
-      assignProfileToSelectedFixtures(e.target.value, autoConv);
+      assignProfileToSelectedFixtures(e.target.value, autoConv, [getActiveIdx()]);
     };
   }
   $("#fxBeamAngle").onchange = (e) => {
-    const val = safeNum(e.target.value, 1, 120, TYPE_META[state.fx[getActiveIdx()].type].defaultAngle);
-    sel.forEach((i) => { state.fx[i].beamAngle = val; });
+    if (guardLiveLocked("Ubah Sudut Lensa")) { syncFadersAndRig(); return; }
+    const actFx = state.fx[getActiveIdx()];
+    if (!actFx) return;
+    const val = safeNum(e.target.value, 1, 120, TYPE_META[actFx.type].defaultAngle);
+    actFx.beamAngle = val;
     e.target.value = String(val); syncFadersAndRig(); persist();
   };
   $("#posAddr").onchange = (e) => {
@@ -1670,8 +1773,9 @@ function bindEvents() {
       tr,
       1000,
       false,
-      () => pushUndo(),
+      () => { if (guardLiveLocked("Ubah Posisi Rig")) return; pushUndo(); },
       (vNorm) => {
+        if (liveLocked) return;
         const mn = Number(tr.dataset.min ?? defMn);
         const mx = Number(tr.dataset.max ?? defMx);
         const realVal = Number((mn + (vNorm / 1000) * (mx - mn)).toFixed(1));
@@ -1679,7 +1783,7 @@ function bindEvents() {
         syncFadersAndRig();
         persist();
       },
-      null
+      () => { if (liveLocked) syncFadersAndRig(); }
     );
   });
   [["brkPanTrack", "pan"], ["brkTiltTrack", "tilt"]].forEach(([tid, key]) => {
@@ -1689,16 +1793,17 @@ function bindEvents() {
       tr,
       255,
       true,
-      () => pushUndo(),
-      (v) => { state.fx[getActiveIdx()][key] = v; syncFadersAndRig(); persist(); },
-      null
+      () => { if (guardLiveLocked("Ubah Posisi Rig")) return; pushUndo(); },
+      (v) => { if (liveLocked) return; state.fx[getActiveIdx()][key] = v; syncFadersAndRig(); persist(); },
+      () => { if (liveLocked) syncFadersAndRig(); }
     );
   });
-  $("#btnBracketCenter").onclick = () => { aimFixtureAtPoint(state.fx[getActiveIdx()], 0, state.aimY, 0); syncFadersAndRig(); persist(); };
+  $("#btnBracketCenter").onclick = () => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } aimFixtureAtPoint(state.fx[getActiveIdx()], 0, state.aimY, 0); syncFadersAndRig(); persist(); };
   $$(".rig-arrange-btn").forEach((b) => { b.onclick = () => autoArrangeFixtures(b.dataset.arr); });
 
   // Kalibrasi Fisik
   $("#fxMount").onchange = (e) => {
+    if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
     pushUndo();
     const f = state.fx[getActiveIdx()];
     f.mount = e.target.value === "standing" ? "standing" : "hanging";
@@ -1706,14 +1811,15 @@ function bindEvents() {
     if (f.mount === "hanging" && f.y < 1.5) f.y = Number((state.stage.trussH - 0.15).toFixed(1));
     syncFadersAndRig(); persist();
   };
-  $("#fxBaseYaw").onchange = (e) => { state.fx[getActiveIdx()].baseYaw = [0, 90, 180, 270].includes(Number(e.target.value)) ? Number(e.target.value) : 0; syncFadersAndRig(); persist(); };
-  $("#btnInvPan").onclick = () => { state.fx[getActiveIdx()].invertPan = !state.fx[getActiveIdx()].invertPan; syncFadersAndRig(); persist(); };
-  $("#btnInvTilt").onclick = () => { state.fx[getActiveIdx()].invertTilt = !state.fx[getActiveIdx()].invertTilt; syncFadersAndRig(); persist(); };
-  $("#fxPanRange").onchange = (e) => { state.fx[getActiveIdx()].panRange = safeNum(e.target.value, 180, 630, 540); syncFadersAndRig(); persist(); };
-  $("#fxTiltRange").onchange = (e) => { state.fx[getActiveIdx()].tiltRange = safeNum(e.target.value, 90, 270, 270); syncFadersAndRig(); persist(); };
-  $("#fxPanTrim").onchange = (e) => { state.fx[getActiveIdx()].panTrim = safeNum(e.target.value, -30, 30, 0); syncFadersAndRig(); persist(); };
-  $("#fxTiltTrim").onchange = (e) => { state.fx[getActiveIdx()].tiltTrim = safeNum(e.target.value, -30, 30, 0); syncFadersAndRig(); persist(); };
+  $("#fxBaseYaw").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } state.fx[getActiveIdx()].baseYaw = [0, 90, 180, 270].includes(Number(e.target.value)) ? Number(e.target.value) : 0; syncFadersAndRig(); persist(); };
+  $("#btnInvPan").onclick = () => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } state.fx[getActiveIdx()].invertPan = !state.fx[getActiveIdx()].invertPan; syncFadersAndRig(); persist(); };
+  $("#btnInvTilt").onclick = () => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } state.fx[getActiveIdx()].invertTilt = !state.fx[getActiveIdx()].invertTilt; syncFadersAndRig(); persist(); };
+  $("#fxPanRange").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } state.fx[getActiveIdx()].panRange = safeNum(e.target.value, 180, 630, 540); syncFadersAndRig(); persist(); };
+  $("#fxTiltRange").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } state.fx[getActiveIdx()].tiltRange = safeNum(e.target.value, 90, 270, 270); syncFadersAndRig(); persist(); };
+  $("#fxPanTrim").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } state.fx[getActiveIdx()].panTrim = safeNum(e.target.value, -30, 30, 0); syncFadersAndRig(); persist(); };
+  $("#fxTiltTrim").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } state.fx[getActiveIdx()].tiltTrim = safeNum(e.target.value, -30, 30, 0); syncFadersAndRig(); persist(); };
   $("#btnResetCal").onclick = () => {
+    if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
     pushUndo();
     Object.assign(state.fx[getActiveIdx()], { mount: "hanging", baseYaw: 0, invertPan: false, invertTilt: false, panRange: 540, tiltRange: 270, panTrim: 0, tiltTrim: 0 });
     syncFadersAndRig(); persist(); showToast("Kalibrasi lampu ini direset.");
@@ -1780,7 +1886,6 @@ function bindEvents() {
   if ($("#dmxParkSlider")) {
     $("#dmxParkSlider").oninput = (e) => {
       if ($("#dmxParkNum")) $("#dmxParkNum").value = e.target.value;
-      if (dmxParkEditCh > 0 && dmxPark[dmxParkEditCh] !== undefined) { dmxPark[dmxParkEditCh] = Number(e.target.value); renderLiveDmxMonitor(); }
     };
   }
   if ($("#dmxParkNum")) {
@@ -1924,34 +2029,59 @@ function bindEvents() {
   if ($("#btnPermOpenSettings")) $("#btnPermOpenSettings").onclick = openNativeAppSettings;
   window.addEventListener("zaskia_app_resume", () => {
     if (typeof checkAppPermissionsUI === "function") checkAppPermissionsUI(false);
+    if (typeof refreshCustomKeyboardStatus === "function") refreshCustomKeyboardStatus();
   });
 
   // Palettes Save
   $("#btnSavePosPal").onclick = () => {
+    if (guardLiveLocked("Simpan Palette")) return;
     const name = prompt("Nama Palette Posisi:", "Posisi " + (state.palettes.pos.length + 1));
     if (!name || !name.trim()) return;
     pushUndo();
-    state.palettes.pos.push({ name: name.trim().slice(0, 18), values: state.fx.map((f) => ({ pan: Number(f.pan.toFixed(2)), tilt: Number(f.tilt.toFixed(2)) })) });
+    state.palettes.pos.push({ id: "pos_" + Date.now() + "_" + Math.floor(Math.random() * 999), name: name.trim().slice(0, 18), values: state.fx.map((f) => ({ pan: Number(f.pan.toFixed(2)), tilt: Number(f.tilt.toFixed(2)) })) });
     renderPalettes(); persist(); showToast(`Palette "${name.trim()}" disimpan.`, "ok");
   };
   $("#btnSaveColPal").onclick = () => {
+    if (guardLiveLocked("Simpan Palette")) return;
     const name = prompt("Nama Palette Warna:", "Warna " + (state.palettes.col.length + 1));
     if (!name || !name.trim()) return;
     pushUndo();
+    const fxToRgbw = (fx) => {
+      if (!fx) return [255, 255, 255, 0];
+      if (fx.type === "beam") {
+        const p = getFixtureProfile(fx);
+        if (p && p.useColorWheel) {
+          const sl = resolveBeamWheelSlot(fx.col, p);
+          return [sl.rgb[0], sl.rgb[1], sl.rgb[2], sl.name === "Putih" ? 255 : (sl.name === "Warm" ? 180 : 0)];
+        }
+        return legacyColToRgbw(fx.col);
+      }
+      return [Math.round(fx.r), Math.round(fx.g), Math.round(fx.b), Math.round(fx.w || 0)];
+    };
     const act = state.fx[getActiveIdx()];
     state.palettes.col.push({
+      id: "col_" + Date.now() + "_" + Math.floor(Math.random() * 999),
       name: name.trim().slice(0, 18),
       col: act ? act.col : 0,
-      rgbw: act ? [Math.round(act.r), Math.round(act.g), Math.round(act.b), Math.round(act.w)] : [255, 255, 255, 0],
-      perFx: state.fx.map((f) => ({ col: f.col, rgbw: [Math.round(f.r), Math.round(f.g), Math.round(f.b), Math.round(f.w)] }))
+      rgbw: fxToRgbw(act),
+      perFx: state.fx.map((f) => ({ col: f.col, rgbw: fxToRgbw(f) }))
     });
     renderPalettes(); persist(); showToast(`Palette "${name.trim()}" disimpan.`, "ok");
   };
 
   // Audio Bar
   $("#btnAudioBar").onclick = () => {
-    const hidden = $("#audioBarWrap").classList.toggle("hidden");
+    const bar = $("#audioBarWrap");
+    const hidden = bar.classList.toggle("hidden");
     $("#btnAudioBar").setAttribute("aria-pressed", String(!hidden));
+    if (!bar.classList.contains("hidden")) {
+      const mb = $("#masterBarWrap");
+      if (mb && mb.classList.contains("hidden")) {
+        mb.classList.remove("hidden");
+        if ($("#btnMasterDrawer")) $("#btnMasterDrawer").setAttribute("aria-pressed", "true");
+        setTimeout(fitCanvas, 60);
+      }
+    }
     setTimeout(fitCanvas, 50);
   };
   $("#audioFileInp").onchange = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; loadAudioFile(f); };
@@ -1961,8 +2091,15 @@ function bindEvents() {
       if (appPlayerAudioBridge.ctx && appPlayerAudioBridge.ctx.state === "suspended") {
         try { appPlayerAudioBridge.ctx.resume(); } catch (e) {}
       }
-      audioEl.play().catch(() => showToast("Gagal memutar audio.", "bad"));
       $("#btnAudioPlay").textContent = "⏸ Jeda"; $("#btnAudioPlay").setAttribute("aria-pressed", "true");
+      const playP = audioEl.play();
+      if (playP && typeof playP.catch === "function") {
+        playP.catch(() => {
+          $("#btnAudioPlay").textContent = "▶ Putar";
+          $("#btnAudioPlay").setAttribute("aria-pressed", "false");
+          showToast("Gagal memutar lagu (ketuk ulang atau cek file audio).", "warn");
+        });
+      }
     } else {
       audioEl.pause();
       $("#btnAudioPlay").textContent = "▶ Putar"; $("#btnAudioPlay").setAttribute("aria-pressed", "false");
@@ -1973,7 +2110,9 @@ function bindEvents() {
     autoShowPlaying = false;
     autoShowActiveSegIdx = -1;
     lastTimecodeSec = -0.001;
-    audioEl.currentTime = 0; audioEl.play().catch(() => {});
+    audioEl.currentTime = 0;
+    if (appPlayerAudioBridge.ctx && appPlayerAudioBridge.ctx.state === "suspended") { try { appPlayerAudioBridge.ctx.resume(); } catch (e) {} }
+    audioEl.play().catch(() => {});
     $("#btnAudioPlay").textContent = "⏸ Jeda"; $("#btnAudioPlay").setAttribute("aria-pressed", "true");
     const bk = getActiveCueBank();
     const hasTimecode = bk.buttons.some((b) => b.timecodeSec !== null);
@@ -2008,9 +2147,44 @@ function bindEvents() {
   };
 
   // Art-Net Settings
-  $("#artnetIp").onchange = (e) => { state.artnet.ip = e.target.value.trim().slice(0, 45) || "192.168.4.1"; e.target.value = state.artnet.ip; syncArtNetUI(); persist(); };
+  $("#artnetIp").onchange = (e) => {
+    state.artnet.ip = e.target.value.trim().slice(0, 45) || "192.168.4.1";
+    e.target.value = state.artnet.ip;
+    if (state.artnet.enabled) {
+      const plugin = getNativeArtNetPlugin();
+      if (plugin && typeof plugin.startBackground === "function") {
+        try {
+          Promise.resolve(plugin.startBackground({
+            ip: state.artnet.ip,
+            port: state.artnet.port || 6454,
+            hz: state.artnet.hz || 35
+          })).catch(() => {});
+        } catch (err) {}
+      }
+    }
+    syncArtNetUI();
+    persist();
+  };
   $("#artnetUniv").onchange = (e) => { state.artnet.universe = Math.round(safeNum(e.target.value, 0, 15, 0)); e.target.value = String(state.artnet.universe); initArtNetHeader(); syncArtNetUI(); persist(); };
-  $("#artnetHz").onchange = (e) => { const hz = Number(e.target.value); state.artnet.hz = [25, 30, 35, 40].includes(hz) ? hz : 35; persist(); };
+  $("#artnetHz").onchange = (e) => {
+    const hz = Number(e.target.value);
+    state.artnet.hz = [25, 30, 35, 40].includes(hz) ? hz : 35;
+    if (state.artnet.enabled) {
+      stopBackgroundJsFallback();
+      startBackgroundJsFallback();
+      const plugin = getNativeArtNetPlugin();
+      if (plugin && typeof plugin.startBackground === "function") {
+        try {
+          Promise.resolve(plugin.startBackground({
+            ip: state.artnet.ip || "192.168.4.1",
+            port: state.artnet.port || 6454,
+            hz: state.artnet.hz
+          })).catch(() => {});
+        } catch (err) {}
+      }
+    }
+    persist();
+  };
   $("#chkWakeLock").onchange = (e) => { state.artnet.wakeLock = e.target.checked; applyWakeLock(state.artnet.wakeLock); persist(); };
   if ($("#chkArtNetFailsafe")) $("#chkArtNetFailsafe").onchange = (e) => { state.artnet.failsafeEnabled = e.target.checked; initArtNetHeader(false); sendFailsafeConfigToEsp32(); syncArtNetUI(); persist(); showToast(state.artnet.failsafeEnabled ? `🛡 Failsafe Auto-Lanjut Gerak ON (${state.artnet.failsafeTimeoutSec}s)` : "Failsafe Auto-Lanjut Gerak dimatikan."); };
   if ($("#artnetFsTimeout")) $("#artnetFsTimeout").onchange = (e) => { state.artnet.failsafeTimeoutSec = safeNum(e.target.value, 0.5, 60, 2.5); initArtNetHeader(false); sendFailsafeConfigToEsp32(); syncArtNetUI(); persist(); };
@@ -2115,10 +2289,40 @@ function bindEvents() {
     };
   }
 
-  // Undo/Redo & Keyboard Shortcuts
+  // Undo/Redo & Keyboard Shortcuts (Prioritas 7-Langkah + Custom Keyboard + Tester)
   $("#btnUndo").onclick = doUndo;
   $("#btnRedo").onclick = doRedo;
+
+  const isAnyBlockingOverlayOpen = () => {
+    if ($("#encyOverlay") && $("#encyOverlay").classList.contains("is-open")) return true;
+    if (stageMode === "edit") return true;
+    const modalIds = ["#plotModal", "#mixerGuideModal", "#faderPrecModal", "#copyAttrModal", "#rigAddModal", "#rigSwapModal", "#rigBatchModal", "#dmxParkModal"];
+    return modalIds.some((id) => $(id) && !$(id).classList.contains("hidden"));
+  };
+  const isTypingTarget = (el) => {
+    if (!el || !el.tagName) return false;
+    const tag = el.tagName.toUpperCase();
+    if (tag === "TEXTAREA" || tag === "SELECT") return true;
+    if (tag === "INPUT") {
+      const tp = (el.type || "text").toLowerCase();
+      return !["range", "checkbox", "radio", "color", "button", "submit"].includes(tp);
+    }
+    return !!el.isContentEditable;
+  };
+
   window.addEventListener("keydown", (e) => {
+    // 1. Mode Rekam (Learn) Keyboard Custom
+    if (typeof kbdRuntime !== "undefined" && kbdRuntime.learnTarget) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat && typeof handleKbdLearnKey === "function") {
+        const code = normalizeKbdCode(e);
+        handleKbdLearnKey(code, formatKbdShortLabel(code, e.key));
+      }
+      return;
+    }
+
+    // 2. Escape menutup modal / overlay / mode stage
     if (e.key === "Escape") {
       if (typeof encyOpen !== "undefined" && encyOpen && typeof closeEncyclopedia === "function") {
         e.preventDefault();
@@ -2157,15 +2361,94 @@ function bindEvents() {
         return;
       }
     }
-    if (e.target && ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) doRedo(); else doUndo(); }
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); doRedo(); }
+
+    // 3. Fallback deteksi keyboard fisik pada browser non-native
+    if (typeof kbdRuntime !== "undefined" && !kbdRuntime.nativeSupported && !kbdRuntime.browserFallbackConnected) {
+      kbdRuntime.browserFallbackConnected = true;
+      kbdRuntime.lastKeyActivityMs = performance.now();
+      if (typeof syncCustomKbdStatusUI === "function") syncCustomKbdStatusUI();
+      if (customEditMode && typeof renderCustomBoard === "function") renderCustomBoard();
+      if (kbdRuntime.testerMounted && typeof updateKeyboardTesterConnStatus === "function") updateKeyboardTesterConnStatus();
+    }
+
+    // 4. Visual Keyboard Tester (Mode Aman bypass lampu jika aktif)
+    if (typeof kbdRuntime !== "undefined" && kbdRuntime.testerMounted) {
+      if (typeof handleKeyboardTesterEvent === "function") handleKeyboardTesterEvent(e, true);
+      if (kbdRuntime.testerSafeBypass) {
+        e.preventDefault();
+        return;
+      }
+    }
+
+    // 5. Abaikan saat fokus di elemen ketik atau overlay/modal pemblokir terbuka
+    if (isTypingTarget(e.target) || isAnyBlockingOverlayOpen()) return;
+
+    // 6. Undo / Redo (wajib return agar tidak tembus ke Custom Pin)
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      if (e.shiftKey) doRedo(); else doUndo();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+      e.preventDefault();
+      doRedo();
+      return;
+    }
+
+    // 7. Eksekusi Keyboard Custom & Wake Key
+    if (state.customKbd && state.customKbd.enabled && typeof normalizeKbdCode === "function") {
+      const wasIdle = typeof isCustomKbdIdleNow === "function" && isCustomKbdIdleNow();
+      kbdRuntime.lastKeyActivityMs = performance.now();
+      if (wasIdle && typeof syncCustomKbdStatusUI === "function") syncCustomKbdStatusUI();
+
+      const code = normalizeKbdCode(e);
+      if (code && code === state.customKbd.wakeKeyCode) {
+        e.preventDefault();
+        if (!e.repeat && typeof triggerCustomWakeKeyFeedback === "function") triggerCustomWakeKeyFeedback();
+        return;
+      }
+      const isPureMod = ["ControlLeft", "ControlRight", "AltLeft", "AltRight"].includes(code);
+      if (!isPureMod && (e.ctrlKey || e.metaKey || e.altKey)) return;
+
+      if (code && typeof findCustomItemByHotkey === "function" && findCustomItemByHotkey(code)) {
+        e.preventDefault();
+        if (e.repeat) return;
+        executeCustomPinKeyDown(code);
+      }
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    if (typeof kbdRuntime !== "undefined" && kbdRuntime.testerMounted && typeof handleKeyboardTesterEvent === "function") {
+      handleKeyboardTesterEvent(e, false);
+    }
+    if (typeof executeCustomPinKeyUp === "function" && typeof normalizeKbdCode === "function") {
+      executeCustomPinKeyUp(normalizeKbdCode(e));
+    }
+  });
+
+  window.addEventListener("blur", () => {
+    if (typeof releaseAllHeldKeyboardPins === "function") releaseAllHeldKeyboardPins();
+  });
+
+  // Global Error Catcher -> Catat error merah ke Tab Indikator Log
+  window.addEventListener("error", (ev) => {
+    const msg = String((ev && ev.message) || "Kesalahan JavaScript tak terduga");
+    if (/ResizeObserver loop/i.test(msg)) return;
+    const src = ev && ev.filename ? (" (" + ev.filename.split("/").pop() + ":" + (ev.lineno || 0) + ")") : "";
+    pushSystemLog(msg + src, "err", "JS-ERR");
+  });
+  window.addEventListener("unhandledrejection", (ev) => {
+    const reason = ev && ev.reason;
+    const msg = reason && reason.message ? String(reason.message) : String(reason || "Promise ditolak tanpa handler");
+    pushSystemLog(msg, "err", "ASYNC-ERR");
   });
 
   // Visibility handler: saat keluar aplikasi tanpa menutup (background), jalankan fallback JS timer
   // berdampingan dengan native ArtNetForegroundService agar Art-Net & pola FX tetap jalan!
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
+      if (typeof releaseAllHeldKeyboardPins === "function") releaseAllHeldKeyboardPins();
       if (state.artnet.enabled) startBackgroundJsFallback();
     } else {
       if (state.artnet.enabled) {
@@ -2210,7 +2493,35 @@ function bindEvents() {
   if ($("#btnIndAnRefresh")) $("#btnIndAnRefresh").onclick = () => { checkNativeArtNetStatus(); renderIndikatorTab(true); showToast("Status Wi-Fi & Art-Net diperbarui."); };
   if ($("#btnIndRamToggle")) $("#btnIndRamToggle").onclick = toggleRamMonitor;
   if ($("#btnIndRamRefresh")) $("#btnIndRamRefresh").onclick = () => { pollRamStatsNow(); showToast("Pembacaan RAM diperbarui."); };
-  if ($("#btnIndClearLog")) $("#btnIndClearLog").onclick = () => { systemEventLogs.length = 0; renderIndikatorLogs(); };
+  if ($("#btnIndRunLampDiag")) $("#btnIndRunLampDiag").onclick = () => {
+    if (typeof runLampConnectionDiagnostic === "function") runLampConnectionDiagnostic();
+    showToast("🩺 Diagnosa jalur DMX & lampu diperbarui.", "ok");
+  };
+  $$(".ind-log-filter").forEach((b) => {
+    b.onclick = () => {
+      indLogFilter = b.dataset.lfilt || "all";
+      if (typeof renderIndikatorLogs === "function") renderIndikatorLogs();
+    };
+  });
+  if ($("#btnIndCopyLog")) $("#btnIndCopyLog").onclick = () => {
+    const lines = systemEventLogs.map((entry) => {
+      if (typeof entry === "string") return entry;
+      const c = entry.code ? `[${entry.code}] ` : "";
+      return `[${entry.ts}] ${(entry.level || "info").toUpperCase()} ${c}${entry.msg}`;
+    });
+    const txt = lines.length ? lines.join("\n") : "(Log kosong)";
+    if (typeof copyToClipboard === "function") {
+      copyToClipboard(txt);
+    } else if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).catch(() => {});
+    }
+    showToast(`📋 ${lines.length} baris log disalin ke clipboard.`, "ok");
+  };
+  if ($("#btnIndClearLog")) $("#btnIndClearLog").onclick = () => {
+    systemEventLogs.length = 0;
+    if (typeof syncIndLogErrBadge === "function") syncIndLogErrBadge();
+    renderIndikatorLogs();
+  };
 
   // Reset Universal Pabrik (Wajib Tahan 5 Detik Penuh)
   $$(".btn-factory-reset-trigger").forEach((btn) => {
@@ -2297,6 +2608,7 @@ function animateLoop(nowMs) {
     const statsEl = $("#artnetStats");
     if (statsEl) statsEl.textContent = `${artNetPps} pkt/dtk · Ch Aktif: ${activeChCount}`;
     if (state.artnet.enabled) syncArtNetUI();
+    if (activeTab === "custom" && typeof syncCustomKbdStatusUI === "function") syncCustomKbdStatusUI();
     fpsFrames = 0;
     fpsLastTime = nowMs;
   }
@@ -2352,6 +2664,9 @@ window.onload = function () {
   if (typeof syncIndHealthFlipUI === "function") syncIndHealthFlipUI();
   if (typeof checkAppPermissionsUI === "function") checkAppPermissionsUI(false);
   if (typeof syncRigProUI === "function") syncRigProUI();
+  if (typeof initCustomKeyboardBridge === "function") initCustomKeyboardBridge();
+  if (typeof syncCustomKbdStatusUI === "function") syncCustomKbdStatusUI();
+  if (typeof syncIndLogErrBadge === "function") syncIndLogErrBadge();
   pushSystemLog("Zaskia3D v8.0.0 (Tab Rig Pro Final Build) siap digunakan.");
   if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {
     setTimeout(() => {

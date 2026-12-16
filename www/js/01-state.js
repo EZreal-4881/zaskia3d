@@ -768,16 +768,16 @@ function makeDefaultChase() {
 function makeDefaultPalettes() {
   return {
     pos: [
-      { name: "Vokal",    preset: "center"   },
-      { name: "Musik",    preset: "fan"      },
-      { name: "Penonton", preset: "audience" },
-      { name: "Langit",   preset: "sky"      }
+      { id: "pos_def_center",   name: "Vokal",    preset: "center"   },
+      { id: "pos_def_fan",      name: "Musik",    preset: "fan"      },
+      { id: "pos_def_audience", name: "Penonton", preset: "audience" },
+      { id: "pos_def_sky",      name: "Langit",   preset: "sky"      }
     ],
     col: [
-      { name: "Putih",      col: 0,  rgbw: [255, 255, 255, 255] },
-      { name: "Warm",       col: 85, rgbw: [255, 216, 155, 180] },
-      { name: "Biru+Cyan",  col: 35, rgbw: [0,   200, 255, 0]   },
-      { name: "Merah+Ungu", col: 95, rgbw: [190, 30,  255, 0]   }
+      { id: "col_def_putih",     name: "Putih",      col: 0,  rgbw: [255, 255, 255, 255] },
+      { id: "col_def_warm",      name: "Warm",       col: 85, rgbw: [255, 216, 155, 180] },
+      { id: "col_def_birucyan",  name: "Biru+Cyan",  col: 35, rgbw: [0,   200, 255, 0]   },
+      { id: "col_def_merahungu", name: "Merah+Ungu", col: 95, rgbw: [190, 30,  255, 0]   }
     ]
   };
 }
@@ -1025,11 +1025,13 @@ let state = {
   haze: 55,
   mirrorPan: false,
   aimY: 1.6,
+  tapAimY: 0,
   transFadeSec: 0,
   buskFadeSec: 0,
   customLooks: {},
   autoBuskFilter: { pat: true, col: true, opt: true, chase: true },
-  rigTemplates: []
+  rigTemplates: [],
+  customKbd: { enabled: true, wakeKeyCode: "", wakeKeyLabel: "", idleWarnSec: 180 }
 };
 
 // Runtime (non-persisted) state — single source of truth, zero duplicates
@@ -1068,6 +1070,10 @@ let fxSpeedMul = 1;
 let fxFrozen = false;
 let fxPhaseBaseSec = 0;
 let fxFrozenAtSec = 0;
+let fxAccumSec = 0;
+let fxClockLastSec = -1;
+let fxLastAppliedBpm = 120;
+let fxLastAppliedBpmSync = false;
 
 // Tab Fader Pro (v7.7.0) runtime state (non-persisted)
 let faderHighlight = false;
@@ -1311,9 +1317,45 @@ function isLiveImpactActive(key) {
   return !!liveImpact[key] || activeNowMs < (liveImpactHoldUntilMs[key] || 0);
 }
 
+function resetFxPhaseToBeat1(nowSec = activeNowSec) {
+  const cur = Number.isFinite(nowSec) ? nowSec : 0;
+  fxAccumSec = 0;
+  fxClockLastSec = cur;
+  fxPhaseBaseSec = cur;
+  fxFrozenAtSec = cur;
+  fxLastAppliedBpm = clamp(Number(state.bpm) || 120, 40, 240);
+  fxLastAppliedBpmSync = !!state.bpmSync;
+}
+
+function nudgeFxPhaseSec(deltaFxSec) {
+  fxAccumSec = Math.max(0, fxAccumSec + (Number(deltaFxSec) || 0));
+}
+
 function getFxTimeSec(tmSec) {
-  const base = fxFrozen ? fxFrozenAtSec : tmSec;
-  return Math.max(0, (base - fxPhaseBaseSec) * fxSpeedMul);
+  const curSec = Number.isFinite(tmSec) ? tmSec : activeNowSec;
+  const curBpm = clamp(Number(state.bpm) || 120, 40, 240);
+  const curSync = !!state.bpmSync;
+  if (fxClockLastSec < 0) {
+    fxClockLastSec = curSec;
+    fxLastAppliedBpm = curBpm;
+    fxLastAppliedBpmSync = curSync;
+  }
+  const dt = curSec - fxClockLastSec;
+  if (dt > 0) {
+    if (!fxFrozen && dt < 5) {
+      fxAccumSec += dt * Math.max(0.1, fxSpeedMul);
+    }
+    fxClockLastSec = curSec;
+  } else if (dt < -1) {
+    fxClockLastSec = curSec;
+  }
+  // Jaga fase FX & Chase tetap mulus tanpa lompat saat BPM berubah ketika Sync BPM aktif
+  if (curSync && fxLastAppliedBpmSync && curBpm !== fxLastAppliedBpm && fxLastAppliedBpm > 0) {
+    fxAccumSec = fxAccumSec * (fxLastAppliedBpm / curBpm);
+  }
+  fxLastAppliedBpm = curBpm;
+  fxLastAppliedBpmSync = curSync;
+  return Math.max(0, fxAccumSec);
 }
 
 function getActiveIdx() {
@@ -1401,6 +1443,7 @@ function captureUndoSnapshot() {
     customPages: state.customPages,
     activeCustomPageId: state.activeCustomPageId,
     palettes: state.palettes,
+    patterns: state.patterns,
     pp: state.pp,
     ppPar: state.ppPar,
     ppStrobe: state.ppStrobe,
@@ -1412,10 +1455,12 @@ function captureUndoSnapshot() {
     bpmSync: state.bpmSync,
     mirrorPan: state.mirrorPan,
     aimY: state.aimY,
+    tapAimY: state.tapAimY,
     buskFadeSec: state.buskFadeSec,
     customLooks: state.customLooks,
     autoBuskFilter: state.autoBuskFilter,
-    rigTemplates: state.rigTemplates
+    rigTemplates: state.rigTemplates,
+    customKbd: JSON.parse(JSON.stringify(state.customKbd || { enabled: true, wakeKeyCode: "", wakeKeyLabel: "", idleWarnSec: 180 }))
   });
 }
 
@@ -1434,15 +1479,27 @@ function restoreUndoSnapshot(jsonStr) {
   const data = JSON.parse(jsonStr);
 
   stopPlayback(false, false);
+  smoothTrans = null;
   cueDraftSteps = [];
   if (typeof renderCueDraftUI === "function") renderCueDraftUI();
   if (typeof clearEditStepPreview === "function") clearEditStepPreview();
   if (typeof mixerGuide !== "undefined" && mixerGuide.open && typeof closeMixerGuideModal === "function") closeMixerGuideModal();
   Object.assign(state, data);
+  if (!state.customKbd || typeof state.customKbd !== "object") {
+    state.customKbd = { enabled: true, wakeKeyCode: "", wakeKeyLabel: "", idleWarnSec: 180 };
+  }
   ensureProfileBankIntegrity();
   if (patTargets) {
     patTargets = patTargets.filter((i) => state.fx[i] && state.fx[i].type === "beam");
     if (!patTargets.length) patTargets = null;
+  }
+  if (parPatTargets) {
+    parPatTargets = parPatTargets.filter((i) => state.fx[i] && state.fx[i].type === "par");
+    if (!parPatTargets.length) { parPatTargets = null; parPatActive = false; }
+  }
+  if (strobePatTargets) {
+    strobePatTargets = strobePatTargets.filter((i) => state.fx[i] && state.fx[i].type === "strobe");
+    if (!strobePatTargets.length) { strobePatTargets = null; strobePatActive = false; }
   }
 
   const nextFxSig = state.fx.map((f) => f.type).join(",");
@@ -1461,6 +1518,7 @@ function restoreUndoSnapshot(jsonStr) {
   renderPalettes();
   renderCueList();
   renderCustomBoard();
+  if (typeof syncCustomKbdStatusUI === "function") syncCustomKbdStatusUI();
   syncLiveOverrideUI();
   renderTestRawUI();
   renderDMX(true);
@@ -1831,8 +1889,10 @@ function sanitizeProjectData(d) {
     .slice(0, 60)
     .map((p, j) => {
       const fk = ["beam", "par", "strobe", "combo"].includes(p.fxKind) ? p.fxKind : "beam";
+      const patId = (typeof p.id === "string" && p.id.trim()) ? p.id.trim().slice(0, 44) : ("pat_mig_" + j);
       if (fk === "combo") {
         return {
+          id: patId,
           name: (typeof p.name === "string" && p.name.trim()) ? p.name.trim().slice(0, 32) : ("Kombo " + (j + 1)),
           fxKind: "combo",
           beamOn: !!p.beamOn,
@@ -1848,6 +1908,7 @@ function sanitizeProjectData(d) {
       const pSz = safeNum(p.size, 5, 127, 40);
       const pDir = cleanDir(p.dirMode, !!p.rev);
       return {
+        id: patId,
         name: (typeof p.name === "string" && p.name.trim()) ? p.name.trim().slice(0, 32) : ("Pola " + (j + 1)),
         fxKind: fk,
         type: p.type,
@@ -1875,8 +1936,12 @@ function sanitizeProjectData(d) {
   const defPal = makeDefaultPalettes();
   const rawPal = (d.palettes && typeof d.palettes === "object") ? d.palettes : {};
   const palettes = {
-    pos: Array.isArray(rawPal.pos) ? rawPal.pos.slice(0, 24) : defPal.pos,
-    col: Array.isArray(rawPal.col) ? rawPal.col.slice(0, 24) : defPal.col
+    pos: (Array.isArray(rawPal.pos) ? rawPal.pos.slice(0, 24) : defPal.pos).map((p, idx) => Object.assign({}, p, {
+      id: (p && typeof p.id === "string" && p.id.trim()) ? p.id.trim().slice(0, 44) : (p && p.preset ? ("pos_def_" + p.preset) : ("pos_mig_" + idx))
+    })),
+    col: (Array.isArray(rawPal.col) ? rawPal.col.slice(0, 24) : defPal.col).map((p, idx) => Object.assign({}, p, {
+      id: (p && typeof p.id === "string" && p.id.trim()) ? p.id.trim().slice(0, 44) : ("col_mig_" + idx)
+    }))
   };
 
   const rawLim = (d.ptLimit && typeof d.ptLimit === "object") ? d.ptLimit : {};
@@ -1952,15 +2017,41 @@ function sanitizeProjectData(d) {
         const mk = (o.mask && typeof o.mask === "object") ? o.mask : {};
         let dynFx = null;
         if (o.dynamicFx && typeof o.dynamicFx === "object") {
+          const defPar = { type: "warm_breath", intensity: 100, period: 4, beats: 4, spread: 25, rev: false, dirMode: "fwd", mirror: false, block: 1, group: 0, shuffle: false, shuffleSeed: 1, target: "all", colA: "#ff7a14", colB: "#00e5ff" };
+          const defStr = { type: "drop_mgun", intensity: 100, period: 2, beats: 2, spread: 25, rev: false, dirMode: "fwd", mirror: false, block: 1, group: 0, shuffle: false, shuffleSeed: 1, target: "all", colA: "#ffffff", colB: "#00e5ff" };
+          let cleanDynPp = null;
+          if (o.dynamicFx.pp && typeof o.dynamicFx.pp === "object") {
+            const dPp = o.dynamicFx.pp;
+            const dSz = safeNum(dPp.size, 5, 127, 42);
+            const dDir = cleanDir(dPp.dirMode, !!dPp.rev);
+            cleanDynPp = Object.assign({}, dPp, {
+              type: PATTERNS_DEF[dPp.type] ? dPp.type : "ballyhoo",
+              size: dSz,
+              panSize: safeNum(dPp.panSize, 0, 127, dSz),
+              tiltSize: safeNum(dPp.tiltSize, 0, 127, dSz),
+              rotate: Math.round(safeNum(dPp.rotate, 0, 360, 0)),
+              period: safeNum(dPp.period, 0.5, 20, 4),
+              beats: safeNum(dPp.beats, 1, 32, 4),
+              spread: safeNum(dPp.spread, 0, 100, 25),
+              dirMode: dDir,
+              rev: dDir === "rev",
+              mirror: dPp.mirror !== undefined ? !!dPp.mirror : true,
+              block: cleanBlk(dPp.block),
+              group: cleanGrp(dPp.group),
+              shuffle: !!dPp.shuffle,
+              shuffleSeed: Math.max(1, Math.round(safeNum(dPp.shuffleSeed, 1, 999999, 1))),
+              target: cleanPatTgt(dPp.target)
+            });
+          }
           dynFx = {
             patActive: !!o.dynamicFx.patActive,
-            pp: (o.dynamicFx.pp && typeof o.dynamicFx.pp === "object") ? Object.assign({}, pp, o.dynamicFx.pp) : null,
+            pp: cleanDynPp,
             parPatActive: !!o.dynamicFx.parPatActive,
-            ppPar: (o.dynamicFx.ppPar && typeof o.dynamicFx.ppPar === "object") ? Object.assign({}, ppPar, o.dynamicFx.ppPar) : null,
+            ppPar: (o.dynamicFx.ppPar && typeof o.dynamicFx.ppPar === "object") ? Object.assign({}, defPar, o.dynamicFx.ppPar) : null,
             strobePatActive: !!o.dynamicFx.strobePatActive,
-            ppStrobe: (o.dynamicFx.ppStrobe && typeof o.dynamicFx.ppStrobe === "object") ? Object.assign({}, ppStrobe, o.dynamicFx.ppStrobe) : null,
+            ppStrobe: (o.dynamicFx.ppStrobe && typeof o.dynamicFx.ppStrobe === "object") ? Object.assign({}, defStr, o.dynamicFx.ppStrobe) : null,
             chaseActive: !!o.dynamicFx.chaseActive,
-            chase: (o.dynamicFx.chase && typeof o.dynamicFx.chase === "object") ? Object.assign({}, chase, o.dynamicFx.chase) : null
+            chase: (o.dynamicFx.chase && typeof o.dynamicFx.chase === "object") ? Object.assign({}, makeDefaultChase(), o.dynamicFx.chase) : null
           };
         }
         const rawTgt = typeof o.target === "string" ? o.target.trim().slice(0, 60) : "all";
@@ -2033,7 +2124,10 @@ function sanitizeProjectData(d) {
           sub: (typeof it.sub === "string") ? it.sub.trim().slice(0, 34) : "",
           color: ["default", "amber", "cyan", "emerald", "rose", "violet", "blue", "pink"].includes(it.color) ? it.color : "default",
           size: ["1x1", "2x1", "2x2", "1x2", "4x1", "4x2"].includes(it.size) ? it.size : (it.span2 ? "4x1" : "2x1"),
-          span2: !!it.span2
+          span2: !!it.span2,
+          customLabel: !!it.customLabel,
+          hotkeyCode: (typeof it.hotkeyCode === "string") ? it.hotkeyCode.trim().slice(0, 32) : "",
+          hotkeyLabel: (typeof it.hotkeyLabel === "string") ? it.hotkeyLabel.trim().slice(0, 12) : ""
         }));
       return {
         id: (typeof pObj.id === "string" && pObj.id.trim()) ? pObj.id.trim().slice(0, 36) : ("page_" + (pIdx + 1)),
@@ -2184,6 +2278,7 @@ function sanitizeProjectData(d) {
     haze: Math.round(safeNum(d.haze, 0, 100, 55)),
     mirrorPan: !!d.mirrorPan,
     aimY: safeNum(d.aimY, 0, 4, 1.6),
+    tapAimY: safeNum(d.tapAimY, 0, 4, 0),
     transFadeSec: [0, 0.8, 1.8].includes(Number(d.transFadeSec)) ? Number(d.transFadeSec) : 0,
     buskFadeSec: [0, 0.5, 1.5, 3].includes(Number(d.buskFadeSec)) ? Number(d.buskFadeSec) : 0,
     customLooks: (() => {
@@ -2221,7 +2316,13 @@ function sanitizeProjectData(d) {
           tiltMax: Math.round(safeNum(t.ptLimit.tiltMax, 128, 255, 220))
         } : null,
         fx: t.fx.slice(0, MAX_FIXTURES).map((fItem, fi) => sanitizeFixture(fItem, fi, Math.max(maxCh, Number(t.maxCh) || 256), stage))
-      }))
+      })),
+    customKbd: (d.customKbd && typeof d.customKbd === "object") ? {
+      enabled: d.customKbd.enabled !== undefined ? !!d.customKbd.enabled : true,
+      wakeKeyCode: typeof d.customKbd.wakeKeyCode === "string" ? d.customKbd.wakeKeyCode.trim().slice(0, 32) : "",
+      wakeKeyLabel: typeof d.customKbd.wakeKeyLabel === "string" ? d.customKbd.wakeKeyLabel.trim().slice(0, 12) : "",
+      idleWarnSec: safeNum(d.customKbd.idleWarnSec, 30, 900, 180)
+    } : { enabled: true, wakeKeyCode: "", wakeKeyLabel: "", idleWarnSec: 180 }
   };
 }
 
@@ -2285,13 +2386,23 @@ let batteryLevelPct = null;
 let batteryCharging = false;
 const systemEventLogs = [];
 
-function pushSystemLog(msg) {
+function pushSystemLog(msg, level = "", code = "") {
   const d = new Date();
   const pad = (n) => String(n).padStart(2, "0");
   const ts = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-  systemEventLogs.unshift(`[${ts}] ${msg}`);
-  if (systemEventLogs.length > 20) systemEventLogs.length = 20;
-  if (activeTab === "indikator") renderIndikatorLogs();
+  const text = String(msg || "");
+  let lvl = String(level || "").toLowerCase();
+  if (!lvl) {
+    if (/gagal|error|putus|brownout|timeout|ditolak/i.test(text)) lvl = "err";
+    else if (/peringatan|warn|idle|lemah|bentrok/i.test(text)) lvl = "warn";
+    else lvl = "info";
+  }
+  systemEventLogs.unshift({ ts, msg: text, level: lvl, code: String(code || "").trim() });
+  if (systemEventLogs.length > 80) systemEventLogs.length = 80;
+  if (typeof syncIndLogErrBadge === "function") syncIndLogErrBadge();
+  if (activeTab === "indikator" && indHealthTab === "log" && typeof renderIndikatorLogs === "function") {
+    renderIndikatorLogs();
+  }
 }
 
 const esp32Monitor = {

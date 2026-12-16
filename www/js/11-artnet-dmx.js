@@ -137,7 +137,10 @@ function buildFailsafeConfigPayloadBase64() {
     const offs = (prof && prof.offs) || {};
     const sh = (prof && prof.shutter) || { open: 255, closed: 0 };
     const o = 16 + i * 14;
-    const chOf = (k) => (offs[k] && offs[k] > 0) ? (f.addr + offs[k] - 1) : 0;
+    const chOf = (k) => {
+      const absCh = (offs[k] && offs[k] > 0) ? (f.addr + offs[k] - 1) : 0;
+      return (absCh >= 1 && absCh <= 512) ? absCh : 0;
+    };
     putU16(o + 0,  chOf("pan"));
     putU16(o + 2,  chOf("panFine"));
     putU16(o + 4,  chOf("tilt"));
@@ -203,8 +206,8 @@ function computeLiveDmxUniverse(tmSec) {
     for (let t = 0; t < targets.length; t++) {
       const f = state.fx[targets[t]];
       if (!f) continue;
-      const fp = getTestScanFootprint(f);
-      for (let ch = 1; ch <= fp; ch++) {
+      const lim = testRaw.scanFootprint > 0 ? clamp(testRaw.scanFootprint, 1, 32) : clamp(getFixtureFootprint(f), 1, 32);
+      for (let ch = 1; ch <= lim; ch++) {
         const dmxCh = f.addr + ch - 1;
         const v = clamp(Math.round(testRaw.values[ch - 1] || 0), 0, 255);
         if (dmxCh >= 1 && dmxCh <= maxLimit) {
@@ -403,6 +406,24 @@ async function toggleArtNetEnabled() {
   } else {
     stopBackgroundJsFallback();
     const stopPayload = buildStopResmiPayloadBase64();
+    if (state.maxCh > 512 && plugin && typeof plugin.send === "function") {
+      const univCount = clamp(Math.ceil((Number(state.maxCh) || 256) / 512), 1, 4);
+      for (let uOff = 1; uOff < univCount; uOff++) {
+        if (!artNetUnivHadData[uOff]) continue;
+        initArtNetHeader(true, uOff);
+        artNetPacket[12] = artNetSeq;
+        artNetSeq = artNetSeq >= 255 ? 1 : artNetSeq + 1;
+        artNetPacket.set(dmxUniverse.subarray(uOff * 512, uOff * 512 + 512), 18);
+        try {
+          await plugin.send({
+            ip: state.artnet.ip || "192.168.4.1",
+            port: state.artnet.port || 6454,
+            payload: uint8ToBase64(artNetPacket)
+          });
+        } catch (e) {}
+        artNetUnivHadData[uOff] = false;
+      }
+    }
     if (plugin && typeof plugin.stopBackground === "function") {
       try {
         await plugin.stopBackground({
@@ -643,7 +664,7 @@ function renderLiveDmxMonitor() {
     for (let c = offset + a; c <= lim; c++) chList.push(c);
   }
 
-  const keySig = `${mode}|${dmxMonShowLabels ? 1 : 0}|` + chList.join(",");
+  const keySig = `${mode}|${dmxMonShowLabels ? 1 : 0}|P:${parkKeys.join(",")}|` + chList.join(",");
   if (host.dataset.sig !== keySig) {
     host.dataset.sig = keySig;
     host.innerHTML = "";
@@ -897,7 +918,8 @@ function syncDmxProUI() {
   if ($("#dmxProfIoPane"))     $("#dmxProfIoPane").classList.toggle("hidden", dmxProfTab !== "io");
 
   // Park badges & summary
-  const pKeys = Object.keys(dmxPark || {});
+  const maxLimit = clamp(Number(state.maxCh) || 256, 1, 2048);
+  const pKeys = Object.keys(dmxPark || {}).filter((c) => Number(c) >= 1 && Number(c) <= maxLimit);
   const pCnt = pKeys.length;
   if ($("#dmxParkBadge")) {
     $("#dmxParkBadge").classList.toggle("hidden", pCnt === 0);
@@ -1128,6 +1150,7 @@ function toggleEsp32Monitor() {
   esp32Monitor.enabled = !esp32Monitor.enabled;
   esp32Monitor.lastPollMs = 0;
   renderEsp32StatusBlocks();
+  if ($("#dmxDotEsp32")) $("#dmxDotEsp32").classList.toggle("hidden", !esp32Monitor.enabled);
   if (esp32Monitor.enabled) {
     pushSystemLog("Pantau Indikator ESP32 (RSSI/TX/Brownout) AKTIF.");
     pollEsp32StatusNow(true);
