@@ -391,6 +391,22 @@ function bindHorizontalFaderTrack(trackEl, maxVal, stepFine, onStart, onMove, on
   trackEl.addEventListener("lostpointercapture", finish);
 }
 
+function getPrimaryFixtureForCustomCh(chNum) {
+  const k = String(chNum);
+  const act = state.fx[getActiveIdx()];
+  if (act) {
+    const ap = getFixtureProfile(act);
+    if (ap && ap.customCh && ap.customCh[k]) return act;
+  }
+  for (const si of sel) {
+    const fx = state.fx[si];
+    if (!fx) continue;
+    const p = getFixtureProfile(fx);
+    if (p && p.customCh && p.customCh[k]) return fx;
+  }
+  return act || state.fx[0] || null;
+}
+
 function buildContextFaders(fxType) {
   const selList = Array.from(sel).map((i) => state.fx[i]).filter(Boolean);
   const activeSel = selList.length ? selList : (state.fx[0] ? [state.fx[0]] : []);
@@ -400,18 +416,39 @@ function buildContextFaders(fxType) {
   const hasNonBeam = activeSel.some((f) => f.type !== "beam");
 
   // Gabungan (union) semua channel aktif dari seluruh lampu yang sedang dipilih (Multi-Select Cerdas!)
-  const activeKeys = new Set(["dim"]);
+  const activeKeys = new Set();
+  const customChMap = new Map();
   activeSel.forEach((f) => {
     const p = getFixtureProfile(f);
-    if (f.type === "beam") { activeKeys.add("pan"); activeKeys.add("tilt"); }
+    const usedOffs = new Set();
     Object.keys((p && p.offs) || {}).forEach((k) => {
-      if ((p.offs[k] || 0) > 0) activeKeys.add(k);
+      const offVal = Number(p.offs[k] || 0);
+      if (offVal > 0) {
+        activeKeys.add(k);
+        usedOffs.add(offVal);
+      }
     });
+    if (p && p.customCh && typeof p.customCh === "object") {
+      Object.entries(p.customCh).forEach(([chKey, entry]) => {
+        const ch = Number(chKey);
+        if (!Number.isInteger(ch) || ch < 1 || ch > 32 || usedOffs.has(ch)) return;
+        if (!customChMap.has(ch)) {
+          customChMap.set(ch, {
+            ch,
+            name: (entry && typeof entry.name === "string" && entry.name.trim()) ? entry.name.trim() : ("Ch " + ch),
+            bo: !(entry && entry.bo === false)
+          });
+        }
+      });
+    }
   });
+  const customChEntries = Array.from(customChMap.values()).sort((a, b) => a.ch - b.ch);
+  if (activeKeys.size === 0 && customChEntries.length === 0) activeKeys.add("dim");
 
+  const customSig = customChEntries.map((e) => e.ch + ":" + e.name).join(",");
   const fxSig = faderViewMode === "dimbank"
     ? state.fx.map((f, idx) => `${idx}:${f.type}:${sel.has(idx) ? 1 : 0}`).join("|")
-    : Array.from(activeKeys).sort().join(",");
+    : `${Array.from(activeKeys).sort().join(",")};${customSig}`;
   const modeSig = `${isRawDirectSel ? "RAW" + (activePrimaryProf ? activePrimaryProf.footprint : 16) + "@" + (activeSel[0] ? activeSel[0].addr : 1) : ""}|${faderViewMode}|${faderAttrBank}|${hasBeam ? "B" : ""}${hasNonBeam ? "N" : ""}|${fxSig}`;
   if (renderedFaderMode === modeSig) return;
   renderedFaderMode = modeSig;
@@ -564,8 +601,26 @@ function buildContextFaders(fxType) {
     fadHost.appendChild(rack);
   } else {
     const defs = FADER_MASTER_ORDER.filter(([k, , , bank]) => activeKeys.has(k) && (faderAttrBank === "all" || bank === faderAttrBank));
+    const visCustomEntries = (faderAttrBank === "all" || faderAttrBank === "other") ? customChEntries : [];
+    const applyCustomChValue = (ch, v) => {
+      const chKey = String(ch);
+      const cIdx = ch - 1;
+      const rv = clamp(Math.round(v), 0, 255);
+      sel.forEach((si) => {
+        const fx = state.fx[si];
+        if (!fx) return;
+        const p = getFixtureProfile(fx);
+        if (!p || !p.customCh || !p.customCh[chKey]) return;
+        if (!Array.isArray(fx.rawCh)) fx.rawCh = new Array(32).fill(0);
+        while (fx.rawCh.length < 32) fx.rawCh.push(0);
+        fx.rawCh[cIdx] = rv;
+      });
+      syncFadersAndRig();
+      markDmxDirty();
+      persist();
+    };
 
-    if (!defs.length) {
+    if (!defs.length && !visCustomEntries.length) {
       const empty = document.createElement("div");
       empty.className = "p-3 rounded-lg t-bg border border-dashed t-line text-center text-[11px] t-mute space-y-1.5";
       empty.innerHTML = '<div>Tidak ada channel pada kategori ini untuk lampu yang dipilih.</div>';
@@ -627,6 +682,45 @@ function buildContextFaders(fxType) {
         strip.append(lbl, track, outBtn);
         rack.appendChild(strip);
       });
+      visCustomEntries.forEach((entry) => {
+        const ch = entry.ch;
+        const pFx = getPrimaryFixtureForCustomCh(ch);
+        const curVal = (pFx && Array.isArray(pFx.rawCh)) ? Number(pFx.rawCh[ch - 1] || 0) : 0;
+        const strip = document.createElement("div");
+        strip.className = "vfader-strip";
+
+        const lbl = document.createElement("div");
+        lbl.className = "vfader-lbl";
+        lbl.textContent = entry.name;
+        lbl.title = `${entry.name} (Custom Ch ${ch})`;
+
+        const track = document.createElement("div");
+        track.id = "fad_cch_" + ch;
+        track.className = "vfader-track vcol-cyan";
+        track.innerHTML = '<div class="vfader-groove"></div><div class="vfader-fill"></div><div class="vfader-cap"></div>';
+        setVerticalTrackVisual(track, curVal);
+
+        const outBtn = document.createElement("button");
+        outBtn.type = "button";
+        outBtn.id = "out_cch_" + ch;
+        outBtn.className = "fader-val-btn no-pin";
+        outBtn.style.minWidth = "42px";
+        outBtn.style.justifyContent = "center";
+        outBtn.textContent = String(Math.round(curVal));
+        outBtn.title = `Ketuk untuk atur presisi ${entry.name}`;
+        outBtn.onclick = () => openFaderPrecisionPopover({ mode: "cch", chNum: ch, chIdx: ch - 1, label: entry.name });
+
+        bindVerticalFaderTrack(
+          track,
+          false,
+          () => pushUndo(),
+          (v) => applyCustomChValue(ch, v),
+          null
+        );
+
+        strip.append(lbl, track, outBtn);
+        rack.appendChild(strip);
+      });
       fadHost.appendChild(rack);
     } else {
       // MODE 1: BARIS HORIZONTAL GAYA FADER KONSOL (v7.8.0 · Directional Lock + Tombol Presisi)
@@ -675,21 +769,54 @@ function buildContextFaders(fxType) {
         row.append(lbl, track, outBtn);
         fadHost.appendChild(row);
       });
+      visCustomEntries.forEach((entry) => {
+        const ch = entry.ch;
+        const pFx = getPrimaryFixtureForCustomCh(ch);
+        const curVal = (pFx && Array.isArray(pFx.rawCh)) ? Number(pFx.rawCh[ch - 1] || 0) : 0;
+        const row = document.createElement("div");
+        row.className = "grid grid-cols-[96px_1fr_48px] items-center gap-2";
+
+        const lbl = document.createElement("span");
+        lbl.className = "text-xs font-medium truncate";
+        lbl.textContent = entry.name;
+        lbl.title = `${entry.name} (Custom Ch ${ch})`;
+
+        const track = document.createElement("div");
+        track.id = "fad_cch_" + ch;
+        track.className = "hfader-track hcol-cyan";
+        track.innerHTML = '<div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div>';
+        setHorizontalTrackVisual(track, curVal, 255);
+
+        const outBtn = document.createElement("button");
+        outBtn.type = "button";
+        outBtn.id = "out_cch_" + ch;
+        outBtn.className = "fader-val-btn no-pin";
+        outBtn.textContent = String(Math.round(curVal));
+        outBtn.title = `Ketuk untuk atur presisi ${entry.name} (0–255)`;
+        outBtn.onclick = () => openFaderPrecisionPopover({ mode: "cch", chNum: ch, chIdx: ch - 1, label: entry.name });
+
+        bindHorizontalFaderTrack(
+          track,
+          255,
+          false,
+          () => pushUndo(),
+          (v) => applyCustomChValue(ch, v),
+          null
+        );
+
+        row.append(lbl, track, outBtn);
+        fadHost.appendChild(row);
+      });
     }
   }
 
   const qfx = $("#quickFxPresets");
   if (qfx) {
     qfx.innerHTML = "";
-    const presetRows = hasBeam
-      ? [
-          ["gobo",   "Gobo",   GOBO_SLOTS.map((g) => [g.name, g.dmx])],
-          ["prism",  "Prisma", [["Mati", 0], ["3 Sisi", 45], ["5 Sisi", 125], ["8 Sisi", 210]]],
-          ["strobe", "Kedip",  [["Diam", 0], ["Pelan", 55], ["Sedang", 140], ["Cepat", 240]]]
-        ]
-      : [
-          ["strobe", "Kedip",  [["Diam", 0], ["Pelan", 55], ["Sedang", 140], ["Cepat", 240]]]
-        ];
+    const presetRows = [];
+    if (hasBeam && activeKeys.has("gobo")) presetRows.push(["gobo", "Gobo", GOBO_SLOTS.map((g) => [g.name, g.dmx])]);
+    if (hasBeam && activeKeys.has("prism")) presetRows.push(["prism", "Prisma", [["Mati", 0], ["3 Sisi", 45], ["5 Sisi", 125], ["8 Sisi", 210]]]);
+    if (activeKeys.has("strobe")) presetRows.push(["strobe", "Kedip", [["Diam", 0], ["Pelan", 55], ["Sedang", 140], ["Cepat", 240]]]);
 
     presetRows.forEach(([key, title, opts]) => {
       const wrap = document.createElement("div");
@@ -742,6 +869,11 @@ function buildContextFaders(fxType) {
     }
   }
 }
+
+// Cache indikator bentrok/overflow DMX inline di Tab Rig (dihitung ulang hanya saat signature berubah)
+let _rigDmxSig = "";
+let _rigConflictSet = new Set();
+let _rigOverflowSet = new Set();
 
 function renderProfileEditor() {
   ensureProfileBankIntegrity();
@@ -835,6 +967,7 @@ function renderProfileEditor() {
     if (guardLiveLocked("Edit Profil")) { e.target.value = String(prof.footprint); return; }
     prof.footprint = Math.round(safeNum(e.target.value, 1, 32, prof.footprint));
     e.target.value = String(prof.footprint);
+    _rigDmxSig = "";
     renderPresetLibraryUI(); syncFadersAndRig(); if (typeof refreshFixture3DLabels === "function") refreshFixture3DLabels();
     if (typeof testRaw !== "undefined") testRaw.mappedSampleSig = "";
     if (typeof renderTestRawUI === "function") renderTestRawUI();
@@ -982,6 +1115,12 @@ function renderProfileEditor() {
       if (guardLiveLocked("Edit Channel Profil")) { e.target.value = String(prof.offs[k] || 0); return; }
       prof.offs[k] = Math.round(safeNum(e.target.value, 0, 32, prof.offs[k] || 0));
       e.target.value = String(prof.offs[k]);
+      if (k === "dim" && prof.offs[k] === 0) {
+        state.fx.forEach((fx) => {
+          if (fx && fx.profileId === prof.id) fx.dim = 255;
+        });
+      }
+      _rigDmxSig = "";
       renderedFaderMode = "";
       syncFadersAndRig();
       if (typeof testRaw !== "undefined") testRaw.mappedSampleSig = "";
@@ -994,6 +1133,95 @@ function renderProfileEditor() {
     grid.appendChild(box);
   });
   host.appendChild(grid);
+
+  // 3b. Channel Custom per Profil (Beam / Par / Strobe)
+  const customEntries = Object.entries(prof.customCh || {})
+    .map(([ck, entry]) => [Number(ck), entry])
+    .filter(([ch]) => Number.isInteger(ch) && ch >= 1 && ch <= 32)
+    .sort((a, b) => a[0] - b[0]);
+  if (customEntries.length > 0) {
+    const cnt = customEntries.length;
+    const cDet = document.createElement("details");
+    cDet.className = "ai-tuning-box";
+    const cSum = document.createElement("summary");
+    cSum.className = "ai-tuning-summary";
+    cSum.style.cssText = "padding:5px 8px;font-size:10.5px";
+    cSum.innerHTML = `<span>✏ Channel Custom (${cnt})</span>`;
+    cDet.appendChild(cSum);
+
+    const cBox = document.createElement("div");
+    cBox.className = "p-2 space-y-1.5 border-t t-line";
+    const commitCustomEdit = (rerenderEditor = false) => {
+      _rigDmxSig = "";
+      renderedFaderMode = "";
+      if (typeof testRaw !== "undefined") testRaw.mappedSampleSig = "";
+      if (rerenderEditor) renderProfileEditor();
+      syncFadersAndRig();
+      if (typeof renderTestRawUI === "function") renderTestRawUI();
+      renderDMX(true);
+      persist();
+    };
+
+    customEntries.forEach(([ch, entry]) => {
+      const chKey = String(ch);
+      const row = document.createElement("div");
+      row.className = "flex items-center gap-1.5";
+
+      const badge = document.createElement("span");
+      badge.className = "text-[11px] font-mono font-semibold w-10 shrink-0";
+      badge.textContent = `Ch ${ch}`;
+
+      const nm = document.createElement("input");
+      nm.type = "text";
+      nm.maxLength = 18;
+      nm.value = (entry && entry.name) || ("Ch " + ch);
+      nm.className = "inp inp-sm flex-1 min-w-0 text-[11px]";
+      nm.onchange = (e) => {
+        const cur = prof.customCh[chKey];
+        if (guardLiveLocked("Edit Channel Custom")) { e.target.value = (cur && cur.name) || ("Ch " + ch); return; }
+        const nextName = e.target.value.trim().slice(0, 18) || ("Ch " + ch);
+        prof.customCh[chKey] = { name: nextName, bo: !(cur && cur.bo === false) };
+        e.target.value = nextName;
+        commitCustomEdit(false);
+      };
+
+      const boBtn = document.createElement("button");
+      boBtn.type = "button";
+      const syncBtn = () => {
+        const cur = prof.customCh[chKey];
+        const isBo = !(cur && cur.bo === false);
+        boBtn.textContent = isBo ? "🌑 BO: Mati" : "🔒 BO: Tahan";
+        boBtn.className = "btn btn-xs shrink-0 no-pin" + (isBo ? "" : " btn-cyan");
+      };
+      syncBtn();
+      boBtn.onclick = () => {
+        if (guardLiveLocked("Edit Channel Custom")) return;
+        const cur = prof.customCh[chKey] || { name: "Ch " + ch, bo: true };
+        cur.bo = !(cur.bo !== false);
+        prof.customCh[chKey] = cur;
+        syncBtn();
+        commitCustomEdit(false);
+      };
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn btn-xs btn-danger shrink-0 no-pin";
+      delBtn.textContent = "×";
+      delBtn.title = `Hapus Ch ${ch} Custom`;
+      delBtn.onclick = () => {
+        if (guardLiveLocked("Hapus Channel Custom")) return;
+        pushUndo();
+        delete prof.customCh[chKey];
+        commitCustomEdit(true);
+      };
+
+      row.append(badge, nm, boBtn, delBtn);
+      cBox.appendChild(row);
+    });
+
+    cDet.appendChild(cBox);
+    host.appendChild(cDet);
+  }
 
   // 4. Nilai Awal (Locate Defaults) per Profil — Dilipat rapi agar Editor ringkas
   const locDet = document.createElement("details");
@@ -1292,6 +1520,27 @@ function syncFadersAndRig() {
       else setVerticalTrackVisual(ctrl, rawVal);
       out.textContent = (k === "pan" || k === "tilt") ? Number(rawVal).toFixed(1) : String(Math.round(rawVal));
     });
+    const customChSet = new Set();
+    activeSel.forEach((fxItem) => {
+      const p = getFixtureProfile(fxItem);
+      if (!p || !p.customCh) return;
+      Object.keys(p.customCh).forEach((ck) => {
+        const ch = Number(ck);
+        if (Number.isInteger(ch) && ch >= 1 && ch <= 32) customChSet.add(ch);
+      });
+    });
+    if (customChSet.size > 0) {
+      customChSet.forEach((ch) => {
+        const ctrl = $("#fad_cch_" + ch);
+        const out = $("#out_cch_" + ch);
+        if (!ctrl || !out) return;
+        const pFx = getPrimaryFixtureForCustomCh(ch);
+        const rv = (pFx && Array.isArray(pFx.rawCh)) ? Number(pFx.rawCh[ch - 1] || 0) : 0;
+        if (ctrl.classList.contains("hfader-track")) setHorizontalTrackVisual(ctrl, rv, 255);
+        else setVerticalTrackVisual(ctrl, rv);
+        out.textContent = String(Math.round(rv));
+      });
+    }
   }
   if (typeof drawFaderXyPad === "function" && activeTab === "ctrl" && faderDeckTab === "pos") {
     drawFaderXyPad();
@@ -1322,11 +1571,15 @@ function syncFadersAndRig() {
   $("#fxTypeSelect").value = f.type;
   const profSel = $("#fxProfileSelect");
   if (profSel) {
-    ensureProfileBankIntegrity();
-    profSel.innerHTML = "";
-    state.profileBank.filter((p) => p.type === f.type).forEach((p) => {
-      profSel.add(new Option(`${p.name} (${p.footprint}CH)`, p.id));
-    });
+    const profSig = f.type + "|" + (state.profileBank || []).filter((p) => p && p.type === f.type).map((p) => `${p.id}:${p.name}:${p.footprint}`).join(",");
+    if (profSel.dataset.sig !== profSig) {
+      ensureProfileBankIntegrity();
+      profSel.innerHTML = "";
+      state.profileBank.filter((p) => p.type === f.type).forEach((p) => {
+        profSel.add(new Option(`${p.name} (${p.footprint}CH)`, p.id));
+      });
+      profSel.dataset.sig = profSig;
+    }
     profSel.value = actProf.id;
   }
   $("#fxBeamAngle").value = String(f.beamAngle);
@@ -1354,9 +1607,30 @@ function syncFadersAndRig() {
   }
   const fp = getFixtureFootprint(f);
   if ($("#addrFootprint")) {
-    $("#addrFootprint").textContent = state.maxCh > 512
+    const dmxSig = state.maxCh + "|" + state.fx.map((x) => x.addr + ":" + x.profileId + ":" + getFixtureFootprint(x)).join(",");
+    if (dmxSig !== _rigDmxSig) {
+      _rigConflictSet = new Set();
+      _rigOverflowSet = new Set();
+      try {
+        analyzeDmxChannels(state.fx).entries.forEach((r) => {
+          const li = Number(r.l) - 1;
+          if (!Number.isFinite(li) || li < 0) return;
+          if (r.conflict) _rigConflictSet.add(li);
+          if (r.overflow) _rigOverflowSet.add(li);
+        });
+      } catch (err) {}
+      _rigDmxSig = dmxSig;
+    }
+    const fpEl = $("#addrFootprint");
+    let fpTxt = state.maxCh > 512
       ? `${formatDmxChShort(f.addr)} (${fp}CH)`
       : `Ch ${f.addr}–${f.addr + fp - 1}`;
+    const isConflict = _rigConflictSet.has(idx);
+    const isOverflow = _rigOverflowSet.has(idx);
+    if (isConflict) fpTxt += " · ⚠ Bentrok";
+    if (isOverflow) fpTxt += " · ⚠ Overflow";
+    fpEl.textContent = fpTxt;
+    fpEl.style.color = (isConflict || isOverflow) ? "var(--bad)" : "var(--cyan)";
   }
 
   $("#fxMount").value = f.mount || "hanging";
@@ -1367,6 +1641,7 @@ function syncFadersAndRig() {
   $("#staticBracketBox").classList.toggle("hidden", isBeam);
 
   if (isBeam) {
+    if ($("#fxHeadYaw")) $("#fxHeadYaw").value = String(f.headYaw || 0);
     $("#btnInvPan").setAttribute("aria-pressed", String(!!f.invertPan));
     $("#btnInvTilt").setAttribute("aria-pressed", String(!!f.invertTilt));
     $("#fxPanRange").value = String(f.panRange || 540);
@@ -3719,6 +3994,9 @@ function openFaderPrecisionPopover(target) {
   if (target.mode === "raw") {
     const fx = state.fx[getActiveIdx()];
     curVal = (fx && Array.isArray(fx.rawCh)) ? Math.round(fx.rawCh[target.chIdx] || 0) : 0;
+  } else if (target.mode === "cch") {
+    const fx = getPrimaryFixtureForCustomCh(target.chNum);
+    curVal = (fx && Array.isArray(fx.rawCh)) ? Math.round(fx.rawCh[target.chIdx] || 0) : 0;
   } else if (target.mode === "dimbank") {
     const fx = state.fx[target.fxIdx];
     curVal = fx ? Math.round(fx.dim ?? 0) : 0;
@@ -3757,11 +4035,27 @@ function commitFaderPrecisionValue(rawVal, closeAfter = false) {
   }
   pushUndo();
   if (faderPrecTarget.mode === "raw") {
+    const needLen = Math.max(32, (faderPrecTarget.chIdx || 0) + 1);
     sel.forEach((si) => {
       const f = state.fx[si];
       if (!f) return;
-      if (!Array.isArray(f.rawCh)) f.rawCh = new Array(16).fill(0);
+      if (!Array.isArray(f.rawCh)) f.rawCh = new Array(needLen).fill(0);
+      while (f.rawCh.length < needLen) f.rawCh.push(0);
       f.rawCh[faderPrecTarget.chIdx] = Math.round(v);
+    });
+    syncFadersAndRig(); markDmxDirty(); persist();
+  } else if (faderPrecTarget.mode === "cch") {
+    const chKey = String(faderPrecTarget.chNum);
+    const cIdx = faderPrecTarget.chIdx;
+    const rv = Math.round(v);
+    sel.forEach((si) => {
+      const f = state.fx[si];
+      if (!f) return;
+      const p = getFixtureProfile(f);
+      if (!p || !p.customCh || !p.customCh[chKey]) return;
+      if (!Array.isArray(f.rawCh)) f.rawCh = new Array(32).fill(0);
+      while (f.rawCh.length < 32) f.rawCh.push(0);
+      f.rawCh[cIdx] = rv;
     });
     syncFadersAndRig(); markDmxDirty(); persist();
   } else if (faderPrecTarget.mode === "dimbank") {
@@ -3882,6 +4176,19 @@ function executeCopyAttributes() {
         dst.macro = src.macro || 0;
         dst.speed = src.speed || 0;
         dst.aux1 = src.aux1 || 0;
+      }
+      if (srcProf && srcProf.customCh && dstProf && dstProf.customCh) {
+        const srcKeys = Object.keys(srcProf.customCh);
+        if (srcKeys.length > 0) {
+          if (!Array.isArray(dst.rawCh)) dst.rawCh = new Array(32).fill(0);
+          while (dst.rawCh.length < 32) dst.rawCh.push(0);
+          srcKeys.forEach((chKey) => {
+            if (!dstProf.customCh[chKey]) return;
+            const ch = Number(chKey);
+            if (!Number.isInteger(ch) || ch < 1 || ch > 32) return;
+            dst.rawCh[ch - 1] = Array.isArray(src.rawCh) ? Math.round(safeNum(src.rawCh[ch - 1], 0, 255, 0)) : 0;
+          });
+        }
       }
     }
     copied++;

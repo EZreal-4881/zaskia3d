@@ -1373,7 +1373,10 @@ function update3D(tmSec, dtSec) {
     o.g.quaternion.copy(_qBase);
 
     // Animate Realistic Moving Head Yoke (Pan) & Head (Tilt)
-    if (o.yoke) o.yoke.rotation.y = p;
+    // Base Sorotan Kepala (headYaw): hanya memutar yoke & sorot di 3D; kotak base tetap ikut baseYaw
+    const headYawRad = (f.type === "beam" ? (f.headYaw || 0) : 0) * DEG2RAD;
+    const pVis = p + headYawRad;
+    if (o.yoke) o.yoke.rotation.y = pVis;
     if (o.headPivot) o.headPivot.rotation.x = t;
 
     // Head pivot & aperture world position
@@ -1382,7 +1385,7 @@ function update3D(tmSec, dtSec) {
     o.bg.position.copy(_headPos);
 
     // Total beam orientation: Q_world = Q_base * Ry(p) * Rx(t)
-    _euler.set(t, p, 0, "YXZ");
+    _euler.set(t, pVis, 0, "YXZ");
     _qLocal.setFromEuler(_euler);
     o.bg.quaternion.copy(_qBase).multiply(_qLocal);
 

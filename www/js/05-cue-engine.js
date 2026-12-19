@@ -528,6 +528,7 @@ function tickSingleCueSlot(sl, nowMs) {
     if (f.type === "beam") {
       out.pan   = a.pan  + (b.pan  - a.pan)  * ptEase;
       out.tilt  = a.tilt + (b.tilt - a.tilt) * ptEase;
+      out.ptSpeed = snapped ? (b.ptSpeed ?? 0) : (a.ptSpeed ?? 0);
       out.zoom  = a.zoom + ((b.zoom ?? a.zoom) - a.zoom) * ease;
       out.focus = (a.focus ?? 128) + ((b.focus ?? 128) - (a.focus ?? 128)) * ease;
       out.gobo    = snapped ? (b.gobo ?? 0) : (a.gobo ?? 0);
@@ -1061,16 +1062,21 @@ function bakeDynamicFxForMixerPreview(btn, stepCount = 8) {
     : ((dfx.strobePatActive && dfx.ppStrobe) ? dfx.ppStrobe.dirMode
     : (dfx.chaseActive && dfx.chase ? dfx.chase.dirMode : "fwd")));
   if (primaryDir === "bounce") period *= 2;
-  const baseState = (btn.steps && btn.steps[0] && btn.steps[0].state) ? btn.steps[0].state : snapAll(false);
+  const fallbackBaseState = (btn.steps && btn.steps[0] && btn.steps[0].state) ? btn.steps[0].state : snapAll(false);
   const beams = getBeamIndicesSorted().filter((idx) => tgtSet.has(idx));
   const pars = getParIndicesSorted().filter((idx) => tgtSet.has(idx) && !(getFixtureProfile(state.fx[idx]) && getFixtureProfile(state.fx[idx]).isRawDirect));
   const strs = getStrobeIndicesSorted().filter((idx) => tgtSet.has(idx) && !(getFixtureProfile(state.fx[idx]) && getFixtureProfile(state.fx[idx]).isRawDirect));
 
   const outSteps = [];
   for (let k = 0; k < stepCount; k++) {
+    const srcStepIdx = (btn.steps && btn.steps.length > 1)
+      ? Math.min(btn.steps.length - 1, Math.floor((k / stepCount) * btn.steps.length))
+      : 0;
+    const baseState = (btn.steps && btn.steps[srcStepIdx] && btn.steps[srcStepIdx].state) ? btn.steps[srcStepIdx].state : fallbackBaseState;
     const tSample = (k / stepCount) * period;
     const stArr = state.fx.map((f, i) => {
       const s = Object.assign({}, makeFixtureState(f), baseState[i] || {});
+      s.rawCh = Array.isArray(s.rawCh) ? s.rawCh.slice(0, 32) : undefined;
       if (!tgtSet.has(i)) return s;
       let dimMul = 1;
       if (dfx.patActive && dfx.pp && f.type === "beam") {
@@ -1115,19 +1121,58 @@ function bakeDynamicFxForMixerPreview(btn, stepCount = 8) {
   showToast(`FX dipecah jadi ${stepCount} Step khusus panduan mixer (Cue asli tidak berubah).`, "ok");
 }
 
-function getMixerChannelHint(f, row) {
+function getEffectiveMixerCueMask(btn, isBaked = false) {
+  if (!btn || !btn.mask) return null;
+  if (!isBaked || !btn.dynamicFx) return btn.mask;
+  const dfx = btn.dynamicFx;
+  return {
+    pos: !!(btn.mask.pos || dfx.patActive),
+    col: !!(btn.mask.col || dfx.parPatActive || dfx.strobePatActive || (dfx.chaseActive && dfx.chase && dfx.chase.colMode && dfx.chase.colMode !== "none")),
+    dim: !!(btn.mask.dim || dfx.patActive || dfx.parPatActive || dfx.strobePatActive || dfx.chaseActive),
+    gobo: !!(btn.mask.gobo || dfx.strobePatActive),
+    fx: !!btn.mask.fx
+  };
+}
+
+function isChannelAllowedByCueMask(f, rowKey, mask, prof) {
+  if (rowKey === "reset" || rowKey === "lamp") return false;
+  if (rowKey && (rowKey.startsWith("cch_") || rowKey.startsWith("raw_"))) return true;
+  if (!mask) return true;
+  if (rowKey === "dim" || rowKey === "strobe") return !!mask.dim;
+  if (rowKey === "pan" || rowKey === "panFine" || rowKey === "tilt" || rowKey === "tiltFine" || rowKey === "ptSpeed") return !!mask.pos;
+  if (rowKey === "col") return !!mask.col;
+  if (rowKey === "r" || rowKey === "g" || rowKey === "b" || rowKey === "w") {
+    return (f.type !== "beam" && !(prof && prof.offs && prof.offs.dim > 0)) ? !!(mask.col || mask.dim) : !!mask.col;
+  }
+  if (rowKey === "gobo" || rowKey === "prism" || rowKey === "prot" || rowKey === "prism2" || rowKey === "fx" || rowKey === "zoom" || rowKey === "focus" || rowKey === "ringDim" || rowKey === "ringCol" || rowKey === "ringFx" || rowKey === "macro" || rowKey === "speed" || rowKey === "aux1") {
+    return !!mask.gobo;
+  }
+  return true;
+}
+
+function getMixerChannelHint(f, row, stepState = null) {
+  const prof = getFixtureProfile(f);
   if (f.type === "beam" && row.k === "col") {
-    const slot = resolveBeamWheelSlot(row.v, getFixtureProfile(f));
+    if (!(prof && prof.useColorWheel)) return "";
+    const slot = resolveBeamWheelSlot(row.v, prof);
     return slot ? slot.name : "";
   }
   if (f.type === "beam" && row.k === "gobo") {
     const g = GOBO_SLOTS[resolveBeamGoboIndex(row.v)];
     return g ? g.name : "";
   }
+  if (row.k === "dim") {
+    return row.v <= 0 ? "Padam" : "";
+  }
   if (row.k === "strobe") {
-    const prof = getFixtureProfile(f);
-    if (prof && prof.shutter && row.v === prof.shutter.open) return "Open";
-    if (prof && prof.shutter && row.v === prof.shutter.closed) return "Tutup";
+    if (prof && prof.shutter) {
+      if (stepState && Math.round(stepState.dim ?? 0) <= 0 && !(prof.offs && prof.offs.dim > 0) && row.v === (prof.shutter.closed ?? 0)) {
+        return "Tutup";
+      }
+      if (prof.shutter.rawMode) return "";
+      if (row.v === prof.shutter.open) return "Open";
+      if (row.v === (prof.shutter.closed ?? 0)) return "Tutup";
+    }
   }
   return "";
 }
@@ -1153,32 +1198,49 @@ function toggleEditStepPreview(btnId, stepIdx) {
   editStepPreviewKey = key;
   mixerPreviewSnap = {
     state: found.btn.steps[stepIdx].state,
-    targetSet: new Set(resolveCueTargetIndices(found.btn.target || "all"))
+    targetSet: new Set(resolveCueTargetIndices(found.btn.target || "all")),
+    mask: found.btn.mask || null
   };
   renderCueList();
   showToast(`👁 Pratinjau 3D: "${found.btn.name}" Step S${stepIdx + 1} (klik lagi untuk selesai).`, "info");
 }
 
-function computeMixerFixtureStepRows(f, fxIdx, stepState, prevStepState) {
-  const curRows = getFixtureChannels(f, fxIdx, stepState, "static");
+function computeMixerFixtureStepRows(f, fxIdx, stepState, prevStepState, cueMask = null) {
+  const prof = getFixtureProfile(f);
+  const curRows = getFixtureChannels(f, fxIdx, stepState, "static")
+    .filter((r) => isChannelAllowedByCueMask(f, r.k, cueMask, prof));
   const prevMap = new Map();
   if (prevStepState) {
-    getFixtureChannels(f, fxIdx, prevStepState, "static").forEach((r) => prevMap.set(r.ch, r.v));
+    getFixtureChannels(f, fxIdx, prevStepState, "static")
+      .filter((r) => isChannelAllowedByCueMask(f, r.k, cueMask, prof))
+      .forEach((r) => prevMap.set(r.ch, r.v));
   }
-  const baseScan = Math.floor((f.addr - 1) / 16) + 1;
-  const scanSet = new Set();
+  const fmtScanKey = (ch) => {
+    const u = Math.floor((ch - 1) / 512) + 1;
+    const loc = ((ch - 1) % 512) + 1;
+    const sc = Math.floor((loc - 1) / 16) + 1;
+    return (state.maxCh > 512 || ch > 512) ? ("U" + u + "·SCAN " + sc) : ("SCAN " + sc);
+  };
+  const scanKeys = [];
+  const scanSeen = new Set();
   const items = curRows.map((r) => {
-    const scanNum = Math.floor((r.ch - 1) / 16) + 1;
-    scanSet.add(scanNum);
-    const localFader = ((r.ch - 1) % 16) + 1;
+    const scanKey = fmtScanKey(r.ch);
+    if (!scanSeen.has(scanKey)) {
+      scanSeen.add(scanKey);
+      scanKeys.push(scanKey);
+    }
+    const locCh = ((r.ch - 1) % 512) + 1;
+    const localFader = ((locCh - 1) % 16) + 1;
     const page = localFader <= 8 ? "A" : "B";
     const faderOnPage = localFader <= 8 ? localFader : (localFader - 8);
     const prevV = prevMap.has(r.ch) ? prevMap.get(r.ch) : null;
     const changed = prevV === null ? true : (prevV !== r.v);
-    const hint = getMixerChannelHint(f, r);
+    const hint = getMixerChannelHint(f, r, stepState);
     return {
+      k: r.k,
       ch: r.ch,
-      scanNum,
+      chShort: formatDmxChShort(r.ch),
+      scanKey,
       localFader,
       page,
       faderOnPage,
@@ -1189,17 +1251,36 @@ function computeMixerFixtureStepRows(f, fxIdx, stepState, prevStepState) {
       hint
     };
   });
-  const scans = Array.from(scanSet).sort((a, b) => a - b);
-  return { scanNum: baseScan, scans: scans.length ? scans : [baseScan], items };
+  if (!scanKeys.length) scanKeys.push(fmtScanKey(f.addr));
+  const stepDim = Math.round(stepState && stepState.dim !== undefined ? stepState.dim : (f.dim ?? 0));
+  return { scanKeys, stepDim, items };
 }
 
-function formatMixerTimingHint(btn, step) {
+function filterMixerGuideItems(items, f, stepDim, isDelta) {
+  if (isDelta) return items.filter((it) => it.changed);
+  if (!mixerGuide.hideZero) return items;
+  return items.filter((it) =>
+    it.v > 0
+    || (it.k === "col" && f.type === "beam" && stepDim > 0)
+    || (it.k === "dim" && stepDim <= 0)
+    || (it.k === "strobe" && it.hint === "Tutup")
+  );
+}
+
+function formatMixerTimingHint(btn, step, totalSteps = 1, isBakedFx = false) {
   const fade = Number(step && step.time) || 0;
   const hold = Number(step && step.hold) || 0;
   const total = Number((fade + hold).toFixed(2));
-  const isSnap = (btn && btn.curve === "snap") || fade <= 0.05;
+  const isSnap = (!isBakedFx && btn && btn.curve === "snap") || fade <= 0.05;
   const crossTxt = isSnap ? "CROSS 0 (lompat)" : `CROSS ~${fade.toFixed(1)}s (halus)`;
-  return `Mixer → SPEED ~${Math.max(0.1, total).toFixed(1)}s · ${crossTxt}`;
+  const mibTag = (btn && btn.mib) ? " · MIB" : "";
+  if (totalSteps <= 1) return `Scene 1 Step (Statis) · ${crossTxt}${mibTag}`;
+  if (!isBakedFx && btn && btn.trigger === "go") return `Mixer → Manual GO (Pindah step manual) · ${crossTxt}${mibTag}`;
+  if (!isBakedFx && btn && btn.trigger === "beat") {
+    const beatSec = (btn.beats || 2) * (60 / clamp(state.bpm, 40, 240));
+    return `Mixer → SPEED ~${beatSec.toFixed(2)}s (${btn.beats || 2} Beat @ ${state.bpm} BPM) · ${crossTxt}${mibTag}`;
+  }
+  return `Mixer → SPEED ~${Math.max(0.1, total).toFixed(1)}s · ${crossTxt}${mibTag}`;
 }
 
 function syncMixerPreviewTo3D() {
@@ -1215,9 +1296,11 @@ function syncMixerPreviewTo3D() {
   const steps = getMixerGuideSteps(btn);
   const st = steps[mixerGuide.stepIdx];
   if (!btn || !st) { mixerPreviewSnap = null; return; }
+  const isBaked = !!(mixerGuide.bakedStepsOverride && mixerGuide.bakedStepsOverride.btnId === btn.id);
   mixerPreviewSnap = {
     state: st.state,
-    targetSet: new Set(resolveCueTargetIndices(btn.target || "all"))
+    targetSet: new Set(resolveCueTargetIndices(btn.target || "all")),
+    mask: getEffectiveMixerCueMask(btn, isBaked)
   };
 }
 
@@ -1270,6 +1353,8 @@ function buildMixerGuideTextExport() {
   const btn = getMixerGuideActiveCue();
   if (!btn) return "";
   const steps = getMixerGuideSteps(btn);
+  const isBaked = !!(mixerGuide.bakedStepsOverride && mixerGuide.bakedStepsOverride.btnId === btn.id);
+  const effMask = getEffectiveMixerCueMask(btn, isBaked);
   const targetIndices = resolveCueTargetIndices(btn.target || "all");
   const useScan = mixerGuide.format === "scan";
 
@@ -1284,35 +1369,41 @@ function buildMixerGuideTextExport() {
     const isDelta = sIdx > 0 && mixerGuide.deltaOnly;
     lines.push(`\n[STEP ${sIdx + 1} / ${steps.length}]  Fade: ${st.time}s | Tahan: ${st.hold ?? 0}s${isDelta ? "  (Yang berubah saja)" : ""}`);
 
-    lines.push(`  (${formatMixerTimingHint(btn, st)})`);
+    lines.push(`  (${formatMixerTimingHint(btn, st, steps.length, isBaked)})`);
     targetIndices.forEach((fxIdx) => {
       const f = state.fx[fxIdx];
       if (!f) return;
-      const addrStr = String(f.addr).padStart(3, "0");
-      const { scans, items } = computeMixerFixtureStepRows(f, fxIdx, st.state[fxIdx], prevSt ? prevSt.state[fxIdx] : null);
-      const filtered = items.filter((it) => {
-        if (isDelta) return it.changed;
-        if (mixerGuide.hideZero) return it.v > 0;
-        return true;
-      });
-      const scanLbl = scans.length > 1 ? `SCAN ${scans[0]}–${scans[scans.length - 1]}` : `SCAN ${scans[0]}`;
+      const addrStr = (state.maxCh > 512 || f.addr > 512) ? formatDmxChShort(f.addr) : String(f.addr).padStart(3, "0");
+      const { scanKeys, stepDim, items } = computeMixerFixtureStepRows(f, fxIdx, st.state[fxIdx], prevSt ? prevSt.state[fxIdx] : null, effMask);
+      const filtered = filterMixerGuideItems(items, f, stepDim, isDelta);
+      const scanLbl = scanKeys.length > 1 ? `${scanKeys[0]}–${scanKeys[scanKeys.length - 1]}` : scanKeys[0];
       lines.push(`• ${scanLbl} · L${fxIdx + 1} ${getProfileShortName(getFixtureProfile(f))} (Add ${addrStr}):`);
       if (!filtered.length) {
-        lines.push(isDelta ? "    (Tetap — tidak perlu diubah)" : "    (Semua 0 / Gelap)");
+        const emptyTxt = !items.length
+          ? "Tidak diubah oleh Mask Cue — biarkan fader tetap."
+          : (isDelta ? "Tetap — tidak perlu diubah" : "Semua fader 0 (lampu padam di step ini).");
+        lines.push(`    (${emptyTxt})`);
         return;
       }
       if (useScan) {
         const fmtIt = (x) => `F${x.faderOnPage} ${x.fn}=${x.v}${x.hint ? "(" + x.hint + ")" : ""}${isDelta && x.prevV !== null ? " [dari " + x.prevV + "]" : ""}`;
-        const usedScans = Array.from(new Set(filtered.map((x) => x.scanNum))).sort((a, b) => a - b);
-        usedScans.forEach((sc) => {
-          const pfx = usedScans.length > 1 ? `SCAN ${sc} · ` : "";
-          const pageA = filtered.filter((x) => x.scanNum === sc && x.page === "A");
-          const pageB = filtered.filter((x) => x.scanNum === sc && x.page === "B");
+        const usedScanKeys = [];
+        const usedScanSeen = new Set();
+        filtered.forEach((x) => {
+          if (!usedScanSeen.has(x.scanKey)) {
+            usedScanSeen.add(x.scanKey);
+            usedScanKeys.push(x.scanKey);
+          }
+        });
+        usedScanKeys.forEach((sk) => {
+          const pfx = usedScanKeys.length > 1 ? `${sk} · ` : "";
+          const pageA = filtered.filter((x) => x.scanKey === sk && x.page === "A");
+          const pageB = filtered.filter((x) => x.scanKey === sk && x.page === "B");
           if (pageA.length) lines.push(`    ${pfx}Page A: ` + pageA.map(fmtIt).join(" | "));
           if (pageB.length) lines.push(`    ${pfx}Page B: ` + pageB.map(fmtIt).join(" | "));
         });
       } else {
-        const fmtD = (x) => `Ch${x.ch} ${x.fn}=${x.v}${x.hint ? "(" + x.hint + ")" : ""}${isDelta && x.prevV !== null ? " [dari " + x.prevV + "]" : ""}`;
+        const fmtD = (x) => `${x.chShort.startsWith("U") ? x.chShort : ("Ch" + x.chShort)} ${x.fn}=${x.v}${x.hint ? "(" + x.hint + ")" : ""}${isDelta && x.prevV !== null ? " [dari " + x.prevV + "]" : ""}`;
         lines.push("    " + filtered.map(fmtD).join(" | "));
       }
     });
@@ -1335,6 +1426,8 @@ function renderMixerGuideModal() {
   const btn = getMixerGuideActiveCue();
   if (!btn) return;
   const steps = getMixerGuideSteps(btn);
+  const isBaked = !!(mixerGuide.bakedStepsOverride && mixerGuide.bakedStepsOverride.btnId === btn.id);
+  const effMask = getEffectiveMixerCueMask(btn, isBaked);
   mixerGuide.stepIdx = clamp(mixerGuide.stepIdx, 0, Math.max(0, steps.length - 1));
   const curStep = steps[mixerGuide.stepIdx];
   const prevStep = mixerGuide.stepIdx > 0 ? steps[mixerGuide.stepIdx - 1] : null;
@@ -1351,15 +1444,14 @@ function renderMixerGuideModal() {
     $("#btnMgPreview3D").textContent = mixerGuide.preview3d ? "👁 Pratinjau 3D: ON" : "👁 Lihat di 3D";
   }
 
-  // Show FX Split helper if 1-step Cue has dynamicFx
+  // Show FX Split helper if Cue has active dynamicFx and Mask allows FX
   const fxSplitBar = $("#mgFxSplitBar");
   if (fxSplitBar) {
-    const canSplit = !!(btn.dynamicFx && (btn.dynamicFx.patActive || btn.dynamicFx.parPatActive || btn.dynamicFx.strobePatActive || btn.dynamicFx.chaseActive));
+    const canSplit = !!(btn.dynamicFx && !(btn.mask && btn.mask.fx === false) && (btn.dynamicFx.patActive || btn.dynamicFx.parPatActive || btn.dynamicFx.strobePatActive || btn.dynamicFx.chaseActive));
     fxSplitBar.classList.toggle("hidden", !canSplit);
   }
 
   if ($("#btnMgResetSplit")) {
-    const isBaked = !!(mixerGuide.bakedStepsOverride && mixerGuide.bakedStepsOverride.btnId === btn.id);
     $("#btnMgResetSplit").classList.toggle("hidden", !isBaked);
   }
   // Step counter, mixer SPEED/CROSS hint & done checkbox
@@ -1371,7 +1463,7 @@ function renderMixerGuideModal() {
     $("#mgStepTitle").textContent = `STEP ${mixerGuide.stepIdx + 1} / ${steps.length} · Fade ${fTxt}s · Tahan ${hTxt}s`;
   }
   if ($("#mgMixerTimingHint")) {
-    $("#mgMixerTimingHint").textContent = formatMixerTimingHint(btn, curStep);
+    $("#mgMixerTimingHint").textContent = formatMixerTimingHint(btn, curStep, steps.length, isBaked);
   }
   if ($("#btnMgPrev")) $("#btnMgPrev").disabled = mixerGuide.stepIdx <= 0;
   if ($("#btnMgNext")) $("#btnMgNext").disabled = mixerGuide.stepIdx >= steps.length - 1;
@@ -1396,31 +1488,32 @@ function renderMixerGuideModal() {
   targetIndices.forEach((fxIdx) => {
     const f = state.fx[fxIdx];
     if (!f) return;
-    const addrStr = String(f.addr).padStart(3, "0");
-    const { scans, items } = computeMixerFixtureStepRows(f, fxIdx, curStep.state[fxIdx], prevStep ? prevStep.state[fxIdx] : null);
-    const filtered = items.filter((it) => {
-      if (isDelta) return it.changed;
-      if (mixerGuide.hideZero) return it.v > 0;
-      return true;
-    });
+    const addrStr = (state.maxCh > 512 || f.addr > 512) ? formatDmxChShort(f.addr) : String(f.addr).padStart(3, "0");
+    const { scanKeys, stepDim, items } = computeMixerFixtureStepRows(f, fxIdx, curStep.state[fxIdx], prevStep ? prevStep.state[fxIdx] : null, effMask);
+    const filtered = filterMixerGuideItems(items, f, stepDim, isDelta);
 
     const card = document.createElement("div");
     card.className = "p-2.5 rounded-xl border t-panel-2 space-y-1.5" + (isDone ? " opacity-70" : "");
 
-    const scanHdrLbl = scans.length > 1 ? `SCAN ${scans[0]}–${scans[scans.length - 1]}` : `SCAN ${scans[0]}`;
+    const scanHdrLbl = scanKeys.length > 1 ? `${scanKeys[0]}–${scanKeys[scanKeys.length - 1]}` : scanKeys[0];
     const head = document.createElement("div");
     head.className = "flex flex-wrap items-center justify-between gap-1.5 pb-1 border-t-0 border-b t-line";
-    head.innerHTML =
-      `<span class="text-xs font-bold t-ink">🎛 ${scanHdrLbl} · L${fxIdx + 1} ${getProfileShortName(getFixtureProfile(f))}</span>` +
-      `<span class="text-[10.5px] font-mono px-1.5 py-0.5 rounded t-bg border t-line" style="color:var(--cyan)">Add ${addrStr}</span>`;
+    const headTitle = document.createElement("span");
+    headTitle.className = "text-xs font-bold t-ink";
+    headTitle.textContent = `🎛 ${scanHdrLbl} · L${fxIdx + 1} ${getProfileShortName(getFixtureProfile(f))}`;
+    const headAddr = document.createElement("span");
+    headAddr.className = "text-[10.5px] font-mono px-1.5 py-0.5 rounded t-bg border t-line";
+    headAddr.style.color = "var(--cyan)";
+    headAddr.textContent = `Add ${addrStr}`;
+    head.append(headTitle, headAddr);
     card.appendChild(head);
 
     if (!filtered.length) {
       const empty = document.createElement("div");
       empty.className = "text-[11px] t-mute italic";
-      empty.textContent = isDelta
-        ? "✓ Sama seperti Step sebelumnya — biarkan fader tetap."
-        : "Semua fader 0 (lampu padam di step ini).";
+      empty.textContent = !items.length
+        ? "Tidak diubah oleh Mask Cue — biarkan fader tetap."
+        : (isDelta ? "Tetap — tidak perlu diubah" : "Semua fader 0 (lampu padam di step ini).");
       card.appendChild(empty);
       host.appendChild(card);
       return;
@@ -1439,23 +1532,51 @@ function renderMixerGuideModal() {
       rowList.forEach((x) => {
         const pill = document.createElement("div");
         pill.className = "flex items-center justify-between gap-2 px-2 py-1 rounded-lg t-bg border t-line text-[11px] font-mono";
-        const keyTxt = useScan ? `F${x.faderOnPage}` : `Ch${x.ch}`;
-        const prevTxt = (isDelta && x.prevV !== null) ? `<span class="t-mute text-[10px] mr-1">${x.prevV}→</span>` : "";
-        const hintTxt = x.hint ? ` <span class="text-[10px]" style="color:var(--acc)">(${x.hint})</span>` : "";
-        pill.innerHTML =
-          `<span class="truncate"><strong style="color:var(--cyan)">${keyTxt}</strong> ${x.fn}${hintTxt}</span>` +
-          `<span class="shrink-0 font-bold t-ink">${prevTxt}${x.v}</span>`;
+        const keyTxt = useScan ? `F${x.faderOnPage}` : (x.chShort.startsWith("U") ? x.chShort : ("Ch" + x.chShort));
+
+        const leftSpan = document.createElement("span");
+        leftSpan.className = "truncate";
+        const keyStrong = document.createElement("strong");
+        keyStrong.style.color = "var(--cyan)";
+        keyStrong.textContent = keyTxt;
+        leftSpan.append(keyStrong, document.createTextNode(" " + x.fn));
+        if (x.hint) {
+          const hintSpan = document.createElement("span");
+          hintSpan.className = "text-[10px]";
+          hintSpan.style.color = "var(--acc)";
+          hintSpan.textContent = ` (${x.hint})`;
+          leftSpan.appendChild(hintSpan);
+        }
+
+        const rightSpan = document.createElement("span");
+        rightSpan.className = "shrink-0 font-bold t-ink";
+        if (isDelta && x.prevV !== null) {
+          const prevSpan = document.createElement("span");
+          prevSpan.className = "t-mute text-[10px] mr-1";
+          prevSpan.textContent = `${x.prevV}→`;
+          rightSpan.appendChild(prevSpan);
+        }
+        rightSpan.appendChild(document.createTextNode(String(x.v)));
+
+        pill.append(leftSpan, rightSpan);
         grid.appendChild(pill);
       });
       card.appendChild(grid);
     };
 
     if (useScan) {
-      const usedScans = Array.from(new Set(filtered.map((x) => x.scanNum))).sort((a, b) => a - b);
-      usedScans.forEach((sc) => {
-        const pfx = usedScans.length > 1 ? `SCAN ${sc} · ` : "";
-        renderGroupRows(`${pfx}Page A (Fader 1–8)`, filtered.filter((x) => x.scanNum === sc && x.page === "A"));
-        renderGroupRows(`${pfx}Page B (Fader 9–16)`, filtered.filter((x) => x.scanNum === sc && x.page === "B"));
+      const usedScanKeys = [];
+      const usedScanSeen = new Set();
+      filtered.forEach((x) => {
+        if (!usedScanSeen.has(x.scanKey)) {
+          usedScanSeen.add(x.scanKey);
+          usedScanKeys.push(x.scanKey);
+        }
+      });
+      usedScanKeys.forEach((sk) => {
+        const pfx = usedScanKeys.length > 1 ? `${sk} · ` : "";
+        renderGroupRows(`${pfx}Page A (Fader 1–8)`, filtered.filter((x) => x.scanKey === sk && x.page === "A"));
+        renderGroupRows(`${pfx}Page B (Fader 9–16)`, filtered.filter((x) => x.scanKey === sk && x.page === "B"));
       });
     } else {
       renderGroupRows("", filtered);

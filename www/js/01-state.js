@@ -196,6 +196,28 @@ const BUILTIN_PRESETS = [
   }
 ];
 
+function shouldCustomChannelBlackout(name) {
+  const s = String(name || "").trim();
+  if (!s) return true;
+  if (/(dim|shutter|shut|strobe|led|ring|laser|(^|[^a-z])uv(?![a-z])|amber|rgb|bright|aura|halo|wash|blinder|flash)/i.test(s)) return true;
+  if (/(^|[^a-z])(pan|tilt|focus|zoom|frost|gobo|prism|prot|rot|putar|wheel|colou?r|warna|speed|spd|motor|reset|lamp(?![a-z])|fan|kipas|ctrl|control|mode|func|fine|iris|blade|shaper)/i.test(s)) return false;
+  return true;
+}
+
+function normalizeCustomChMap(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object") return out;
+  Object.keys(raw).forEach((k) => {
+    const ch = Number(k);
+    if (!Number.isInteger(ch) || ch < 1 || ch > 32) return;
+    const val = raw[k];
+    const name = (typeof val === "string" ? val : (val && typeof val.name === "string" ? val.name : "")).trim().slice(0, 18) || ("Ch " + ch);
+    const bo = (typeof val === "object" && val !== null && val.bo !== undefined) ? !!val.bo : shouldCustomChannelBlackout(name);
+    out[String(ch)] = { name, bo };
+  });
+  return out;
+}
+
 function cloneProfileObj(src) {
   const t = TYPE_META[src && src.type] ? src.type : "beam";
   const defOffs = makeDefaultOffsForType(t);
@@ -215,6 +237,7 @@ function cloneProfileObj(src) {
     followLookAi: src && src.followLookAi !== undefined ? !!src.followLookAi : true,
     shutter: sanitizeShutter(src && src.shutter, defSh),
     offs: Object.assign({}, defOffs, (src && src.offs) || {}),
+    customCh: normalizeCustomChMap(src && src.customCh),
     locate: Object.assign({}, defLoc, (src && src.locate) || {})
   };
   if (t === "beam") {
@@ -676,6 +699,7 @@ function makeDefaultFixture(i, overrides = {}) {
     addr: 1 + 16 * i,
     mount: "hanging",
     baseYaw: 0,
+    headYaw: 0,
     invertPan: false,
     invertTilt: false,
     panRange: 540,
@@ -708,9 +732,17 @@ function makeDefaultFixture(i, overrides = {}) {
     macro: 0,
     speed: 0,
     aux1: 0,
-    rawCh: new Array(16).fill(0)
+    rawCh: new Array(32).fill(0)
   };
-  return Object.assign(base, overrides);
+  const res = Object.assign(base, overrides);
+  const rawArr = new Array(32).fill(0);
+  if (Array.isArray(res.rawCh)) {
+    for (let k = 0; k < Math.min(32, res.rawCh.length); k++) {
+      rawArr[k] = Math.round(safeNum(res.rawCh[k], 0, 255, 0));
+    }
+  }
+  res.rawCh = rawArr;
+  return res;
 }
 
 function makeFixtureState(f) {
@@ -1092,8 +1124,12 @@ let faderPrecTarget = null;    // { mode: "channel"|"dimbank", key?: string, fxI
 let testRaw = {
   active: false,
   targetMode: "0", // fixture index string or "all_beam" / "all_par" / "all_strobe"
-  scanFootprint: 0, // 0 = ikut profil lampu target, atau 8/12/16/20/24/32 untuk scan manual
-  mappedOffs: {},   // { [chNum]: "dim"|"pan"|... } Live Profile Mapper
+  scanFootprint: 0, // 0 = ikut profil lampu target, atau 1..32 untuk scan manual
+  customScanMode: false,
+  mappedOffs: {},   // { [chNum]: "dim"|"pan"|"__custom__"|... } Live Profile Mapper
+  customNames: {},
+  customBo: {},
+  customBoManual: {},
   mappedSampleSig: "",
   values: new Array(32).fill(0)
 };
@@ -1571,6 +1607,7 @@ function sanitizeFixture(raw, i, maxCh, stage) {
     addr: Math.round(safeNum(f.addr, 1, maxCh, clamp(def.addr, 1, maxCh))),
     mount: f.mount === "standing" ? "standing" : "hanging",
     baseYaw: [0, 90, 180, 270].includes(Number(f.baseYaw)) ? Number(f.baseYaw) : 0,
+    headYaw: [0, 90, 180, 270].includes(Number(f.headYaw)) ? Number(f.headYaw) : 0,
     invertPan: !!f.invertPan,
     invertTilt: !!f.invertTilt,
     panRange: safeNum(f.panRange, 180, 630, 540),
@@ -1603,7 +1640,15 @@ function sanitizeFixture(raw, i, maxCh, stage) {
     macro: safeNum(f.macro, 0, 255, 0),
     speed: safeNum(f.speed, 0, 255, 0),
     aux1: safeNum(f.aux1, 0, 255, 0),
-    rawCh: Array.isArray(f.rawCh) ? f.rawCh.slice(0, 32).map((v) => Math.round(safeNum(v, 0, 255, 0))) : new Array(16).fill(0)
+    rawCh: (() => {
+      const arr = new Array(32).fill(0);
+      if (Array.isArray(f.rawCh)) {
+        for (let k = 0; k < Math.min(32, f.rawCh.length); k++) {
+          arr[k] = Math.round(safeNum(f.rawCh[k], 0, 255, 0));
+        }
+      }
+      return arr;
+    })()
   };
 }
 

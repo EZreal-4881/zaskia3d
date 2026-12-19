@@ -647,7 +647,10 @@ function aimFixtureAtPoint(f, tx, ty, tz) {
     return;
   }
 
-  const pBase = Math.atan2(-lx, -lz);
+  // Base Sorotan Kepala (headYaw): yoke visual = pan + headYaw -> pan fisik = arah target - headYaw
+  const headYawRad = (f.type === "beam" ? (f.headYaw || 0) : 0) * DEG2RAD;
+  const rawP = Math.atan2(-lx, -lz) - headYawRad;
+  const pBase = Math.atan2(Math.sin(rawP), Math.cos(rawP));
 
   const candidates = [
     [pBase, tBase],

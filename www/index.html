@@ -1955,10 +1955,13 @@ tailwind.config = {
                   <option value="16">16 CH</option>
                   <option value="18">18 CH</option>
                   <option value="20">20 CH</option>
+                  <option value="22">22 CH</option>
                   <option value="24">24 CH</option>
                   <option value="32">32 CH</option>
+                  <option value="custom">✏ Custom (1–32)...</option>
                 </select>
               </label>
+              <input id="testScanCustomInp" type="number" min="1" max="32" value="22" class="inp inp-sm font-mono w-14 text-center hidden" aria-label="Jumlah channel scan custom">
               <button id="btnTestResetZero" class="btn btn-xs">Reset Semua 0</button>
               <button id="btnTestQuickLight" class="btn btn-xs btn-cyan">Tes Nyala (Dim+Open)</button>
               <button id="btnTestSaveProfile" class="btn btn-xs btn-acc font-bold ml-auto" title="Simpan hasil tandai fungsi channel di bawah jadi Profil Lampu baru">💾 Simpan Jadi Profil Baru</button>
@@ -2164,6 +2167,15 @@ tailwind.config = {
                 </label>
               </div>
               <div id="beamCalBox" class="space-y-2">
+                <label class="flex flex-col gap-0.5 text-[11px] t-mute">
+                  <span>Base Sorotan Kepala (3D · Arah Yoke)</span>
+                  <select id="fxHeadYaw" class="inp inp-sm w-full">
+                    <option value="0">0° (Ikut Arah Base)</option>
+                    <option value="90">90° (Putar Kanan)</option>
+                    <option value="180">180° (Berlawanan)</option>
+                    <option value="270">270° (Putar Kiri)</option>
+                  </select>
+                </label>
                 <div class="grid grid-cols-2 gap-1.5">
                   <button id="btnInvPan" type="button" class="btn btn-xs no-pin" aria-pressed="false">⇄ Invert Pan</button>
                   <button id="btnInvTilt" type="button" class="btn btn-xs no-pin" aria-pressed="false">⇅ Invert Tilt</button>
@@ -3001,7 +3013,7 @@ tailwind.config = {
         <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" id="chkBatchProf" class="accent-cyan-400"><span>Merek / Profil Lampu (tipe sama)</span></label>
         <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" id="chkBatchYZ" class="accent-cyan-400"><span>Tinggi (Y) &amp; Kedalaman (Z)</span></label>
         <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" id="chkBatchAngle" class="accent-cyan-400"><span>Sudut Lensa (°)</span></label>
-        <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" id="chkBatchCal" checked class="accent-amber-400"><span>Kalibrasi Fisik (Mount · Base Yaw · Invert · Range · Trim)</span></label>
+        <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" id="chkBatchCal" checked class="accent-amber-400"><span>Kalibrasi Fisik (Mount · Base Yaw · Base Sorotan · Invert · Range · Trim)</span></label>
       </div>
       <button id="btnRigBatchConfirm" type="button" class="btn btn-sm btn-acc font-bold w-full no-pin">✓ Terapkan Batch Edit</button>
     </div>

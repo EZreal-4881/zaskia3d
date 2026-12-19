@@ -384,6 +384,7 @@ function assignProfileToSelectedFixtures(profileId, autoConvert = true, targetIn
       applyLocateToFixture(f);
     }
     f.profileId = newProf.id;
+    if (!(newProf.offs && newProf.offs.dim > 0)) f.dim = 255;
     if (newProf.defaultAngle) f.beamAngle = newProf.defaultAngle;
     if (autoConvert && oldProf && oldProf.type === "beam" && newProf.type === "beam") {
       converted += autoConvertFixtureCuesAndPalettes(idx, oldProf, newProf);
@@ -591,9 +592,20 @@ function syncTestMapperFromSample(sampleFx, force = false) {
   if (!force && testRaw.mappedSampleSig === sig) return;
   testRaw.mappedSampleSig = sig;
   testRaw.mappedOffs = {};
+  testRaw.customNames = {};
+  testRaw.customBo = {};
+  testRaw.customBoManual = {};
   Object.keys(prof.offs || {}).forEach((k) => {
     const ch = Number(prof.offs[k] || 0);
     if (ch > 0 && ch <= 32) testRaw.mappedOffs[ch] = k;
+  });
+  Object.entries(prof.customCh || {}).forEach(([chKey, entry]) => {
+    const ch = Number(chKey);
+    if (!Number.isInteger(ch) || ch < 1 || ch > 32 || testRaw.mappedOffs[ch]) return;
+    testRaw.mappedOffs[ch] = "__custom__";
+    testRaw.customNames[ch] = (entry && typeof entry.name === "string") ? entry.name : ("Ch " + ch);
+    testRaw.customBo[ch] = !(entry && entry.bo === false);
+    testRaw.customBoManual[ch] = true;
   });
 }
 
@@ -606,18 +618,34 @@ function saveLiveMappedProfileFromTest() {
     return;
   }
   const profBase = getFixtureProfile(sample);
-  const fp = getTestScanFootprint(sample);
+  const fp = (testRaw.scanFootprint && testRaw.scanFootprint > 0)
+    ? clamp(testRaw.scanFootprint, 1, 32)
+    : clamp(targets.reduce((mx, idx) => Math.max(mx, state.fx[idx] ? getFixtureFootprint(state.fx[idx]) : 0), 0) || getTestScanFootprint(sample), 1, 32);
+
+  const newOffs = {};
+  Object.keys(makeDefaultOffsForType(sample.type)).forEach((k) => { newOffs[k] = 0; });
+  const customCh = {};
+  for (let ch = 1; ch <= fp; ch++) {
+    const key = testRaw.mappedOffs[ch];
+    if (key === "__custom__") {
+      customCh[String(ch)] = {
+        name: String(testRaw.customNames[ch] || "").trim().slice(0, 18) || ("Ch " + ch),
+        bo: testRaw.customBo[ch] !== false
+      };
+    } else if (key && key !== "none") {
+      newOffs[key] = ch;
+    }
+  }
+  if (Object.values(newOffs).every((v) => !v) && Object.keys(customCh).length === 0) {
+    showToast("Tandai minimal 1 channel (standar atau Custom) sebelum menyimpan profil.", "warn");
+    return;
+  }
+
   const defName = `${TYPE_META[sample.type].label} Scan ${fp}CH`;
   const name = prompt("Nama Profil Baru hasil Scan Tab Test:", defName);
   if (!name || !name.trim()) return;
 
   pushUndo();
-  const newOffs = {};
-  Object.keys(makeDefaultOffsForType(sample.type)).forEach((k) => { newOffs[k] = 0; });
-  for (let ch = 1; ch <= fp; ch++) {
-    const key = testRaw.mappedOffs[ch];
-    if (key && key !== "none") newOffs[key] = ch;
-  }
 
   const created = addProfileToBank({
     id: "prof_" + sample.type + "_" + Date.now(),
@@ -632,6 +660,7 @@ function saveLiveMappedProfileFromTest() {
     followLookAi: true,
     shutter: Object.assign({}, profBase.shutter),
     offs: newOffs,
+    customCh,
     locate: makeDefaultLocateForType(sample.type),
     wheel: sample.type === "beam" && profBase.wheel ? profBase.wheel.map((s) => Object.assign({}, s, { rgb: s.rgb.slice() })) : undefined
   });
@@ -640,8 +669,10 @@ function saveLiveMappedProfileFromTest() {
   targets.forEach((idx) => {
     if (state.fx[idx] && state.fx[idx].type === created.type) {
       state.fx[idx].profileId = created.id;
+      if (!(newOffs.dim > 0)) state.fx[idx].dim = 255;
     }
   });
+  sel = new Set(targets);
   ensureProfileBankIntegrity();
   activeProfTab = created.type;
   activeProfEditId = created.id;
@@ -675,7 +706,19 @@ function renderTestRawUI() {
   }
 
   const fpSel = $("#testScanFootprint");
-  if (fpSel) fpSel.value = String(testRaw.scanFootprint || 0);
+  const customInp = $("#testScanCustomInp");
+  if (testRaw.customScanMode === true) {
+    if (fpSel) fpSel.value = "custom";
+    if (customInp) {
+      customInp.classList.remove("hidden");
+      if (document.activeElement !== customInp) {
+        customInp.value = String(clamp(Math.round(Number(testRaw.scanFootprint) || 22), 1, 32));
+      }
+    }
+  } else {
+    if (customInp) customInp.classList.add("hidden");
+    if (fpSel) fpSel.value = String(testRaw.scanFootprint || 0);
+  }
 
   const btn = $("#btnTestRawToggle");
   if (btn) {
@@ -737,19 +780,30 @@ function renderTestRawUI() {
     mapSel.className = "inp inp-sm font-mono text-[10px]";
     mapSel.style.cssText = "min-height:24px;padding:1px 3px";
     mapSel.title = "Tandai fungsi channel ini untuk Live Profile Mapper";
-    mapSel.add(new Option("— Bebas", ""));
+    mapSel.add(new Option("— Lewati (Off)", ""));
+    mapSel.add(new Option("✏ Custom (Bebas)", "__custom__"));
     mapperKeys.forEach((k) => mapSel.add(new Option(CHANNEL_LABELS[k] || k, k)));
     mapSel.value = mappedKey;
     mapSel.onchange = (e) => {
       const nextK = e.target.value;
-      // Pastikan 1 fungsi tidak dobel di 2 channel
-      if (nextK) {
+      if (nextK === "__custom__") {
+        testRaw.mappedOffs[ch] = "__custom__";
+        testRaw.customNames[ch] = testRaw.customNames[ch] || "";
+        testRaw.customBo[ch] = testRaw.customBo[ch] ?? shouldCustomChannelBlackout(testRaw.customNames[ch]);
+      } else if (nextK) {
+        // Pastikan 1 fungsi standar tidak dobel di 2 channel
         Object.keys(testRaw.mappedOffs).forEach((cKey) => {
           if (testRaw.mappedOffs[cKey] === nextK) delete testRaw.mappedOffs[cKey];
         });
         testRaw.mappedOffs[ch] = nextK;
+        delete testRaw.customNames[ch];
+        delete testRaw.customBo[ch];
+        delete testRaw.customBoManual[ch];
       } else {
         delete testRaw.mappedOffs[ch];
+        delete testRaw.customNames[ch];
+        delete testRaw.customBo[ch];
+        delete testRaw.customBoManual[ch];
       }
       renderTestRawUI();
     };
@@ -762,6 +816,47 @@ function renderTestRawUI() {
     };
 
     row.append(lbl, inp, out, mapSel);
+
+    if (mappedKey === "__custom__") {
+      const sub = document.createElement("div");
+      sub.className = "col-span-full flex items-center gap-1.5 pt-1 border-t t-line";
+
+      const nameInp = document.createElement("input");
+      nameInp.type = "text";
+      nameInp.maxLength = 18;
+      nameInp.className = "inp inp-sm flex-1 min-w-0 text-[11px]";
+      nameInp.value = testRaw.customNames[ch] || "";
+      nameInp.placeholder = `Nama Ch ${ch} (mis: UV / Amber / Gobo2)`;
+
+      const boBtn = document.createElement("button");
+      boBtn.type = "button";
+      const syncBoBtn = () => {
+        const isBo = testRaw.customBo[ch] !== false;
+        boBtn.textContent = isBo ? "🌑 BO: Mati" : "🔒 BO: Tahan";
+        boBtn.className = "btn btn-xs shrink-0" + (isBo ? "" : " btn-cyan");
+        boBtn.title = isBo ? "Ikut mati (0) saat Blackout" : "Tahan nilai saat Blackout";
+      };
+      syncBoBtn();
+
+      nameInp.oninput = (e) => {
+        const val = e.target.value.slice(0, 18);
+        testRaw.customNames[ch] = val;
+        if (!testRaw.customBoManual[ch]) {
+          testRaw.customBo[ch] = shouldCustomChannelBlackout(val);
+          syncBoBtn();
+        }
+      };
+
+      boBtn.onclick = () => {
+        testRaw.customBo[ch] = !(testRaw.customBo[ch] !== false);
+        testRaw.customBoManual[ch] = true;
+        syncBoBtn();
+      };
+
+      sub.append(nameInp, boBtn);
+      row.appendChild(sub);
+    }
+
     host.appendChild(row);
   }
 }
@@ -987,7 +1082,7 @@ function swapFixtures(idxA, idxB, mode = "addr") {
     sw("addr");
   }
   if (mode === "pos" || mode === "both") {
-    ["x", "y", "z", "mount", "baseYaw", "invertPan", "invertTilt", "panRange", "tiltRange", "panTrim", "tiltTrim"].forEach(sw);
+    ["x", "y", "z", "mount", "baseYaw", "headYaw", "invertPan", "invertTilt", "panRange", "tiltRange", "panTrim", "tiltTrim"].forEach(sw);
   }
   rebuild3D(); syncSelectionUI(); syncFadersAndRig(); renderTestRawUI(); renderDMX(true); sendFailsafeConfigToEsp32(); persist(true);
   const mTxt = mode === "addr" ? "Alamat DMX" : (mode === "pos" ? "Posisi 3D & Kalibrasi" : "Alamat DMX + Posisi 3D");
@@ -1143,6 +1238,7 @@ function applyBatchRigEdit(scope, opts) {
       dst.mount = src.mount;
       dst.baseYaw = src.baseYaw;
       if (dst.type === "beam" && src.type === "beam") {
+        dst.headYaw = src.headYaw || 0;
         dst.invertPan = src.invertPan;
         dst.invertTilt = src.invertTilt;
         dst.panRange = src.panRange;
@@ -1727,7 +1823,7 @@ function renderRigPlot2D() {
     ctx.fillStyle = "#f3effa"; ctx.textAlign = "right";
     ctx.fillText(`Ch ${f.addr}–${f.addr + fp - 1}`, tabX + tabW - 14, rowY);
     ctx.textAlign = "left"; ctx.fillStyle = "#9b92ad"; ctx.font = "10.5px JetBrains Mono, monospace";
-    ctx.fillText(`X:${f.x.toFixed(1)}m Y:${f.y.toFixed(1)}m Z:${f.z.toFixed(1)}m · Yaw ${f.baseYaw}°`, tabX + 14, rowY + 14);
+    ctx.fillText(`X:${f.x.toFixed(1)}m Y:${f.y.toFixed(1)}m Z:${f.z.toFixed(1)}m · Yaw ${f.baseYaw}°${(f.type === "beam" && f.headYaw) ? ` · Sorot ${f.headYaw}°` : ""}`, tabX + 14, rowY + 14);
     rowY += rowStep;
   });
 }

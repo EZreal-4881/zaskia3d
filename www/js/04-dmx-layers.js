@@ -38,7 +38,12 @@ function getFixtureChannels(f, fxIdx, srcState, shutterOverrideMode = null) {
     return rows;
   }
 
-  const dmxShutter = mapShutterDmx(f, st.strobe ?? 0, shutterOverrideMode);
+  const effDimStatic = Math.round(st.dim ?? f.dim ?? 0);
+  const effShutterMode = (shutterOverrideMode === "static" && !(offs.dim > 0) && effDimStatic <= 0) ? "closed" : shutterOverrideMode;
+  const effStrobeStatic = (shutterOverrideMode === "static" && effDimStatic <= 0) ? 0 : (st.strobe ?? 0);
+  const dmxShutter = mapShutterDmx(f, effStrobeStatic, effShutterMode);
+  const isBoLive = !!(shutterOverrideMode !== "static" && !st.isFlashingThis && (blackout || (typeof isLiveImpactActive === "function" && isLiveImpactActive("bohold"))));
+  const rgbScale = offs.dim > 0 ? 1 : clamp((st.dim ?? f.dim ?? 255) / 255, 0, 1);
 
   if (f.type === "beam") {
     const lim = applyPanTiltLimiter(f, st.pan ?? f.pan, st.tilt ?? f.tilt);
@@ -82,10 +87,10 @@ function getFixtureChannels(f, fxIdx, srcState, shutterOverrideMode = null) {
   } else if (f.type === "par") {
     const mapVals = {
       dim: Math.round(st.dim ?? f.dim),
-      r: Math.round(st.r ?? f.r),
-      g: Math.round(st.g ?? f.g),
-      b: Math.round(st.b ?? f.b),
-      w: Math.round(st.w ?? f.w),
+      r: Math.round((st.r ?? f.r) * rgbScale),
+      g: Math.round((st.g ?? f.g) * rgbScale),
+      b: Math.round((st.b ?? f.b) * rgbScale),
+      w: Math.round((st.w ?? f.w) * rgbScale),
       strobe: dmxShutter,
       macro: Math.round(st.macro ?? 0),
       speed: Math.round(st.speed ?? 0)
@@ -106,10 +111,10 @@ function getFixtureChannels(f, fxIdx, srcState, shutterOverrideMode = null) {
     const mapVals = {
       dim: Math.round(st.dim ?? f.dim),
       strobe: dmxShutter,
-      r: Math.round(st.r ?? f.r),
-      g: Math.round(st.g ?? f.g),
-      b: Math.round(st.b ?? f.b),
-      w: Math.round(st.w ?? 0),
+      r: Math.round((st.r ?? f.r) * rgbScale),
+      g: Math.round((st.g ?? f.g) * rgbScale),
+      b: Math.round((st.b ?? f.b) * rgbScale),
+      w: Math.round((st.w ?? 0) * rgbScale),
       macro: Math.round(st.macro ?? 0),
       speed: Math.round(st.speed ?? 0),
       aux1: Math.round(st.aux1 ?? 0)
@@ -128,13 +133,33 @@ function getFixtureChannels(f, fxIdx, srcState, shutterOverrideMode = null) {
     });
   }
 
+  if (prof && prof.customCh && typeof prof.customCh === "object") {
+    const usedOffs = new Set(Object.values(offs || {}).map(Number).filter((v) => v > 0));
+    const arr = Array.isArray(st.rawCh) ? st.rawCh : (Array.isArray(f.rawCh) ? f.rawCh : []);
+    Object.entries(prof.customCh).forEach(([chKey, entry]) => {
+      const chNum = Number(chKey);
+      if (!Number.isInteger(chNum) || chNum < 1 || chNum > 32 || usedOffs.has(chNum)) return;
+      const rawVal = clamp(Math.round(arr[chNum - 1] || 0), 0, 255);
+      const outVal = (isBoLive && entry && entry.bo !== false) ? 0 : rawVal;
+      rows.push({
+        l: fxIdx + 1,
+        type: f.type,
+        k: "cch_" + chNum,
+        ch: f.addr + chNum - 1,
+        fn: (entry && entry.name) || ("Ch " + chNum),
+        v: outVal
+      });
+    });
+  }
+
   return rows.sort((a, b) => a.ch - b.ch);
 }
 
 function getFixtureFootprint(typeOrFx) {
   const prof = getFixtureProfile(typeOrFx);
   const maxOff = Math.max(1, ...Object.values(prof.offs || {}).map((v) => Number(v) || 0));
-  return Math.max(prof.footprint || 1, maxOff);
+  const maxCustom = Math.max(0, ...Object.keys(prof.customCh || {}).map((k) => Number(k) || 0));
+  return Math.max(prof.footprint || 1, maxOff, maxCustom);
 }
 
 function analyzeDmxChannels(srcArr) {
@@ -253,7 +278,10 @@ function renderDMX(force = false) {
     const f = state.fx[i];
     const s = stArr[i];
     if (!s) continue;
-    sig += `${f.addr}:${f.type}:${Math.round(s.dim)},${(s.pan||0).toFixed(1)},${(s.tilt||0).toFixed(1)},${Math.round(s.col||0)},${Math.round(s.strobe||0)},${Math.round(s.gobo||0)},${Math.round(s.prism||0)}|`;
+    const prof = getFixtureProfile(f);
+    const hasRawOrCustom = !!(prof && (prof.isRawDirect || Object.keys(prof.customCh || {}).length > 0));
+    const rawSig = hasRawOrCustom && Array.isArray(s.rawCh) ? ":" + s.rawCh.join(".") : "";
+    sig += `${f.addr}:${f.type}:${f.profileId || ""}:${Math.round(s.dim)},${(s.pan||0).toFixed(1)},${(s.tilt||0).toFixed(1)},${Math.round(s.col||0)},${Math.round(s.strobe||0)},${Math.round(s.gobo||0)},${Math.round(s.prism||0)}${rawSig}|`;
   }
   if (!force && sig === lastDmxSignature) return;
   lastDmxSignature = sig;
@@ -664,7 +692,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
         out.strobe = cs.strobe ?? 0;
         if (sl.isFlash) dimMul = 1;
       }
-      if (mk.pos && f.type === "beam") { out.pan = cs.pan; out.tilt = cs.tilt; }
+      if (mk.pos && f.type === "beam") { out.pan = cs.pan; out.tilt = cs.tilt; out.ptSpeed = cs.ptSpeed ?? out.ptSpeed; }
       if (mk.col) {
         if (f.type === "beam") out.col = cs.col;
         else { out.r = cs.r; out.g = cs.g; out.b = cs.b; out.w = cs.w; }
@@ -856,17 +884,33 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
   // Diletakkan di atas Look & Color Override agar wujud step selalu tampil 100% akurat!
   if (mixerPreviewSnap && mixerPreviewSnap.state && mixerPreviewSnap.state[i] && (!mixerPreviewSnap.targetSet || mixerPreviewSnap.targetSet.has(i))) {
     const ms = mixerPreviewSnap.state[i];
-    out.dim = ms.dim ?? out.dim;
-    out.strobe = ms.strobe ?? 0;
-    dimMul = 1;
+    const mk = mixerPreviewSnap.mask || null;
+    if (!mk || mk.dim) {
+      out.dim = ms.dim ?? out.dim;
+      out.strobe = ms.strobe ?? 0;
+      dimMul = 1;
+    }
     if (f.type === "beam") {
-      out.pan = ms.pan ?? out.pan; out.tilt = ms.tilt ?? out.tilt; out.col = ms.col ?? out.col;
-      out.gobo = ms.gobo ?? 0; out.prism = ms.prism ?? 0; out.prot = ms.prot ?? 0; out.prism2 = ms.prism2 ?? 0;
-      out.zoom = ms.zoom ?? 0; out.focus = ms.focus ?? 128; out.fx = ms.fx ?? 0;
-      out.ringDim = ms.ringDim ?? 0; out.ringCol = ms.ringCol ?? 0; out.ringFx = ms.ringFx ?? 0;
+      if (!mk || mk.pos) {
+        out.pan = ms.pan ?? out.pan;
+        out.tilt = ms.tilt ?? out.tilt;
+        out.ptSpeed = ms.ptSpeed ?? out.ptSpeed;
+      }
+      if (!mk || mk.col) {
+        out.col = ms.col ?? out.col;
+      }
+      if (!mk || mk.gobo) {
+        out.gobo = ms.gobo ?? 0; out.prism = ms.prism ?? 0; out.prot = ms.prot ?? 0; out.prism2 = ms.prism2 ?? 0;
+        out.zoom = ms.zoom ?? 0; out.focus = ms.focus ?? 128; out.fx = ms.fx ?? 0;
+        out.ringDim = ms.ringDim ?? 0; out.ringCol = ms.ringCol ?? 0; out.ringFx = ms.ringFx ?? 0;
+      }
     } else {
-      out.r = ms.r ?? 0; out.g = ms.g ?? 0; out.b = ms.b ?? 0; out.w = ms.w ?? 0;
-      out.macro = ms.macro ?? 0; out.speed = ms.speed ?? 0; out.aux1 = ms.aux1 ?? 0;
+      if (!mk || mk.col) {
+        out.r = ms.r ?? 0; out.g = ms.g ?? 0; out.b = ms.b ?? 0; out.w = ms.w ?? 0;
+      }
+      if (!mk || mk.gobo) {
+        out.macro = ms.macro ?? 0; out.speed = ms.speed ?? 0; out.aux1 = ms.aux1 ?? 0;
+      }
     }
     if (Array.isArray(ms.rawCh)) out.rawCh = ms.rawCh.slice(0, 32);
   }
@@ -956,10 +1000,8 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
   const isAiDropFlash = !!(aiAppliesHere && f.type === "beam" && state.aiDirector && state.aiDirector.auth && state.aiDirector.auth.dim !== false && activeNowMs < (aiDir.dropFlashUntilMs || 0));
   const isBeamHit = isFlashActive("beamhit") && f.type === "beam";
   const isFlashingThis = isBlinder || isStrobeFlash || isBeamHit;
-
-  let shutterOverride = null;
-  if (isStrobeFlash) shutterOverride = "fast";
-  else if (isBlinder || isBeamHit) shutterOverride = "open";
+  const isBoLive = !ignoreMaster && !isFlashingThis && (blackout || isBoHold);
+  const hasDimCh = !!(prof && prof.offs && prof.offs.dim > 0);
 
   // Group Master / Submaster Dimmer (Non-Destruktif per tipe: Beam / Par / Strobe)
   const subMul = (ignoreMaster || isFlashingThis || isDropHit)
@@ -976,9 +1018,16 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
   else if (isBoHold) finalDim = 0;
   else if (isDropHit) finalDim = Math.round(255 * masterFactor);
   else finalDim = Math.round(clamp(out.dim * dimMul * masterFactor * subMul, 0, 255));
+
+  let shutterOverride = null;
+  if (isStrobeFlash) shutterOverride = "fast";
+  else if (isBlinder || isBeamHit) shutterOverride = "open";
+  else if (isBoLive || (!hasDimCh && finalDim <= 0)) shutterOverride = "closed";
+
   const lim = applyPanTiltLimiter(f, out.pan, out.tilt);
 
   const forceWhite = isBlinder || isStrobeFlash;
+  const isNonBeamDark = f.type !== "beam" && isBoLive;
   const ringDark = !isFlashingThis && (blackout || isBoHold || masterFactor <= 0 || subMul <= 0 || (typeof faderHighlight !== "undefined" && faderHighlight && !mixerPreviewSnap && !(sel && sel.has(i))));
   const finalRingDim = ringDark ? 0 : Math.round(clamp((out.ringDim || 0) * masterFactor * subMul, 0, 255));
   const finalStrobe = finalDim <= 0 ? 0 : Math.round(out.strobe || 0);
@@ -988,10 +1037,10 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
     pan: lim.pan,
     tilt: lim.tilt,
     col: forceWhite ? wheelWhiteDmx : Math.round(out.col || 0),
-    r: forceWhite ? 255 : Math.round(out.r ?? 255),
-    g: forceWhite ? 255 : Math.round(out.g ?? 255),
-    b: forceWhite ? 255 : Math.round(out.b ?? 255),
-    w: forceWhite ? ((f.type === "par" || f.type === "strobe") ? 255 : 0) : Math.round(out.w ?? 0),
+    r: forceWhite ? 255 : (isNonBeamDark ? 0 : Math.round(out.r ?? 255)),
+    g: forceWhite ? 255 : (isNonBeamDark ? 0 : Math.round(out.g ?? 255)),
+    b: forceWhite ? 255 : (isNonBeamDark ? 0 : Math.round(out.b ?? 255)),
+    w: forceWhite ? ((f.type === "par" || f.type === "strobe") ? 255 : 0) : (isNonBeamDark ? 0 : Math.round(out.w ?? 0)),
     strobe: finalStrobe,
     gobo: forceWhite ? 0 : Math.round(out.gobo || 0),
     prism: forceWhite ? 0 : Math.round(out.prism || 0),
@@ -1006,7 +1055,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
     ringDim: finalRingDim,
     ringCol: ringDark ? 0 : Math.round(out.ringCol || 0),
     ringFx: ringDark ? 0 : Math.round(out.ringFx || 0),
-    macro: forceWhite ? 0 : Math.round(out.macro || 0),
+    macro: (forceWhite || isNonBeamDark) ? 0 : Math.round(out.macro || 0),
     speed: Math.round(out.speed || 0),
     aux1: Math.round(out.aux1 || 0),
     rawCh: Array.isArray(out.rawCh) ? out.rawCh : (Array.isArray(f.rawCh) ? f.rawCh : undefined),

@@ -1522,8 +1522,52 @@ function bindEvents() {
     renderTestRawUI();
     showToast(testRaw.active ? "🧪 Output Test Raw AKTIF — Mesin Live di-bypass." : "Output Test Raw dimatikan — Kembali ke Mesin Live.", testRaw.active ? "warn" : "ok");
   };
-  $("#testTargetFx").onchange = (e) => { testRaw.targetMode = e.target.value; testRaw.mappedSampleSig = ""; renderTestRawUI(); };
-  if ($("#testScanFootprint")) $("#testScanFootprint").onchange = (e) => { testRaw.scanFootprint = Number(e.target.value) || 0; renderTestRawUI(); };
+  $("#testTargetFx").onchange = (e) => {
+    const prevSample = getTestTargetFixtureSample();
+    testRaw.targetMode = e.target.value;
+    const nextSample = getTestTargetFixtureSample();
+    if (testRaw.active && prevSample && nextSample && (prevSample.type !== nextSample.type || prevSample.profileId !== nextSample.profileId)) {
+      testRaw.values.fill(0);
+      showToast("Target ganti profil — fader test di-reset ke 0 demi keamanan.", "warn");
+    }
+    testRaw.mappedSampleSig = "";
+    renderTestRawUI();
+  };
+  if ($("#testScanFootprint")) $("#testScanFootprint").onchange = (e) => {
+    if (e.target.value === "custom") {
+      testRaw.customScanMode = true;
+      const customInp = $("#testScanCustomInp");
+      const v = clamp(Math.round(Number(customInp && customInp.value) || 22), 1, 32);
+      testRaw.scanFootprint = v;
+      renderTestRawUI();
+      if (customInp) {
+        try { customInp.focus(); customInp.select(); } catch (err) {}
+      }
+    } else {
+      testRaw.customScanMode = false;
+      testRaw.scanFootprint = Number(e.target.value) || 0;
+      renderTestRawUI();
+    }
+  };
+  if ($("#testScanCustomInp")) {
+    $("#testScanCustomInp").oninput = (e) => {
+      const raw = e.target.value.trim();
+      if (!raw) return;
+      const num = Number(raw);
+      if (Number.isFinite(num) && num >= 1 && num <= 32) {
+        testRaw.customScanMode = true;
+        testRaw.scanFootprint = Math.round(num);
+        renderTestRawUI();
+      }
+    };
+    $("#testScanCustomInp").onchange = (e) => {
+      const v = clamp(Math.round(Number(e.target.value) || 22), 1, 32);
+      e.target.value = String(v);
+      testRaw.customScanMode = true;
+      testRaw.scanFootprint = v;
+      renderTestRawUI();
+    };
+  }
   if ($("#btnTestSaveProfile")) $("#btnTestSaveProfile").onclick = saveLiveMappedProfileFromTest;
   $("#btnTestResetZero").onclick = () => { testRaw.values.fill(0); renderTestRawUI(); };
   $("#btnTestQuickLight").onclick = () => {
@@ -1811,17 +1855,24 @@ function bindEvents() {
     if (f.mount === "hanging" && f.y < 1.5) f.y = Number((state.stage.trussH - 0.15).toFixed(1));
     syncFadersAndRig(); persist();
   };
-  $("#fxBaseYaw").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } state.fx[getActiveIdx()].baseYaw = [0, 90, 180, 270].includes(Number(e.target.value)) ? Number(e.target.value) : 0; syncFadersAndRig(); persist(); };
-  $("#btnInvPan").onclick = () => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } state.fx[getActiveIdx()].invertPan = !state.fx[getActiveIdx()].invertPan; syncFadersAndRig(); persist(); };
-  $("#btnInvTilt").onclick = () => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } state.fx[getActiveIdx()].invertTilt = !state.fx[getActiveIdx()].invertTilt; syncFadersAndRig(); persist(); };
-  $("#fxPanRange").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } state.fx[getActiveIdx()].panRange = safeNum(e.target.value, 180, 630, 540); syncFadersAndRig(); persist(); };
-  $("#fxTiltRange").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } state.fx[getActiveIdx()].tiltRange = safeNum(e.target.value, 90, 270, 270); syncFadersAndRig(); persist(); };
-  $("#fxPanTrim").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } state.fx[getActiveIdx()].panTrim = safeNum(e.target.value, -30, 30, 0); syncFadersAndRig(); persist(); };
-  $("#fxTiltTrim").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } state.fx[getActiveIdx()].tiltTrim = safeNum(e.target.value, -30, 30, 0); syncFadersAndRig(); persist(); };
+  $("#fxBaseYaw").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].baseYaw = [0, 90, 180, 270].includes(Number(e.target.value)) ? Number(e.target.value) : 0; syncFadersAndRig(); persist(); };
+  $("#btnInvPan").onclick = () => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].invertPan = !state.fx[getActiveIdx()].invertPan; syncFadersAndRig(); persist(); };
+  $("#btnInvTilt").onclick = () => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].invertTilt = !state.fx[getActiveIdx()].invertTilt; syncFadersAndRig(); persist(); };
+  $("#fxPanRange").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].panRange = safeNum(e.target.value, 180, 630, 540); syncFadersAndRig(); persist(); };
+  $("#fxTiltRange").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].tiltRange = safeNum(e.target.value, 90, 270, 270); syncFadersAndRig(); persist(); };
+  $("#fxPanTrim").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].panTrim = safeNum(e.target.value, -30, 30, 0); syncFadersAndRig(); persist(); };
+  $("#fxTiltTrim").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].tiltTrim = safeNum(e.target.value, -30, 30, 0); syncFadersAndRig(); persist(); };
+  if ($("#fxHeadYaw")) $("#fxHeadYaw").onchange = (e) => {
+    if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
+    pushUndo();
+    const hv = Number(e.target.value);
+    state.fx[getActiveIdx()].headYaw = [0, 90, 180, 270].includes(hv) ? hv : 0;
+    syncFadersAndRig(); persist();
+  };
   $("#btnResetCal").onclick = () => {
     if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
     pushUndo();
-    Object.assign(state.fx[getActiveIdx()], { mount: "hanging", baseYaw: 0, invertPan: false, invertTilt: false, panRange: 540, tiltRange: 270, panTrim: 0, tiltTrim: 0 });
+    Object.assign(state.fx[getActiveIdx()], { mount: "hanging", baseYaw: 0, headYaw: 0, invertPan: false, invertTilt: false, panRange: 540, tiltRange: 270, panTrim: 0, tiltTrim: 0 });
     syncFadersAndRig(); persist(); showToast("Kalibrasi lampu ini direset.");
   };
 
