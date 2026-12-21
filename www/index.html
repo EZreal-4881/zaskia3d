@@ -41,7 +41,7 @@ tailwind.config = {
       </button>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub ml-0.5">v8.0.0 · by Ipnu</span>
+          Zaskia3D <span class="brand-sub ml-0.5">v10.0.0 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
@@ -89,6 +89,7 @@ tailwind.config = {
           <span id="hlBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-amber-200 text-slate-950 shadow">💡 HIGHLIGHT</span>
           <span id="dmxParkBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-rose-600 text-white shadow">🅿 DMX PARK</span>
           <span id="freezeBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-400 text-slate-950 shadow">❄ FREEZE</span>
+          <span id="mibBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500 text-slate-950 shadow">🌑 MIB</span>
           <span id="aimBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-500 text-slate-950 shadow">BIDIK: Y=<span id="aimBadgeY">0.0</span>m</span>
           <span id="patBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-400 text-amber-950 shadow">FX AKTIF</span>
           <span id="chaseBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-semibold bg-fuchsia-500 text-white shadow">CHASE</span>
@@ -155,6 +156,7 @@ tailwind.config = {
             <button class="btn btn-xs spd-mul-btn" data-mul="1" aria-pressed="true" title="Kecepatan Normal 1x">1×</button>
             <button class="btn btn-xs spd-mul-btn" data-mul="2" aria-pressed="false" title="Kecepatan 2x (Hype)">2×</button>
             <button id="btnFreeze" class="btn btn-xs btn-led" aria-pressed="false" title="Tahan semua gerakan Beam di pose sekarang">❄ Freeze</button>
+            <button id="btnMasterMib" class="btn btn-xs btn-led" aria-pressed="false" data-pin-key="id:btnMasterMib" data-pin-label="🌑 MIB" title="Move-In-Black (1 klik ON · 1 klik OFF)">🌑 MIB</button>
             <button id="btnSyncBeat1" class="btn btn-xs" title="Reset fase FX &amp; Chase ke ketukan ke-1">↻ Beat 1</button>
           </div>
 
@@ -233,6 +235,7 @@ tailwind.config = {
       </div>
 
       <!-- Scrollable Inner Content Area -->
+      <div class="ctrl-body-wrap">
       <div id="ctrlScroll" class="ctrl-scroll thin-scroll p-3 sm:p-4 space-y-4">
 
         <!-- ====================================================================
@@ -240,23 +243,30 @@ tailwind.config = {
              ==================================================================== -->
         <div id="panel-custom" class="tab-panel hidden space-y-3.5">
           <div class="p-2.5 rounded-xl border t-panel-2 space-y-2">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <select id="customPageSelect" class="inp inp-sm flex-1 min-w-[130px] font-semibold" aria-label="Halaman Custom"></select>
-              <button id="btnCustomAddPage" class="btn btn-xs no-pin custom-edit-ctrl" title="Buat halaman setup baru">+ Hal</button>
-              <button id="btnCustomRenPage" class="btn btn-xs no-pin custom-edit-ctrl" title="Ubah nama halaman">✎</button>
-              <button id="btnCustomDelPage" class="btn btn-xs btn-danger no-pin custom-edit-ctrl" title="Hapus halaman ini">×</button>
-            </div>
-            <div class="flex flex-wrap items-center justify-between gap-1.5 pt-1.5 border-t t-line custom-edit-ctrl">
-              <button id="btnCustomPickMode" class="btn btn-xs btn-cyan font-semibold no-pin" aria-pressed="false">🎯 + Pilih Tombol</button>
-              <button id="btnCustomEditMode" class="btn btn-xs no-pin" aria-pressed="false">✎ Atur Susunan</button>
-              <span class="text-[10.5px] t-mute ml-auto">Tombol asli tetap utuh</span>
-            </div>
-            <div class="flex flex-wrap items-center gap-1.5 pt-1.5 border-t t-line">
-              <button id="btnCustomKbdEnable" type="button" class="btn btn-xs btn-led font-semibold no-pin" aria-pressed="true" title="Aktif/matikan shortcut Keyboard fisik untuk Tab Custom">⌨ Kbd: ON</button>
+            <div class="flex items-center gap-1.5 min-w-0">
+              <button id="btnCustomKbdEnable" type="button" class="btn btn-xs btn-led font-semibold no-pin shrink-0" aria-pressed="true" title="Aktif/matikan shortcut Keyboard fisik untuk Tab Custom">⌨ Kbd: ON</button>
               <span id="customKbdStatusPill" class="kbd-status-pill is-bad">🔴 Putus / Belum Konek</span>
-              <div class="flex items-center gap-1 ml-auto">
-                <button id="btnCustomWakeKey" type="button" class="btn btn-xs no-pin" disabled title="Atur 1 tuts khusus untuk membangunkan keyboard Bluetooth tanpa memicu lampu">⚡ Wake Key</button>
-                <button id="btnCustomWakeKeyClear" type="button" class="btn btn-xs btn-danger no-pin hidden" title="Hapus Wake Key">×</button>
+              <button id="btnCustomLayerDrawer" type="button" class="btn btn-xs no-pin shrink-0 ml-auto" aria-pressed="false" title="Buka / tutup Radar Prioritas Layer">🎛</button>
+              <button id="btnCustomBarFold" type="button" class="zcard-toggle no-pin" aria-expanded="true" aria-label="Lipat atau buka menu Custom" title="Lipat / buka menu Custom">↑</button>
+            </div>
+            <div id="customHeaderBody" class="space-y-2 pt-1.5 border-t t-line">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <select id="customPageSelect" class="inp inp-sm flex-1 min-w-[130px] font-semibold" aria-label="Halaman Custom"></select>
+                <button id="btnCustomAddPage" class="btn btn-xs no-pin custom-edit-ctrl" title="Buat halaman setup baru">+ Hal</button>
+                <button id="btnCustomRenPage" class="btn btn-xs no-pin custom-edit-ctrl" title="Ubah nama halaman">✎</button>
+                <button id="btnCustomDelPage" class="btn btn-xs btn-danger no-pin custom-edit-ctrl" title="Hapus halaman ini">×</button>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5 pt-1.5 border-t t-line custom-edit-ctrl">
+                <button id="btnCustomPickMode" class="btn btn-xs btn-cyan font-semibold no-pin" aria-pressed="false">🎯 + Pilih Tombol</button>
+                <button id="btnCustomEditMode" class="btn btn-xs no-pin" aria-pressed="false">✎ Atur Susunan</button>
+                <button id="btnCustomAddDivider" type="button" class="btn btn-xs no-pin" title="Tambah garis pemisah kelompok tombol">+ Pemisah</button>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-1.5 pt-1.5 border-t t-line">
+                <span class="text-[10.5px] t-mute font-semibold">Wake Key:</span>
+                <div class="flex items-center gap-1 ml-auto">
+                  <button id="btnCustomWakeKey" type="button" class="btn btn-xs no-pin" disabled title="Atur 1 tuts khusus untuk membangunkan keyboard Bluetooth tanpa memicu lampu">⚡ Wake Key</button>
+                  <button id="btnCustomWakeKeyClear" type="button" class="btn btn-xs btn-danger no-pin hidden" title="Hapus Wake Key">×</button>
+                </div>
               </div>
             </div>
             <div id="customKbdLearnBanner" class="hidden flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg border text-[11px]" style="border-color:rgba(245,158,11,0.6);background:rgba(245,158,11,0.12)">
@@ -264,6 +274,33 @@ tailwind.config = {
               <button id="btnCustomKbdLearnCancel" type="button" class="btn btn-xs btn-danger no-pin shrink-0">Batal</button>
             </div>
           </div>
+
+          <details id="customSubmasterDetails" class="ai-tuning-box">
+            <summary class="ai-tuning-summary" style="padding:5px 8px;font-size:10.5px">
+              <span id="customSubmasterSummary">🎚 Submaster · B:100% · P:100% · S:100%</span>
+            </summary>
+            <div class="p-2 space-y-2 border-t t-line">
+              <div class="grid grid-cols-[68px_1fr_42px] items-center gap-2">
+                <span class="text-[11px] font-semibold">💡 Beam</span>
+                <div id="customSubDimTrack_beam" class="hfader-track" data-val="100"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
+                <output id="customSubDimOut_beam" class="text-[11px] font-mono text-right font-semibold">100%</output>
+              </div>
+              <div class="grid grid-cols-[68px_1fr_42px] items-center gap-2">
+                <span class="text-[11px] font-semibold">🌈 Par</span>
+                <div id="customSubDimTrack_par" class="hfader-track hcol-cyan" data-val="100"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
+                <output id="customSubDimOut_par" class="text-[11px] font-mono text-right font-semibold">100%</output>
+              </div>
+              <div class="grid grid-cols-[68px_1fr_42px] items-center gap-2">
+                <span class="text-[11px] font-semibold">⚡ Strobe</span>
+                <div id="customSubDimTrack_strobe" class="hfader-track hcol-cyan" data-val="100"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
+                <output id="customSubDimOut_strobe" class="text-[11px] font-mono text-right font-semibold">100%</output>
+              </div>
+              <div class="flex items-center justify-between pt-1 border-t t-line">
+                <span class="text-[10px] t-mute">Sinkron 2 arah · Tidak merusak Cue/FX/Kombo</span>
+                <button id="btnCustomSubmasterReset" type="button" class="btn btn-xs no-pin">↺ Reset 100%</button>
+              </div>
+            </div>
+          </details>
 
           <div id="customEmptyHint" class="p-4 rounded-xl border border-dashed t-line text-center space-y-2">
             <p class="text-xs font-semibold">Tab Custom masih kosong</p>
@@ -1460,8 +1497,8 @@ tailwind.config = {
             <!-- 3 Tab Tipe Pola Independen (Bisa Jalan Bersamaan!) -->
             <div class="grid grid-cols-3 gap-1.5">
               <button type="button" class="btn btn-xs fx-type-tab font-bold no-pin" data-fxtype="beam" aria-pressed="true">💡 Beam (60)<span id="fxDotBeam" class="fx-run-dot hidden"></span></button>
-              <button type="button" class="btn btn-xs fx-type-tab font-bold no-pin" data-fxtype="par" aria-pressed="false">🌈 Par (20)<span id="fxDotPar" class="fx-run-dot hidden"></span></button>
-              <button type="button" class="btn btn-xs fx-type-tab font-bold no-pin" data-fxtype="strobe" aria-pressed="false">⚡ Strobe (20)<span id="fxDotStrobe" class="fx-run-dot hidden"></span></button>
+              <button type="button" class="btn btn-xs fx-type-tab font-bold no-pin" data-fxtype="par" aria-pressed="false">🌈 Par (45)<span id="fxDotPar" class="fx-run-dot hidden"></span></button>
+              <button type="button" class="btn btn-xs fx-type-tab font-bold no-pin" data-fxtype="strobe" aria-pressed="false">⚡ Strobe (45)<span id="fxDotStrobe" class="fx-run-dot hidden"></span></button>
             </div>
 
             <!-- Baris Header Aktif: Mini-Preview 2D + Nama Pola + Target + Play/1x -->
@@ -1547,6 +1584,30 @@ tailwind.config = {
                   </label>
                 </div>
 
+                <!-- Khusus Par/Strobe: Gelombang Dimmer, Lebar Nyala & Lantai Redup -->
+                <div id="fxColorWaveBox" class="hidden space-y-1.5">
+                  <div class="grid grid-cols-[88px_1fr] items-center gap-2">
+                    <label for="fxPatWaveform" class="t-mute font-medium">Gelombang</label>
+                    <select id="fxPatWaveform" class="inp inp-sm w-full" style="min-height:26px;font-size:11px">
+                      <option value="off" selected>Off (Asli Pola)</option>
+                      <option value="snap">Snap (Tegas)</option>
+                      <option value="smooth">Smooth (Ombak)</option>
+                      <option value="meteor">Meteor (Ekor)</option>
+                      <option value="ramp">Ramp (Naik)</option>
+                    </select>
+                  </div>
+                  <div id="fxPatWidthRow" class="hidden grid grid-cols-[88px_1fr_46px] items-center gap-2">
+                    <label for="fxPatWidth" class="t-mute font-medium">Lebar Nyala</label>
+                    <input id="fxPatWidth" type="range" min="15" max="85" step="5" value="35" class="fader fader-cyan" style="height:20px">
+                    <output id="fxPatWidthOut" class="font-mono text-right">35%</output>
+                  </div>
+                  <div class="grid grid-cols-[88px_1fr_46px] items-center gap-2">
+                    <label for="fxPatFloor" class="t-mute font-medium">Lantai Redup</label>
+                    <input id="fxPatFloor" type="range" min="0" max="60" step="5" value="0" class="fader" style="height:20px">
+                    <output id="fxPatFloorOut" class="font-mono text-right">0%</output>
+                  </div>
+                </div>
+
                 <!-- Mini-MAtricks (Berlaku untuk Beam, Par LED & Strobe!) -->
                 <div class="grid grid-cols-3 gap-1.5 pt-1 border-t t-line">
                   <label class="flex flex-col gap-0.5 t-mute">
@@ -1602,7 +1663,10 @@ tailwind.config = {
           <div class="p-2.5 rounded-xl border t-panel-2 space-y-2.5" data-card-id="fx_chase" data-card-title="⚡ Dimmer FX &amp; Color Chase Pro">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <p class="text-[11px] t-mute">Gelombang Snap/Smooth/Meteor, Lantai Redup, &amp; hingga 4 Warna Custom.</p>
-              <button id="btnChaseToggle" class="btn btn-sm btn-acc btn-led font-bold shrink-0" aria-pressed="false">▶ Jalankan Chase</button>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button id="btnChaseToggle" class="btn btn-sm btn-acc btn-led font-bold shrink-0" aria-pressed="false">▶ Jalankan Chase</button>
+                <button id="btnChaseSave" type="button" class="btn btn-sm btn-cyan no-pin shrink-0" title="Simpan setelan Chase Pro ke Daftar Preset (bisa di-Pin)">💾 Simpan</button>
+              </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -1720,7 +1784,7 @@ tailwind.config = {
           </div>
 
           <!-- KARTU 3: PRESET POLA & KOMBO TERSIMPAN (Di bawah agar tidak memotong Pola <-> Chase!) -->
-          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="fx_saved" data-card-title="💾 Preset Pola &amp; Kombo Tersimpan">
+          <div class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="fx_saved" data-card-title="💾 Preset Pola, Kombo &amp; Chase Tersimpan">
             <ul id="patList" class="space-y-1.5 list-none p-0 m-0"></ul>
           </div>
         </div>
@@ -1729,6 +1793,11 @@ tailwind.config = {
              TAB 4: FINAL BUILD CUE (MULTI-TARGET · IMPOR · PANDUAN MIXER · AUTO-SHOW)
              ==================================================================== -->
         <div id="panel-cue" class="tab-panel hidden space-y-3.5">
+          <div class="grid grid-cols-2 gap-1.5">
+            <button type="button" class="btn btn-xs cue-sub-tab font-bold no-pin" data-ctab="main" aria-pressed="true">🎬 Cue &amp; Bank</button>
+            <button type="button" class="btn btn-xs cue-sub-tab font-bold no-pin" data-ctab="mib" aria-pressed="false">🌑 Setting MIB<span id="cueDotMib" class="fx-run-dot hidden"></span></button>
+          </div>
+          <div id="cueMainPane" class="space-y-3.5">
           <div class="space-y-2.5">
             <!-- Bar Bank + Utilitas Ringkas (Bebas Tombol Dobel!) -->
             <div class="p-2.5 rounded-xl border t-panel-2 space-y-2">
@@ -1925,6 +1994,72 @@ tailwind.config = {
               <button id="btnAddSegment" class="btn btn-xs ml-auto">+ Segmen</button>
             </div>
             <ul id="autoShowList" class="space-y-2 list-none p-0 m-0"></ul>
+          </div>
+          </div>
+
+          <div id="cueMibPane" class="hidden space-y-3">
+            <div class="p-3 rounded-xl border t-panel-2 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="text-xs font-bold uppercase tracking-wider t-ink">🌑 Setting MIB Pro (Move-In-Black)</h3>
+                  <p class="text-[11px] t-mute">Arahkan kepala Beam dalam gelap sebelum shutter terbuka agar cahaya tidak menyapu liar.</p>
+                </div>
+                <span id="mibSettingDirtyBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">● Belum disimpan</span>
+              </div>
+
+              <div class="space-y-2.5">
+                <div class="space-y-1">
+                  <label for="mibScopeSel" class="block text-[11px] font-semibold t-ink">Cakupan Cue</label>
+                  <select id="mibScopeSel" class="inp inp-sm w-full">
+                    <option value="all">Semua Cue (Otomatis — termasuk Pola/Bake)</option>
+                    <option value="marked">Hanya Cue yang dicentang MIB</option>
+                  </select>
+                </div>
+
+                <div class="space-y-1">
+                  <label for="mibModeSel" class="block text-[11px] font-semibold t-ink">Mode MIB &amp; Safe Park</label>
+                  <select id="mibModeSel" class="inp inp-sm w-full">
+                    <option value="in_park">MIB-In + Safe Park Anti-Bocor (Rekomendasi)</option>
+                    <option value="in_only">MIB-In Saja (Awal Musik)</option>
+                    <option value="autodark">Auto-Dark (Semua Pindah Cue + Safe Park)</option>
+                  </select>
+                </div>
+
+                <div class="space-y-1">
+                  <label for="mibTimeModeSel" class="block text-[11px] font-semibold t-ink">Durasi Gerak Gelap (Pan/Tilt)</label>
+                  <select id="mibTimeModeSel" class="inp inp-sm w-full">
+                    <option value="auto">Otomatis (Ikut Jarak Pan/Tilt)</option>
+                    <option value="fixed">Manual Tetap</option>
+                  </select>
+                </div>
+
+                <div id="mibFixedSecWrap" class="hidden space-y-1">
+                  <div class="flex items-center justify-between text-[11px]">
+                    <label for="mibFixedSec" class="font-semibold t-ink">Waktu Gerak Gelap Manual</label>
+                    <output id="mibFixedSecOut" class="font-mono font-bold text-amber-300">1.2s</output>
+                  </div>
+                  <input id="mibFixedSec" type="range" min="0.4" max="3.0" step="0.1" value="1.2" class="fader">
+                </div>
+
+                <div class="space-y-1">
+                  <div class="flex items-center justify-between text-[11px]">
+                    <label for="mibShutterPadMs" class="font-semibold t-ink">Jeda Rapat Shutter</label>
+                    <output id="mibShutterPadOut" class="font-mono font-bold text-cyan-300">180ms</output>
+                  </div>
+                  <input id="mibShutterPadMs" type="range" min="100" max="350" step="10" value="180" class="fader fader-cyan">
+                </div>
+
+                <label class="flex items-center gap-2 text-xs cursor-pointer select-none pt-0.5">
+                  <input type="checkbox" id="chkMibOptics" checked class="accent-amber-400">
+                  <span>Pindah Color, Gobo, Prisma, Zoom &amp; Focus saat gelap</span>
+                </label>
+              </div>
+
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t t-line">
+                <button id="btnMibSave" type="button" class="btn btn-sm btn-acc font-bold no-pin">💾 Simpan Setting MIB</button>
+                <button id="btnMibReset" type="button" class="btn btn-xs btn-danger no-pin">↺ Default</button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -2667,6 +2802,14 @@ tailwind.config = {
           </div>
         </div>
 
+      </div>
+      <aside id="customLayerDrawer" class="custom-layer-drawer" aria-hidden="true" aria-label="Radar Prioritas Layer">
+        <div class="cld-head">
+          <span id="customLayerDrawerTitle" class="text-[11px] font-bold truncate t-ink">🎛 Layer (0)</span>
+          <button id="btnCustomLayerDrawerClose" type="button" class="btn btn-xs no-pin shrink-0" style="min-height:22px;padding:1px 6px" title="Tutup Radar Layer">✕</button>
+        </div>
+        <div id="customLayerDrawerList" class="cld-body thin-scroll"></div>
+      </aside>
       </div>
     </section>
   </main>

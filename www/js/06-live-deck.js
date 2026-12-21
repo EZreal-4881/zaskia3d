@@ -154,9 +154,17 @@ function syncLiveDeckProUI() {
     const tr = $("#subDimTrack_" + t);
     if (tr && typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(tr, val, 100);
     if ($("#subDimOut_" + t)) $("#subDimOut_" + t).textContent = val + "%";
+    const cTr = $("#customSubDimTrack_" + t);
+    if (cTr && typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(cTr, val, 100);
+    if ($("#customSubDimOut_" + t)) $("#customSubDimOut_" + t).textContent = val + "%";
   });
   if ($("#liveSubmasterSummary")) {
     $("#liveSubmasterSummary").textContent = `🎚 Submaster Grup (Beam ${sub.b}% · Par ${sub.p}% · Strobe ${sub.s}%)`;
+  }
+  const cSubSum = $("#customSubmasterSummary");
+  if (cSubSum) {
+    cSubSum.textContent = `🎚 Submaster · B:${sub.b}% · P:${sub.p}% · S:${sub.s}%`;
+    cSubSum.style.color = sub.anyReduced ? "var(--acc)" : "";
   }
   const subBadge = $("#subDimBadge");
   if (subBadge) {
@@ -231,20 +239,37 @@ function syncLiveOverrideUI() {
   syncCustomBoardActiveStates();
 }
 
-function clearLiveLookOverride(showMsg = false, skipBuskCapture = false) {
+function clearLiveLookOverride(showMsg = false, skipBuskCapture = false, skipParkRearm = false) {
   if (!liveOverride.look) return;
-  if (!skipBuskCapture) captureBuskFadeFrom();
   const prevKey = liveOverride.look;
+  const parkSnap = (prevKey === "park" && !skipParkRearm && typeof captureCurrentLiveForCueFrom === "function")
+    ? captureCurrentLiveForCueFrom(null)
+    : null;
+  if (skipBuskCapture || prevKey === "park") {
+    liveBuskBlend = null;
+  } else {
+    captureBuskFadeFrom();
+  }
   const nowMs = activeNowMs || performance.now();
+  parkMibState.active = false;
   liveOverride.look = null;
   cueSlots.forEach((sl) => {
     if (sl && sl.pausedByLook) {
-      if (!sl.paused) {
-        const pauseDur = Math.max(0, nowMs - sl.lookPauseMs);
-        sl.stepT0Ms += pauseDur;
-        sl.lastBeatTickMs += pauseDur;
+      const touchesBeam = Array.isArray(sl.targetIndices) && sl.targetIndices.some((idx) => state.fx[idx] && state.fx[idx].type === "beam");
+      if (
+        prevKey === "park" && !skipParkRearm && !sl.paused && touchesBeam && parkSnap &&
+        typeof isCueSlotMibEnabled === "function" && isCueSlotMibEnabled(sl.curBtn) &&
+        typeof rearmCueSlotMibFromPark === "function"
+      ) {
+        rearmCueSlotMibFromPark(sl, nowMs, parkSnap);
+      } else {
+        if (!sl.paused) {
+          const pauseDur = Math.max(0, nowMs - sl.lookPauseMs);
+          sl.stepT0Ms += pauseDur;
+          sl.lastBeatTickMs += pauseDur;
+        }
+        sl.pausedByLook = false;
       }
-      sl.pausedByLook = false;
     }
   });
   syncLiveOverrideUI();
@@ -283,11 +308,38 @@ function applyQuickLook(lookKey) {
 
   // KLIK 2 PADA TOMBOL YANG SAMA -> OFF & OTOMATIS BALIK KE CUE / FX / FADER SEBELUMNYA!
   if (liveOverride.look === lookKey) {
-    clearLiveLookOverride(true);
+    if (lookKey === "park") clearLiveLookOverride(true, true, false);
+    else clearLiveLookOverride(true);
     return;
   }
 
-  captureBuskFadeFrom();
+  if (lookKey === "park") {
+    const fxT = getFxTimeSec(activeNowSec);
+    const mibOn = !!(state.mibCfg && state.mibCfg.enabled && state.mibCfg.mode !== "in_only");
+    const holdPtByFx = {};
+    if (mibOn && typeof computeEffectiveFixtureOutput === "function") {
+      state.fx.forEach((f, i) => {
+        if (!f || f.type !== "beam") return;
+        const eff = computeEffectiveFixtureOutput(i, f, fxT, true, false, true);
+        const customPark = (state.customLooks && state.customLooks.park && Array.isArray(state.customLooks.park.state))
+          ? state.customLooks.park.state[i]
+          : null;
+        const targetParkDim = customPark ? (customPark.dim ?? 0) : 0;
+        if (eff && (eff.dim ?? 0) > 3 && targetParkDim <= 3) {
+          holdPtByFx[i] = { pan: eff.pan, tilt: eff.tilt };
+        }
+      });
+    }
+    liveBuskBlend = null;
+    if (Object.keys(holdPtByFx).length > 0) {
+      parkMibState = { active: true, t0Ms: nowMs, padMs: (state.mibCfg && state.mibCfg.shutterPadMs) || 180, holdPtByFx };
+    } else {
+      parkMibState.active = false;
+    }
+  } else {
+    parkMibState.active = false;
+    captureBuskFadeFrom();
+  }
   // KLIK 1 (ON) atau pindah antar-Look -> Pause Cue sementara tanpa mereset Fader/FX/Cue!
   const slotTouchesBeam = (sl) => !!(sl && Array.isArray(sl.targetIndices) && sl.targetIndices.some((idx) => state.fx[idx] && state.fx[idx].type === "beam"));
   if (cueSlots.length) {

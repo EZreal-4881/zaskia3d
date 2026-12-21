@@ -31,6 +31,8 @@ function setCustomPickMode(on) {
   }
   const sc = $("#ctrlScroll");
   if (sc) sc.classList.toggle("pick-mode-active", customPickMode);
+  const mb = $("#masterBarWrap");
+  if (mb) mb.classList.toggle("pick-mode-active", customPickMode);
 }
 
 function extractPinInfoFromButton(btnEl) {
@@ -70,6 +72,15 @@ function extractPinInfoFromButton(btnEl) {
   if (btnEl.classList.contains("sel-quick") && btnEl.dataset.q) {
     return { pinKey: "selq:" + btnEl.dataset.q, label: "Pilih: " + labelClean(btnEl.textContent), sub: "" };
   }
+  if (btnEl.classList.contains("flash-btn") && btnEl.dataset.flash) {
+    return { pinKey: "flash:" + btnEl.dataset.flash, label: labelClean(btnEl.textContent), sub: "Flash" };
+  }
+  if (btnEl.classList.contains("spd-mul-btn") && btnEl.dataset.mul) {
+    return { pinKey: "spdmul:" + btnEl.dataset.mul, label: "Speed " + labelClean(btnEl.textContent), sub: "Tempo" };
+  }
+  if (btnEl.classList.contains("cam-preset") && btnEl.dataset.cam) {
+    return { pinKey: "cam:" + btnEl.dataset.cam, label: "Kamera: " + labelClean(btnEl.textContent), sub: "3D" };
+  }
   if (btnEl.id) {
     return { pinKey: "id:" + btnEl.id, label: labelClean(btnEl.textContent), sub: "" };
   }
@@ -105,6 +116,42 @@ function bindLiveImpactButtonEvents(el, impactKey) {
       triggerBeamFxRefresh(null, Math.ceil(remHold) + 150);
     }
     setTimeout(() => { if (typeof syncMomentaryImpactBadge === "function") syncMomentaryImpactBadge(); }, 150);
+  };
+  el.addEventListener("pointerup", release);
+  el.addEventListener("pointercancel", release);
+  el.addEventListener("lostpointercapture", release);
+}
+
+function syncFlashBadge() {
+  const anyOn = isFlashActive("blinder") || isFlashActive("strobe") || isFlashActive("beamhit");
+  const b = $("#flashBadge");
+  if (b) b.classList.toggle("hidden", !anyOn);
+}
+
+function bindFlashButtonEvents(el, flashKey) {
+  if (!el || !flashKey) return;
+  let pressed = false;
+  el.addEventListener("pointerdown", (e) => {
+    if (customPickMode && !el.closest("#customBoardGrid")) return;
+    pressed = true;
+    e.preventDefault();
+    try { el.setPointerCapture(e.pointerId); } catch (err) {}
+    flashState[flashKey] = true;
+    flashHoldUntilMs[flashKey] = (activeNowMs || performance.now()) + 140;
+    el.classList.toggle("is-flashing", true);
+    syncFlashBadge();
+  });
+  const release = () => {
+    if (!pressed) return;
+    pressed = false;
+    flashState[flashKey] = false;
+    el.classList.toggle("is-flashing", false);
+    syncFlashBadge();
+    if (flashKey === "strobe" || flashKey === "blinder") {
+      const remHold = Math.max(0, (flashHoldUntilMs[flashKey] || 0) - (activeNowMs || performance.now()));
+      triggerBeamFxRefresh(null, Math.ceil(remHold) + 150);
+    }
+    setTimeout(syncFlashBadge, 150);
   };
   el.addEventListener("pointerup", release);
   el.addEventListener("pointercancel", release);
@@ -222,6 +269,18 @@ function executeCustomPin(pinKey) {
     }
     return;
   }
+  if (kind === "spdmul") {
+    const v = Number(arg);
+    if (Number.isFinite(v) && v > 0) {
+      fxSpeedMul = v;
+      if (typeof syncSpeedMulUI === "function") syncSpeedMulUI();
+    }
+    return;
+  }
+  if (kind === "cam") {
+    if (typeof setCameraPreset === "function") setCameraPreset(arg);
+    return;
+  }
   if (kind === "id") {
     if (arg === "btnBeamFxRefresh") {
       triggerBeamFxRefresh(null, 0);
@@ -245,13 +304,13 @@ function isCustomPinToggleable(pinKey) {
   const idxColon = pinKey.indexOf(":");
   const kind = idxColon >= 0 ? pinKey.slice(0, idxColon) : "";
   const arg = idxColon >= 0 ? pinKey.slice(idxColon + 1) : "";
-  if (["aidna", "aiphase", "look", "pair", "split", "lcol", "lopt", "cuebtn", "fxgrp", "profq", "fxtoggle", "fxoneshot", "fxmirror"].includes(kind)) return true;
+  if (["aidna", "aiphase", "look", "pair", "split", "lcol", "lopt", "cuebtn", "fxgrp", "profq", "fxtoggle", "fxoneshot", "fxmirror", "patpreset", "spdmul"].includes(kind)) return true;
   if (kind === "fxpad" && arg !== "stop") return true;
   if (kind === "id") {
     return ["btnLiveChaseQuick", "btnChaseToggle", "btnLiveMirrorQuick", "btnPatMirror", "btnLivePrismQuick",
       "btnLiveStrobeKill", "btnPatOneShot",
       "btnAutoBusk", "btnMicBeat", "btnAiDirToggle", "btnAiBypassMc", "btnAiHybridToggle", "btnPatToggle", "btnPlayAll",
-      "btnCuePause", "btnMirrorPan", "btnBlackout", "btnFreeze", "btnBpmSync", "btnFaderHighlight", "btnFaderBlind", "btnFaderRel", "btnFaderXyFine"].includes(arg);
+      "btnCuePause", "btnMirrorPan", "btnBlackout", "btnFreeze", "btnMasterMib", "btnBpmSync", "btnAimMode", "btnSimMotor", "btnFaderHighlight", "btnFaderBlind", "btnFaderRel", "btnFaderXyFine"].includes(arg);
   }
   return false;
 }
@@ -294,6 +353,11 @@ function isCustomPinActive(pinKey) {
     const cfg = arg === "par" ? state.ppPar : (arg === "strobe" ? state.ppStrobe : state.pp);
     return !!(cfg && cfg.mirror);
   }
+  if (kind === "patpreset") {
+    const p = (state.patterns || []).find((x) => x && x.id === arg) || (/^\d+$/.test(arg) ? (state.patterns || [])[Number(arg)] : null);
+    return !!(p && typeof isSavedFxPresetActive === "function" && isSavedFxPresetActive(p.id));
+  }
+  if (kind === "spdmul") return Number(arg) === fxSpeedMul;
   if (kind === "id") {
     if (arg === "btnLiveChaseQuick" || arg === "btnChaseToggle") return !!(chaseRunning && !fxStopping.chase);
     if (arg === "btnLiveMirrorQuick") return !!state.pp.mirror;
@@ -306,7 +370,10 @@ function isCustomPinActive(pinKey) {
     if (arg === "btnLivePrismQuick") return !!(liveOverride.optics && liveOverride.optics.prism !== null && Number(liveOverride.optics.prism) >= 10);
     if (arg === "btnBlackout") return !!blackout;
     if (arg === "btnFreeze") return !!fxFrozen;
+    if (arg === "btnMasterMib") return !!(state.mibCfg && state.mibCfg.enabled);
     if (arg === "btnBpmSync") return !!state.bpmSync;
+    if (arg === "btnAimMode") return !!aimMode;
+    if (arg === "btnSimMotor") return !!state.simMotor;
     if (arg === "btnAutoBusk") return !!autoBusk.active;
     if (arg === "btnMicBeat") return !!micBeat.active;
     if (arg === "btnAiDirToggle") return !!aiDir.active;
@@ -356,15 +423,34 @@ function resolveCustomTileSize(item) {
   return (item && item.span2) ? "4x1" : "2x1";
 }
 
+function isCustomDividerItem(item) {
+  return !!(item && typeof item.pinKey === "string" && (item.pinKey === "divider" || item.pinKey.startsWith("divider:")));
+}
+
+function syncCustomBarFoldUI() {
+  const folded = !!(state && state.customBarFolded);
+  const body = $("#customHeaderBody");
+  if (body) body.classList.toggle("hidden", folded);
+  const btn = $("#btnCustomBarFold");
+  if (btn) {
+    btn.setAttribute("aria-expanded", String(!folded));
+    btn.textContent = folded ? "↓" : "↑";
+  }
+}
+
 function renderCustomBoard() {
   if (liveLocked && kbdRuntime.learnTarget) cancelKbdLearn();
+  syncCustomBarFoldUI();
   syncCustomKbdStatusUI();
 
   const pg = getActiveCustomPage();
   const selEl = $("#customPageSelect");
   if (selEl) {
     selEl.innerHTML = "";
-    state.customPages.forEach((p) => selEl.add(new Option(`${p.name} (${p.items.length})`, p.id)));
+    state.customPages.forEach((p) => {
+      const btnCnt = (p.items || []).filter((x) => !isCustomDividerItem(x)).length;
+      selEl.add(new Option(`${p.name} (${btnCnt})`, p.id));
+    });
     selEl.value = pg.id;
   }
 
@@ -382,10 +468,99 @@ function renderCustomBoard() {
   grid.classList.toggle("is-edit-mode", isEdit);
   if (emptyEl) emptyEl.classList.toggle("hidden", pg.items.length > 0);
 
+  let curSubGrid = null;
+  const ensureSubGrid = () => {
+    if (!curSubGrid) {
+      curSubGrid = document.createElement("div");
+      curSubGrid.className = "custom-board-subgrid";
+      grid.appendChild(curSubGrid);
+    }
+    return curSubGrid;
+  };
+
   pg.items.forEach((item, idx) => {
-    const active = isCustomPinActive(item.pinKey);
     const colKey = item.color || "default";
     const tintCls = colKey !== "default" ? (" tint-" + colKey) : "";
+
+    if (isCustomDividerItem(item)) {
+      if (!isEdit) {
+        curSubGrid = null;
+        const divEl = document.createElement("div");
+        divEl.className = "custom-divider" + (colKey !== "default" ? (" div-tint-" + colKey) : "");
+        divEl.dataset.itemId = item.id;
+        const lineL = document.createElement("span");
+        lineL.className = "custom-divider-line";
+        const lblTxt = (item.label || "").trim();
+        if (lblTxt) {
+          const lblEl = document.createElement("span");
+          lblEl.className = "custom-divider-lbl";
+          lblEl.textContent = lblTxt;
+          const lineR = document.createElement("span");
+          lineR.className = "custom-divider-line";
+          divEl.append(lineL, lblEl, lineR);
+        } else {
+          divEl.append(lineL);
+        }
+        grid.appendChild(divEl);
+        return;
+      }
+
+      const card = document.createElement("div");
+      card.className = `custom-edit-card is-divider-card p-2 rounded-xl border t-panel-2 space-y-1.5${tintCls}`;
+
+      const top = document.createElement("div");
+      top.className = "flex items-center gap-1.5";
+      const badge = document.createElement("span");
+      badge.className = "text-[10px] font-bold t-mute shrink-0";
+      badge.textContent = "── Pemisah";
+
+      const nm = document.createElement("input");
+      nm.type = "text"; nm.maxLength = 34; nm.value = item.label || "";
+      nm.placeholder = "Nama kelompok (kosong = garis polos)";
+      nm.className = "inp inp-sm flex-1 min-w-0 font-semibold";
+      nm.onchange = (e) => { pushUndo(); item.label = e.target.value.trim().slice(0, 34); item.customLabel = true; persist(); };
+
+      const bUp = document.createElement("button");
+      bUp.className = "btn btn-xs no-pin"; bUp.textContent = "↑"; bUp.disabled = idx === 0;
+      bUp.onclick = () => { pushUndo(); const tmp = pg.items[idx - 1]; pg.items[idx - 1] = pg.items[idx]; pg.items[idx] = tmp; persist(); renderCustomBoard(); };
+      const bDn = document.createElement("button");
+      bDn.className = "btn btn-xs no-pin"; bDn.textContent = "↓"; bDn.disabled = idx === pg.items.length - 1;
+      bDn.onclick = () => { pushUndo(); const tmp = pg.items[idx + 1]; pg.items[idx + 1] = pg.items[idx]; pg.items[idx] = tmp; persist(); renderCustomBoard(); };
+      const bDel = document.createElement("button");
+      bDel.className = "btn btn-xs btn-danger no-pin";
+      bDel.textContent = "×";
+      bDel.title = "Hapus garis pemisah";
+      bDel.onclick = () => { pushUndo(); pg.items.splice(idx, 1); persist(); renderCustomBoard(); };
+
+      top.append(badge, nm, bUp, bDn, bDel);
+
+      const colRow = document.createElement("div");
+      colRow.className = "flex flex-wrap items-center gap-1.5";
+      const colLbl = document.createElement("span");
+      colLbl.className = "text-[10.5px] t-mute mr-0.5";
+      colLbl.textContent = "Warna:";
+      colRow.appendChild(colLbl);
+      CUSTOM_TILE_COLORS.forEach((cObj) => {
+        const dot = document.createElement("button");
+        dot.type = "button";
+        dot.className = "custom-color-dot no-pin" + (colKey === cObj.key ? " is-picked" : "");
+        dot.style.backgroundColor = cObj.hex;
+        dot.title = cObj.label;
+        dot.setAttribute("aria-label", "Warna " + cObj.label);
+        dot.onclick = () => {
+          item.color = cObj.key;
+          persist();
+          renderCustomBoard();
+        };
+        colRow.appendChild(dot);
+      });
+
+      card.append(top, colRow);
+      grid.appendChild(card);
+      return;
+    }
+
+    const active = isCustomPinActive(item.pinKey);
     const szKey = resolveCustomTileSize(item);
 
     // Sinkronkan nama otomatis jika item adalah Tombol Cue yang baru diganti namanya
@@ -439,6 +614,9 @@ function renderCustomBoard() {
       if (item.pinKey.startsWith("impact:")) {
         tile.classList.add("is-impact-tile");
         bindLiveImpactButtonEvents(tile, item.pinKey.slice(7));
+      } else if (item.pinKey.startsWith("flash:")) {
+        tile.classList.add("is-impact-tile");
+        bindFlashButtonEvents(tile, item.pinKey.slice(6));
       } else if (cueFlashFound && cueFlashFound.btn && cueFlashFound.btn.pressMode === "flash") {
         bindCueFlashButtonEvents(tile, cueFlashFound.btn.id);
       } else {
@@ -447,7 +625,7 @@ function renderCustomBoard() {
           syncCustomBoardActiveStates();
         };
       }
-      grid.appendChild(tile);
+      ensureSubGrid().appendChild(tile);
     } else {
       const card = document.createElement("div");
       card.className = `custom-edit-card p-2.5 rounded-xl border t-panel-2 space-y-2${tintCls}`;
@@ -884,7 +1062,7 @@ function triggerCustomWakeKeyFeedback() {
 function findCustomItemByHotkey(code) {
   if (!code) return null;
   const pg = getActiveCustomPage();
-  return (pg.items || []).find((it) => it && it.hotkeyCode === code) || null;
+  return (pg.items || []).find((it) => it && !isCustomDividerItem(it) && it.hotkeyCode === code) || null;
 }
 
 function setCustomTileHeldVisual(itemId, held) {
@@ -905,6 +1083,17 @@ function executeCustomPinKeyDown(code) {
     liveImpactHoldUntilMs[impactKey] = now + 140;
     if (typeof syncMomentaryImpactBadge === "function") syncMomentaryImpactBadge();
     kbdRuntime.activeHeldCodes.set(code, { kind: "impact", impactKey, itemId: item.id });
+    setCustomTileHeldVisual(item.id, true);
+    return true;
+  }
+
+  if (item.pinKey.startsWith("flash:")) {
+    const flashKey = item.pinKey.slice(6);
+    const now = activeNowMs || performance.now();
+    flashState[flashKey] = true;
+    flashHoldUntilMs[flashKey] = now + 140;
+    if (typeof syncFlashBadge === "function") syncFlashBadge();
+    kbdRuntime.activeHeldCodes.set(code, { kind: "flash", flashKey, itemId: item.id });
     setCustomTileHeldVisual(item.id, true);
     return true;
   }
@@ -938,6 +1127,14 @@ function executeCustomPinKeyUp(code) {
       triggerBeamFxRefresh(null, Math.ceil(remHold) + 150);
     }
     setTimeout(() => { if (typeof syncMomentaryImpactBadge === "function") syncMomentaryImpactBadge(); }, 150);
+  } else if (entry.kind === "flash") {
+    flashState[entry.flashKey] = false;
+    if (typeof syncFlashBadge === "function") syncFlashBadge();
+    if (entry.flashKey === "strobe" || entry.flashKey === "blinder") {
+      const remHold = Math.max(0, (flashHoldUntilMs[entry.flashKey] || 0) - (activeNowMs || performance.now()));
+      triggerBeamFxRefresh(null, Math.ceil(remHold) + 150);
+    }
+    setTimeout(() => { if (typeof syncFlashBadge === "function") syncFlashBadge(); }, 150);
   } else if (entry.kind === "cueflash") {
     stopCueSlotByBtnId(entry.cueId, false, true);
     syncCustomBoardActiveStates();

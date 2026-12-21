@@ -50,11 +50,24 @@ function cloneSnapStateArr(srcArr) {
   });
 }
 
+function isCueSlotMibEnabled(btn) {
+  const cfg = (state && state.mibCfg) || makeDefaultMibCfg();
+  return !!(cfg.enabled && btn && (cfg.scope === "all" || !!btn.mib));
+}
+
+function shouldClearLookForTargets(targetIndices, isFlash) {
+  if (isFlash || !liveOverride.look) return false;
+  if (liveOverride.look === "park") {
+    return Array.isArray(targetIndices) && targetIndices.some((i) => state.fx[i] && state.fx[i].type === "beam");
+  }
+  return true;
+}
+
 function captureCurrentLiveForCueFrom(targetSet = null) {
   const fxTime = getFxTimeSec(activeNowSec);
   return state.fx.map((f, i) => {
-    if (targetSet && targetSet.has(i) && typeof computeEffectiveFixtureOutput === "function") {
-      const eff = computeEffectiveFixtureOutput(i, f, fxTime, true);
+    if ((!targetSet || targetSet.has(i)) && typeof computeEffectiveFixtureOutput === "function") {
+      const eff = computeEffectiveFixtureOutput(i, f, fxTime, true, false, true);
       return Object.assign({}, makeFixtureState(f), eff, {
         reset: 0,
         lamp: 0,
@@ -72,6 +85,109 @@ function captureCurrentLiveForCueFrom(targetSet = null) {
     }
     return makeFixtureState(f);
   });
+}
+
+function prepareCueSlotStepMib(sl, isCueEntry = false) {
+  if (!sl) return;
+  sl.mibGateMs = 0;
+  sl.mibGateActive = false;
+  sl.mibPlan = {};
+  sl.mibDarkMask = {};
+  sl.mibPtEase = {};
+  if (sl.isFlash || !sl.curBtn || !isCueSlotMibEnabled(sl.curBtn)) return;
+
+  const cfg = (state && state.mibCfg) || makeDefaultMibCfg();
+  const btn = sl.curBtn;
+  const step = btn.steps && btn.steps[sl.stepIdx];
+  const mk = btn.mask || { pos: true, col: true, dim: true, gobo: true, fx: true };
+  if (!step || !mk.dim) return;
+
+  const padMs = clamp(Math.round(cfg.shutterPadMs || 180), 100, 350);
+  for (let k = 0; k < sl.targetIndices.length; k++) {
+    const i = sl.targetIndices[k];
+    const f = state.fx[i];
+    if (!f || f.type !== "beam") continue;
+    const a = (sl.fromSnap && sl.fromSnap[i]) || makeFixtureState(f);
+    const b = (step.state && step.state[i]) || a;
+    const wasDark = isCueEntry ? !!(sl.wasDarkByFx && sl.wasDarkByFx[i]) : ((a.dim ?? 0) <= 3);
+    const targetDim = b.dim ?? 0;
+    if (targetDim <= 3) continue;
+
+    const hasDynPat = !!(mk.fx && btn.dynamicFx && btn.dynamicFx.patActive && btn.dynamicFx.pp);
+    const dPan = mk.pos ? Math.abs((b.pan ?? a.pan) - a.pan) : 0;
+    const dTilt = mk.pos ? Math.abs((b.tilt ?? a.tilt) - a.tilt) : 0;
+    let maxDeltaPt = Math.max(dPan, dTilt);
+    if (hasDynPat) {
+      const pp = btn.dynamicFx.pp;
+      maxDeltaPt += Math.max(pp.panSize ?? pp.size ?? 0, pp.tiltSize ?? pp.size ?? 0) * 0.6;
+    }
+
+    let opticsChanged = false;
+    if (cfg.includeOptics) {
+      if (mk.col && Math.abs((b.col ?? a.col) - a.col) > 1) opticsChanged = true;
+      if (!opticsChanged && mk.gobo) {
+        if (
+          Math.abs((b.gobo ?? 0) - (a.gobo ?? 0)) > 1 ||
+          Math.abs((b.prism ?? 0) - (a.prism ?? 0)) > 1 ||
+          Math.abs((b.prot ?? 0) - (a.prot ?? 0)) > 1 ||
+          Math.abs((b.prism2 ?? 0) - (a.prism2 ?? 0)) > 1 ||
+          Math.abs((b.zoom ?? a.zoom) - (a.zoom ?? 0)) > 2 ||
+          Math.abs((b.focus ?? (a.focus ?? 128)) - (a.focus ?? 128)) > 2 ||
+          Math.abs((b.fx ?? 0) - (a.fx ?? 0)) > 1
+        ) {
+          opticsChanged = true;
+        }
+      }
+    }
+
+    let kind = null;
+    if (wasDark) {
+      if (maxDeltaPt > 2 || opticsChanged) kind = "mib_in";
+    } else if (isCueEntry && cfg.mode === "autodark" && maxDeltaPt > 8) {
+      kind = "autodark";
+    }
+
+    if (kind) {
+      let moveMs;
+      if (maxDeltaPt <= 2) {
+        moveMs = 200;
+      } else if (cfg.timeMode === "fixed") {
+        moveMs = Math.max(200, Math.round((cfg.fixedSec || 1.2) * 1000));
+      } else {
+        moveMs = clamp(Math.round(450 + maxDeltaPt * 6.5), 550, 1800);
+      }
+      const preCloseMs = kind === "autodark" ? padMs : 0;
+      const settleMs = kind === "autodark" ? Math.round(padMs * 0.7) : padMs;
+      sl.mibPlan[i] = { kind, preCloseMs, moveMs, settleMs };
+      sl.mibGateMs = Math.max(sl.mibGateMs, preCloseMs + moveMs + settleMs);
+    }
+  }
+
+  if (sl.mibGateMs > 0) {
+    sl.mibGateActive = true;
+    Object.keys(sl.mibPlan).forEach((kIdx) => {
+      sl.mibDarkMask[kIdx] = true;
+      sl.mibPtEase[kIdx] = 0;
+    });
+  }
+}
+
+function rearmCueSlotMibFromPark(sl, nowMs, parkSnap) {
+  if (!sl || !sl.curBtn) return;
+  sl.fromSnap = cloneSnapStateArr(parkSnap);
+  sl.curOutput = cloneSnapStateArr(parkSnap);
+  sl.stepT0Ms = nowMs;
+  sl.lastBeatTickMs = nowMs;
+  sl.waitGo = false;
+  sl.uiDoneAtOne = false;
+  sl.pausedByLook = false;
+  sl.wasDarkByFx = {};
+  if (Array.isArray(sl.targetIndices)) {
+    sl.targetIndices.forEach((i) => {
+      sl.wasDarkByFx[i] = !!(parkSnap && parkSnap[i] && (parkSnap[i].dim ?? 0) <= 3);
+    });
+  }
+  prepareCueSlotStepMib(sl, true);
 }
 
 function queueSmoothReleaseForSlot(slot) {
@@ -176,10 +292,29 @@ function startCueButton(btnId, mode = "button", bankBtnIdx = 0, carryMs = 0, ref
   }
 
   const fromSnap = captureCurrentLiveForCueFrom(targetSet);
+  const wasDarkByFx = {};
+  targetIndices.forEach((i) => {
+    const f = state.fx[i];
+    if (!f) return;
+    const lookBlocks = !!(liveOverride.look && !(liveOverride.look === "park" && f.type !== "beam"));
+    let hasActiveCueLit = false;
+    if (!lookBlocks) {
+      for (let sIdx = 0; sIdx < cueSlots.length; sIdx++) {
+        const ex = cueSlots[sIdx];
+        if (!ex || ex.paused || ex.pausedByLook) continue;
+        if (ex.targetSet && !ex.targetSet.has(i)) continue;
+        if (ex.curOutput && ex.curOutput[i] && (ex.curOutput[i].dim ?? 0) > 3) {
+          hasActiveCueLit = true;
+          break;
+        }
+      }
+    }
+    wasDarkByFx[i] = !hasActiveCueLit && ((fromSnap[i] ? (fromSnap[i].dim ?? 0) : 0) <= 3);
+  });
   lastCueIdx = idx;
 
   // Lepaskan Look Instan secara terpusat (aman dari beku & double-pause!)
-  if (typeof clearLiveLookOverride === "function") clearLiveLookOverride(false);
+  if (typeof clearLiveLookOverride === "function" && shouldClearLookForTargets(targetIndices, isFlash)) clearLiveLookOverride(false, true, true);
 
   // Bersihkan sisa smooth-release untuk unit target agar tidak bertabrakan
   if (cueReleaseTransitions.length) {
@@ -222,8 +357,15 @@ function startCueButton(btnId, mode = "button", bankBtnIdx = 0, carryMs = 0, ref
     curOutput: cloneSnapStateArr(fromSnap),
     progress: 0,
     uiDoneAtOne: false,
-    waitGo: false
+    waitGo: false,
+    wasDarkByFx,
+    mibGateMs: 0,
+    mibGateActive: false,
+    mibPlan: {},
+    mibDarkMask: {},
+    mibPtEase: {}
   };
+  prepareCueSlotStepMib(newSlot, true);
 
   // Pastikan slot Flash selalu berada di lapisan paling atas saat multi-touch
   if (newSlot.isFlash) {
@@ -301,7 +443,7 @@ function startCue(index) {
   startCueBank(index || 0);
 }
 
-function advanceCueSlotStep(slot, nowMs, carryMs = 0) {
+function advanceCueSlotStep(slot, nowMs, carryMs = 0, forceEntryMib = false) {
   if (!slot || !slot.curBtn) return;
   const btn = slot.curBtn;
   const steps = btn.steps || [];
@@ -315,6 +457,7 @@ function advanceCueSlotStep(slot, nowMs, carryMs = 0) {
     slot.uiDoneAtOne = false;
     slot.beatAccum = 0;
     slot.lastBeatTickMs = nowMs;
+    prepareCueSlotStepMib(slot, !!forceEntryMib);
     syncCueListRunningStates();
     return;
   }
@@ -328,6 +471,7 @@ function advanceCueSlotStep(slot, nowMs, carryMs = 0) {
       slot.uiDoneAtOne = false;
       slot.beatAccum = 0;
       slot.lastBeatTickMs = nowMs;
+      prepareCueSlotStepMib(slot, !!forceEntryMib);
       return;
     }
     if (steps.length === 1) {
@@ -401,17 +545,27 @@ function cueGoNext() {
     startCueButton(bk.buttons[playableIdx].id, "bank", playableIdx, 0, nowMs);
     return;
   }
-  if (typeof clearLiveLookOverride === "function") clearLiveLookOverride(false);
-  if (sl.paused) toggleCuePause();
   const btn = sl.curBtn;
-  if (btn && btn.steps.length > 1 && sl.stepIdx + 1 < btn.steps.length) {
-    advanceCueSlotStep(sl, nowMs, 0);
+  const willStepInternal = !!((btn && btn.steps.length > 1 && sl.stepIdx + 1 < btn.steps.length) || (sl.mode === "button" && btn && btn.loop && btn.steps.length > 1));
+  if (willStepInternal) {
+    const willClearLook = typeof clearLiveLookOverride === "function" && shouldClearLookForTargets(sl.targetIndices, false);
+    const releasingPark = willClearLook && liveOverride.look === "park";
+    const parkSnap = releasingPark ? captureCurrentLiveForCueFrom(sl.targetSet) : null;
+    if (willClearLook) clearLiveLookOverride(false, true, true);
+    if (sl.paused) toggleCuePause();
+    if (releasingPark && parkSnap) {
+      sl.curOutput = cloneSnapStateArr(parkSnap);
+      sl.wasDarkByFx = {};
+      sl.targetIndices.forEach((i) => {
+        sl.wasDarkByFx[i] = !!(parkSnap[i] && (parkSnap[i].dim ?? 0) <= 3);
+      });
+      advanceCueSlotStep(sl, nowMs, 0, true);
+    } else {
+      advanceCueSlotStep(sl, nowMs, 0);
+    }
     return;
   }
-  if (sl.mode === "button" && btn && btn.loop && btn.steps.length > 1) {
-    advanceCueSlotStep(sl, nowMs, 0);
-    return;
-  }
+  if (sl.paused) toggleCuePause();
   const slotBk = state.cueBanks.find((b) => b.id === sl.bankId) || bk;
   if (!slotBk.buttons.length) return;
   const curIdx = slotBk.buttons.findIndex((x) => x.id === sl.btnId);
@@ -439,19 +593,33 @@ function cueGoBack() {
     startCueButton(bk.buttons[prevIdx].id, "button", prevIdx, 0, nowMs);
     return;
   }
-  if (typeof clearLiveLookOverride === "function") clearLiveLookOverride(false);
-  if (sl.paused) toggleCuePause();
   if (sl.stepIdx > 0) {
-    sl.fromSnap = cloneSnapStateArr(sl.curOutput);
+    const willClearLook = typeof clearLiveLookOverride === "function" && shouldClearLookForTargets(sl.targetIndices, false);
+    const releasingPark = willClearLook && liveOverride.look === "park";
+    const parkSnap = releasingPark ? captureCurrentLiveForCueFrom(sl.targetSet) : null;
+    if (willClearLook) clearLiveLookOverride(false, true, true);
+    if (sl.paused) toggleCuePause();
+    if (releasingPark && parkSnap) {
+      sl.fromSnap = cloneSnapStateArr(parkSnap);
+      sl.curOutput = cloneSnapStateArr(parkSnap);
+      sl.wasDarkByFx = {};
+      sl.targetIndices.forEach((i) => {
+        sl.wasDarkByFx[i] = !!(parkSnap[i] && (parkSnap[i].dim ?? 0) <= 3);
+      });
+    } else {
+      sl.fromSnap = cloneSnapStateArr(sl.curOutput);
+    }
     sl.stepIdx -= 1;
     sl.stepT0Ms = nowMs;
     sl.waitGo = false;
     sl.uiDoneAtOne = false;
     sl.beatAccum = 0;
     sl.lastBeatTickMs = nowMs;
+    prepareCueSlotStepMib(sl, !!releasingPark);
     syncCueListRunningStates();
     return;
   }
+  if (sl.paused) toggleCuePause();
   const slotBk = state.cueBanks.find((b) => b.id === sl.bankId) || bk;
   if (!slotBk.buttons.length) return;
   const curIdx = slotBk.buttons.findIndex((x) => x.id === sl.btnId);
@@ -487,7 +655,7 @@ function toggleCuePause() {
 function onCueExternalBeatHit(nowMs) {
   if (!cueSlots.length) return;
   cueSlots.slice().forEach((sl) => {
-    if (!sl || sl.paused || sl.pausedByLook || !sl.curBtn) return;
+    if (!sl || sl.paused || sl.pausedByLook || sl.mibGateActive || !sl.curBtn) return;
     if (sl.curBtn.trigger !== "beat") return;
     if (sl.curBtn.steps.length === 1 && sl.mode === "button") return;
     sl.beatAccum = (sl.beatAccum || 0) + 1;
@@ -505,9 +673,25 @@ function tickSingleCueSlot(sl, nowMs) {
   if (!step) { stopCueSlotByBtnId(btn.id, false, false); return; }
 
   const rawDurMs = btn.curve === "snap" ? 0 : Math.max(0, step.time) * 1000;
+  const mibCfg = (state && state.mibCfg) || makeDefaultMibCfg();
+  const mibActive = !sl.isFlash && isCueSlotMibEnabled(btn);
+  if (!mibActive && (sl.mibGateActive || sl.mibGateMs > 0)) {
+    sl.mibGateMs = 0;
+    sl.mibGateActive = false;
+    sl.mibPlan = {};
+    sl.mibDarkMask = {};
+    sl.mibPtEase = {};
+    sl.stepT0Ms = nowMs;
+    sl.lastBeatTickMs = nowMs;
+  }
+  const effGateMs = mibActive ? (sl.mibGateMs || 0) : 0;
   const elapsed = Math.max(0, nowMs - sl.stepT0Ms);
-  const p = rawDurMs > 0 ? clamp(elapsed / rawDurMs, 0, 1) : 1;
-  const ease = btn.curve === "linear" ? p : (btn.curve === "snap" ? 1 : (p * p * (3 - 2 * p)));
+  const inMibGate = effGateMs > 0 && elapsed < effGateMs;
+  sl.mibGateActive = inMibGate;
+  if (inMibGate) sl.lastBeatTickMs = nowMs;
+  const effElapsed = Math.max(0, elapsed - effGateMs);
+  const p = inMibGate ? 0 : (rawDurMs > 0 ? clamp(effElapsed / rawDurMs, 0, 1) : 1);
+  const ease = inMibGate ? 0 : (btn.curve === "linear" ? p : (btn.curve === "snap" ? 1 : (p * p * (3 - 2 * p))));
   const snapAt = Number.isFinite(Number(btn.snapAt)) ? Number(btn.snapAt) : 0.5;
   const snapped = snapAt <= 0 ? true : (snapAt >= 1 ? p >= 1 : p >= snapAt);
 
@@ -518,42 +702,121 @@ function tickSingleCueSlot(sl, nowMs) {
     const b = step.state[i] || a;
     const out = sl.curOutput[i] || (sl.curOutput[i] = makeFixtureState(f));
 
-    const useMib = !!(btn.mib && f.type === "beam" && a.dim <= 3 && b.dim > 3 && rawDurMs > 80);
-    const ptEase = useMib ? clamp(p / 0.6, 0, 1) : ease;
-    const dimEase = useMib ? clamp((p - 0.6) / 0.4, 0, 1) : ease;
-
-    out.dim = a.dim + (b.dim - a.dim) * dimEase;
-    out.strobe = snapped ? (b.strobe ?? 0) : (a.strobe ?? 0);
-
-    if (f.type === "beam") {
-      out.pan   = a.pan  + (b.pan  - a.pan)  * ptEase;
-      out.tilt  = a.tilt + (b.tilt - a.tilt) * ptEase;
-      out.ptSpeed = snapped ? (b.ptSpeed ?? 0) : (a.ptSpeed ?? 0);
-      out.zoom  = a.zoom + ((b.zoom ?? a.zoom) - a.zoom) * ease;
-      out.focus = (a.focus ?? 128) + ((b.focus ?? 128) - (a.focus ?? 128)) * ease;
-      out.gobo    = snapped ? (b.gobo ?? 0) : (a.gobo ?? 0);
-      out.prism   = snapped ? (b.prism ?? 0) : (a.prism ?? 0);
-      out.prot    = snapped ? (b.prot ?? 0) : (a.prot ?? 0);
-      out.prism2  = snapped ? (b.prism2 ?? 0) : (a.prism2 ?? 0);
-      out.fx      = snapped ? (b.fx ?? 0) : (a.fx ?? 0);
-      out.ringDim = (a.ringDim ?? 0) + ((b.ringDim ?? 0) - (a.ringDim ?? 0)) * ease;
-      out.ringCol = snapped ? (b.ringCol ?? 0) : (a.ringCol ?? 0);
-      out.ringFx  = snapped ? (b.ringFx ?? 0) : (a.ringFx ?? 0);
-      const profF = getFixtureProfile(f);
-      if ((profF && profF.useColorWheel) || a.col <= 15 || b.col <= 15) {
-        out.col = snapped ? b.col : a.col;
+    const plan = (mibActive && f.type === "beam" && sl.mibPlan) ? sl.mibPlan[i] : null;
+    if (plan) {
+      if (!sl.mibDarkMask) sl.mibDarkMask = {};
+      if (!sl.mibPtEase) sl.mibPtEase = {};
+      if (inMibGate) {
+        sl.mibDarkMask[i] = true;
+        const ptEase = elapsed < plan.preCloseMs ? 0 : clamp((elapsed - plan.preCloseMs) / Math.max(1, plan.moveMs), 0, 1);
+        sl.mibPtEase[i] = ptEase;
+        out.dim = 0;
+        out.ringDim = 0;
+        out.strobe = 0;
+        out.pan = a.pan + (b.pan - a.pan) * ptEase;
+        out.tilt = a.tilt + (b.tilt - a.tilt) * ptEase;
+        if (mibCfg.includeOptics) {
+          const optReady = elapsed >= plan.preCloseMs;
+          out.col = optReady ? b.col : a.col;
+          out.gobo = optReady ? (b.gobo ?? 0) : (a.gobo ?? 0);
+          out.prism = optReady ? (b.prism ?? 0) : (a.prism ?? 0);
+          out.prot = optReady ? (b.prot ?? 0) : (a.prot ?? 0);
+          out.prism2 = optReady ? (b.prism2 ?? 0) : (a.prism2 ?? 0);
+          out.fx = optReady ? (b.fx ?? 0) : (a.fx ?? 0);
+          out.ringCol = optReady ? (b.ringCol ?? 0) : (a.ringCol ?? 0);
+          out.ringFx = optReady ? (b.ringFx ?? 0) : (a.ringFx ?? 0);
+          out.ptSpeed = optReady ? (b.ptSpeed ?? 0) : (a.ptSpeed ?? 0);
+          out.zoom = a.zoom + ((b.zoom ?? a.zoom) - a.zoom) * ptEase;
+          out.focus = (a.focus ?? 128) + ((b.focus ?? 128) - (a.focus ?? 128)) * ptEase;
+        } else {
+          out.col = a.col;
+          out.gobo = a.gobo ?? 0;
+          out.prism = a.prism ?? 0;
+          out.prot = a.prot ?? 0;
+          out.prism2 = a.prism2 ?? 0;
+          out.fx = a.fx ?? 0;
+          out.ringCol = a.ringCol ?? 0;
+          out.ringFx = a.ringFx ?? 0;
+          out.ptSpeed = a.ptSpeed ?? 0;
+          out.zoom = a.zoom;
+          out.focus = a.focus ?? 128;
+        }
       } else {
-        out.col = (a.col + (((b.col - a.col + 384) % 256) - 128) * ease + 256) % 256;
+        sl.mibDarkMask[i] = false;
+        sl.mibPtEase[i] = 1;
+        out.pan = b.pan;
+        out.tilt = b.tilt;
+        out.dim = b.dim * ease;
+        out.ringDim = (b.ringDim ?? 0) * ease;
+        out.strobe = (p > 0 || rawDurMs <= 0) ? (b.strobe ?? 0) : 0;
+        if (mibCfg.includeOptics) {
+          out.col = b.col;
+          out.gobo = b.gobo ?? 0;
+          out.prism = b.prism ?? 0;
+          out.prot = b.prot ?? 0;
+          out.prism2 = b.prism2 ?? 0;
+          out.fx = b.fx ?? 0;
+          out.ringCol = b.ringCol ?? 0;
+          out.ringFx = b.ringFx ?? 0;
+          out.ptSpeed = b.ptSpeed ?? 0;
+          out.zoom = b.zoom ?? a.zoom;
+          out.focus = b.focus ?? 128;
+        } else {
+          out.ptSpeed = snapped ? (b.ptSpeed ?? 0) : (a.ptSpeed ?? 0);
+          out.zoom = a.zoom + ((b.zoom ?? a.zoom) - a.zoom) * ease;
+          out.focus = (a.focus ?? 128) + ((b.focus ?? 128) - (a.focus ?? 128)) * ease;
+          out.gobo = snapped ? (b.gobo ?? 0) : (a.gobo ?? 0);
+          out.prism = snapped ? (b.prism ?? 0) : (a.prism ?? 0);
+          out.prot = snapped ? (b.prot ?? 0) : (a.prot ?? 0);
+          out.prism2 = snapped ? (b.prism2 ?? 0) : (a.prism2 ?? 0);
+          out.fx = snapped ? (b.fx ?? 0) : (a.fx ?? 0);
+          out.ringCol = snapped ? (b.ringCol ?? 0) : (a.ringCol ?? 0);
+          out.ringFx = snapped ? (b.ringFx ?? 0) : (a.ringFx ?? 0);
+          const profF = getFixtureProfile(f);
+          if ((profF && profF.useColorWheel) || a.col <= 15 || b.col <= 15) {
+            out.col = snapped ? b.col : a.col;
+          } else {
+            out.col = (a.col + (((b.col - a.col + 384) % 256) - 128) * ease + 256) % 256;
+          }
+        }
       }
     } else {
-      // Full Par LED & Strobe playback (termasuk macro, speed, aux1!)
-      out.r = a.r + ((b.r ?? 0) - a.r) * ease;
-      out.g = a.g + ((b.g ?? 0) - a.g) * ease;
-      out.b = a.b + ((b.b ?? 0) - a.b) * ease;
-      out.w = a.w + ((b.w ?? 0) - a.w) * ease;
-      out.macro = snapped ? (b.macro ?? 0) : (a.macro ?? 0);
-      out.speed = snapped ? (b.speed ?? 0) : (a.speed ?? 0);
-      out.aux1  = snapped ? (b.aux1 ?? 0)  : (a.aux1 ?? 0);
+      if (sl.mibDarkMask) sl.mibDarkMask[i] = false;
+      if (sl.mibPtEase) sl.mibPtEase[i] = 1;
+
+      out.dim = a.dim + (b.dim - a.dim) * ease;
+      out.strobe = snapped ? (b.strobe ?? 0) : (a.strobe ?? 0);
+
+      if (f.type === "beam") {
+        out.pan   = a.pan  + (b.pan  - a.pan)  * ease;
+        out.tilt  = a.tilt + (b.tilt - a.tilt) * ease;
+        out.ptSpeed = snapped ? (b.ptSpeed ?? 0) : (a.ptSpeed ?? 0);
+        out.zoom  = a.zoom + ((b.zoom ?? a.zoom) - a.zoom) * ease;
+        out.focus = (a.focus ?? 128) + ((b.focus ?? 128) - (a.focus ?? 128)) * ease;
+        out.gobo    = snapped ? (b.gobo ?? 0) : (a.gobo ?? 0);
+        out.prism   = snapped ? (b.prism ?? 0) : (a.prism ?? 0);
+        out.prot    = snapped ? (b.prot ?? 0) : (a.prot ?? 0);
+        out.prism2  = snapped ? (b.prism2 ?? 0) : (a.prism2 ?? 0);
+        out.fx      = snapped ? (b.fx ?? 0) : (a.fx ?? 0);
+        out.ringDim = (a.ringDim ?? 0) + ((b.ringDim ?? 0) - (a.ringDim ?? 0)) * ease;
+        out.ringCol = snapped ? (b.ringCol ?? 0) : (a.ringCol ?? 0);
+        out.ringFx  = snapped ? (b.ringFx ?? 0) : (a.ringFx ?? 0);
+        const profF = getFixtureProfile(f);
+        if ((profF && profF.useColorWheel) || a.col <= 15 || b.col <= 15) {
+          out.col = snapped ? b.col : a.col;
+        } else {
+          out.col = (a.col + (((b.col - a.col + 384) % 256) - 128) * ease + 256) % 256;
+        }
+      } else {
+        // Full Par LED & Strobe playback (termasuk macro, speed, aux1!)
+        out.r = a.r + ((b.r ?? 0) - a.r) * ease;
+        out.g = a.g + ((b.g ?? 0) - a.g) * ease;
+        out.b = a.b + ((b.b ?? 0) - a.b) * ease;
+        out.w = a.w + ((b.w ?? 0) - a.w) * ease;
+        out.macro = snapped ? (b.macro ?? 0) : (a.macro ?? 0);
+        out.speed = snapped ? (b.speed ?? 0) : (a.speed ?? 0);
+        out.aux1  = snapped ? (b.aux1 ?? 0)  : (a.aux1 ?? 0);
+      }
     }
     if (Array.isArray(a.rawCh) || Array.isArray(b.rawCh)) {
       const len = Math.max(a.rawCh?.length || 0, b.rawCh?.length || 0, 16);
@@ -565,6 +828,11 @@ function tickSingleCueSlot(sl, nowMs) {
       }
       out.rawCh = rawOut;
     }
+  }
+
+  if (inMibGate) {
+    sl.progress = 0;
+    return;
   }
 
   sl.progress = p;
@@ -594,8 +862,8 @@ function tickSingleCueSlot(sl, nowMs) {
 
   const holdMs = Math.max(0, step.hold ?? 0.3) * 1000;
   const totalStepMs = ((btn.steps.length > 1 || sl.mode === "bank") && (rawDurMs + holdMs) < 80) ? 80 : (rawDurMs + holdMs);
-  if (elapsed >= totalStepMs) {
-    const carryMs = elapsed - totalStepMs;
+  if (effElapsed >= totalStepMs) {
+    const carryMs = effElapsed - totalStepMs;
     if (btn.steps.length === 1 && sl.mode === "button") return;
     advanceCueSlotStep(sl, nowMs, carryMs);
   }
@@ -622,7 +890,8 @@ function tickPlayback(nowMs) {
     const stepTag = btn.steps.length > 1 ? ` [${cueRunner.stepIdx + 1}/${btn.steps.length}]` : "";
     const multiTag = cueSlots.length > 1 ? ` (+${cueSlots.length - 1} lain)` : "";
     const trigTag = btn.trigger === "go" && cueRunner.progress >= 1 ? " · Tunggu GO" : (btn.trigger === "beat" ? ` · ${btn.beats}B` : "");
-    const statusTxt = `▶ ${btn.name}${stepTag}${trigTag}${multiTag}`;
+    const mibTag = cueRunner.mibGateActive ? " · MIB" : "";
+    const statusTxt = `▶ ${btn.name}${stepTag}${trigTag}${mibTag}${multiTag}`;
     const sig = `${statusTxt}|${pct}`;
     if (sig !== lastCueBarSig) {
       lastCueBarSig = sig;
@@ -880,6 +1149,7 @@ function sanitizeImportedCueButton(rawBtn, fallbackIdx = 0) {
       const cDir = (v, rev) => ["fwd", "rev", "bounce"].includes(v) ? v : (rev ? "rev" : "fwd");
       const cBlk = (v) => [1, 2, 4].includes(Number(v)) ? Number(v) : 1;
       const cGrp = (v) => [0, 2, 3, 4].includes(Number(v)) ? Number(v) : 0;
+      const cWave = (v) => ["off", "snap", "smooth", "meteor", "ramp"].includes(v) ? v : "off";
       const ppImpSz = patOn ? safeNum(d.pp.size, 5, 127, 42) : 42;
       cleanDynFx = {
         patActive: patOn,
@@ -915,7 +1185,10 @@ function sanitizeImportedCueButton(rawBtn, fallbackIdx = 0) {
           shuffle: !!d.ppPar.shuffle,
           shuffleSeed: Math.max(1, Math.round(safeNum(d.ppPar.shuffleSeed, 1, 999999, 1))),
           colA: cHex(d.ppPar.colA, "#ff7a14"),
-          colB: cHex(d.ppPar.colB, "#00e5ff")
+          colB: cHex(d.ppPar.colB, "#00e5ff"),
+          waveform: cWave(d.ppPar.waveform),
+          width: Math.round(safeNum(d.ppPar.width, 15, 85, 35)),
+          floor: Math.round(safeNum(d.ppPar.floor, 0, 60, 0))
         } : null,
         strobePatActive: strOn,
         ppStrobe: strOn ? {
@@ -932,7 +1205,10 @@ function sanitizeImportedCueButton(rawBtn, fallbackIdx = 0) {
           shuffle: !!d.ppStrobe.shuffle,
           shuffleSeed: Math.max(1, Math.round(safeNum(d.ppStrobe.shuffleSeed, 1, 999999, 1))),
           colA: cHex(d.ppStrobe.colA, "#ffffff"),
-          colB: cHex(d.ppStrobe.colB, "#00e5ff")
+          colB: cHex(d.ppStrobe.colB, "#00e5ff"),
+          waveform: cWave(d.ppStrobe.waveform),
+          width: Math.round(safeNum(d.ppStrobe.width, 15, 85, 35)),
+          floor: Math.round(safeNum(d.ppStrobe.floor, 0, 60, 0))
         } : null,
         chaseActive: chOn,
         chase: chOn ? {

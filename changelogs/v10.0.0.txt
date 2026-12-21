@@ -1,0 +1,31 @@
+ZASKIA3D — CHANGELOG v10.0.0 (MIB Pro & Safe Park Anti-Bocor)
+============================================================
+Versi UI       : v10.0.0
+Android Build  : 10.0.0 (100000)
+Tanggal        : 2026-12-21
+
+1. MOVE-IN-BLACK (MIB PRO) — TOGGLE MASTER BAR & SUB-TAB SETTING MIB
+- Tombol cepat 🌑 MIB di Master Bar (1 klik ON / 1 klik OFF, mendukung pin
+  Custom Board) lengkap dengan lencana HUD #mibBadge di viewport 3D.
+- Sub-tab 🌑 Setting MIB di Tab Cue dengan draft & tombol Simpan/Default:
+  • Cakupan MIB: Semua Cue (otomatis termasuk Pola/Bake) atau Hanya Cue
+    yang dicentang MIB.
+  • 3 Mode MIB: MIB-In + Safe Park Anti-Bocor (rekomendasi), MIB-In Saja,
+    dan Auto-Dark (semua perpindahan Cue + Safe Park).
+  • Waktu Gerak Gelap: Otomatis mengikuti jarak Pan/Tilt atau Manual Tetap
+    (0.4–3.0 dtk), plus Jeda Rapat Shutter (100–350 ms) dan opsi perpindahan
+    Color/Gobo/Prisma/Zoom/Focus dalam keadaan gelap.
+
+2. PERBAIKAN BUG KRITIS MIB & SAFE PARK ANTI-BOCOR
+- Safe Park menutup shutter terlebih dahulu sesuai jeda rapat sebelum kepala
+  Beam bergerak ke posisi Park, mencegah kebocoran cahaya saat Busk Fade aktif.
+- Pelepasan Look Park kembali ke Cue Beam secara otomatis mempersenjatai ulang
+  MIB agar transisi keluar dari Park tetap rapi dan bebas kedipan.
+- Proteksi layer Flash/Blinder/Drop Hit/Highlight/Identify tetap menembus
+  normal, sementara LTP Chase Overlay tidak membocorkan dimmer saat MIB aktif.
+
+3. KOMPATIBILITAS UPDATE LANGSUNG (TIMPA VERSI LAMA)
+- Menggunakan appId (com.previslampu.pro), keystore stabil (zaskia3d-stable.jks),
+  dan skema penyimpanan localStorage yang sama dengan versi sebelumnya.
+- Android versionCode naik ke 100000 sehingga APK v10.0.0 bisa langsung diinstal
+  menimpa versi lama tanpa menghapus proyek, Cue, profil lampu, atau setelan.

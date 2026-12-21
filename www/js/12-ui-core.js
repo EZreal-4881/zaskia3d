@@ -20,8 +20,9 @@ function switchTab(tabName) {
     if (typeof ramMonitorActive !== "undefined" && ramMonitorActive) stopRamMonitor(true);
     if (typeof unmountKeyboardTesterUI === "function") unmountKeyboardTesterUI();
   }
-  if (tabName !== "custom" && typeof cancelKbdLearn === "function") {
-    cancelKbdLearn();
+  if (tabName !== "custom") {
+    if (typeof cancelKbdLearn === "function") cancelKbdLearn();
+    if (typeof setCustomLayerDrawerOpen === "function") setCustomLayerDrawerOpen(false);
   }
   if (tabName !== "cue" && typeof clearEditStepPreview === "function") {
     clearEditStepPreview();
@@ -33,6 +34,7 @@ function switchTab(tabName) {
   } else if (tabName === "custom") {
     renderCustomBoard();
     if (typeof syncCustomKbdStatusUI === "function") syncCustomKbdStatusUI();
+    if (typeof syncCustomLayerBadgeAndDrawer === "function") syncCustomLayerBadgeAndDrawer(true);
   } else if (tabName === "ai") {
     syncAiDirectorUI();
     syncAiGenUI();
@@ -46,6 +48,7 @@ function switchTab(tabName) {
     if (typeof drawFxMiniPath2D === "function") { fxLast2dDrawMs = 0; drawFxMiniPath2D(activeNowSec); }
   } else if (tabName === "cue") {
     renderCueList();
+    syncCueMibUI(false);
   } else if (tabName === "rig") {
     if (typeof syncRigProUI === "function") syncRigProUI();
     if (typeof drawPtLimiterCanvas === "function") drawPtLimiterCanvas();
@@ -852,7 +855,7 @@ function buildContextFaders(fxType) {
       rfRow.className = "flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t t-line";
       const rfHint = document.createElement("span");
       rfHint.className = "text-[10.5px] t-mute";
-      rfHint.textContent = "v8.0.0 · Tab Rig Pro Final Build";
+      rfHint.textContent = "v10.0.0 · MIB Pro & Tab Rig Pro";
       const rfBtn = document.createElement("button");
       rfBtn.type = "button";
       rfBtn.id = "btnBeamFxRefresh";
@@ -1670,6 +1673,7 @@ function syncFadersAndRig() {
 
 function syncSpeedMulUI() {
   $$(".spd-mul-btn").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.mul) === fxSpeedMul)));
+  syncCustomBoardActiveStates();
 }
 
 function syncLiveQuickButtons() {
@@ -1698,6 +1702,10 @@ function syncMasterBarUI() {
 
   $("#btnFreeze").setAttribute("aria-pressed", String(fxFrozen));
   $("#freezeBadge").classList.toggle("hidden", !fxFrozen);
+
+  const mibOn = !!(state.mibCfg && state.mibCfg.enabled);
+  if ($("#btnMasterMib")) $("#btnMasterMib").setAttribute("aria-pressed", String(mibOn));
+  if ($("#mibBadge")) $("#mibBadge").classList.toggle("hidden", !mibOn);
 
   $("#btnPause3D").setAttribute("aria-pressed", String(pause3D));
   $("#btnPause3D").textContent = pause3D ? "3D OFF" : "3D";
@@ -1731,16 +1739,19 @@ const FX_SUBCAT_DEFS = {
     ["all",  "Semua (60)"]
   ],
   par: [
-    ["all",   "Semua (20)"],
-    ["wash",  "🌊 Halus/Wash"],
-    ["party", "🥁 Dangdut/Party"],
-    ["color", "🎨 Efek Warna"]
+    ["all",     "Semua (45)"],
+    ["standby", "🎤 Standby"],
+    ["wash",    "🌊 Halus/Wash"],
+    ["party",   "🥁 Dangdut/Party"],
+    ["color",   "🎨 Efek Warna"]
   ],
   strobe: [
-    ["all",   "Semua (20)"],
-    ["hype",  "⚡ Hype/Drop"],
-    ["chase", "✨ Chase/Sparkle"],
-    ["rgb",   "🌈 RGB/Blinder"]
+    ["all",     "Semua (45)"],
+    ["standby", "🎤 Standby"],
+    ["dangdut", "🥁 Dangdut"],
+    ["hype",    "⚡ Hype/Drop"],
+    ["chase",   "✨ Chase/Sparkle"],
+    ["rgb",     "🌈 RGB/Blinder"]
   ]
 };
 
@@ -1764,64 +1775,9 @@ function getPatternListForFxTab(typeKey, catKey) {
 
 function applySavedFxPreset(p, autoStart = false) {
   if (!p) return;
-  const fk = p.fxKind || "beam";
-  if (fk === "combo") {
-    if (p.pp) Object.assign(state.pp, p.pp);
-    if (p.ppPar) Object.assign(state.ppPar, p.ppPar);
-    if (p.ppStrobe) Object.assign(state.ppStrobe, p.ppStrobe);
-    if (p.chase) Object.assign(state.chase, p.chase);
-    if (p.beamOn) requestFxStart("beam", false); else requestFxStop("beam", false);
-    if (p.parOn) requestFxStart("par", false); else requestFxStop("par", false);
-    if (p.strobeOn) requestFxStart("strobe", false); else requestFxStop("strobe", false);
-    if (p.chaseOn) requestFxStart("chase", false); else requestFxStop("chase", false);
-    persist(); syncPatternUI(); syncChaseUI();
-    showToast(`⭐ Kombo "${p.name}" aktif!`, "ok");
-    return;
+  if (typeof toggleSavedFxPreset === "function") {
+    toggleSavedFxPreset(p, autoStart);
   }
-  fxActiveTab = fk;
-  if (fk === "par") {
-    Object.assign(state.ppPar, {
-      type: p.type, intensity: p.intensity ?? 100, period: p.period, beats: p.beats || 4,
-      spread: p.spread, rev: p.dirMode === "rev" || !!p.rev, dirMode: p.dirMode || (p.rev ? "rev" : "fwd"),
-      mirror: !!p.mirror, block: p.block || 1, group: p.group || 0,
-      shuffle: !!p.shuffle, shuffleSeed: p.shuffleSeed || 1, target: p.target || "all",
-      colA: p.colA || state.ppPar.colA, colB: p.colB || state.ppPar.colB
-    });
-    if (autoStart) requestFxStart("par", false);
-    else if (parPatActive && !fxStopping.par) {
-      const tg = resolvePatternTargetsForType("par", state.ppPar.target || "all");
-      if (tg.length) parPatTargets = tg;
-    }
-  } else if (fk === "strobe") {
-    Object.assign(state.ppStrobe, {
-      type: p.type, intensity: p.intensity ?? 100, period: p.period, beats: p.beats || 2,
-      spread: p.spread, rev: p.dirMode === "rev" || !!p.rev, dirMode: p.dirMode || (p.rev ? "rev" : "fwd"),
-      mirror: !!p.mirror, block: p.block || 1, group: p.group || 0,
-      shuffle: !!p.shuffle, shuffleSeed: p.shuffleSeed || 1, target: p.target || "all",
-      colA: p.colA || state.ppStrobe.colA, colB: p.colB || state.ppStrobe.colB
-    });
-    if (autoStart) requestFxStart("strobe", false);
-    else if (strobePatActive && !fxStopping.strobe) {
-      const tg = resolvePatternTargetsForType("strobe", state.ppStrobe.target || "all");
-      if (tg.length) strobePatTargets = tg;
-    }
-  } else {
-    const pSz = p.size ?? 42;
-    Object.assign(state.pp, {
-      type: p.type, size: pSz, panSize: p.panSize ?? pSz, tiltSize: p.tiltSize ?? pSz,
-      rotate: p.rotate || 0, period: p.period, beats: p.beats || 4,
-      spread: p.spread, rev: p.dirMode === "rev" || !!p.rev, dirMode: p.dirMode || (p.rev ? "rev" : "fwd"),
-      mirror: !!p.mirror, block: p.block || 1, group: p.group || 0,
-      shuffle: !!p.shuffle, shuffleSeed: p.shuffleSeed || 1, target: p.target || "all"
-    });
-    if (autoStart) requestFxStart("beam", false);
-    else if (patTargets && patTargets.length && !fxStopping.beam) {
-      const tg = resolvePatternTargetsForType("beam", state.pp.target || "all");
-      if (tg.length) patTargets = tg;
-    }
-  }
-  persist(); syncPatternUI();
-  showToast(`Pola "${p.name}" diterapkan.`);
 }
 
 function syncPatternUI() {
@@ -1858,6 +1814,7 @@ function syncPatternUI() {
   // Show Beam-only vs Color-only advanced boxes inside foldout
   if ($("#fxBeamAdvBox"))   $("#fxBeamAdvBox").classList.toggle("hidden", tp !== "beam");
   if ($("#fxColorMetaRow")) $("#fxColorMetaRow").classList.toggle("hidden", tp === "beam");
+  if ($("#fxColorWaveBox")) $("#fxColorWaveBox").classList.toggle("hidden", tp === "beam");
 
   // Populate Target dropdown for active FX type (All / Selected / Custom Groups)
   const tgtSel = $("#fxPatTargetSel");
@@ -2005,6 +1962,15 @@ function syncPatternUI() {
   } else {
     if ($("#fxPatColA")) $("#fxPatColA").value = curCfg.colA || "#ffffff";
     if ($("#fxPatColB")) $("#fxPatColB").value = curCfg.colB || "#00e5ff";
+    const wfVal = ["off", "snap", "smooth", "meteor", "ramp"].includes(curCfg.waveform) ? curCfg.waveform : "off";
+    const wVal = Math.round(curCfg.width ?? 35);
+    const flVal = Math.round(curCfg.floor ?? 0);
+    if ($("#fxPatWaveform")) $("#fxPatWaveform").value = wfVal;
+    if ($("#fxPatWidthRow")) $("#fxPatWidthRow").classList.toggle("hidden", wfVal === "off");
+    if ($("#fxPatWidth")) $("#fxPatWidth").value = String(wVal);
+    if ($("#fxPatWidthOut")) $("#fxPatWidthOut").textContent = wVal + "%";
+    if ($("#fxPatFloor")) $("#fxPatFloor").value = String(flVal);
+    if ($("#fxPatFloorOut")) $("#fxPatFloorOut").textContent = flVal + "%";
   }
 
   const dirVal = curCfg.dirMode || (curCfg.rev ? "rev" : "fwd");
@@ -2028,6 +1994,16 @@ function syncPatternUI() {
       const tSz = Math.round(state.pp.tiltSize ?? state.pp.size);
       if (pSz !== tSz) tags.push(`P${pSz}/T${tSz}`);
       if (state.pp.rotate) tags.push(`${state.pp.rotate}°`);
+    } else {
+      const wfVal = ["off", "snap", "smooth", "meteor", "ramp"].includes(curCfg.waveform) ? curCfg.waveform : "off";
+      const wVal = Math.round(curCfg.width ?? 35);
+      const flVal = Math.round(curCfg.floor ?? 0);
+      const wfLblMap = { snap: "Snap", smooth: "Smooth", meteor: "Meteor", ramp: "Ramp" };
+      if (wfVal !== "off") {
+        tags.push(wfLblMap[wfVal]);
+        tags.push(`W:${wVal}%`);
+      }
+      if (flVal > 0) tags.push(`Fl:${flVal}%`);
     }
     if (dirVal !== "fwd") tags.push(dirVal === "bounce" ? "Bounce" : "Mundur");
     if ((curCfg.block || 1) > 1) tags.push(`Blk${curCfg.block}`);
@@ -2036,66 +2012,116 @@ function syncPatternUI() {
     if (curCfg.shuffle) tags.push("Acak");
     $("#fxAdvSummaryTxt").textContent = tags.length
       ? `⚙ Lanjutan & MAtricks (${tags.join(" · ")})`
-      : (tp === "beam" ? "⚙ Lanjutan Pola & MAtricks (Pan/Tilt · Rotasi · Block · Bounce)" : "⚙ Lanjutan Warna & MAtricks (Warna A/B · Wings · Block · Bounce)");
+      : (tp === "beam" ? "⚙ Lanjutan Pola & MAtricks (Pan/Tilt · Rotasi · Block · Bounce)" : "⚙ Lanjutan Warna, Gelombang & MAtricks (Warna A/B · Gelombang · Floor · Wings)");
   }
 
-  // Saved Patterns & Combo Presets List
+  // Saved Patterns, Combo & Chase Presets List
   const ul = $("#patList");
   if (ul) {
     ul.innerHTML = "";
     if (!state.patterns.length) {
-      ul.innerHTML = '<li class="text-xs t-mute italic py-2">Belum ada preset pola/kombo tersimpan.</li>';
+      ul.innerHTML = '<li class="text-xs t-mute italic py-2">Belum ada preset pola/kombo/chase tersimpan.</li>';
     } else {
-      state.patterns.forEach((p, idx) => {
-        if (!p.id) p.id = "pat_" + idx + "_" + Date.now();
-        const li = document.createElement("li");
-        li.className = "flex flex-wrap items-center gap-2 p-2 rounded-xl border t-panel-2";
-        const info = document.createElement("div");
-        info.className = "flex-1 min-w-[120px]";
-        const fxKind = p.fxKind || "beam";
-        let subDesc = "";
-        if (fxKind === "combo") {
-          const parts = [
-            p.beamOn ? "Beam" : "",
-            p.parOn ? "Par" : "",
-            p.strobeOn ? "Strobe" : "",
-            p.chaseOn ? "Chase" : ""
-          ].filter(Boolean);
-          subDesc = `★ KOMBO · ${parts.join(" + ") || "Kosong"}`;
-        } else {
-          const pLabel = fxKind === "par"
-            ? ((PAR_PATTERNS_DEF[p.type] && PAR_PATTERNS_DEF[p.type].name) || p.type)
-            : (fxKind === "strobe"
-                ? ((STROBE_PATTERNS_DEF[p.type] && STROBE_PATTERNS_DEF[p.type].name) || p.type)
-                : ((PATTERNS_DEF[p.type] && PATTERNS_DEF[p.type][0]) || p.type));
-          subDesc = `[${fxKind.toUpperCase()}] ${pLabel} · ${p.period}s · Fase ${p.spread}%`;
-        }
-        info.innerHTML = `<div class="text-xs font-semibold flex items-center gap-1.5"></div><div class="text-[11px] t-mute"></div>`;
-        if (fxKind === "combo") {
-          const bdg = document.createElement("span");
-          bdg.className = "fx-combo-badge";
-          bdg.textContent = "KOMBO";
-          info.firstChild.append(bdg, document.createTextNode(p.name));
-        } else {
-          info.firstChild.textContent = p.name;
-        }
-        info.lastChild.textContent = subDesc;
+      const groups = [
+        { label: "🌀 Pola Otomatis & Kombo", tint: "div-tint-cyan", items: state.patterns.filter((p) => p && (p.fxKind || "beam") !== "chase") },
+        { label: "⚡ Dimmer FX & Color Chase Pro", tint: "div-tint-violet", items: state.patterns.filter((p) => p && p.fxKind === "chase") }
+      ].filter((g) => g.items.length > 0);
 
-        const btnUse = document.createElement("button");
-        btnUse.className = "btn btn-xs btn-cyan"; btnUse.textContent = fxKind === "combo" ? "▶ Pakai" : "Pakai";
-        btnUse.dataset.pinKey = "patpreset:" + p.id;
-        btnUse.dataset.pinLabel = (fxKind === "combo" ? "⭐ " : "Pola: ") + p.name;
-        btnUse.onclick = () => applySavedFxPreset(p, fxKind === "combo");
-        const btnDel = document.createElement("button");
-        btnDel.className = "btn btn-xs btn-danger no-pin"; btnDel.textContent = "Hapus";
-        btnDel.onclick = () => {
-          if (guardLiveLocked("Hapus Preset Pola")) return;
-          pushUndo();
-          state.patterns.splice(idx, 1);
-          persist(); syncPatternUI();
-        };
-        li.append(info, btnUse, btnDel);
-        ul.appendChild(li);
+      const chTgtMap = { beam: "Beam", all: "Semua", both: "Par+Str", par: "Par", strobe: "Strobe" };
+      const chDimMap = { chase_lr: "L→R", chase_rl: "R→L", wings_in: "Wings In", wings_out: "Wings Out", odd_even: "Ganjil-Genap", sparkle: "Sparkle" };
+      const chWfMap  = { smooth: "Smooth", meteor: "Meteor", ramp: "Ramp" };
+      const chColMap = { swap2: "2-Warna", swap3: "3-Warna", swap4: "4-Warna", rainbow: "Rainbow" };
+
+      groups.forEach((grp, gIdx) => {
+        const divLi = document.createElement("li");
+        divLi.className = `custom-divider ${grp.tint} list-none${gIdx > 0 ? " pt-1" : ""}`;
+        const lineL = document.createElement("span");
+        lineL.className = "custom-divider-line";
+        const lblEl = document.createElement("span");
+        lblEl.className = "custom-divider-lbl";
+        lblEl.textContent = grp.label;
+        const lineR = document.createElement("span");
+        lineR.className = "custom-divider-line";
+        divLi.append(lineL, lblEl, lineR);
+        ul.appendChild(divLi);
+
+        grp.items.forEach((p) => {
+          if (!p.id) p.id = "pat_" + state.patterns.indexOf(p) + "_" + Date.now();
+          const li = document.createElement("li");
+          li.className = "flex flex-wrap items-center gap-2 p-2 rounded-xl border t-panel-2";
+          const info = document.createElement("div");
+          info.className = "flex-1 min-w-[120px]";
+          const fxKind = p.fxKind || "beam";
+          let subDesc = "";
+          if (fxKind === "combo") {
+            const parts = [
+              p.beamOn ? "Beam" : "",
+              p.parOn ? "Par" : "",
+              p.strobeOn ? "Strobe" : "",
+              p.chaseOn ? "Chase" : ""
+            ].filter(Boolean);
+            subDesc = `★ KOMBO · ${parts.join(" + ") || "Kosong"}`;
+          } else if (fxKind === "chase") {
+            const ch = (p.chase && typeof p.chase === "object") ? p.chase : makeDefaultChase();
+            let tgtTxt = chTgtMap[ch.target] || "Beam";
+            if (typeof ch.target === "string" && ch.target.startsWith("grp:")) {
+              const gid = ch.target.slice(4);
+              const g = (state.customGroups || []).find((x) => x && x.id === gid);
+              tgtTxt = g ? ("★ " + g.name) : "Grup";
+            }
+            const parts = [tgtTxt];
+            if (ch.dimMode && ch.dimMode !== "none") {
+              const dm = chDimMap[ch.dimMode] || ch.dimMode;
+              const wf = ch.waveform && ch.waveform !== "snap" ? (" " + (chWfMap[ch.waveform] || ch.waveform)) : "";
+              parts.push(dm + wf);
+            }
+            if (ch.colMode && ch.colMode !== "none") {
+              parts.push(chColMap[ch.colMode] || ch.colMode);
+            }
+            parts.push(state.bpmSync ? `${ch.beats || 2}B` : `${Number(ch.period || 2).toFixed(1)}s`);
+            subDesc = parts.join(" · ");
+          } else {
+            const pLabel = fxKind === "par"
+              ? ((PAR_PATTERNS_DEF[p.type] && PAR_PATTERNS_DEF[p.type].name) || p.type)
+              : (fxKind === "strobe"
+                  ? ((STROBE_PATTERNS_DEF[p.type] && STROBE_PATTERNS_DEF[p.type].name) || p.type)
+                  : ((PATTERNS_DEF[p.type] && PATTERNS_DEF[p.type][0]) || p.type));
+            subDesc = `[${fxKind.toUpperCase()}] ${pLabel} · ${p.period}s · Fase ${p.spread}%`;
+          }
+          info.innerHTML = `<div class="text-xs font-semibold flex items-center gap-1.5"></div><div class="text-[11px] t-mute"></div>`;
+          if (fxKind === "combo") {
+            const bdg = document.createElement("span");
+            bdg.className = "fx-combo-badge";
+            bdg.textContent = "KOMBO";
+            info.firstChild.append(bdg, document.createTextNode(p.name));
+          } else {
+            info.firstChild.textContent = p.name;
+          }
+          info.lastChild.textContent = subDesc;
+
+          const isPresetOn = typeof isSavedFxPresetActive === "function" && isSavedFxPresetActive(p.id);
+          const btnUse = document.createElement("button");
+          btnUse.className = "btn btn-xs " + (isPresetOn ? "btn-acc font-bold" : "btn-cyan");
+          btnUse.setAttribute("aria-pressed", String(isPresetOn));
+          btnUse.textContent = isPresetOn ? "■ Stop" : "▶ Pakai";
+          btnUse.dataset.pinKey = "patpreset:" + p.id;
+          btnUse.dataset.pinLabel = fxKind === "combo" ? ("⭐ " + p.name) : (fxKind === "chase" ? ("⚡ " + p.name) : ("Pola: " + p.name));
+          btnUse.onclick = () => applySavedFxPreset(p, true);
+          const btnDel = document.createElement("button");
+          btnDel.className = "btn btn-xs btn-danger no-pin"; btnDel.textContent = "Hapus";
+          btnDel.onclick = () => {
+            if (guardLiveLocked("Hapus Preset Pola")) return;
+            pushUndo();
+            if (typeof isSavedFxPresetActive === "function" && isSavedFxPresetActive(p.id)) {
+              applySavedFxPreset(p, true);
+            }
+            const realIdx = state.patterns.indexOf(p);
+            if (realIdx >= 0) state.patterns.splice(realIdx, 1);
+            persist(true); syncPatternUI();
+          };
+          li.append(info, btnUse, btnDel);
+          ul.appendChild(li);
+        });
       });
     }
   }
@@ -2213,9 +2239,35 @@ function syncCueListRunningStates() {
   });
 }
 
+function syncCueMibUI(forcePopulate = false) {
+  const cfg = (state && state.mibCfg) || makeDefaultMibCfg();
+  $$(".cue-sub-tab").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.ctab || "main") === cueSubTab)));
+  if ($("#cueMainPane")) $("#cueMainPane").classList.toggle("hidden", cueSubTab !== "main");
+  if ($("#cueMibPane")) $("#cueMibPane").classList.toggle("hidden", cueSubTab !== "mib");
+  if ($("#cueDotMib")) $("#cueDotMib").classList.toggle("hidden", !cfg.enabled);
+  if ($("#mibSettingDirtyBadge")) $("#mibSettingDirtyBadge").classList.toggle("hidden", !mibSettingsDirty);
+  if (forcePopulate || !mibSettingsDirty) {
+    if ($("#mibScopeSel")) $("#mibScopeSel").value = cfg.scope || "all";
+    if ($("#mibModeSel")) $("#mibModeSel").value = cfg.mode || "in_park";
+    if ($("#mibTimeModeSel")) $("#mibTimeModeSel").value = cfg.timeMode || "auto";
+    if ($("#mibFixedSec")) $("#mibFixedSec").value = String(cfg.fixedSec ?? 1.2);
+    if ($("#mibShutterPadMs")) $("#mibShutterPadMs").value = String(cfg.shutterPadMs ?? 180);
+    if ($("#chkMibOptics")) $("#chkMibOptics").checked = cfg.includeOptics !== false;
+    if ($("#mibFixedSecOut")) $("#mibFixedSecOut").textContent = Number(cfg.fixedSec ?? 1.2).toFixed(1) + "s";
+    if ($("#mibShutterPadOut")) $("#mibShutterPadOut").textContent = Math.round(cfg.shutterPadMs ?? 180) + "ms";
+    if ($("#mibFixedSecWrap")) $("#mibFixedSecWrap").classList.toggle("hidden", (cfg.timeMode || "auto") !== "fixed");
+    if (typeof updateFaderTrackFill === "function") {
+      if ($("#mibFixedSec")) updateFaderTrackFill($("#mibFixedSec"));
+      if ($("#mibShutterPadMs")) updateFaderTrackFill($("#mibShutterPadMs"));
+    }
+  }
+}
+
 function renderCueList() {
   const bk = getActiveCueBank();
   const btns = bk.buttons;
+
+  syncCueMibUI(false);
 
   if ($("#cueCountBadge")) $("#cueCountBadge").textContent = `(${btns.length})`;
   syncCueBuilderTargetOptions();

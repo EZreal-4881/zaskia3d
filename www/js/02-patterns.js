@@ -134,8 +134,36 @@ const PAR_PATTERNS_DEF = {
   police_flash:  { name: "Police Dual Flash",     cat: "color" },
   sparkle_twin:  { name: "Sparkle Twinkle",       cat: "color" },
   tri_carousel:  { name: "Tri-Color Carousel",    cat: "color" },
-  curtain_wipe:  { name: "Curtain Wipe L→R",      cat: "color" },
-  neon_cyber:    { name: "Neon Cyber Swap",       cat: "color" }
+  curtain_wipe:    { name: "Curtain Wipe L→R",      cat: "color"   },
+  neon_cyber:      { name: "Neon Cyber Swap",       cat: "color"   },
+  // Standby (MC / Jeda Tenang)
+  mc_warm:         { name: "MC Warm Steady",        cat: "standby" },
+  stage_white:     { name: "Stage Clean White",     cat: "standby" },
+  color_hold:      { name: "Custom Color Hold",     cat: "standby" },
+  static_split:    { name: "Static Split A/B",      cat: "standby" },
+  ambient_glow:    { name: "Ambient Slow Glow",     cat: "standby" },
+  // Populer (10)
+  aurora_borealis: { name: "Aurora Borealis",       cat: "wash"    },
+  meteor_tail:     { name: "Meteor Color Tail",     cat: "color"   },
+  split_lr_swap:   { name: "Split Kiri–Kanan Swap", cat: "party"   },
+  dual_wave:       { name: "Dual Color Smooth Wave",cat: "wash"    },
+  wash_white_hit:  { name: "Color Wash + White Hit",cat: "color"   },
+  candle_amber:    { name: "Candle Amber Glow",     cat: "wash"    },
+  club_rgb3:       { name: "Club 3-Step RGB Chase", cat: "color"   },
+  outer_inner_swap:{ name: "Luar–Dalam Swap",       cat: "party"   },
+  fade_black_ab:   { name: "Fade to Black A/B",     cat: "wash"    },
+  uv_magenta:      { name: "UV Magenta Pulse",      cat: "color"   },
+  // Dangdut (10)
+  kendang_accent:  { name: "Kendang Accent",        cat: "party"   },
+  step_stack:      { name: "Step Stack L→R",        cat: "party"   },
+  gold_sparkle:    { name: "Gold Sparkle Wash",     cat: "party"   },
+  slow_interlude:  { name: "Slow Interlude",        cat: "wash"    },
+  tri_tone_shift:  { name: "Tri-Tone Shift",        cat: "color"   },
+  buildup_roll:    { name: "Build-Up Roll",         cat: "party"   },
+  duet_crossfade:  { name: "Duet Soft Crossfade",   cat: "wash"    },
+  neon_snap4:      { name: "Neon Snap 4-Col",       cat: "color"   },
+  reff_4beat:      { name: "Reff 4-Beat Slam",      cat: "party"   },
+  crimson_gold:    { name: "Crimson Gold Fade",     cat: "wash"    }
 };
 
 function getParEffectivePeriodSec(cfg = null) {
@@ -186,6 +214,21 @@ function computeDirectedCyclePos(rawCycles, dirMode, revFallback = false) {
   return rawCycles;
 }
 
+function applyColorPatternWaveMod(dimMul, cyc, spreadOff, cfg) {
+  const wf = (cfg && ["snap", "smooth", "meteor", "ramp"].includes(cfg.waveform)) ? cfg.waveform : "off";
+  const flRaw = clamp(((cfg && cfg.floor) ?? 0) / 100, 0, 0.6);
+  let out = clamp(dimMul, 0, 1);
+  if (wf !== "off") {
+    const wNorm = clamp(((cfg && cfg.width) ?? 35) / 100, 0.15, 0.85);
+    const d = phase01(2 * Math.PI * (cyc - spreadOff));
+    out *= evalChaseWavePulse(d, wNorm, wf);
+  }
+  if (flRaw > 0) {
+    out = flRaw + (1 - flRaw) * out;
+  }
+  return clamp(out, 0, 1);
+}
+
 function evalParPatternForFixture(fxIdx, rank, totalCount, tmSec, cfg = null) {
   const c = cfg || (state && state.ppPar) || { type: "warm_breath", intensity: 100, period: 4, beats: 4, spread: 25, rev: false, dirMode: "fwd", colA: "#ff7a14", colB: "#00e5ff" };
   const mt = computeMatricksRank(rank, totalCount, c);
@@ -203,6 +246,8 @@ function evalParPatternForFixture(fxIdx, rank, totalCount, tmSec, cfg = null) {
   const tp = c.type || "warm_breath";
 
   let r = cA[0], g = cA[1], b = cA[2], w = 0, dimMul = 1;
+  const isWhiteA = (cA[0] > 235 && cA[1] > 235 && cA[2] > 235);
+  const isWhiteB = (cB[0] > 235 && cB[1] > 235 && cB[2] > 235);
 
   if (tp === "warm_breath") {
     const br = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(u * Math.PI * 2));
@@ -304,8 +349,153 @@ function evalParPatternForFixture(fxIdx, rank, totalCount, tmSec, cfg = null) {
     const cyCols = [[0, 235, 255], [255, 25, 180], [145, 35, 255]];
     const idx = (Math.floor(uSync * 6) + rank) % 3;
     [r, g, b] = cyCols[idx];
+  } else if (tp === "mc_warm") {
+    r = 255; g = 205; b = 130; w = 210; dimMul = 0.85;
+  } else if (tp === "stage_white") {
+    r = 255; g = 255; b = 255; w = 255; dimMul = 0.90;
+  } else if (tp === "color_hold") {
+    [r, g, b] = cA; w = isWhiteA ? 255 : 0; dimMul = 1.0;
+  } else if (tp === "static_split") {
+    const isOuter = n <= 1 ? false : (n === 2 ? rank === 1 : (rank === 0 || rank === n - 1));
+    [r, g, b] = isOuter ? cB : cA;
+    w = (isOuter ? isWhiteB : isWhiteA) ? 255 : 0;
+    dimMul = isOuter ? 0.65 : 0.85;
+  } else if (tp === "ambient_glow") {
+    const k = 0.5 + 0.5 * Math.sin(u * Math.PI * 2);
+    [r, g, b] = lerpRgb(cA, cB, k);
+    w = Math.round(((isWhiteA ? (1 - k) : 0) + (isWhiteB ? k : 0)) * 200);
+    dimMul = 0.72 + 0.20 * k;
+  } else if (tp === "aurora_borealis") {
+    const stops = [[20, 235, 140], [0, 210, 255], [155, 45, 255]];
+    const pos = u * stops.length;
+    const i0 = Math.floor(pos) % stops.length;
+    const i1 = (i0 + 1) % stops.length;
+    [r, g, b] = lerpRgb(stops[i0], stops[i1], pos - Math.floor(pos));
+    dimMul = 0.65 + 0.35 * (0.5 + 0.5 * Math.sin(u * Math.PI * 2));
+  } else if (tp === "meteor_tail") {
+    const pos = n > 1 ? rank / n : 0;
+    const d = ((uSync - pos) % 1 + 1) % 1;
+    const tail = Math.pow(1 - d, 2.0);
+    [r, g, b] = lerpRgb(cB, cA, tail);
+    dimMul = 0.12 + 0.88 * tail;
+  } else if (tp === "split_lr_swap") {
+    const half = uSync < 0.5;
+    const useA = n <= 1 ? half : ((rank < n / 2) ? half : !half);
+    [r, g, b] = useA ? cA : cB;
+    dimMul = 0.72 + 0.28 * Math.pow(Math.sin(uSync * Math.PI * 2), 2);
+  } else if (tp === "dual_wave") {
+    const k = 0.5 + 0.5 * Math.sin(u * Math.PI * 2);
+    [r, g, b] = lerpRgb(cA, cB, k);
+    dimMul = 0.75 + 0.25 * k;
+  } else if (tp === "wash_white_hit") {
+    if (u < 0.14) { r = 255; g = 255; b = 255; w = 255; dimMul = 1.0; }
+    else { [r, g, b] = cA; w = 0; dimMul = 0.72; }
+  } else if (tp === "candle_amber") {
+    const fl = 0.5 + 0.30 * Math.sin(u * Math.PI * 2 + rank * 1.9) + 0.20 * Math.sin(u * Math.PI * 6 + rank * 3.1);
+    [r, g, b] = lerpRgb([255, 95, 12], [255, 195, 75], fl);
+    w = Math.round(90 * fl);
+    dimMul = 0.58 + 0.34 * fl;
+  } else if (tp === "club_rgb3") {
+    const cols = [[255, 20, 20], [20, 235, 65], [25, 95, 255]];
+    const idx = (rank + Math.floor(uSync * 3)) % 3;
+    [r, g, b] = cols[idx];
+    dimMul = ((uSync * 3) % 1) < 0.78 ? 1.0 : 0.22;
+  } else if (tp === "outer_inner_swap") {
+    const half = uSync < 0.5;
+    if (n <= 1) {
+      [r, g, b] = half ? cA : cB;
+      dimMul = ((uSync * 2) % 1) < 0.72 ? 1.0 : 0.14;
+    } else {
+      const isOuter = n === 2 ? rank === 0 : (rank === 0 || rank === n - 1);
+      const on = half ? isOuter : !isOuter;
+      [r, g, b] = isOuter ? cA : cB;
+      dimMul = on ? 1.0 : 0.14;
+    }
+  } else if (tp === "fade_black_ab") {
+    if (u < 0.5) { [r, g, b] = cA; dimMul = Math.sin((u * 2) * Math.PI); }
+    else { [r, g, b] = cB; dimMul = Math.sin(((u - 0.5) * 2) * Math.PI); }
+  } else if (tp === "uv_magenta") {
+    const k = 0.5 + 0.5 * Math.sin(u * Math.PI * 2);
+    [r, g, b] = lerpRgb([95, 10, 255], [255, 25, 195], k);
+    dimMul = 0.45 + 0.55 * k;
+  } else if (tp === "kendang_accent") {
+    const isTak = (u < 0.14) || (u >= 0.24 && u < 0.38);
+    const isDut = (u >= 0.50 && u < 0.86);
+    if (isTak) { [r, g, b] = cB; dimMul = 1.0; }
+    else if (isDut) { [r, g, b] = cA; dimMul = 1.0; }
+    else { [r, g, b] = cA; dimMul = 0.15; }
+  } else if (tp === "step_stack") {
+    const totalSlots = n + 2;
+    const step = Math.floor(uSync * totalSlots) % totalSlots;
+    if (step < n) {
+      if (rank <= step) { [r, g, b] = rank === step ? cA : cB; dimMul = 1.0; }
+      else { [r, g, b] = cB; dimMul = 0.06; }
+    } else if (step === n) {
+      r = 255; g = 255; b = 255; w = 220; dimMul = 1.0;
+    } else {
+      [r, g, b] = cA; dimMul = 0.12;
+    }
+  } else if (tp === "gold_sparkle") {
+    const tick = Math.floor(tmSec / Math.max(0.08, period / 10));
+    const isHit = n <= 1 ? (hash01(tick * 31.7) > 0.62) : (rank === Math.floor(hash01(tick * 31.7) * n));
+    if (isHit) { r = 255; g = 255; b = 255; w = 255; dimMul = 1.0; }
+    else { r = 255; g = 185; b = 20; w = 90; dimMul = 0.65; }
+  } else if (tp === "slow_interlude") {
+    const stops = [[20, 85, 255], [110, 45, 255], [0, 210, 255]];
+    const pos = u * stops.length;
+    const i0 = Math.floor(pos) % stops.length;
+    const i1 = (i0 + 1) % stops.length;
+    [r, g, b] = lerpRgb(stops[i0], stops[i1], pos - Math.floor(pos));
+    dimMul = 0.58 + 0.34 * (0.5 + 0.5 * Math.sin(u * Math.PI * 2));
+  } else if (tp === "tri_tone_shift") {
+    const cols = [[255, 25, 35], [255, 215, 0], [0, 225, 255]];
+    const idx = (rank + Math.floor(uSync * 6)) % 3;
+    [r, g, b] = cols[idx];
+    dimMul = 0.92;
+  } else if (tp === "buildup_roll") {
+    if (u < 0.72) {
+      const env = Math.pow(Math.sin((u / 0.72) * Math.PI * 2), 2);
+      [r, g, b] = cA; dimMul = 0.45 + 0.55 * env;
+    } else {
+      const rp = (u - 0.72) / 0.28;
+      const step = Math.floor(rp * 8);
+      const on = ((rp * 8) % 1) < 0.55;
+      [r, g, b] = step % 2 === 0 ? cA : cB;
+      dimMul = on ? 1.0 : 0.14;
+    }
+  } else if (tp === "duet_crossfade") {
+    const wave = 0.5 + 0.5 * Math.sin(uSync * Math.PI * 2);
+    if (n <= 1) {
+      [r, g, b] = lerpRgb(cA, cB, wave);
+      dimMul = 0.72 + 0.25 * wave;
+    } else {
+      const left = rank < n / 2;
+      [r, g, b] = left ? cA : cB;
+      dimMul = left ? (0.28 + 0.72 * wave) : (0.28 + 0.72 * (1 - wave));
+    }
+  } else if (tp === "neon_snap4") {
+    const cols = [[255, 25, 185], [255, 225, 0], [0, 235, 255], [255, 30, 30]];
+    const idx = (Math.floor(u * 4) + rank) % 4;
+    [r, g, b] = cols[idx];
+    dimMul = 1.0;
+  } else if (tp === "reff_4beat") {
+    const beat = Math.floor(uSync * 4) % 4;
+    const sub = (uSync * 4) % 1;
+    if (beat === 0 && sub < 0.22) {
+      r = 255; g = 255; b = 255; w = 255; dimMul = 1.0;
+    } else {
+      const useA = ((rank + beat) % 2 === 0);
+      [r, g, b] = useA ? cA : cB;
+      dimMul = sub < 0.65 ? 1.0 : 0.16;
+    }
+  } else if (tp === "crimson_gold") {
+    const k = 0.5 + 0.5 * Math.sin(u * Math.PI * 2);
+    [r, g, b] = lerpRgb([195, 12, 28], [255, 190, 35], k);
+    w = Math.round(75 * k);
+    dimMul = 0.55 + 0.40 * k;
   }
 
+  dimMul = applyColorPatternWaveMod(dimMul, cyc, spreadOff, c);
   return { dimMul: clamp(dimMul * intScale, 0, 1), r, g, b, w };
 }
 
@@ -334,8 +524,36 @@ const STROBE_PATTERNS_DEF = {
   blinder_warm: { name: "Blinder Warm Glow",    cat: "rgb"   },
   rgb_alt:      { name: "RGB Strobe Alternator",cat: "rgb"   },
   police_split: { name: "Police Strobe Split",  cat: "rgb"   },
-  cyan_pink:    { name: "Cyan-Pink Club Hit",   cat: "rgb"   },
-  rainbow_run:  { name: "Rainbow Flash Run",    cat: "rgb"   }
+  cyan_pink:       { name: "Cyan-Pink Club Hit",      cat: "rgb"     },
+  rainbow_run:     { name: "Rainbow Flash Run",       cat: "rgb"     },
+  // Standby (MC / Jeda Tenang)
+  st_soft_fill:    { name: "MC Soft Fill",            cat: "standby" },
+  st_white_amb:    { name: "Stage White Ambient",     cat: "standby" },
+  st_solid_wash:   { name: "Solid Color Wash",        cat: "standby" },
+  st_dual_tint:    { name: "Dual Tint A/B",           cat: "standby" },
+  st_breath_glow:  { name: "Gentle Breath Glow",      cat: "standby" },
+  // Populer (10)
+  double_tap:      { name: "Double-Tap Flash",        cat: "hype"    },
+  triple_burst:    { name: "Triple Burst Hit",        cat: "hype"    },
+  white_decay:     { name: "White Blinder Decay",     cat: "rgb"     },
+  split_lr_str:    { name: "Split Kiri–Kanan Strobe", cat: "chase"   },
+  outer_inner_str: { name: "Luar–Dalam Burst",        cat: "chase"   },
+  dual_comet:      { name: "Dual Comet Crossing",     cat: "chase"   },
+  col_white_alt:   { name: "Warna ↔ Putih Strobe",    cat: "rgb"     },
+  offbeat_hit:     { name: "Off-Beat Upbeat Hit",     cat: "hype"    },
+  rand_pair:       { name: "Random Pair Flash",       cat: "chase"   },
+  red_amber_alert: { name: "Red–Amber Club Alert",    cat: "rgb"     },
+  // Dangdut (10)
+  kendang_sync3:   { name: "Kendang Sync 3-Hit",      cat: "dangdut" },
+  endbar_roll:     { name: "End-Bar Double Roll",     cat: "dangdut" },
+  gold_white_spark:{ name: "Gold–White Spark",        cat: "dangdut" },
+  break_stop:      { name: "Break Stop Hit",          cat: "dangdut" },
+  wings_swap_ab:   { name: "Wings Swap A/B",          cat: "dangdut" },
+  backbeat_24:     { name: "Backbeat 2 & 4",          cat: "dangdut" },
+  neon_flash_run:  { name: "Neon Flash Run",          cat: "dangdut" },
+  stage4_rise:     { name: "4-Stage Speed Rise",      cat: "dangdut" },
+  zigzag_chase:    { name: "Zig-Zag Chase",           cat: "dangdut" },
+  reff_allout:     { name: "Reff All-Out Hit",        cat: "dangdut" }
 };
 
 function getStrobeEffectivePeriodSec(cfg = null) {
@@ -364,6 +582,7 @@ function evalStrobePatternForFixture(fxIdx, rank, totalCount, tmSec, cfg = null)
 
   let r = cA[0], g = cA[1], b = cA[2], w = 0, dimMul = 0, strobe = 0;
   const isWhiteA = (cA[0] > 235 && cA[1] > 235 && cA[2] > 235);
+  const isWhiteB = (cB[0] > 235 && cB[1] > 235 && cB[2] > 235);
 
   if (tp === "drop_mgun") {
     const sub = (u * 8) % 1;
@@ -466,8 +685,163 @@ function evalStrobePatternForFixture(fxIdx, rank, totalCount, tmSec, cfg = null)
     [r, g, b] = hslToRgb255((u + rank / n) % 1, 1, 0.5);
     w = 0;
     dimMul = rank === slot ? 1 : 0.08;
+  } else if (tp === "st_soft_fill") {
+    r = 255; g = 195; b = 115; w = 150; dimMul = 0.45;
+  } else if (tp === "st_white_amb") {
+    r = 255; g = 255; b = 255; w = 220; dimMul = 0.50;
+  } else if (tp === "st_solid_wash") {
+    [r, g, b] = cA; w = isWhiteA ? 255 : 0; dimMul = 0.65;
+  } else if (tp === "st_dual_tint") {
+    const useA = (rank % 2 === 0);
+    [r, g, b] = useA ? cA : cB;
+    w = (useA ? isWhiteA : isWhiteB) ? 255 : 0;
+    dimMul = 0.55;
+  } else if (tp === "st_breath_glow") {
+    const k = 0.5 + 0.5 * Math.sin(u * Math.PI * 2);
+    [r, g, b] = lerpRgb(cA, cB, k);
+    w = Math.round(((isWhiteA ? (1 - k) : 0) + (isWhiteB ? k : 0)) * 200);
+    dimMul = 0.35 + 0.30 * k;
+  } else if (tp === "double_tap") {
+    const on = (u < 0.08) || (u >= 0.14 && u < 0.22);
+    r = 255; g = 255; b = 255; w = 255; dimMul = on ? 1 : 0;
+  } else if (tp === "triple_burst") {
+    const sub = (u * 2) % 1;
+    const on = (sub < 0.10) || (sub >= 0.16 && sub < 0.26) || (sub >= 0.32 && sub < 0.42);
+    [r, g, b] = cA; w = isWhiteA ? 255 : 0; dimMul = on ? 1 : 0;
+  } else if (tp === "white_decay") {
+    r = 255; g = 255; b = 255; w = 255;
+    dimMul = u < 0.16 ? 1 : clamp(Math.pow(1 - (u - 0.16) / 0.84, 1.8), 0.04, 1);
+  } else if (tp === "split_lr_str") {
+    const left = n <= 1 ? true : (rank < n / 2);
+    const half = u < 0.5;
+    const hitSide = n <= 1 ? true : (left ? half : !half);
+    const useA = n <= 1 ? half : left;
+    [r, g, b] = useA ? cA : cB;
+    w = (useA ? isWhiteA : isWhiteB) ? 255 : 0;
+    dimMul = (hitSide && ((u * 8) % 1) < 0.48) ? 1 : 0;
+  } else if (tp === "outer_inner_str") {
+    const isOuter = n <= 1 ? true : (n === 2 ? rank === 0 : (rank === 0 || rank === n - 1));
+    const half = u < 0.5;
+    const hitGroup = n <= 1 ? true : (half ? isOuter : !isOuter);
+    const useA = n <= 1 ? half : isOuter;
+    [r, g, b] = useA ? cA : cB;
+    w = (useA ? isWhiteA : isWhiteB) ? 255 : 0;
+    dimMul = (hitGroup && ((u * 8) % 1) < 0.48) ? 1 : 0;
+  } else if (tp === "dual_comet") {
+    const slotA = Math.floor(u * n) % n;
+    const slotB = n - 1 - slotA;
+    const hitA = rank === slotA;
+    const hitB = rank === slotB;
+    const pulse = n <= 2 ? (((u * 4) % 1) < 0.48) : true;
+    if (hitA && hitB) { r = 255; g = 255; b = 255; w = 255; dimMul = pulse ? 1 : 0; }
+    else if (hitA) { [r, g, b] = cA; w = isWhiteA ? 255 : 0; dimMul = pulse ? 1 : 0; }
+    else if (hitB) { [r, g, b] = cB; w = isWhiteB ? 255 : 0; dimMul = pulse ? 1 : 0; }
+    else { [r, g, b] = cA; w = isWhiteA ? 255 : 0; dimMul = 0; }
+  } else if (tp === "col_white_alt") {
+    const step = Math.floor(u * 4) % 2;
+    const on = ((u * 4) % 1) < 0.42;
+    if (step === 0) { [r, g, b] = cA; w = isWhiteA ? 255 : 0; }
+    else { r = 255; g = 255; b = 255; w = 255; }
+    dimMul = on ? 1 : 0;
+  } else if (tp === "offbeat_hit") {
+    const sub = (u * 2) % 1;
+    const on = (sub >= 0.45 && sub < 0.65);
+    [r, g, b] = cA; w = isWhiteA ? 255 : 0; dimMul = on ? 1 : 0;
+  } else if (tp === "rand_pair") {
+    const tick = Math.floor(tmSec / Math.max(0.06, period / 12));
+    const p1 = Math.floor(hash01(tick * 41.3) * n);
+    const p2 = n > 1 ? (p1 + 1 + Math.floor(hash01(tick * 83.7 + 7) * (n - 1))) % n : p1;
+    const gate = n <= 2 ? 0.48 : 0.25;
+    const on = (rank === p1 || rank === p2) && hash01(tick * 19.1) > gate;
+    [r, g, b] = cA; w = isWhiteA ? 255 : 0; dimMul = on ? 1 : 0;
+  } else if (tp === "red_amber_alert") {
+    const step = Math.floor(u * 6) % 2;
+    const on = ((u * 6) % 1) < 0.48;
+    [r, g, b] = step === 0 ? [255, 18, 18] : [255, 130, 0];
+    w = 0; dimMul = on ? 1 : 0;
+  } else if (tp === "kendang_sync3") {
+    const h1 = u < 0.14;
+    const h2 = u >= 0.32 && u < 0.42;
+    const h3 = u >= 0.52 && u < 0.62;
+    const on = h1 || h2 || h3;
+    [r, g, b] = h1 ? cA : cB;
+    w = (h1 ? isWhiteA : isWhiteB) ? 255 : 0;
+    dimMul = on ? (h1 ? 1.0 : 0.85) : 0;
+  } else if (tp === "endbar_roll") {
+    if (u < 0.72) {
+      [r, g, b] = cA; w = isWhiteA ? 255 : 0; dimMul = u < 0.10 ? 1 : 0;
+    } else {
+      const rollOn = ((((u - 0.72) / 0.28) * 6) % 1) < 0.48;
+      r = 255; g = 255; b = 255; w = 255; dimMul = rollOn ? 1 : 0;
+    }
+  } else if (tp === "gold_white_spark") {
+    const tick = Math.floor(tmSec / Math.max(0.06, period / 14));
+    if (n <= 1) {
+      const h = hash01(tick * 37.9);
+      if (h > 0.72) { r = 255; g = 255; b = 255; w = 255; dimMul = 1; }
+      else if (h > 0.42) { r = 255; g = 195; b = 15; w = 0; dimMul = 0.95; }
+      else { r = 255; g = 185; b = 20; w = 0; dimMul = 0; }
+    } else {
+      const p1 = Math.floor(hash01(tick * 37.9) * n);
+      const p2 = (p1 + 1 + Math.floor(hash01(tick * 73.1 + 5) * (n - 1))) % n;
+      const gateOn = n > 2 || hash01(tick * 19.7) > 0.28;
+      if (gateOn && rank === p1) { r = 255; g = 255; b = 255; w = 255; dimMul = 1; }
+      else if (gateOn && rank === p2) { r = 255; g = 195; b = 15; w = 0; dimMul = 0.95; }
+      else { r = 255; g = 185; b = 20; w = 0; dimMul = 0; }
+    }
+  } else if (tp === "break_stop") {
+    const on = u < 0.12;
+    r = 255; g = 255; b = 255; w = 255; dimMul = on ? 1 : 0;
+  } else if (tp === "wings_swap_ab") {
+    const halfN = Math.max(1, Math.ceil(n / 2));
+    const symR = Math.min(rank, n - 1 - rank);
+    const firstHalf = u < 0.5;
+    const locU = firstHalf ? (u * 2) : ((u - 0.5) * 2);
+    const rawSlot = Math.floor(locU * halfN) % halfN;
+    const slot = firstHalf ? (halfN - 1 - rawSlot) : rawSlot;
+    const pulse = halfN <= 1 ? (((locU * 4) % 1) < 0.48) : true;
+    [r, g, b] = firstHalf ? cA : cB;
+    w = (firstHalf ? isWhiteA : isWhiteB) ? 255 : 0;
+    dimMul = (symR === slot && pulse) ? 1 : 0;
+  } else if (tp === "backbeat_24") {
+    const on = (u >= 0.25 && u < 0.37) || (u >= 0.75 && u < 0.87);
+    [r, g, b] = cA; w = isWhiteA ? 255 : 0; dimMul = on ? 1 : 0;
+  } else if (tp === "neon_flash_run") {
+    const cols = [[0, 235, 255], [255, 25, 180], [255, 220, 0]];
+    const slot = Math.floor(u * n) % n;
+    const pulse = n <= 1 ? (((u * 6) % 1) < 0.48) : true;
+    [r, g, b] = cols[(Math.floor(u * 6) + rank) % 3];
+    w = 0; dimMul = (rank === slot && pulse) ? 1 : 0;
+  } else if (tp === "stage4_rise") {
+    const q = Math.min(3, Math.floor(u * 4));
+    const locU = u * 4 - q;
+    const reps = [1, 2, 4, 8][q];
+    const on = ((locU * reps) % 1) < 0.45;
+    if (q === 3) { r = 255; g = 255; b = 255; w = 255; }
+    else { [r, g, b] = cA; w = isWhiteA ? 255 : 0; }
+    dimMul = on ? 1 : 0;
+  } else if (tp === "zigzag_chase") {
+    const halfEven = Math.ceil(n / 2);
+    const slot = Math.floor(u * n) % n;
+    const target = slot < halfEven ? (slot * 2) : ((slot - halfEven) * 2 + 1);
+    const pulse = n <= 1 ? (((u * 4) % 1) < 0.48) : true;
+    [r, g, b] = slot < halfEven ? cA : cB;
+    w = (slot < halfEven ? isWhiteA : isWhiteB) ? 255 : 0;
+    dimMul = (rank === target && pulse) ? 1 : 0;
+  } else if (tp === "reff_allout") {
+    if (u >= 0.75) {
+      const on = ((((u - 0.75) / 0.25) * 2) % 1) < 0.65;
+      r = 255; g = 255; b = 255; w = 255; dimMul = on ? 1 : 0;
+    } else {
+      const step = Math.floor(u * 8) % 2;
+      const on = (n <= 1 || rank % 2 === step) && (((u * 8) % 1) < 0.55);
+      [r, g, b] = step === 0 ? cA : cB;
+      w = (step === 0 ? isWhiteA : isWhiteB) ? 255 : 0;
+      dimMul = on ? 1 : 0;
+    }
   }
 
+  dimMul = applyColorPatternWaveMod(dimMul, cyc, spreadOff, c);
   // SELALU macro: 0 agar Strobe tidak pernah terkunci simbol/huruf acak!
   return { dimMul: clamp(dimMul * intScale, 0, 1), r, g, b, w, strobe, macro: 0 };
 }
@@ -514,7 +888,7 @@ function getChasePeriodSec() {
 }
 
 function tpUsesPerUnitSpread(tp) {
-  return tp === "wings_out" || tp === "wings_in" || tp === "bolt_lr" || tp === "bolt_rl" || tp === "pingpong" || tp === "oddeven_can" || tp === "rainbow_run" || tp === "police_split" || tp === "cyan_pink";
+  return tp === "wings_out" || tp === "wings_in" || tp === "bolt_lr" || tp === "bolt_rl" || tp === "pingpong" || tp === "oddeven_can" || tp === "rainbow_run" || tp === "police_split" || tp === "cyan_pink" || tp === "split_lr_str" || tp === "outer_inner_str" || tp === "dual_comet" || tp === "wings_swap_ab" || tp === "neon_flash_run" || tp === "zigzag_chase" || tp === "reff_allout";
 }
 
 function resolvePatternTargetsForType(typeKey, targetMode = "all") {
@@ -819,6 +1193,306 @@ function evalCustomChaseForFixture(fxIdx, tmSec, chCfg, allowMicStep = false) {
 /* ============================================================================
    4B. FX MASTER SOFT START/STOP ENVELOPE, ONE-SHOT 1x, STOP ALL & 2D PATH PREVIEW
    ============================================================================ */
+let _inSavedFxTransition = false;
+const FX_STATE_KEY_MAP = { beam: "pp", par: "ppPar", strobe: "ppStrobe", chase: "chase" };
+
+function isFxKindActiveNow(kind) {
+  if (kind === "beam") return !!(patTargets && patTargets.length && !fxStopping.beam);
+  if (kind === "par") return !!(parPatActive && !fxStopping.par);
+  if (kind === "strobe") return !!(strobePatActive && !fxStopping.strobe);
+  if (kind === "chase") return !!(chaseRunning && !fxStopping.chase);
+  return false;
+}
+
+function isFxKindRenderedNow(kind) {
+  if (kind === "beam") return !!(patTargets && patTargets.length);
+  if (kind === "par") return !!parPatActive;
+  if (kind === "strobe") return !!strobePatActive;
+  if (kind === "chase") return !!chaseRunning;
+  return false;
+}
+
+function captureCueOverlayForKind(kind) {
+  if (typeof cueSlots !== "undefined" && Array.isArray(cueSlots) && cueSlots.length > 0) {
+    fxOverlayCueSlots[kind] = new WeakSet(cueSlots);
+  } else {
+    fxOverlayCueSlots[kind] = null;
+  }
+}
+
+function clearActiveComboIfConflicts(kind) {
+  if (!activeComboFx) return;
+  const comboPat = (state.patterns || []).find((x) => x && x.id === activeComboFx.id);
+  const kindProp = kind === "beam" ? "beamOn" : (kind === "par" ? "parOn" : (kind === "strobe" ? "strobeOn" : "chaseOn"));
+  if (!comboPat || comboPat[kindProp]) activeComboFx = null;
+}
+
+function isSavedFxPresetActive(patId) {
+  if (!patId) return false;
+  if (activeComboFx && activeComboFx.id === patId) {
+    const comboPat = (state.patterns || []).find((x) => x && x.id === patId);
+    const stillOn = comboPat
+      ? ((comboPat.beamOn && isFxKindActiveNow("beam")) ||
+         (comboPat.parOn && isFxKindActiveNow("par")) ||
+         (comboPat.strobeOn && isFxKindActiveNow("strobe")) ||
+         (comboPat.chaseOn && isFxKindActiveNow("chase")))
+      : (isFxKindActiveNow("beam") || isFxKindActiveNow("par") || isFxKindActiveNow("strobe") || isFxKindActiveNow("chase"));
+    if (stillOn) return true;
+    activeComboFx = null;
+    return false;
+  }
+  for (const k of ["beam", "par", "strobe", "chase"]) {
+    if (activeSingleFx[k] && activeSingleFx[k].id === patId) {
+      if (isFxKindActiveNow(k)) return true;
+      activeSingleFx[k] = null;
+      return false;
+    }
+  }
+  return false;
+}
+
+function captureFullFxSnapshot() {
+  const cloneCfg = (k) => JSON.parse(JSON.stringify(fxPendingRestore[k] || state[FX_STATE_KEY_MAP[k]]));
+  return {
+    beamOn: isFxKindActiveNow("beam"),
+    parOn: isFxKindActiveNow("par"),
+    strobeOn: isFxKindActiveNow("strobe"),
+    chaseOn: isFxKindActiveNow("chase"),
+    pp: cloneCfg("beam"),
+    ppPar: cloneCfg("par"),
+    ppStrobe: cloneCfg("strobe"),
+    chase: cloneCfg("chase"),
+    prevOverlay: {
+      beam: fxOverlayCueSlots.beam,
+      par: fxOverlayCueSlots.par,
+      strobe: fxOverlayCueSlots.strobe,
+      chase: fxOverlayCueSlots.chase
+    }
+  };
+}
+
+function captureSingleFxSnapshot(fk) {
+  return {
+    wasOn: isFxKindActiveNow(fk),
+    cfg: JSON.parse(JSON.stringify(fxPendingRestore[fk] || state[FX_STATE_KEY_MAP[fk]])),
+    prevOverlay: fxOverlayCueSlots[fk]
+  };
+}
+
+function applyOrDeferCfgRestore(kind, cfgObj, willRun) {
+  if (!cfgObj) return;
+  const stateKey = FX_STATE_KEY_MAP[kind];
+  const softSec = Number((state.fxMaster && state.fxMaster.softSec) || 0);
+  if (willRun || softSec <= 0.02 || !isFxKindRenderedNow(kind)) {
+    Object.assign(state[stateKey], cfgObj);
+    fxPendingRestore[kind] = null;
+  } else {
+    fxPendingRestore[kind] = cfgObj;
+  }
+}
+
+function restoreFullFxSnapshot(snap, skipKinds = null) {
+  if (!snap) return;
+  const prevInTrans = _inSavedFxTransition;
+  _inSavedFxTransition = true;
+  try {
+    const items = [
+      ["beam", !!snap.beamOn, snap.pp],
+      ["par", !!snap.parOn, snap.ppPar],
+      ["strobe", !!snap.strobeOn, snap.ppStrobe],
+      ["chase", !!snap.chaseOn, snap.chase]
+    ];
+    for (const [k, willRun, cfgObj] of items) {
+      if (skipKinds && skipKinds[k]) continue;
+      applyOrDeferCfgRestore(k, cfgObj, willRun);
+      if (willRun) {
+        if (requestFxStart(k, false)) {
+          fxOverlayCueSlots[k] = (snap.prevOverlay && snap.prevOverlay[k]) || null;
+        } else {
+          fxOverlayCueSlots[k] = null;
+        }
+      } else {
+        requestFxStop(k, false);
+      }
+    }
+  } finally {
+    _inSavedFxTransition = prevInTrans;
+  }
+}
+
+function toggleSavedFxPreset(p, autoStart = true) {
+  if (!p) return;
+  if (p.fxKind === "combo") {
+    if (isSavedFxPresetActive(p.id)) {
+      const snap = activeComboFx ? activeComboFx.prevSnap : null;
+      activeComboFx = null;
+      const skipKinds = {
+        beam: !p.beamOn && !!(activeSingleFx.beam || isFxKindActiveNow("beam")),
+        par: !p.parOn && !!(activeSingleFx.par || isFxKindActiveNow("par")),
+        strobe: !p.strobeOn && !!(activeSingleFx.strobe || isFxKindActiveNow("strobe")),
+        chase: !p.chaseOn && !!(activeSingleFx.chase || isFxKindActiveNow("chase"))
+      };
+      restoreFullFxSnapshot(snap, skipKinds);
+      persist();
+      syncPatternUI();
+      syncChaseUI();
+      showToast(`⏹ Kombo "${p.name}" dimatikan.`, "info");
+      return;
+    }
+    const prevSnap = activeComboFx ? activeComboFx.prevSnap : captureFullFxSnapshot();
+    activeSingleFx = { beam: null, par: null, strobe: null, chase: null };
+    if (typeof notifyAiOperatorOverride === "function") notifyAiOperatorOverride("patpreset:" + p.id);
+    let startedAny = false;
+    _inSavedFxTransition = true;
+    try {
+      const pairs = [
+        ["beam", !!p.beamOn, p.pp],
+        ["par", !!p.parOn, p.ppPar],
+        ["strobe", !!p.strobeOn, p.ppStrobe],
+        ["chase", !!p.chaseOn, p.chase]
+      ];
+      for (const [k, onFlag, cfgObj] of pairs) {
+        if (onFlag) {
+          fxPendingRestore[k] = null;
+          if (cfgObj) {
+            if (k === "par" || k === "strobe") {
+              Object.assign(state[FX_STATE_KEY_MAP[k]], { waveform: "off", width: 35, floor: 0 }, cfgObj);
+            } else {
+              Object.assign(state[FX_STATE_KEY_MAP[k]], cfgObj);
+            }
+          }
+          if (requestFxStart(k, false)) {
+            startedAny = true;
+            captureCueOverlayForKind(k);
+          }
+        } else {
+          requestFxStop(k, false);
+        }
+      }
+    } finally {
+      _inSavedFxTransition = false;
+    }
+    if (startedAny) {
+      activeComboFx = { id: p.id, prevSnap };
+      persist();
+      syncPatternUI();
+      syncChaseUI();
+      showToast(`⭐ Kombo "${p.name}" aktif!`, "ok");
+    } else {
+      activeComboFx = null;
+      restoreFullFxSnapshot(prevSnap);
+      syncPatternUI();
+      syncChaseUI();
+    }
+    return;
+  }
+
+  const fk = (p.fxKind === "par" || p.fxKind === "strobe" || p.fxKind === "chase") ? p.fxKind : "beam";
+  const lblKind = fk === "chase" ? "Chase" : "Pola";
+  if (isSavedFxPresetActive(p.id)) {
+    const snap = activeSingleFx[fk] ? activeSingleFx[fk].prevSnap : null;
+    activeSingleFx[fk] = null;
+    _inSavedFxTransition = true;
+    try {
+      const willRun = !!(snap && snap.wasOn);
+      applyOrDeferCfgRestore(fk, snap && snap.cfg, willRun);
+      if (willRun) {
+        if (requestFxStart(fk, false)) {
+          fxOverlayCueSlots[fk] = (snap && snap.prevOverlay) || null;
+        } else {
+          fxOverlayCueSlots[fk] = null;
+        }
+      } else {
+        requestFxStop(fk, false);
+      }
+    } finally {
+      _inSavedFxTransition = false;
+    }
+    persist();
+    syncPatternUI();
+    syncChaseUI();
+    showToast(`⏹ ${lblKind} "${p.name}" dimatikan.`, "info");
+    return;
+  }
+
+  const prevSnap = activeSingleFx[fk] ? activeSingleFx[fk].prevSnap : captureSingleFxSnapshot(fk);
+  const beforeCfg = JSON.parse(JSON.stringify(state[FX_STATE_KEY_MAP[fk]]));
+  if (fk !== "chase") fxActiveTab = fk;
+  if (fk === "chase") {
+    const srcCh = (p.chase && typeof p.chase === "object") ? p.chase : {};
+    Object.assign(state.chase, makeDefaultChase(), srcCh);
+  } else if (fk === "par") {
+    Object.assign(state.ppPar, {
+      type: p.type, intensity: p.intensity ?? 100, period: p.period, beats: p.beats || 4,
+      spread: p.spread, rev: p.dirMode === "rev" || !!p.rev, dirMode: p.dirMode || (p.rev ? "rev" : "fwd"),
+      mirror: !!p.mirror, block: p.block || 1, group: p.group || 0,
+      shuffle: !!p.shuffle, shuffleSeed: p.shuffleSeed || 1, target: p.target || "all",
+      colA: p.colA || state.ppPar.colA, colB: p.colB || state.ppPar.colB,
+      waveform: ["off", "snap", "smooth", "meteor", "ramp"].includes(p.waveform) ? p.waveform : "off",
+      width: clamp(Math.round(Number(p.width ?? 35)), 15, 85),
+      floor: clamp(Math.round(Number(p.floor ?? 0)), 0, 60)
+    });
+  } else if (fk === "strobe") {
+    Object.assign(state.ppStrobe, {
+      type: p.type, intensity: p.intensity ?? 100, period: p.period, beats: p.beats || 2,
+      spread: p.spread, rev: p.dirMode === "rev" || !!p.rev, dirMode: p.dirMode || (p.rev ? "rev" : "fwd"),
+      mirror: !!p.mirror, block: p.block || 1, group: p.group || 0,
+      shuffle: !!p.shuffle, shuffleSeed: p.shuffleSeed || 1, target: p.target || "all",
+      colA: p.colA || state.ppStrobe.colA, colB: p.colB || state.ppStrobe.colB,
+      waveform: ["off", "snap", "smooth", "meteor", "ramp"].includes(p.waveform) ? p.waveform : "off",
+      width: clamp(Math.round(Number(p.width ?? 35)), 15, 85),
+      floor: clamp(Math.round(Number(p.floor ?? 0)), 0, 60)
+    });
+  } else {
+    const pSz = p.size ?? 42;
+    Object.assign(state.pp, {
+      type: p.type, size: pSz, panSize: p.panSize ?? pSz, tiltSize: p.tiltSize ?? pSz,
+      rotate: p.rotate || 0, period: p.period, beats: p.beats || 4,
+      spread: p.spread, rev: p.dirMode === "rev" || !!p.rev, dirMode: p.dirMode || (p.rev ? "rev" : "fwd"),
+      mirror: !!p.mirror, block: p.block || 1, group: p.group || 0,
+      shuffle: !!p.shuffle, shuffleSeed: p.shuffleSeed || 1, target: p.target || "all"
+    });
+  }
+
+  if (autoStart) {
+    if (typeof notifyAiOperatorOverride === "function") notifyAiOperatorOverride("patpreset:" + p.id);
+    let ok = false;
+    _inSavedFxTransition = true;
+    try {
+      ok = requestFxStart(fk, false);
+    } finally {
+      _inSavedFxTransition = false;
+    }
+    if (ok) {
+      fxPendingRestore[fk] = null;
+      clearActiveComboIfConflicts(fk);
+      captureCueOverlayForKind(fk);
+      activeSingleFx[fk] = { id: p.id, prevSnap };
+      showToast(`▶ ${lblKind} "${p.name}" aktif!`, "ok");
+      persist();
+    } else {
+      Object.assign(state[FX_STATE_KEY_MAP[fk]], beforeCfg);
+    }
+  } else {
+    clearActiveComboIfConflicts(fk);
+    activeSingleFx[fk] = null;
+    if (fk === "par" && parPatActive && !fxStopping.par) {
+      const tg = resolvePatternTargetsForType("par", state.ppPar.target || "all");
+      if (tg.length) parPatTargets = tg;
+    } else if (fk === "strobe" && strobePatActive && !fxStopping.strobe) {
+      const tg = resolvePatternTargetsForType("strobe", state.ppStrobe.target || "all");
+      if (tg.length) strobePatTargets = tg;
+    } else if (fk === "beam" && patTargets && patTargets.length && !fxStopping.beam) {
+      const tg = resolvePatternTargetsForType("beam", state.pp.target || "all");
+      if (tg.length) patTargets = tg;
+    }
+    showToast(`${lblKind} "${p.name}" diterapkan.`);
+    persist();
+  }
+  syncPatternUI();
+  syncChaseUI();
+}
+
 function requestFxStart(kind, isOneShot = false) {
   const softSec = Number((state.fxMaster && state.fxMaster.softSec) || 0);
   if (kind === "beam") {
@@ -849,9 +1523,17 @@ function requestFxStart(kind, isOneShot = false) {
     chaseRunning = true;
     fxStopping.chase = false;
     if (softSec <= 0.02) fxSoftEnv.chase = 1;
+  } else {
+    return false;
   }
-  syncPatternUI();
-  syncChaseUI();
+  fxPendingRestore[kind] = null;
+  if (!_inSavedFxTransition) {
+    clearActiveComboIfConflicts(kind);
+    if (kind === "beam" || kind === "par" || kind === "strobe" || kind === "chase") activeSingleFx[kind] = null;
+    captureCueOverlayForKind(kind);
+    syncPatternUI();
+    syncChaseUI();
+  }
   return true;
 }
 
@@ -874,21 +1556,46 @@ function requestFxStop(kind, instant = false) {
     if (doInstant) { chaseRunning = false; fxStopping.chase = false; fxSoftEnv.chase = 0; }
     else if (chaseRunning) { fxStopping.chase = true; }
   }
-  syncPatternUI();
-  syncChaseUI();
+  if (doInstant || !isFxKindRenderedNow(kind)) {
+    fxOverlayCueSlots[kind] = null;
+  }
+  if (!_inSavedFxTransition) {
+    if (kind === "beam" || kind === "par" || kind === "strobe" || kind === "chase") activeSingleFx[kind] = null;
+    if (activeComboFx) {
+      const allOff = !isFxKindActiveNow("beam") && !isFxKindActiveNow("par") && !isFxKindActiveNow("strobe") && !isFxKindActiveNow("chase");
+      const comboPat = (state.patterns || []).find((x) => x && x.id === activeComboFx.id);
+      const kindProp = kind === "beam" ? "beamOn" : (kind === "par" ? "parOn" : (kind === "strobe" ? "strobeOn" : "chaseOn"));
+      if (allOff || (comboPat && comboPat[kindProp])) {
+        activeComboFx = null;
+      }
+    }
+    syncPatternUI();
+    syncChaseUI();
+  }
 }
 
 function stopAllFxAndChase(instant = false) {
-  requestFxStop("beam", instant);
-  requestFxStop("par", instant);
-  requestFxStop("strobe", instant);
-  requestFxStop("chase", instant);
+  activeComboFx = null;
+  activeSingleFx = { beam: null, par: null, strobe: null, chase: null };
+  const prevInTrans = _inSavedFxTransition;
+  _inSavedFxTransition = true;
+  try {
+    requestFxStop("beam", instant);
+    requestFxStop("par", instant);
+    requestFxStop("strobe", instant);
+    requestFxStop("chase", instant);
+  } finally {
+    _inSavedFxTransition = prevInTrans;
+  }
+  syncPatternUI();
+  syncChaseUI();
 }
 
 function tickFxEnvelopesAndOneShot(tmSec, dtSec) {
   const softSec = Number((state.fxMaster && state.fxMaster.softSec) || 0);
   const rate = softSec > 0.02 ? (dtSec / softSec) : 100;
   let uiChanged = false;
+  let restoredAny = false;
 
   // Check One-Shot 1x completion
   ["beam", "par", "strobe"].forEach((k) => {
@@ -913,7 +1620,7 @@ function tickFxEnvelopesAndOneShot(tmSec, dtSec) {
   ["beam", "par", "strobe", "chase"].forEach((k) => {
     if (isAct[k] && !fxStopping[k]) {
       fxSoftEnv[k] = Math.min(1, fxSoftEnv[k] + rate);
-    } else if (fxSoftEnv[k] > 0) {
+    } else if (fxSoftEnv[k] > 0 || fxStopping[k]) {
       fxSoftEnv[k] = Math.max(0, fxSoftEnv[k] - rate);
       if (fxSoftEnv[k] <= 0.005 && fxStopping[k]) {
         fxSoftEnv[k] = 0;
@@ -922,11 +1629,18 @@ function tickFxEnvelopesAndOneShot(tmSec, dtSec) {
         else if (k === "par") { parPatActive = false; parPatTargets = null; }
         else if (k === "strobe") { strobePatActive = false; strobePatTargets = null; }
         else if (k === "chase") chaseRunning = false;
+        fxOverlayCueSlots[k] = null;
+        if (fxPendingRestore[k]) {
+          Object.assign(state[FX_STATE_KEY_MAP[k]], fxPendingRestore[k]);
+          fxPendingRestore[k] = null;
+          restoredAny = true;
+        }
         uiChanged = true;
       }
     }
   });
 
+  if (restoredAny) persist();
   if (uiChanged) {
     syncPatternUI();
     syncChaseUI();

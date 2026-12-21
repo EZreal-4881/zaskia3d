@@ -991,6 +991,10 @@ function makeDefaultAiTuning() {
   };
 }
 
+function makeDefaultMibCfg() {
+  return { enabled: false, scope: "all", mode: "in_park", timeMode: "auto", fixedSec: 1.2, shutterPadMs: 180, includeOptics: true };
+}
+
 const _initProfBank = makeDefaultProfileBank();
 let state = {
   stage: makeDefaultStage(),
@@ -1007,8 +1011,8 @@ let state = {
   customGroups: [],
   patterns: [],
   pp: { type: "ballyhoo", size: 42, panSize: 42, tiltSize: 42, rotate: 0, period: 4, beats: 4, spread: 25, rev: false, dirMode: "fwd", mirror: true, block: 1, group: 0, shuffle: false, shuffleSeed: 1, target: "all" },
-  ppPar: { type: "warm_breath", intensity: 100, period: 4, beats: 4, spread: 25, rev: false, dirMode: "fwd", mirror: false, block: 1, group: 0, shuffle: false, shuffleSeed: 1, target: "all", colA: "#ff7a14", colB: "#00e5ff" },
-  ppStrobe: { type: "drop_mgun", intensity: 100, period: 2, beats: 2, spread: 25, rev: false, dirMode: "fwd", mirror: false, block: 1, group: 0, shuffle: false, shuffleSeed: 1, target: "all", colA: "#ffffff", colB: "#00e5ff" },
+  ppPar: { type: "warm_breath", intensity: 100, period: 4, beats: 4, spread: 25, rev: false, dirMode: "fwd", mirror: false, block: 1, group: 0, shuffle: false, shuffleSeed: 1, target: "all", colA: "#ff7a14", colB: "#00e5ff", waveform: "off", width: 35, floor: 0 },
+  ppStrobe: { type: "drop_mgun", intensity: 100, period: 2, beats: 2, spread: 25, rev: false, dirMode: "fwd", mirror: false, block: 1, group: 0, shuffle: false, shuffleSeed: 1, target: "all", colA: "#ffffff", colB: "#00e5ff", waveform: "off", width: 35, floor: 0 },
   fxMaster: { sizeMul: 100, softSec: 0 },
   chase: makeDefaultChase(),
   palettes: makeDefaultPalettes(),
@@ -1017,6 +1021,7 @@ let state = {
   activeCueBankId: "bank_main",
   customPages: [{ id: "page_main", name: "Halaman 1 · Show", items: [] }],
   activeCustomPageId: "page_main",
+  customBarFolded: false,
   micConfig: { action: "chase", sens: 65, cooldownMs: 240, divider: 1, bassIso: true, autoGain: true, autoBpm: false, silentHold: true },
   aiDirector: {
     profile: "koplo",
@@ -1063,7 +1068,8 @@ let state = {
   customLooks: {},
   autoBuskFilter: { pat: true, col: true, opt: true, chase: true },
   rigTemplates: [],
-  customKbd: { enabled: true, wakeKeyCode: "", wakeKeyLabel: "", idleWarnSec: 180 }
+  customKbd: { enabled: true, wakeKeyCode: "", wakeKeyLabel: "", idleWarnSec: 180 },
+  mibCfg: makeDefaultMibCfg()
 };
 
 // Runtime (non-persisted) state — single source of truth, zero duplicates
@@ -1085,8 +1091,15 @@ let chaseRunning = false;
 let fxSoftEnv = { beam: 0, par: 0, strobe: 0, chase: 0 };
 let fxStopping = { beam: false, par: false, strobe: false, chase: false };
 let fxOneShot = { beam: null, par: null, strobe: null };
+let activeComboFx = null; // { id, prevSnap } | null
+let activeSingleFx = { beam: null, par: null, strobe: null, chase: null }; // per-tipe: { id, prevSnap } | null
+let fxOverlayCueSlots = { beam: null, par: null, strobe: null, chase: null }; // per-jenis: WeakSet<CueSlot> | null
+let fxPendingRestore = { beam: null, par: null, strobe: null, chase: null }; // tunda pemulihan config sampai Soft Stop selesai
 let fxLast2dDrawMs = 0;
 let liveLocked = false;
+let cueSubTab = "main";
+let mibSettingsDirty = false;
+let parkMibState = { active: false, t0Ms: 0, padMs: 180, holdPtByFx: {} };
 let pause3D = false;
 let stageMode = "normal"; // "normal" | "monitor" | "edit"
 let monitorAutoOrbit = false;
@@ -1496,7 +1509,8 @@ function captureUndoSnapshot() {
     customLooks: state.customLooks,
     autoBuskFilter: state.autoBuskFilter,
     rigTemplates: state.rigTemplates,
-    customKbd: JSON.parse(JSON.stringify(state.customKbd || { enabled: true, wakeKeyCode: "", wakeKeyLabel: "", idleWarnSec: 180 }))
+    customKbd: JSON.parse(JSON.stringify(state.customKbd || { enabled: true, wakeKeyCode: "", wakeKeyLabel: "", idleWarnSec: 180 })),
+    mibCfg: state.mibCfg
   });
 }
 
@@ -1516,6 +1530,10 @@ function restoreUndoSnapshot(jsonStr) {
 
   stopPlayback(false, false);
   smoothTrans = null;
+  activeComboFx = null;
+  activeSingleFx = { beam: null, par: null, strobe: null, chase: null };
+  fxOverlayCueSlots = { beam: null, par: null, strobe: null, chase: null };
+  fxPendingRestore = { beam: null, par: null, strobe: null, chase: null };
   cueDraftSteps = [];
   if (typeof renderCueDraftUI === "function") renderCueDraftUI();
   if (typeof clearEditStepPreview === "function") clearEditStepPreview();
@@ -1524,6 +1542,8 @@ function restoreUndoSnapshot(jsonStr) {
   if (!state.customKbd || typeof state.customKbd !== "object") {
     state.customKbd = { enabled: true, wakeKeyCode: "", wakeKeyLabel: "", idleWarnSec: 180 };
   }
+  if (!state.mibCfg || typeof state.mibCfg !== "object") state.mibCfg = makeDefaultMibCfg();
+  mibSettingsDirty = false;
   ensureProfileBankIntegrity();
   if (patTargets) {
     patTargets = patTargets.filter((i) => state.fx[i] && state.fx[i].type === "beam");
@@ -1553,6 +1573,7 @@ function restoreUndoSnapshot(jsonStr) {
   syncChaseUI();
   renderPalettes();
   renderCueList();
+  if (typeof syncCueMibUI === "function") syncCueMibUI(true);
   renderCustomBoard();
   if (typeof syncCustomKbdStatusUI === "function") syncCustomKbdStatusUI();
   syncLiveOverrideUI();
@@ -1834,6 +1855,7 @@ function sanitizeProjectData(d) {
   const cleanGrp = (v) => [0, 2, 3, 4].includes(Number(v)) ? Number(v) : 0;
   const cleanHex = (v, fb) => (typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v)) ? v : fb;
   const cleanPatTgt = (v) => (["all", "selected"].includes(v) || (typeof v === "string" && v.startsWith("grp:"))) ? v : "all";
+  const cleanPatWave = (v) => ["off", "snap", "smooth", "meteor", "ramp"].includes(v) ? v : "off";
 
   const rawPp = (d.pp && typeof d.pp === "object") ? d.pp : {};
   const ppSz = safeNum(rawPp.size, 5, 127, 42);
@@ -1873,7 +1895,10 @@ function sanitizeProjectData(d) {
     shuffleSeed: Math.max(1, Math.round(safeNum(rawPpPar.shuffleSeed, 1, 999999, 1))),
     target: cleanPatTgt(rawPpPar.target),
     colA: cleanHex(rawPpPar.colA, "#ff7a14"),
-    colB: cleanHex(rawPpPar.colB, "#00e5ff")
+    colB: cleanHex(rawPpPar.colB, "#00e5ff"),
+    waveform: cleanPatWave(rawPpPar.waveform),
+    width: Math.round(safeNum(rawPpPar.width, 15, 85, 35)),
+    floor: Math.round(safeNum(rawPpPar.floor, 0, 60, 0))
   };
   const rawPpStr = (d.ppStrobe && typeof d.ppStrobe === "object") ? d.ppStrobe : {};
   const strDir = cleanDir(rawPpStr.dirMode, !!rawPpStr.rev);
@@ -1892,7 +1917,10 @@ function sanitizeProjectData(d) {
     shuffleSeed: Math.max(1, Math.round(safeNum(rawPpStr.shuffleSeed, 1, 999999, 1))),
     target: cleanPatTgt(rawPpStr.target),
     colA: cleanHex(rawPpStr.colA, "#ffffff"),
-    colB: cleanHex(rawPpStr.colB, "#00e5ff")
+    colB: cleanHex(rawPpStr.colB, "#00e5ff"),
+    waveform: cleanPatWave(rawPpStr.waveform),
+    width: Math.round(safeNum(rawPpStr.width, 15, 85, 35)),
+    floor: Math.round(safeNum(rawPpStr.floor, 0, 60, 0))
   };
 
   const rawFxM = (d.fxMaster && typeof d.fxMaster === "object") ? d.fxMaster : {};
@@ -1901,39 +1929,42 @@ function sanitizeProjectData(d) {
     softSec: [0, 0.6, 1.5].includes(Number(rawFxM.softSec)) ? Number(rawFxM.softSec) : 0
   };
 
-  const rawCh = (d.chase && typeof d.chase === "object") ? d.chase : {};
   const defCh = makeDefaultChase();
-  const chase = {
-    target: (["beam", "all", "both", "par", "strobe"].includes(rawCh.target) || (typeof rawCh.target === "string" && rawCh.target.startsWith("grp:"))) ? rawCh.target : defCh.target,
-    dimMode: ["none", "chase_lr", "chase_rl", "wings_in", "wings_out", "odd_even", "sparkle"].includes(rawCh.dimMode) ? rawCh.dimMode : defCh.dimMode,
-    waveform: ["snap", "smooth", "meteor", "ramp"].includes(rawCh.waveform) ? rawCh.waveform : "snap",
-    width: Math.round(safeNum(rawCh.width, 15, 85, 35)),
-    floor: Math.round(safeNum(rawCh.floor, 0, 60, 0)),
-    dirMode: cleanDir(rawCh.dirMode, false),
-    block: cleanBlk(rawCh.block),
-    shuffle: !!rawCh.shuffle,
-    shuffleSeed: Math.max(1, Math.round(safeNum(rawCh.shuffleSeed, 1, 999999, 1))),
-    colMode: ["none", "swap2", "swap3", "swap4", "rainbow"].includes(rawCh.colMode) ? rawCh.colMode : defCh.colMode,
-    colA: cleanHex(rawCh.colA, defCh.colA),
-    colB: cleanHex(rawCh.colB, defCh.colB),
-    colC: cleanHex(rawCh.colC, defCh.colC),
-    colD: cleanHex(rawCh.colD, defCh.colD),
-    period: safeNum(rawCh.period, 0.2, 16, defCh.period),
-    beats: safeNum(rawCh.beats, 0.5, 16, defCh.beats)
+  const sanitizeChaseObj = (src) => {
+    const raw = (src && typeof src === "object") ? src : {};
+    return {
+      target: (["beam", "all", "both", "par", "strobe"].includes(raw.target) || (typeof raw.target === "string" && raw.target.startsWith("grp:"))) ? raw.target : defCh.target,
+      dimMode: ["none", "chase_lr", "chase_rl", "wings_in", "wings_out", "odd_even", "sparkle"].includes(raw.dimMode) ? raw.dimMode : defCh.dimMode,
+      waveform: ["snap", "smooth", "meteor", "ramp"].includes(raw.waveform) ? raw.waveform : "snap",
+      width: Math.round(safeNum(raw.width, 15, 85, 35)),
+      floor: Math.round(safeNum(raw.floor, 0, 60, 0)),
+      dirMode: cleanDir(raw.dirMode, false),
+      block: cleanBlk(raw.block),
+      shuffle: !!raw.shuffle,
+      shuffleSeed: Math.max(1, Math.round(safeNum(raw.shuffleSeed, 1, 999999, 1))),
+      colMode: ["none", "swap2", "swap3", "swap4", "rainbow"].includes(raw.colMode) ? raw.colMode : defCh.colMode,
+      colA: cleanHex(raw.colA, defCh.colA),
+      colB: cleanHex(raw.colB, defCh.colB),
+      colC: cleanHex(raw.colC, defCh.colC),
+      colD: cleanHex(raw.colD, defCh.colD),
+      period: safeNum(raw.period, 0.2, 16, defCh.period),
+      beats: safeNum(raw.beats, 0.5, 16, defCh.beats)
+    };
   };
+  const chase = sanitizeChaseObj(d.chase);
 
   const patterns = (Array.isArray(d.patterns) ? d.patterns : [])
     .filter((p) => {
       if (!p || typeof p !== "object") return false;
       const fk = p.fxKind || "beam";
-      if (fk === "combo") return true;
+      if (fk === "combo" || fk === "chase") return true;
       if (fk === "par") return typeof PAR_PATTERNS_DEF !== "undefined" && !!PAR_PATTERNS_DEF[p.type];
       if (fk === "strobe") return typeof STROBE_PATTERNS_DEF !== "undefined" && !!STROBE_PATTERNS_DEF[p.type];
       return !!PATTERNS_DEF[p.type];
     })
     .slice(0, 60)
     .map((p, j) => {
-      const fk = ["beam", "par", "strobe", "combo"].includes(p.fxKind) ? p.fxKind : "beam";
+      const fk = ["beam", "par", "strobe", "chase", "combo"].includes(p.fxKind) ? p.fxKind : "beam";
       const patId = (typeof p.id === "string" && p.id.trim()) ? p.id.trim().slice(0, 44) : ("pat_mig_" + j);
       if (fk === "combo") {
         return {
@@ -1943,11 +1974,27 @@ function sanitizeProjectData(d) {
           beamOn: !!p.beamOn,
           pp: p.pp && typeof p.pp === "object" ? Object.assign({}, pp, p.pp) : null,
           parOn: !!p.parOn,
-          ppPar: p.ppPar && typeof p.ppPar === "object" ? Object.assign({}, ppPar, p.ppPar) : null,
+          ppPar: p.ppPar && typeof p.ppPar === "object" ? Object.assign({}, ppPar, p.ppPar, {
+            waveform: cleanPatWave(p.ppPar.waveform),
+            width: Math.round(safeNum(p.ppPar.width, 15, 85, 35)),
+            floor: Math.round(safeNum(p.ppPar.floor, 0, 60, 0))
+          }) : null,
           strobeOn: !!p.strobeOn,
-          ppStrobe: p.ppStrobe && typeof p.ppStrobe === "object" ? Object.assign({}, ppStrobe, p.ppStrobe) : null,
+          ppStrobe: p.ppStrobe && typeof p.ppStrobe === "object" ? Object.assign({}, ppStrobe, p.ppStrobe, {
+            waveform: cleanPatWave(p.ppStrobe.waveform),
+            width: Math.round(safeNum(p.ppStrobe.width, 15, 85, 35)),
+            floor: Math.round(safeNum(p.ppStrobe.floor, 0, 60, 0))
+          }) : null,
           chaseOn: !!p.chaseOn,
-          chase: p.chase && typeof p.chase === "object" ? Object.assign({}, chase, p.chase) : null
+          chase: p.chase && typeof p.chase === "object" ? sanitizeChaseObj(p.chase) : null
+        };
+      }
+      if (fk === "chase") {
+        return {
+          id: patId,
+          name: (typeof p.name === "string" && p.name.trim()) ? p.name.trim().slice(0, 32) : ("Chase " + (j + 1)),
+          fxKind: "chase",
+          chase: sanitizeChaseObj(p.chase)
         };
       }
       const pSz = safeNum(p.size, 5, 127, 40);
@@ -1974,7 +2021,10 @@ function sanitizeProjectData(d) {
         shuffleSeed: Math.max(1, Math.round(safeNum(p.shuffleSeed, 1, 999999, 1))),
         target: cleanPatTgt(p.target),
         colA: cleanHex(p.colA, "#ffffff"),
-        colB: cleanHex(p.colB, "#00e5ff")
+        colB: cleanHex(p.colB, "#00e5ff"),
+        waveform: cleanPatWave(p.waveform),
+        width: Math.round(safeNum(p.width, 15, 85, 35)),
+        floor: Math.round(safeNum(p.floor, 0, 60, 0))
       };
     });
 
@@ -2062,8 +2112,8 @@ function sanitizeProjectData(d) {
         const mk = (o.mask && typeof o.mask === "object") ? o.mask : {};
         let dynFx = null;
         if (o.dynamicFx && typeof o.dynamicFx === "object") {
-          const defPar = { type: "warm_breath", intensity: 100, period: 4, beats: 4, spread: 25, rev: false, dirMode: "fwd", mirror: false, block: 1, group: 0, shuffle: false, shuffleSeed: 1, target: "all", colA: "#ff7a14", colB: "#00e5ff" };
-          const defStr = { type: "drop_mgun", intensity: 100, period: 2, beats: 2, spread: 25, rev: false, dirMode: "fwd", mirror: false, block: 1, group: 0, shuffle: false, shuffleSeed: 1, target: "all", colA: "#ffffff", colB: "#00e5ff" };
+          const defPar = { type: "warm_breath", intensity: 100, period: 4, beats: 4, spread: 25, rev: false, dirMode: "fwd", mirror: false, block: 1, group: 0, shuffle: false, shuffleSeed: 1, target: "all", colA: "#ff7a14", colB: "#00e5ff", waveform: "off", width: 35, floor: 0 };
+          const defStr = { type: "drop_mgun", intensity: 100, period: 2, beats: 2, spread: 25, rev: false, dirMode: "fwd", mirror: false, block: 1, group: 0, shuffle: false, shuffleSeed: 1, target: "all", colA: "#ffffff", colB: "#00e5ff", waveform: "off", width: 35, floor: 0 };
           let cleanDynPp = null;
           if (o.dynamicFx.pp && typeof o.dynamicFx.pp === "object") {
             const dPp = o.dynamicFx.pp;
@@ -2092,9 +2142,17 @@ function sanitizeProjectData(d) {
             patActive: !!o.dynamicFx.patActive,
             pp: cleanDynPp,
             parPatActive: !!o.dynamicFx.parPatActive,
-            ppPar: (o.dynamicFx.ppPar && typeof o.dynamicFx.ppPar === "object") ? Object.assign({}, defPar, o.dynamicFx.ppPar) : null,
+            ppPar: (o.dynamicFx.ppPar && typeof o.dynamicFx.ppPar === "object") ? Object.assign({}, defPar, o.dynamicFx.ppPar, {
+              waveform: cleanPatWave(o.dynamicFx.ppPar.waveform),
+              width: Math.round(safeNum(o.dynamicFx.ppPar.width, 15, 85, 35)),
+              floor: Math.round(safeNum(o.dynamicFx.ppPar.floor, 0, 60, 0))
+            }) : null,
             strobePatActive: !!o.dynamicFx.strobePatActive,
-            ppStrobe: (o.dynamicFx.ppStrobe && typeof o.dynamicFx.ppStrobe === "object") ? Object.assign({}, defStr, o.dynamicFx.ppStrobe) : null,
+            ppStrobe: (o.dynamicFx.ppStrobe && typeof o.dynamicFx.ppStrobe === "object") ? Object.assign({}, defStr, o.dynamicFx.ppStrobe, {
+              waveform: cleanPatWave(o.dynamicFx.ppStrobe.waveform),
+              width: Math.round(safeNum(o.dynamicFx.ppStrobe.width, 15, 85, 35)),
+              floor: Math.round(safeNum(o.dynamicFx.ppStrobe.floor, 0, 60, 0))
+            }) : null,
             chaseActive: !!o.dynamicFx.chaseActive,
             chase: (o.dynamicFx.chase && typeof o.dynamicFx.chase === "object") ? Object.assign({}, makeDefaultChase(), o.dynamicFx.chase) : null
           };
@@ -2162,18 +2220,24 @@ function sanitizeProjectData(d) {
       const pObj = (pg && typeof pg === "object") ? pg : {};
       const items = (Array.isArray(pObj.items) ? pObj.items : []).slice(0, 60)
         .filter((it) => it && typeof it === "object" && typeof it.pinKey === "string" && it.pinKey.trim())
-        .map((it, k) => ({
-          id: (typeof it.id === "string" && it.id.trim()) ? it.id.trim().slice(0, 36) : `pin_${pIdx}_${k}`,
-          pinKey: it.pinKey.trim().slice(0, 80),
-          label: (typeof it.label === "string" && it.label.trim()) ? it.label.trim().slice(0, 34) : "Tombol",
-          sub: (typeof it.sub === "string") ? it.sub.trim().slice(0, 34) : "",
-          color: ["default", "amber", "cyan", "emerald", "rose", "violet", "blue", "pink"].includes(it.color) ? it.color : "default",
-          size: ["1x1", "2x1", "2x2", "1x2", "4x1", "4x2"].includes(it.size) ? it.size : (it.span2 ? "4x1" : "2x1"),
-          span2: !!it.span2,
-          customLabel: !!it.customLabel,
-          hotkeyCode: (typeof it.hotkeyCode === "string") ? it.hotkeyCode.trim().slice(0, 32) : "",
-          hotkeyLabel: (typeof it.hotkeyLabel === "string") ? it.hotkeyLabel.trim().slice(0, 12) : ""
-        }));
+        .map((it, k) => {
+          const cleanPinKey = it.pinKey.trim().slice(0, 80);
+          const isDiv = cleanPinKey === "divider" || cleanPinKey.startsWith("divider:");
+          return {
+            id: (typeof it.id === "string" && it.id.trim()) ? it.id.trim().slice(0, 36) : `pin_${pIdx}_${k}`,
+            pinKey: cleanPinKey,
+            label: isDiv
+              ? ((typeof it.label === "string") ? it.label.trim().slice(0, 34) : "")
+              : ((typeof it.label === "string" && it.label.trim()) ? it.label.trim().slice(0, 34) : "Tombol"),
+            sub: (typeof it.sub === "string") ? it.sub.trim().slice(0, 34) : "",
+            color: ["default", "amber", "cyan", "emerald", "rose", "violet", "blue", "pink"].includes(it.color) ? it.color : "default",
+            size: ["1x1", "2x1", "2x2", "1x2", "4x1", "4x2"].includes(it.size) ? it.size : (it.span2 ? "4x1" : "2x1"),
+            span2: !!it.span2,
+            customLabel: !!it.customLabel,
+            hotkeyCode: isDiv ? "" : ((typeof it.hotkeyCode === "string") ? it.hotkeyCode.trim().slice(0, 32) : ""),
+            hotkeyLabel: isDiv ? "" : ((typeof it.hotkeyLabel === "string") ? it.hotkeyLabel.trim().slice(0, 12) : "")
+          };
+        });
       return {
         id: (typeof pObj.id === "string" && pObj.id.trim()) ? pObj.id.trim().slice(0, 36) : ("page_" + (pIdx + 1)),
         name: (typeof pObj.name === "string" && pObj.name.trim()) ? pObj.name.trim().slice(0, 32) : ("Halaman " + (pIdx + 1)),
@@ -2289,6 +2353,17 @@ function sanitizeProjectData(d) {
     }))
     .filter((g) => g.indices.length > 0);
 
+  const rawMib = (d.mibCfg && typeof d.mibCfg === "object") ? d.mibCfg : {};
+  const mibCfg = {
+    enabled: !!rawMib.enabled,
+    scope: ["all", "marked"].includes(rawMib.scope) ? rawMib.scope : "all",
+    mode: ["in_park", "in_only", "autodark"].includes(rawMib.mode) ? rawMib.mode : "in_park",
+    timeMode: ["auto", "fixed"].includes(rawMib.timeMode) ? rawMib.timeMode : "auto",
+    fixedSec: Number(safeNum(rawMib.fixedSec, 0.4, 3.0, 1.2).toFixed(1)),
+    shutterPadMs: Math.round(safeNum(rawMib.shutterPadMs, 100, 350, 180)),
+    includeOptics: rawMib.includeOptics !== undefined ? !!rawMib.includeOptics : true
+  };
+
   return {
     stage,
     stagePresets,
@@ -2298,6 +2373,7 @@ function sanitizeProjectData(d) {
     activeCueBankId,
     customPages,
     activeCustomPageId,
+    customBarFolded: !!d.customBarFolded,
     customGroups,
     micConfig,
     aiDirector,
@@ -2367,7 +2443,8 @@ function sanitizeProjectData(d) {
       wakeKeyCode: typeof d.customKbd.wakeKeyCode === "string" ? d.customKbd.wakeKeyCode.trim().slice(0, 32) : "",
       wakeKeyLabel: typeof d.customKbd.wakeKeyLabel === "string" ? d.customKbd.wakeKeyLabel.trim().slice(0, 12) : "",
       idleWarnSec: safeNum(d.customKbd.idleWarnSec, 30, 900, 180)
-    } : { enabled: true, wakeKeyCode: "", wakeKeyLabel: "", idleWarnSec: 180 }
+    } : { enabled: true, wakeKeyCode: "", wakeKeyLabel: "", idleWarnSec: 180 },
+    mibCfg
   };
 }
 

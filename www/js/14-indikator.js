@@ -462,25 +462,7 @@ function renderIndikatorTab(force = false) {
   // 3. Radar Prioritas Layer
   const lHost = $("#indLayerList");
   if (lHost) {
-    const isFlashOn = isFlashActive("blinder") || isFlashActive("strobe") || isFlashActive("beamhit");
-    const fxActive = !!((patTargets && patTargets.length) || parPatActive || strobePatActive || chaseRunning || autoBusk.active);
-    const cueNames = cueSlots.filter((s) => s && s.curBtn).map((s) => `${s.curBtn.name} (${getCueTargetShortLabel(s.curBtn.target)})`);
-    const layers = [
-      { id: "test",     name: "Test Raw 16CH",    on: !!testRaw.active,     detail: testRaw.active ? "Bypass semua mesin Live" : "Mati", clear: () => { testRaw.active = false; renderTestRawUI(); } },
-      { id: "blackout", name: "BLACKOUT",         on: !!blackout,           detail: blackout ? "Semua Dimmer 0" : "Mati", clear: () => { blackout = false; syncMasterBarUI(); } },
-      { id: "blind",    name: "Blind Edit (Hold)",on: !!faderBlind,         detail: faderBlind ? "Art-Net tahan frame lama (3D edit)" : "Mati", clear: () => { if (typeof toggleFaderBlind === "function") toggleFaderBlind(false); } },
-      { id: "park",     name: "🅿 DMX Channel Park", on: Object.keys(dmxPark || {}).length > 0, detail: Object.keys(dmxPark || {}).length > 0 ? `${Object.keys(dmxPark).length} Ch dikunci (kebal Blackout)` : "Mati", clear: () => { if (typeof clearAllDmxParks === "function") clearAllDmxParks(true); } },
-      { id: "hl",       name: "Highlight (HL)",   on: !!faderHighlight,     detail: faderHighlight ? `Putih terang (${sel.size} lampu terpilih)` : "Mati", clear: () => { if (typeof toggleFaderHighlight === "function") toggleFaderHighlight(false); } },
-      { id: "flash",    name: "Flash / Bump",     on: isFlashOn,            detail: isFlashOn ? "Ditahan aktif" : "Mati", clear: null },
-      { id: "color",    name: "Warna Override",   on: !!liveOverride.color, detail: liveOverride.color ? `${liveOverride.color.kind}: ${liveOverride.color.key}` : "Mati", clear: () => { liveOverride.color = null; syncLiveOverrideUI(); } },
-      { id: "optics",   name: "Optik Override",   on: typeof hasActiveLiveOptics === "function" && hasActiveLiveOptics(), detail: (typeof hasActiveLiveOptics === "function" && hasActiveLiveOptics()) ? ($("#liveOptStatus") ? $("#liveOptStatus").textContent.replace(/^AKTIF:\s*/, "") : "Aktif") : "Mati", clear: () => { if (typeof clearLiveOpticsOverride === "function") clearLiveOpticsOverride(); } },
-      { id: "subdim",   name: "Submaster Grup",   on: (typeof getActiveSubDimSummary === "function") && getActiveSubDimSummary().anyReduced, detail: `Beam ${Math.round(groupSubDim.beam ?? 100)}% · Par ${Math.round(groupSubDim.par ?? 100)}% · Str ${Math.round(groupSubDim.strobe ?? 100)}%`, clear: () => { if (typeof resetGroupSubDims === "function") resetGroupSubDims(false); } },
-      { id: "look",     name: "Look Instan",      on: !!liveOverride.look,  detail: liveOverride.look ? (LOOK_LABELS[liveOverride.look] || liveOverride.look) : "Mati", clear: () => { if (typeof clearLiveLookOverride === "function") clearLiveLookOverride(false); else { liveOverride.look = null; syncLiveOverrideUI(); } } },
-      { id: "cue",      name: cueNames.length > 1 ? `Tombol Cue (${cueNames.length})` : "Tombol Cue", on: cueNames.length > 0, detail: cueNames.length ? cueNames.join(" + ") : "Mati", clear: () => stopPlayback(true) },
-      { id: "ai",       name: "AI Auto-Director", on: !!aiDir.active,       detail: aiDir.active ? `Fase ${aiDir.phase.toUpperCase()}` : "Mati", clear: () => stopAiDirector() },
-      { id: "fx",       name: "FX Pola / Chase",  on: fxActive,             detail: fxActive ? [patTargets && patTargets.length ? ("B:" + state.pp.type) : "", parPatActive ? ("P:" + state.ppPar.type) : "", strobePatActive ? ("S:" + state.ppStrobe.type) : "", chaseRunning ? "Chase" : "", autoBusk.active ? "Auto-Busk" : ""].filter(Boolean).join(" + ") : "Mati", clear: () => { if (typeof stopAllFxAndChase === "function") stopAllFxAndChase(true); else { patTargets = null; parPatActive = false; strobePatActive = false; chaseRunning = false; } autoBusk.active = false; syncPatternUI(); syncChaseUI(); syncAutoBuskUI(); } },
-      { id: "base",     name: "Fader Dasar",      on: true,                 detail: `Master ${masterDim}%`, clear: null }
-    ];
+    const layers = getPriorityLayerSnapshot();
     const layerSig = layers.map((ly) => `${ly.id}:${ly.on ? 1 : 0}:${ly.name}:${ly.detail}`).join("|");
     if (force || lHost.dataset.sig !== layerSig) {
       lHost.dataset.sig = layerSig;
@@ -596,6 +578,160 @@ function renderIndikatorTab(force = false) {
   }
   if (indHealthTab === "log") renderIndikatorLogs();
   else syncIndLogErrBadge();
+}
+
+function getPriorityLayerSnapshot() {
+  const isFlashOn = isFlashActive("blinder") || isFlashActive("strobe") || isFlashActive("beamhit");
+  const fxActive = !!((patTargets && patTargets.length) || parPatActive || strobePatActive || chaseRunning || autoBusk.active);
+  const cueNames = cueSlots.filter((s) => s && s.curBtn).map((s) => `${s.curBtn.name} (${getCueTargetShortLabel(s.curBtn.target)})`);
+  return [
+    { id: "test",     name: "Test Raw 16CH",    on: !!testRaw.active,     detail: testRaw.active ? "Bypass semua mesin Live" : "Mati", clear: () => { testRaw.active = false; renderTestRawUI(); } },
+    { id: "blackout", name: "BLACKOUT",         on: !!blackout,           detail: blackout ? "Semua Dimmer 0" : "Mati", clear: () => { blackout = false; syncMasterBarUI(); } },
+    { id: "blind",    name: "Blind Edit (Hold)",on: !!faderBlind,         detail: faderBlind ? "Art-Net tahan frame lama (3D edit)" : "Mati", clear: () => { if (typeof toggleFaderBlind === "function") toggleFaderBlind(false); } },
+    { id: "park",     name: "🅿 DMX Channel Park", on: Object.keys(dmxPark || {}).length > 0, detail: Object.keys(dmxPark || {}).length > 0 ? `${Object.keys(dmxPark).length} Ch dikunci (kebal Blackout)` : "Mati", clear: () => { if (typeof clearAllDmxParks === "function") clearAllDmxParks(true); } },
+    { id: "hl",       name: "Highlight (HL)",   on: !!faderHighlight,     detail: faderHighlight ? `Putih terang (${sel.size} lampu terpilih)` : "Mati", clear: () => { if (typeof toggleFaderHighlight === "function") toggleFaderHighlight(false); } },
+    { id: "flash",    name: "Flash / Bump",     on: isFlashOn,            detail: isFlashOn ? "Ditahan aktif" : "Mati", clear: null },
+    { id: "color",    name: "Warna Override",   on: !!liveOverride.color, detail: liveOverride.color ? `${liveOverride.color.kind}: ${liveOverride.color.key}` : "Mati", clear: () => { liveOverride.color = null; syncLiveOverrideUI(); } },
+    { id: "optics",   name: "Optik Override",   on: typeof hasActiveLiveOptics === "function" && hasActiveLiveOptics(), detail: (typeof hasActiveLiveOptics === "function" && hasActiveLiveOptics()) ? ($("#liveOptStatus") ? $("#liveOptStatus").textContent.replace(/^AKTIF:\s*/, "") : "Aktif") : "Mati", clear: () => { if (typeof clearLiveOpticsOverride === "function") clearLiveOpticsOverride(); } },
+    { id: "subdim",   name: "Submaster Grup",   on: (typeof getActiveSubDimSummary === "function") && getActiveSubDimSummary().anyReduced, detail: `Beam ${Math.round(groupSubDim.beam ?? 100)}% · Par ${Math.round(groupSubDim.par ?? 100)}% · Str ${Math.round(groupSubDim.strobe ?? 100)}%`, clear: () => { if (typeof resetGroupSubDims === "function") resetGroupSubDims(false); } },
+    { id: "look",     name: "Look Instan",      on: !!liveOverride.look,  detail: liveOverride.look ? (LOOK_LABELS[liveOverride.look] || liveOverride.look) : "Mati", clear: () => { if (typeof clearLiveLookOverride === "function") clearLiveLookOverride(false); else { liveOverride.look = null; syncLiveOverrideUI(); } } },
+    { id: "cue",      name: cueNames.length > 1 ? `Tombol Cue (${cueNames.length})` : "Tombol Cue", on: cueNames.length > 0, detail: cueNames.length ? cueNames.join(" + ") : "Mati", clear: () => stopPlayback(true) },
+    { id: "ai",       name: "AI Auto-Director", on: !!aiDir.active,       detail: aiDir.active ? `Fase ${aiDir.phase.toUpperCase()}` : "Mati", clear: () => stopAiDirector() },
+    { id: "fx",       name: "FX Pola / Chase",  on: fxActive,             detail: fxActive ? [patTargets && patTargets.length ? ("B:" + state.pp.type) : "", parPatActive ? ("P:" + state.ppPar.type) : "", strobePatActive ? ("S:" + state.ppStrobe.type) : "", chaseRunning ? "Chase" : "", autoBusk.active ? "Auto-Busk" : ""].filter(Boolean).join(" + ") : "Mati", clear: () => { if (typeof stopAllFxAndChase === "function") stopAllFxAndChase(true); else { patTargets = null; parPatActive = false; strobePatActive = false; chaseRunning = false; } autoBusk.active = false; syncPatternUI(); syncChaseUI(); syncAutoBuskUI(); } },
+    { id: "base",     name: "Fader Dasar",      on: true,                 detail: `Master ${masterDim}%`, clear: null }
+  ];
+}
+
+let customLayerDrawerOpen = false;
+let customLayerOffFoldOpen = false;
+let lastCustomLayerTickMs = 0;
+
+function setCustomLayerDrawerOpen(open) {
+  customLayerDrawerOpen = !!open;
+  const drawer = $("#customLayerDrawer");
+  if (!customLayerDrawerOpen && drawer && document.activeElement && drawer.contains(document.activeElement)) {
+    try { document.activeElement.blur(); } catch (e) {}
+  }
+  if (drawer) {
+    drawer.classList.toggle("is-open", customLayerDrawerOpen);
+    drawer.setAttribute("aria-hidden", String(!customLayerDrawerOpen));
+  }
+  const btn = $("#btnCustomLayerDrawer");
+  if (btn) btn.setAttribute("aria-pressed", String(customLayerDrawerOpen));
+  if (customLayerDrawerOpen) syncCustomLayerBadgeAndDrawer(true);
+}
+
+function syncCustomLayerBadgeAndDrawer(force = false) {
+  if (activeTab !== "custom") return;
+  const nowMs = activeNowMs || performance.now();
+  if (!force && (nowMs - lastCustomLayerTickMs) < 140) return;
+  lastCustomLayerTickMs = nowMs;
+
+  const layers = getPriorityLayerSnapshot();
+  const activeOverrides = layers.filter((ly) => ly.on && ly.id !== "base");
+
+  const btn = $("#btnCustomLayerDrawer");
+  if (btn) {
+    const wantTxt = activeOverrides.length > 0 ? ("🎛 " + activeOverrides.length) : "🎛";
+    if (btn.textContent !== wantTxt) btn.textContent = wantTxt;
+    btn.classList.toggle("has-active-layers", activeOverrides.length > 0);
+    btn.setAttribute("aria-pressed", String(customLayerDrawerOpen));
+  }
+
+  if (!customLayerDrawerOpen) return;
+
+  const titleEl = $("#customLayerDrawerTitle");
+  if (titleEl) titleEl.textContent = "🎛 Layer (" + activeOverrides.length + ")";
+
+  const host = $("#customLayerDrawerList");
+  if (!host) return;
+  const layerSig = layers.map((ly) => `${ly.id}:${ly.on ? 1 : 0}:${ly.name}:${ly.detail}`).join("|");
+  if (!force && host.dataset.sig === layerSig) return;
+  host.dataset.sig = layerSig;
+
+  host.innerHTML = "";
+
+  if (activeOverrides.length === 0) {
+    const card = document.createElement("div");
+    card.className = "cld-card";
+    const row1 = document.createElement("div");
+    row1.className = "text-[10.5px] font-bold t-ink";
+    row1.textContent = "✓ Normal";
+    const row2 = document.createElement("div");
+    row2.className = "text-[9.5px] t-mute truncate";
+    row2.textContent = `Fader Dasar · Master ${masterDim}%`;
+    card.append(row1, row2);
+    host.appendChild(card);
+  } else {
+    activeOverrides.forEach((ly) => {
+      const card = document.createElement("div");
+      card.className = "cld-card is-on";
+
+      const row1 = document.createElement("div");
+      row1.className = "flex items-center gap-1.5 min-w-0";
+      const dot = document.createElement("span");
+      dot.className = "led-dot shrink-0";
+      const nameEl = document.createElement("strong");
+      nameEl.className = "text-[10.5px] truncate flex-1";
+      nameEl.textContent = ly.name;
+      row1.append(dot, nameEl);
+
+      if (typeof ly.clear === "function") {
+        const xb = document.createElement("button");
+        xb.type = "button";
+        xb.className = "btn btn-xs btn-danger no-pin shrink-0";
+        xb.style.minHeight = "22px";
+        xb.style.padding = "1px 6px";
+        xb.textContent = "✕";
+        xb.title = "Matikan " + ly.name;
+        xb.onclick = () => {
+          ly.clear();
+          syncCustomLayerBadgeAndDrawer(true);
+        };
+        row1.appendChild(xb);
+      }
+
+      const row2 = document.createElement("div");
+      row2.className = "text-[9.5px] t-mute truncate pl-4";
+      row2.textContent = ly.detail;
+
+      card.append(row1, row2);
+      host.appendChild(card);
+    });
+
+    const baseRow = document.createElement("div");
+    baseRow.className = "text-[9.5px] t-mute px-1.5 py-0.5 truncate";
+    baseRow.textContent = `Fader Dasar · Master ${masterDim}%`;
+    host.appendChild(baseRow);
+  }
+
+  const offLayers = layers.filter((ly) => !ly.on);
+  if (offLayers.length > 0) {
+    const det = document.createElement("details");
+    det.className = "cld-off-fold";
+    det.open = customLayerOffFoldOpen;
+    det.ontoggle = () => { customLayerOffFoldOpen = det.open; };
+
+    const sum = document.createElement("summary");
+    sum.textContent = `${offLayers.length} Layer Mati`;
+    det.appendChild(sum);
+
+    const list = document.createElement("div");
+    list.className = "cld-off-list";
+    offLayers.forEach((ly) => {
+      const item = document.createElement("div");
+      item.className = "flex items-center gap-1.5 min-w-0 text-[9.5px] t-mute";
+      const dot = document.createElement("span");
+      dot.className = "led-dot shrink-0";
+      const lbl = document.createElement("span");
+      lbl.className = "truncate";
+      lbl.textContent = ly.name;
+      item.append(dot, lbl);
+      list.appendChild(item);
+    });
+    det.appendChild(list);
+    host.appendChild(det);
+  }
 }
 
 let ramMonitorActive = false;
