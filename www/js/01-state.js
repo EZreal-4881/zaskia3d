@@ -1425,6 +1425,7 @@ function snapAll(includeFx = false, sampleSec = activeNowSec, overrideBeamTarget
   return state.fx.map((f, i) => {
     const s = makeFixtureState(f);
     if (includeFx) {
+      let fxModulatedDim = false;
       if (f.type === "beam" && bTargets && bTargets.length) {
         const rank = bTargets.indexOf(i);
         if (rank >= 0) {
@@ -1442,6 +1443,7 @@ function snapAll(includeFx = false, sampleSec = activeNowSec, overrideBeamTarget
           if (ep) {
             s.dim = Math.round(clamp(Math.max(f.dim, 230) * ep.dimMul, 0, 255));
             s.r = ep.r; s.g = ep.g; s.b = ep.b; s.w = ep.w;
+            fxModulatedDim = true;
           }
         }
       }
@@ -1454,13 +1456,19 @@ function snapAll(includeFx = false, sampleSec = activeNowSec, overrideBeamTarget
             s.r = es.r; s.g = es.g; s.b = es.b; s.w = es.w;
             s.strobe = es.strobe;
             s.macro = 0;
+            fxModulatedDim = true;
           }
         }
       }
       if (chaseRunning || overrideChase) {
         const ch = evalChaseForFixture(i, fxTime, overrideChase);
         if (ch) {
-          s.dim = Math.round(clamp(s.dim * ch.dimMul, 0, 255));
+          const chaseHasAction = !!(state.chase && (state.chase.dimMode !== "none" || state.chase.colMode !== "none"));
+          if (!fxModulatedDim && s.dim < 5 && chaseHasAction) {
+            s.dim = Math.round(clamp(235 * ch.dimMul, 0, 255));
+          } else {
+            s.dim = Math.round(clamp(s.dim * ch.dimMul, 0, 255));
+          }
           if (f.type === "beam" && ch.beamCol !== null) {
             s.col = ch.beamCol;
           } else if (f.type !== "beam" && ch.rgbw) {
@@ -1468,6 +1476,12 @@ function snapAll(includeFx = false, sampleSec = activeNowSec, overrideBeamTarget
             s.g = ch.rgbw[1];
             s.b = ch.rgbw[2];
             s.w = f.type === "par" ? ch.rgbw[3] : 0;
+          } else if (!fxModulatedDim && f.type !== "beam" && !ch.rgbw && chaseHasAction && (s.r + s.g + s.b + s.w) < 10) {
+            s.r = 255;
+            s.g = 255;
+            s.b = 255;
+            s.w = f.type === "par" ? 180 : 255;
+            if (f.type === "strobe") s.macro = 0;
           }
         }
       }
@@ -1545,6 +1559,8 @@ function restoreUndoSnapshot(jsonStr) {
   if (!state.mibCfg || typeof state.mibCfg !== "object") state.mibCfg = makeDefaultMibCfg();
   mibSettingsDirty = false;
   ensureProfileBankIntegrity();
+  sel = new Set(Array.from(sel).filter((i) => Number.isInteger(i) && i >= 0 && i < state.fx.length));
+  if (!sel.size && state.fx.length > 0) sel.add(0);
   if (patTargets) {
     patTargets = patTargets.filter((i) => state.fx[i] && state.fx[i].type === "beam");
     if (!patTargets.length) patTargets = null;
@@ -1562,6 +1578,8 @@ function restoreUndoSnapshot(jsonStr) {
   const nextStSig = JSON.stringify(state.stage);
   if (nextStSig !== prevStSig) rebuildStageEnvironment();
   if (nextFxSig !== prevFxSig) {
+    liveOverride.color = null;
+    liveBuskBlend = null;
     renderedFaderMode = "";
     rebuild3D();
   }
@@ -1578,6 +1596,7 @@ function restoreUndoSnapshot(jsonStr) {
   if (typeof syncCustomKbdStatusUI === "function") syncCustomKbdStatusUI();
   syncLiveOverrideUI();
   renderTestRawUI();
+  if (typeof markDmxDirty === "function") markDmxDirty();
   renderDMX(true);
   persist(true);
   syncUndoButtons();
@@ -2459,45 +2478,91 @@ function loadLocalStorage() {
 }
 
 let persistTimer = null;
+let persistPending = false;
+let isFactoryResetting = false;
+function flushPersistNow() {
+  if (isFactoryResetting) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+    persistPending = false;
+    return;
+  }
+  if (!persistPending && !persistTimer) return;
+  clearTimeout(persistTimer);
+  persistTimer = null;
+  persistPending = false;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      app: "previs3d",
+      brand: "Zaskia3D by Ipnu",
+      v: 7,
+      ...state
+    }));
+  } catch (err) {}
+}
 function persist(immediate = false) {
-  const write = () => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        app: "previs3d",
-        brand: "Zaskia3D by Ipnu",
-        v: 7,
-        ...state
-      }));
-    } catch (err) {}
-  };
-  if (immediate) { clearTimeout(persistTimer); write(); }
-  else { clearTimeout(persistTimer); persistTimer = setTimeout(write, 180); }
+  if (isFactoryResetting) return;
+  if (immediate) {
+    persistPending = true;
+    flushPersistNow();
+  } else {
+    persistPending = true;
+    clearTimeout(persistTimer);
+    persistTimer = setTimeout(flushPersistNow, 450);
+  }
 }
 
-
-function getBeamIndicesSorted() {
-  return state.fx
-    .map((f, i) => ({ f, i }))
-    .filter(({ f }) => f.type === "beam")
-    .sort((a, b) => a.f.x - b.f.x || a.i - b.i)
-    .map((o) => o.i);
+const _fxIdxCache = {
+  fxRef: null,
+  len: -1,
+  types: [],
+  xs: [],
+  beam: [],
+  par: [],
+  strobe: []
+};
+function _ensureFxIdxCache() {
+  const fx = (state && Array.isArray(state.fx)) ? state.fx : [];
+  const n = fx.length;
+  let dirty = (_fxIdxCache.fxRef !== fx || _fxIdxCache.len !== n);
+  if (!dirty) {
+    for (let i = 0; i < n; i++) {
+      const f = fx[i];
+      if (!f || _fxIdxCache.types[i] !== f.type || _fxIdxCache.xs[i] !== f.x) {
+        dirty = true;
+        break;
+      }
+    }
+  }
+  if (!dirty) return _fxIdxCache;
+  _fxIdxCache.fxRef = fx;
+  _fxIdxCache.len = n;
+  _fxIdxCache.types.length = n;
+  _fxIdxCache.xs.length = n;
+  const bArr = [], pArr = [], sArr = [];
+  for (let i = 0; i < n; i++) {
+    const f = fx[i];
+    const t = f ? f.type : "";
+    const x = f ? f.x : 0;
+    _fxIdxCache.types[i] = t;
+    _fxIdxCache.xs[i] = x;
+    if (t === "beam") bArr.push(i);
+    else if (t === "par") pArr.push(i);
+    else if (t === "strobe") sArr.push(i);
+  }
+  const cmp = (a, b) => (fx[a].x - fx[b].x) || (a - b);
+  bArr.sort(cmp);
+  pArr.sort(cmp);
+  sArr.sort(cmp);
+  _fxIdxCache.beam = bArr;
+  _fxIdxCache.par = pArr;
+  _fxIdxCache.strobe = sArr;
+  return _fxIdxCache;
 }
 
-function getParIndicesSorted() {
-  return state.fx
-    .map((f, i) => ({ f, i }))
-    .filter(({ f }) => f.type === "par")
-    .sort((a, b) => a.f.x - b.f.x || a.i - b.i)
-    .map((o) => o.i);
-}
-
-function getStrobeIndicesSorted() {
-  return state.fx
-    .map((f, i) => ({ f, i }))
-    .filter(({ f }) => f.type === "strobe")
-    .sort((a, b) => a.f.x - b.f.x || a.i - b.i)
-    .map((o) => o.i);
-}
+function getBeamIndicesSorted() { return _ensureFxIdxCache().beam; }
+function getParIndicesSorted() { return _ensureFxIdxCache().par; }
+function getStrobeIndicesSorted() { return _ensureFxIdxCache().strobe; }
 
 
 const CARD_COLLAPSE_KEY = "zaskia3d_cards_v65";

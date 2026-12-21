@@ -433,52 +433,58 @@ async function openWebViewMicAudio(deviceId = "") {
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   if (!AudioCtx) throw new Error("Web Audio API tidak tersedia.");
   const ctx = new AudioCtx();
-  try { if (ctx.state === "suspended") await ctx.resume(); } catch (e) {}
-
   let stream = null;
-  const isSpecialMode = (deviceId === "__phone_speaker__" || deviceId === "__app_player__");
-  const realDevId = isSpecialMode ? "" : deviceId;
-  // Matikan total AEC / Noise Suppression / AGC (termasuk flag goog* Chromium) agar suara speaker HP TIDAK diredam Android!
-  const rawConstraint = {
-    echoCancellation: false,
-    noiseSuppression: false,
-    autoGainControl: false,
-    googEchoCancellation: false,
-    googAutoGainControl: false,
-    googNoiseSuppression: false,
-    googHighpassFilter: false
-  };
-  if (realDevId) rawConstraint.deviceId = { ideal: realDevId };
-
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: rawConstraint });
-  } catch (e1) {
+    try { if (ctx.state === "suspended") await ctx.resume(); } catch (e) {}
+
+    const isSpecialMode = (deviceId === "__phone_speaker__" || deviceId === "__app_player__");
+    const realDevId = isSpecialMode ? "" : deviceId;
+    // Matikan total AEC / Noise Suppression / AGC (termasuk flag goog* Chromium) agar suara speaker HP TIDAK diredam Android!
+    const rawConstraint = {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+      googEchoCancellation: false,
+      googAutoGainControl: false,
+      googNoiseSuppression: false,
+      googHighpassFilter: false
+    };
+    if (realDevId) rawConstraint.deviceId = { ideal: realDevId };
+
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: Object.assign({ echoCancellation: false, noiseSuppression: false, autoGainControl: false }, realDevId ? { deviceId: { ideal: realDevId } } : {})
-      });
-    } catch (e2) {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: rawConstraint });
+    } catch (e1) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: Object.assign({ echoCancellation: false, noiseSuppression: false, autoGainControl: false }, realDevId ? { deviceId: { ideal: realDevId } } : {})
+        });
+      } catch (e2) {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
     }
+
+    try { if (ctx.state === "suspended") await ctx.resume(); } catch (e) {}
+    const rawSrc = ctx.createMediaStreamSource(stream);
+    // Rantai Audio Pro: Master Gain (0.3x - 3.0x) -> 16-Band EQ (-12..+12 dB) -> AI / Mic Beat / RTA
+    const gainNode = ctx.createGain();
+    gainNode.gain.value = clamp(Number((state.aiDirector && state.aiDirector.audioGain) ?? 1.0), 0.3, 3.0);
+    rawSrc.connect(gainNode);
+    const eqChain = buildEq16FilterChain(ctx, gainNode);
+    // Jalur output hening (gain = 0) wajib agar Chromium/WebView Android aktif menarik sampel audio dari mic!
+    const silentGain = ctx.createGain();
+    silentGain.gain.value = 0;
+    silentGain.connect(ctx.destination);
+
+    const track = stream.getAudioTracks && stream.getAudioTracks()[0];
+    const devLabel = deviceId === "__phone_speaker__"
+      ? "🔊 Speaker HP (Semua Aplikasi · via Mic)"
+      : ((track && track.label) ? track.label : "Mikrofon Perangkat");
+    return { ctx, stream, rawSrc, src: eqChain.tail, gainNode, eqFilters: eqChain.filters, silentGain, devLabel };
+  } catch (err) {
+    try { if (stream) stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+    try { ctx.close(); } catch (e) {}
+    throw err;
   }
-
-  try { if (ctx.state === "suspended") await ctx.resume(); } catch (e) {}
-  const rawSrc = ctx.createMediaStreamSource(stream);
-  // Rantai Audio Pro: Master Gain (0.3x - 3.0x) -> 16-Band EQ (-12..+12 dB) -> AI / Mic Beat / RTA
-  const gainNode = ctx.createGain();
-  gainNode.gain.value = clamp(Number((state.aiDirector && state.aiDirector.audioGain) ?? 1.0), 0.3, 3.0);
-  rawSrc.connect(gainNode);
-  const eqChain = buildEq16FilterChain(ctx, gainNode);
-  // Jalur output hening (gain = 0) wajib agar Chromium/WebView Android aktif menarik sampel audio dari mic!
-  const silentGain = ctx.createGain();
-  silentGain.gain.value = 0;
-  silentGain.connect(ctx.destination);
-
-  const track = stream.getAudioTracks && stream.getAudioTracks()[0];
-  const devLabel = deviceId === "__phone_speaker__"
-    ? "🔊 Speaker HP (Semua Aplikasi · via Mic)"
-    : ((track && track.label) ? track.label : "Mikrofon Perangkat");
-  return { ctx, stream, rawSrc, src: eqChain.tail, gainNode, eqFilters: eqChain.filters, silentGain, devLabel };
 }
 
 function updateSpectrumToMicStats(analyser, freqBuf, timeBuf, ctx, owner, nowMs, bpmVal = 0) {
@@ -529,21 +535,24 @@ function updateSpectrumToMicStats(analyser, freqBuf, timeBuf, ctx, owner, nowMs,
   return { bass, mid, high, vol, clipping };
 }
 
+let micMonitorStarting = false;
 async function toggleMicMonitor() {
   if (micMonitor.active) {
     stopMicMonitor();
     return;
   }
+  if (micMonitorStarting) return;
+  const devId = (state.aiDirector && state.aiDirector.deviceId) || "";
+  const isAppPlayer = (devId === "__app_player__");
+  if (isAppPlayer && (!audioEl || !audioEl.src)) {
+    showToast("Pilih file lagu MP3/WAV dulu di Bar Lagu atas untuk sumber Player Internal.", "warn");
+    return;
+  }
+  micMonitorStarting = true;
   acquireMicOwner("monitor");
   try {
-    const devId = (state.aiDirector && state.aiDirector.deviceId) || "";
-    const isAppPlayer = (devId === "__app_player__");
     let ctx, stream, gainNode, eqFilters, analyser, silentGain, devLabel;
     if (isAppPlayer) {
-      if (!audioEl || !audioEl.src) {
-        showToast("Pilih file lagu MP3/WAV dulu di Bar Lagu atas untuk sumber Player Internal.", "warn");
-        return;
-      }
       const bridge = ensureAppPlayerAudioGraph();
       ctx = bridge.ctx;
       gainNode = bridge.gainNode;
@@ -588,6 +597,8 @@ async function toggleMicMonitor() {
     showToast("🎙 Tes Mic Indikator AKTIF — pantau bar suara (lampu tidak berubah).", "ok");
   } catch (err) {
     showToast("Gagal membuka mikrofon: " + (err.message || err), "bad");
+  } finally {
+    micMonitorStarting = false;
   }
 }
 
@@ -620,22 +631,26 @@ function syncIndikatorMicButtons() {
   }
 }
 
+let micBeatStarting = false;
+
 async function toggleMicBeat() {
   if (micBeat.active) {
     stopMicBeat();
     return;
   }
+  if (micBeatStarting) return;
+  const devId = (state.aiDirector && state.aiDirector.deviceId) || "";
+  if (devId === "__app_player__" && (!audioEl || !audioEl.src)) {
+    showToast("Pilih file lagu MP3/WAV dulu di Bar Lagu atas untuk sumber Player Internal.", "warn");
+    return;
+  }
+  micBeatStarting = true;
   acquireMicOwner("beat");
   try {
-    const devId = (state.aiDirector && state.aiDirector.deviceId) || "";
     let ctx, stream, srcTail, gainNode, eqFilters, silentGain = null, devLabel;
     let isAppPlayer = false;
     let bridge = null;
     if (devId === "__app_player__") {
-      if (!audioEl || !audioEl.src) {
-        showToast("Pilih file lagu MP3/WAV dulu di Bar Lagu atas untuk sumber Player Internal.", "warn");
-        return;
-      }
       bridge = ensureAppPlayerAudioGraph();
       ctx = bridge.ctx;
       srcTail = (bridge.eqFilters && bridge.eqFilters.length) ? bridge.eqFilters[bridge.eqFilters.length - 1] : bridge.gainNode;
@@ -720,6 +735,8 @@ async function toggleMicBeat() {
     showToast("🎙 Live Mic Beat Pro AKTIF (Isolasi Bass + Auto-Gain).", "ok");
   } catch (err) {
     showToast("Gagal membuka mikrofon: " + (err.message || err), "bad");
+  } finally {
+    micBeatStarting = false;
   }
 }
 
@@ -790,6 +807,8 @@ function syncMicBeatUI() {
 
 function tickMicBeat(nowMs) {
   if (!micBeat.active || !micBeat.analyser || !micBeat.buf) return;
+  if (micBeat.lastTickMs && (nowMs - micBeat.lastTickMs) < 15) return;
+  micBeat.lastTickMs = nowMs;
   if (micBeat.ctx && micBeat.ctx.state === "suspended") {
     try { micBeat.ctx.resume(); } catch (e) {}
   }
@@ -817,11 +836,16 @@ function tickMicBeat(nowMs) {
     ? clamp(rawLevel / Math.max(0.15, micBeat.rollingPeak), 0, 1)
     : rawLevel;
 
-  const fill = $("#micMeterFill");
-  if (fill) fill.style.width = Math.round(normLevel * 100) + "%";
-
-  const dot = $("#micBeatDot");
-  if (dot) dot.classList.toggle("is-hit", nowMs < micBeat.beatFlashUntilMs);
+  const micPaneVisible = (activeTab === "live" && typeof liveAutoTab !== "undefined" && liveAutoTab === "mic");
+  if (micPaneVisible) {
+    const fill = $("#micMeterFill");
+    if (fill) {
+      const wStr = Math.round(normLevel * 100) + "%";
+      if (fill._lastW !== wStr) { fill._lastW = wStr; fill.style.width = wStr; }
+    }
+    const dot = $("#micBeatDot");
+    if (dot) dot.classList.toggle("is-hit", nowMs < micBeat.beatFlashUntilMs);
+  }
 
   // Smooth decay untuk Dimmer Pump
   micBeat.pumpLevel = Math.max(0, micBeat.pumpLevel - 0.055);
@@ -903,11 +927,14 @@ function tickMicBeat(nowMs) {
     }
   }
 
-  const info = $("#micLiveInfo");
-  if (info && (nowMs % 180 < 25)) {
-    info.textContent = isSilent
-      ? "Silent Hold"
-      : (micBeat.estBpm ? `~${micBeat.estBpm} BPM` : `Bass ${Math.round(normLevel * 100)}%`);
+  if (micPaneVisible && (nowMs % 180 < 25)) {
+    const info = $("#micLiveInfo");
+    if (info) {
+      const txt = isSilent
+        ? "Silent Hold"
+        : (micBeat.estBpm ? `~${micBeat.estBpm} BPM` : `Bass ${Math.round(normLevel * 100)}%`);
+      if (info.textContent !== txt) info.textContent = txt;
+    }
   }
 }
 
@@ -919,10 +946,11 @@ async function analyzeLoadedAudioFile() {
     return;
   }
   $("#autoShowStatus").textContent = "Menganalisa beat & energi lagu (2–5 detik)...";
+  let ctx = null;
   try {
     const ab = await audioDecodedFile.arrayBuffer();
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    const ctx = new AudioCtx();
+    ctx = new AudioCtx();
     const audioBuf = await ctx.decodeAudioData(ab.slice(0));
     const chData = audioBuf.getChannelData(0);
     const sr = audioBuf.sampleRate;
@@ -996,7 +1024,6 @@ async function analyzeLoadedAudioFile() {
       });
     }
 
-    try { ctx.close(); } catch (e) {}
     state.autoShow = { trackName: audioDecodedFile.name, bpm: estBpm, segments };
     state.bpm = estBpm;
     syncMasterBarUI();
@@ -1009,6 +1036,8 @@ async function analyzeLoadedAudioFile() {
   } catch (err) {
     $("#autoShowStatus").textContent = "Gagal analisa audio: " + (err.message || err);
     showToast("Gagal analisa file audio.", "bad");
+  } finally {
+    if (ctx) { try { ctx.close(); } catch (e) {} }
   }
 }
 

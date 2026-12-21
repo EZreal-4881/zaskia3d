@@ -404,9 +404,11 @@ function renderLiveColorGrid() {
 }
 
 function applyLiveSingleColor(colorName) {
+  const selEl = $("#splitTargetSel");
+  const targetMode = selEl ? selEl.value : "beam";
   const targets = getSplitTargetIndices();
   if (!targets.length) { showToast("Tidak ada lampu di target Warna Live.", "warn"); return; }
-  if (liveOverride.color && liveOverride.color.kind === "grid" && liveOverride.color.key === colorName) {
+  if (liveOverride.color && liveOverride.color.kind === "grid" && liveOverride.color.key === colorName && liveOverride.color.targetMode === targetMode) {
     captureBuskFadeFrom();
     liveOverride.color = null;
     syncLiveOverrideUI();
@@ -419,7 +421,7 @@ function applyLiveSingleColor(colorName) {
     cols[idx] = { name: colorName, rgb: rgbw.slice(0, 3), w: rgbw[3] };
   });
   notifyAiOperatorOverride("lcol:" + colorName);
-  liveOverride.color = { kind: "grid", key: colorName, cols };
+  liveOverride.color = { kind: "grid", key: colorName, targetMode, cols };
   syncLiveOverrideUI();
 }
 
@@ -467,18 +469,21 @@ function getSplitTargetIndices() {
 }
 
 function applyBeamColorSplit(splitMode) {
+  const selEl = $("#splitTargetSel");
+  const targetMode = selEl ? selEl.value : "beam";
+  const sA = $("#splitColA"), sB = $("#splitColB");
+  const nameA = (sA && sA.value) || "Putih";
+  const nameB = (sB && sB.value) || "Cyan";
   const targets = getSplitTargetIndices();
   if (!targets.length) { showToast("Tidak ada lampu di target Split Warna.", "warn"); return; }
-  if (liveOverride.color && liveOverride.color.kind === "split" && liveOverride.color.key === splitMode) {
+  const splitSig = `${targetMode}|${nameA}|${nameB}`;
+  if (liveOverride.color && liveOverride.color.kind === "split" && liveOverride.color.key === splitMode && liveOverride.color.splitSig === splitSig) {
     captureBuskFadeFrom();
     liveOverride.color = null;
     syncLiveOverrideUI();
     return;
   }
   captureBuskFadeFrom();
-  const sA = $("#splitColA"), sB = $("#splitColB");
-  const nameA = (sA && sA.value) || "Putih";
-  const nameB = (sB && sB.value) || "Cyan";
   const rgbwA = mapColorNameToRgbw(nameA);
   const rgbwB = mapColorNameToRgbw(nameB);
   const cols = {};
@@ -493,7 +498,7 @@ function applyBeamColorSplit(splitMode) {
     cols[idx] = { name: nm, rgb: rw.slice(0, 3), w: rw[3] };
   });
   notifyAiOperatorOverride("split:" + splitMode);
-  liveOverride.color = { kind: "split", key: splitMode, cols };
+  liveOverride.color = { kind: "split", key: splitMode, splitSig, cols };
   syncLiveOverrideUI();
 }
 
@@ -530,8 +535,11 @@ function clearLiveOpticsOverride() {
 function releaseAllLiveOverrides() {
   const hadAny = !!(liveOverride.look || liveOverride.color || hasActiveLiveOptics());
   lookRecMode = false;
-  if (hadAny) captureBuskFadeFrom();
-  if (liveOverride.look) clearLiveLookOverride(false, true);
+  if (liveOverride.look) {
+    clearLiveLookOverride(false, liveOverride.look === "park");
+  } else if (hadAny) {
+    captureBuskFadeFrom();
+  }
   if (liveOverride.color) {
     liveOverride.color = null;
   }

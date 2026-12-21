@@ -11,14 +11,16 @@ const cssPath = path.join(vendorDir, "tailwind.css");
 
 fs.mkdirSync(vendorDir, { recursive: true });
 
-function downloadFile(url, dest) {
+function downloadFile(url, dest, redirectsLeft = 5) {
   return new Promise((resolve, reject) => {
     const file = fs.createWriteStream(dest);
     https.get(url, (res) => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         file.close();
-        fs.unlinkSync(dest);
-        return downloadFile(res.headers.location, dest).then(resolve).catch(reject);
+        try { fs.unlinkSync(dest); } catch (_) {}
+        if (redirectsLeft <= 0) return reject(new Error("Too many redirects for " + url));
+        const nextUrl = new URL(res.headers.location, url).href;
+        return downloadFile(nextUrl, dest, redirectsLeft - 1).then(resolve).catch(reject);
       }
       if (res.statusCode !== 200) {
         file.close();
@@ -48,6 +50,7 @@ function downloadFile(url, dest) {
 
   console.log("[2/3] Compiling local Tailwind CSS (100% offline)...");
   execSync(`npx tailwindcss -c tailwind.config.js -i scripts/tailwind-input.css -o "${cssPath}" --minify`, {
+    cwd: path.join(__dirname, ".."),
     stdio: "inherit"
   });
 

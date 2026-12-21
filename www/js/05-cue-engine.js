@@ -838,8 +838,10 @@ function tickSingleCueSlot(sl, nowMs) {
   sl.progress = p;
   if ((p < 1 && nowMs - lastUiTick >= 95) || (p >= 1 && !sl.uiDoneAtOne)) {
     if (p >= 1) sl.uiDoneAtOne = true;
-    const cardProg = document.querySelector(`.cue-pad-card[data-cuebtn-id="${btn.id}"] .cue-pad-prog`);
-    if (cardProg) cardProg.style.width = Math.round(p * 100) + "%";
+    if (activeTab === "cue") {
+      const cardProg = document.querySelector(`.cue-pad-card[data-cuebtn-id="${btn.id}"] .cue-pad-prog`);
+      if (cardProg) cardProg.style.width = Math.round(p * 100) + "%";
+    }
   }
 
   if (btn.trigger === "go") {
@@ -883,7 +885,7 @@ function tickPlayback(nowMs) {
   }
 
   syncPrimaryCueRunnerRef();
-  if (cueRunner && (nowMs - lastUiTick >= 95)) {
+  if (activeTab === "cue" && cueRunner && (nowMs - lastUiTick >= 95)) {
     lastUiTick = nowMs;
     const btn = cueRunner.curBtn;
     const pct = Math.round((cueRunner.progress || 0) * 100);
@@ -1212,7 +1214,15 @@ function sanitizeImportedCueButton(rawBtn, fallbackIdx = 0) {
         } : null,
         chaseActive: chOn,
         chase: chOn ? {
-          target: ["beam", "all", "both", "par", "strobe"].includes(d.chase.target) ? d.chase.target : "all",
+          target: (() => {
+            const rawChTgt = typeof d.chase.target === "string" ? d.chase.target.trim().slice(0, 60) : "";
+            if (["beam", "all", "both", "par", "strobe"].includes(rawChTgt)) return rawChTgt;
+            if (rawChTgt.startsWith("grp:")) {
+              const gid = rawChTgt.slice(4);
+              return (state.customGroups || []).some((g) => g.id === gid) ? rawChTgt : "all";
+            }
+            return "all";
+          })(),
           dimMode: ["none", "chase_lr", "chase_rl", "wings_in", "wings_out", "odd_even", "sparkle"].includes(d.chase.dimMode) ? d.chase.dimMode : "chase_lr",
           waveform: ["snap", "smooth", "meteor", "ramp"].includes(d.chase.waveform) ? d.chase.waveform : "snap",
           width: Math.round(safeNum(d.chase.width, 15, 85, 35)),
@@ -1355,6 +1365,7 @@ function bakeDynamicFxForMixerPreview(btn, stepCount = 8) {
       s.rawCh = Array.isArray(s.rawCh) ? s.rawCh.slice(0, 32) : undefined;
       if (!tgtSet.has(i)) return s;
       let dimMul = 1;
+      let fxModulatedDim = false;
       if (dfx.patActive && dfx.pp && f.type === "beam") {
         const r = beams.indexOf(i);
         if (r >= 0) {
@@ -1367,22 +1378,28 @@ function bakeDynamicFxForMixerPreview(btn, stepCount = 8) {
         const r = pars.indexOf(i);
         if (r >= 0) {
           const ep = evalParPatternForFixture(i, r, pars.length, tSample, dfx.ppPar);
-          if (ep) { s.dim = Math.max(s.dim, 235); dimMul *= ep.dimMul; s.r = ep.r; s.g = ep.g; s.b = ep.b; s.w = ep.w; }
+          if (ep) { s.dim = Math.max(s.dim, 235); dimMul *= ep.dimMul; s.r = ep.r; s.g = ep.g; s.b = ep.b; s.w = ep.w; fxModulatedDim = true; }
         }
       }
       if (dfx.strobePatActive && dfx.ppStrobe && f.type === "strobe") {
         const r = strs.indexOf(i);
         if (r >= 0) {
           const es = evalStrobePatternForFixture(i, r, strs.length, tSample, dfx.ppStrobe);
-          if (es) { s.dim = Math.max(s.dim, 245); dimMul *= es.dimMul; s.r = es.r; s.g = es.g; s.b = es.b; s.w = es.w; s.strobe = es.strobe; s.macro = 0; }
+          if (es) { s.dim = Math.max(s.dim, 245); dimMul *= es.dimMul; s.r = es.r; s.g = es.g; s.b = es.b; s.w = es.w; s.strobe = es.strobe; s.macro = 0; fxModulatedDim = true; }
         }
       }
       if (dfx.chaseActive && dfx.chase) {
         const ch = evalCustomChaseForFixture(i, tSample, dfx.chase);
         if (ch) {
+          const chaseHasAction = !!(dfx.chase.dimMode !== "none" || dfx.chase.colMode !== "none");
+          if (!fxModulatedDim && s.dim < 5 && chaseHasAction) s.dim = 235;
           dimMul *= ch.dimMul;
           if (f.type === "beam" && ch.beamCol !== null) s.col = ch.beamCol;
           else if (f.type !== "beam" && ch.rgbw) { s.r = ch.rgbw[0]; s.g = ch.rgbw[1]; s.b = ch.rgbw[2]; s.w = f.type === "par" ? ch.rgbw[3] : 0; }
+          else if (!fxModulatedDim && f.type !== "beam" && !ch.rgbw && chaseHasAction && (s.r + s.g + s.b + s.w) < 10) {
+            s.r = 255; s.g = 255; s.b = 255; s.w = f.type === "par" ? 180 : 255;
+            if (f.type === "strobe") s.macro = 0;
+          }
         }
       }
       s.dim = Math.round(clamp(s.dim * dimMul, 0, 255));

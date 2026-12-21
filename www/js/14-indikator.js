@@ -219,7 +219,8 @@ function runLampConnectionDiagnostic() {
   }
   if (typeof esp32Monitor !== "undefined" && esp32Monitor.enabled) {
     const st = esp32Monitor.status;
-    const stale = !st || (esp32Monitor.lastReplyMs > 0 && (Date.now() - esp32Monitor.lastReplyMs) > 5000);
+    const nowMonMs = performance.now();
+    const stale = !st || (esp32Monitor.lastReplyMs > 0 && (nowMonMs - esp32Monitor.lastReplyMs) > 5000);
     if (stale) {
       addFinding("warn", "1b. Monitor ESP32 Timeout", "ESP32 tidak membalas paket status >5 detik. Cek IP target & koneksi Wi-Fi.");
     } else {
@@ -260,8 +261,8 @@ function runLampConnectionDiagnostic() {
   if (parkCnt > 0) blockers.push(`DMX Park mengunci ${parkCnt} channel`);
   if (typeof analyzeDmxChannels === "function") {
     const an = analyzeDmxChannels();
-    if (an && an.conflicts && an.conflicts.length) blockers.push(`${an.conflicts.length} channel bentrok antar-lampu`);
-    if (an && an.outOfRange && an.outOfRange.length) blockers.push(`${an.outOfRange.length} lampu melebihi batas maxCh (${maxCh})`);
+    if (an && an.conflictCount > 0) blockers.push(`${an.conflictCount} channel bentrok antar-lampu`);
+    if (an && an.overflowCount > 0) blockers.push(`${an.overflowCount} channel melebihi batas maxCh (${maxCh})`);
   }
   if (blockers.length) {
     addFinding("warn", "3. Penghalang Layer / Konflik DMX", blockers.join(" · "));
@@ -350,11 +351,16 @@ function runLampConnectionDiagnostic() {
 }
 
 let lastIndikatorTickMs = 0;
+let lastIndikatorSlowMs = 0;
+let indBeamCardCache = [];
+let indBeamCardSig = "";
 function renderIndikatorTab(force = false) {
   if (activeTab !== "indikator") return;
   const nowMs = activeNowMs || performance.now();
   if (!force && (nowMs - lastIndikatorTickMs) < 55) return;
   lastIndikatorTickMs = nowMs;
+  const doSlowCards = force || (nowMs - lastIndikatorSlowMs) >= 500;
+  if (doSlowCards) lastIndikatorSlowMs = nowMs;
 
   // 1. Mic & Bar Suara Live
   const ownerMap = { none: "Tidak Ada", ai: "AI Auto-Director", beat: "Live Mic Beat", monitor: "Tes Mic" };
@@ -455,9 +461,11 @@ function renderIndikatorTab(force = false) {
     errLine.classList.toggle("hidden", !artNetLastErr);
     if (artNetLastErr) errLine.textContent = "Error terakhir: " + artNetLastErr;
   }
-  if (typeof renderEsp32StatusBlocks === "function") renderEsp32StatusBlocks();
-  if (typeof renderAiDiagnosticCard === "function") renderAiDiagnosticCard();
-  if (typeof renderIndikatorRigSpecCard === "function") renderIndikatorRigSpecCard();
+  if (doSlowCards) {
+    if (typeof renderEsp32StatusBlocks === "function") renderEsp32StatusBlocks();
+    if (typeof renderAiDiagnosticCard === "function") renderAiDiagnosticCard();
+    if (typeof renderIndikatorRigSpecCard === "function") renderIndikatorRigSpecCard();
+  }
 
   // 3. Radar Prioritas Layer
   const lHost = $("#indLayerList");
@@ -529,8 +537,44 @@ function renderIndikatorTab(force = false) {
   const bGrid = $("#indBeamGrid");
   if (bGrid) {
     const fxTime = getFxTimeSec(activeNowSec);
-    bGrid.innerHTML = "";
-    beamsAll.slice(0, 8).forEach((fxIdx, rIdx) => {
+    const shownBeams = beamsAll.slice(0, 8);
+    const sig = shownBeams.map((fxIdx) => {
+      const f = state.fx[fxIdx];
+      return `${fxIdx}:${f ? f.profileId : ""}:${f ? f.addr : 0}`;
+    }).join("|");
+    if (sig !== indBeamCardSig || indBeamCardCache.length !== shownBeams.length) {
+      indBeamCardSig = sig;
+      indBeamCardCache = [];
+      bGrid.innerHTML = "";
+      const frag = document.createDocumentFragment();
+      shownBeams.forEach((fxIdx, rIdx) => {
+        const f = state.fx[fxIdx];
+        const prof = getFixtureProfile(f);
+        const card = document.createElement("div");
+        card.className = "ind-beam-card space-y-1";
+        card.innerHTML =
+          `<div class="flex items-center justify-between gap-1 font-bold">` +
+          `<span class="truncate ib-title">B${rIdx + 1} · ${getProfileShortName(prof)}</span>` +
+          `<span class="inline-flex items-center gap-1 text-[10.5px] font-normal shrink-0"><span class="ib-col-dot" style="width:9px;height:9px;border-radius:99px;border:1px solid rgba(255,255,255,0.4);display:inline-block"></span><span class="ib-col-name"></span></span>` +
+          `</div>` +
+          `<div class="font-mono text-[10px] t-mute ib-r1"></div>` +
+          `<div class="font-mono text-[10px] t-mute ib-r2"></div>` +
+          `<div class="font-mono text-[10px] t-mute ib-r3"></div>`;
+        frag.appendChild(card);
+        indBeamCardCache.push({
+          dot: card.querySelector(".ib-col-dot"),
+          colName: card.querySelector(".ib-col-name"),
+          r1: card.querySelector(".ib-r1"),
+          r2: card.querySelector(".ib-r2"),
+          r3: card.querySelector(".ib-r3"),
+          pCol: "", pNm: "", p1: "", p2: "", p3: ""
+        });
+      });
+      bGrid.appendChild(frag);
+    }
+    shownBeams.forEach((fxIdx, rIdx) => {
+      const c = indBeamCardCache[rIdx];
+      if (!c) return;
       const f = state.fx[fxIdx];
       const prof = getFixtureProfile(f);
       const shCfg = prof.shutter || {};
@@ -548,17 +592,14 @@ function renderIndikatorTab(force = false) {
       }
       const modeTag = prof.lockDim255 ? "255L" : "Lin";
       const ringTag = (prof.offs && prof.offs.ringDim > 0) ? ` · R:${eff.ringDim || 0}` : "";
-      const card = document.createElement("div");
-      card.className = "ind-beam-card space-y-1";
-      card.innerHTML =
-        `<div class="flex items-center justify-between gap-1 font-bold">` +
-        `<span class="truncate">B${rIdx + 1} · ${getProfileShortName(prof)}</span>` +
-        `<span class="inline-flex items-center gap-1 text-[10.5px] font-normal shrink-0"><span style="width:9px;height:9px;border-radius:99px;background:${slot.css};border:1px solid rgba(255,255,255,0.4);display:inline-block"></span>${slot.name}</span>` +
-        `</div>` +
-        `<div class="font-mono text-[10px] t-mute">Dim:${actDim} (${modeTag}) · ${strTxt}</div>` +
-        `<div class="font-mono text-[10px] t-mute">Gb:${goboObj.name} · Pr:${prTxt}${ringTag}</div>` +
-        `<div class="font-mono text-[10px] t-mute">P:${Math.round(eff.pan)} · T:${Math.round(eff.tilt)} · Ch ${f.addr}</div>`;
-      bGrid.appendChild(card);
+      const t1 = `Dim:${actDim} (${modeTag}) · ${strTxt}`;
+      const t2 = `Gb:${goboObj.name} · Pr:${prTxt}${ringTag}`;
+      const t3 = `P:${Math.round(eff.pan)} · T:${Math.round(eff.tilt)} · Ch ${f.addr}`;
+      if (c.pCol !== slot.css) { c.pCol = slot.css; c.dot.style.background = slot.css; }
+      if (c.pNm !== slot.name) { c.pNm = slot.name; c.colName.textContent = slot.name; }
+      if (c.p1 !== t1) { c.p1 = t1; c.r1.textContent = t1; }
+      if (c.p2 !== t2) { c.p2 = t2; c.r2.textContent = t2; }
+      if (c.p3 !== t3) { c.p3 = t3; c.r3.textContent = t3; }
     });
   }
 
@@ -864,6 +905,9 @@ function bindCountdownHoldReset(btn, holdMs, onComplete) {
 
 async function performUniversalFactoryReset() {
   if (guardLiveLocked("Reset Universal Pabrik")) return;
+  if (typeof isFactoryResetting !== "undefined") isFactoryResetting = true;
+  if (typeof persistPending !== "undefined") persistPending = false;
+  try { if (typeof persistTimer !== "undefined" && persistTimer) { clearTimeout(persistTimer); persistTimer = null; } } catch (e) {}
   try { stopAiDirector(true); } catch (e) {}
   try { stopMicBeat(true); } catch (e) {}
   try { stopMicMonitor(true); } catch (e) {}
@@ -878,6 +922,7 @@ async function performUniversalFactoryReset() {
       });
     }
   } catch (e) {}
+  try { if (typeof persistPending !== "undefined") persistPending = false; } catch (e) {}
   try { if (typeof persistTimer !== "undefined" && persistTimer) { clearTimeout(persistTimer); persistTimer = null; } } catch (e) {}
   try {
     [STORAGE_KEY, THEME_KEY, ACCENT_KEY, GEMINI_KEY_STORAGE, OPENROUTER_KEY_STORAGE, GEMINI_MODELS_CACHE_KEY, OPENROUTER_MODELS_CACHE_KEY, CARD_COLLAPSE_KEY, typeof ENCY_FAV_KEY !== "undefined" ? ENCY_FAV_KEY : "zaskia3d_ency_favs", typeof ENCY_COLLAPSE_KEY !== "undefined" ? ENCY_COLLAPSE_KEY : "zaskia3d_ency_collapsed", typeof ENCY_SPLIT_KEY !== "undefined" ? ENCY_SPLIT_KEY : "zaskia3d_ency_list_mode"].forEach((k) => {
@@ -993,6 +1038,8 @@ function resetAiTelemetryStats() {
 const indEqPeaks = new Float32Array(16);
 let indEqDrawMode = false;
 let indEqHoverBand = -1;
+let indEqGradCache = { key: "", map: null };
+let indEqIdleSig = "";
 
 function drawIndikatorEq16(nowMs) {
   if (activeTab !== "indikator") return;
@@ -1006,6 +1053,26 @@ function drawIndikatorEq16(nowMs) {
   const cssH = Math.max(118, Math.round(cv.clientHeight || 132));
   const targetW = Math.round(cssW * dpr);
   const targetH = Math.round(cssH * dpr);
+  const isLight = document.documentElement.getAttribute("data-theme") === "light";
+  const spkMode = !!(micLiveStats && micLiveStats.isPhoneSpeaker) || (state.aiDirector && state.aiDirector.deviceId === "__phone_speaker__");
+  const eqGains = (typeof getEq16GainsArray === "function") ? getEq16GainsArray() : null;
+  const nf = clamp(Number((state.aiDirector && state.aiDirector.noiseFloor) || 0.04), 0.01, 0.40);
+
+  // Skip redraw saat Mic MATI, bukan mode gambar grafik, dan semua peak-hold sudah turun ke 0
+  if ((!micLiveStats || !micLiveStats.active) && !indEqDrawMode && cv.width === targetW && cv.height === targetH) {
+    let anyPeak = false;
+    for (let i = 0; i < 16; i++) { if (indEqPeaks[i] > 0.001) { anyPeak = true; break; } }
+    if (!anyPeak) {
+      const idleSig = `${targetW}x${targetH}|${isLight ? 1 : 0}|${spkMode ? 1 : 0}|${nf.toFixed(3)}|${eqGains ? eqGains.join(",") : ""}`;
+      if (idleSig === indEqIdleSig) return;
+      indEqIdleSig = idleSig;
+    } else {
+      indEqIdleSig = "";
+    }
+  } else {
+    indEqIdleSig = "";
+  }
+
   if (cv.width !== targetW || cv.height !== targetH) {
     cv.width = targetW;
     cv.height = targetH;
@@ -1015,10 +1082,30 @@ function drawIndikatorEq16(nowMs) {
   ctx.scale(dpr, dpr);
   ctx.clearRect(0, 0, cssW, cssH);
 
-  const isLight = document.documentElement.getAttribute("data-theme") === "light";
   const padX = 6, padT = 10, padB = 26;
   const plotW = cssW - padX * 2;
   const plotH = cssH - padT - padB;
+
+  // Cache 5 LinearGradient sekali per ukuran plot & tema (0 alokasi per frame)
+  const gKey = `${padT}|${plotH}|${isLight ? 1 : 0}`;
+  if (indEqGradCache.key !== gKey || !indEqGradCache.map) {
+    const mkGrad = (cBot, cTop) => {
+      const g = ctx.createLinearGradient(0, padT + plotH, 0, padT);
+      g.addColorStop(0, cBot);
+      g.addColorStop(1, cTop);
+      return g;
+    };
+    indEqGradCache = {
+      key: gKey,
+      map: {
+        bass: mkGrad("#e11d48", "#fb923c"),
+        sub:  mkGrad("#64748b", "#94a3b8"),
+        mid:  mkGrad("#059669", "#34d399"),
+        high: mkGrad("#0284c7", "#38bdf8"),
+        clip: mkGrad("#e11d48", "#ef4444")
+      }
+    };
+  }
 
   // Grid latar halus (25%, 50%, 75%)
   ctx.strokeStyle = isLight ? "rgba(100,90,120,0.14)" : "rgba(255,255,255,0.07)";
@@ -1035,8 +1122,6 @@ function drawIndikatorEq16(nowMs) {
   const barW = Math.max(4, (plotW - gap * 15) / 16);
   const bands = (micLiveStats && micLiveStats.eqBands) ? micLiveStats.eqBands : null;
   const clipping = !!(micLiveStats && micLiveStats.clipping);
-  const spkMode = !!(micLiveStats && micLiveStats.isPhoneSpeaker) || (state.aiDirector && state.aiDirector.deviceId === "__phone_speaker__");
-  const eqGains = (typeof getEq16GainsArray === "function") ? getEq16GainsArray() : null;
   const labels = (typeof EQ16_LABELS !== "undefined") ? EQ16_LABELS : [];
 
   const getBandZone = (idx) => {
@@ -1067,21 +1152,12 @@ function drawIndikatorEq16(nowMs) {
       : (isLight ? "rgba(15,23,42,0.06)" : "rgba(255,255,255,0.045)");
     ctx.fillRect(x, padT, barW, plotH);
 
-    let cBot, cTop, lblCol;
-    if (zone === "bass") {
-      cBot = "#e11d48"; cTop = "#fb923c"; lblCol = isLight ? "#be123c" : "#fb7185";
-    } else if (zone === "sub") {
-      cBot = "#64748b"; cTop = "#94a3b8"; lblCol = isLight ? "#475569" : "#94a3b8";
-    } else if (zone === "mid") {
-      cBot = "#059669"; cTop = "#34d399"; lblCol = isLight ? "#047857" : "#34d399";
-    } else {
-      cBot = "#0284c7"; cTop = "#38bdf8"; lblCol = isLight ? "#0369a1" : "#38bdf8";
-    }
+    const lblCol = zone === "bass" ? (isLight ? "#be123c" : "#fb7185")
+      : (zone === "sub" ? (isLight ? "#475569" : "#94a3b8")
+      : (zone === "mid" ? (isLight ? "#047857" : "#34d399")
+      : (isLight ? "#0369a1" : "#38bdf8")));
 
-    const grad = ctx.createLinearGradient(0, padT + plotH, 0, padT);
-    grad.addColorStop(0, cBot);
-    grad.addColorStop(1, clipping && v > 0.85 ? "#ef4444" : cTop);
-    ctx.fillStyle = grad;
+    ctx.fillStyle = (clipping && v > 0.85) ? indEqGradCache.map.clip : indEqGradCache.map[zone];
     ctx.fillRect(x, y, barW, barH);
 
     // Garis Peak-Hold
@@ -1111,7 +1187,6 @@ function drawIndikatorEq16(nowMs) {
   }
 
   // Garis tipis patokan Noise Floor
-  const nf = clamp(Number((state.aiDirector && state.aiDirector.noiseFloor) || 0.04), 0.01, 0.40);
   const nfY = padT + plotH - Math.round(nf * plotH);
   ctx.save();
   ctx.setLineDash([4, 3]);

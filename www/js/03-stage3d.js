@@ -774,7 +774,7 @@ function syncStageBoundsToSliders() {
 function applyQuality3D() {
   if (!hasWebGL || !renderer) return;
   const q = (state.stage && state.stage.quality3d) || "med";
-  const maxDpr = q === "low" ? 1.0 : (q === "high" ? 2.0 : 1.5);
+  const maxDpr = q === "low" ? 1.0 : (q === "high" ? 1.5 : 1.15);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
   fitCanvas();
 }
@@ -928,7 +928,7 @@ function initThree() {
 
   const canvas = $("#stageCanvas");
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "default" });
     hasWebGL = true;
   } catch (err) {
     $("#stageHint").innerHTML = '<span class="bg-red-900/80 text-white px-2 py-1 rounded">Perangkat tidak mendukung WebGL 3D. Kontrol DMX &amp; Cue tetap aktif.</span>';
@@ -1530,8 +1530,9 @@ function update3D(tmSec, dtSec) {
     // Prism Sub-Beams (Multi-Surface Raycast + Elliptical Spot)
     if (o.ex.length) {
       const pr = eff.prism || 0;
-      const n = pr < 10 ? 1 : pr < 85 ? 3 : pr < 170 ? 5 : 8;
-      const alpha = n === 3 ? 0.14 : n === 5 ? 0.20 : 0.26;
+      const nRaw = pr < 10 ? 1 : pr < 85 ? 3 : pr < 170 ? 5 : 8;
+      const n = isLow ? Math.min(nRaw, 3) : nRaw;
+      const alpha = nRaw === 3 ? 0.14 : nRaw === 5 ? 0.20 : 0.26;
       const spinVel = (eff.prot || 0) < 8 ? 0 : ((eff.prot - 8) / 247) * 4.5;
 
       for (let k = 0; k < o.ex.length; k++) {

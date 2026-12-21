@@ -41,6 +41,7 @@ function switchTab(tabName) {
   } else if (tabName === "live") {
     if (typeof syncLiveOverrideUI === "function") syncLiveOverrideUI();
   } else if (tabName === "ctrl") {
+    if (faderUiDirty) syncFadersAndRig();
     if (typeof syncFaderProUI === "function") syncFaderProUI();
   } else if (tabName === "fx") {
     syncPatternUI();
@@ -50,12 +51,12 @@ function switchTab(tabName) {
     renderCueList();
     syncCueMibUI(false);
   } else if (tabName === "rig") {
+    if (rigUiDirty) syncFadersAndRig();
     if (typeof syncRigProUI === "function") syncRigProUI();
-    if (typeof drawPtLimiterCanvas === "function") drawPtLimiterCanvas();
     refreshZaskiaFolderList("Rig", "#rigFolderList");
   } else if (tabName === "dmx") {
-    renderDMX(true);
     if (typeof syncDmxProUI === "function") syncDmxProUI();
+    else renderDMX(true);
     if (typeof syncEsp32ControlUI === "function") syncEsp32ControlUI();
     refreshZaskiaFolderList("Proyek", "#folderProyekList");
   } else if (tabName === "test") {
@@ -244,9 +245,12 @@ function applyFaderChannelValue(key, rawVal, forceAbsolute = false) {
 
 function setVerticalTrackVisual(trackEl, val) {
   if (!trackEl) return;
-  const pct = clamp((Number(val || 0) / 255) * 100, 0, 100);
-  const fill = trackEl.querySelector(".vfader-fill");
-  const cap = trackEl.querySelector(".vfader-cap");
+  const numVal = Number(val || 0);
+  if (trackEl._lastVal === numVal) return;
+  trackEl._lastVal = numVal;
+  const pct = clamp((numVal / 255) * 100, 0, 100);
+  const fill = trackEl._fillEl || (trackEl._fillEl = trackEl.querySelector(".vfader-fill"));
+  const cap = trackEl._capEl || (trackEl._capEl = trackEl.querySelector(".vfader-cap"));
   if (fill) fill.style.height = `calc((100% - 16px) * ${(pct / 100).toFixed(4)})`;
   if (cap)  cap.style.bottom  = `calc(8px + (100% - 16px) * ${(pct / 100).toFixed(4)})`;
   trackEl.dataset.val = String(val);
@@ -298,9 +302,13 @@ function bindVerticalFaderTrack(trackEl, stepFine, onStart, onMove, onEnd) {
 function setHorizontalTrackVisual(trackEl, val, maxVal = 255) {
   if (!trackEl) return;
   const mx = Math.max(1, Number(maxVal) || 255);
-  const ratio = clamp((Number(val || 0) / mx), 0, 1);
-  const fill = trackEl.querySelector(".hfader-fill");
-  const cap = trackEl.querySelector(".hfader-cap");
+  const numVal = Number(val || 0);
+  if (trackEl._lastVal === numVal && trackEl._lastMax === mx) return;
+  trackEl._lastVal = numVal;
+  trackEl._lastMax = mx;
+  const ratio = clamp((numVal / mx), 0, 1);
+  const fill = trackEl._fillEl || (trackEl._fillEl = trackEl.querySelector(".hfader-fill"));
+  const cap = trackEl._capEl || (trackEl._capEl = trackEl.querySelector(".hfader-cap"));
   if (fill) fill.style.width = `calc((100% - 20px) * ${ratio.toFixed(4)})`;
   if (cap)  cap.style.left   = `calc(10px + (100% - 20px) * ${ratio.toFixed(4)})`;
   trackEl.dataset.val = String(val);
@@ -498,6 +506,7 @@ function buildContextFaders(fxType) {
             const fx = state.fx[si];
             if (!fx) return;
             if (!Array.isArray(fx.rawCh)) fx.rawCh = new Array(fp).fill(0);
+            while (fx.rawCh.length < fp) fx.rawCh.push(0);
             fx.rawCh[cIdx] = Math.round(v);
           });
           syncFadersAndRig(); markDmxDirty(); persist();
@@ -531,6 +540,7 @@ function buildContextFaders(fxType) {
             const fx = state.fx[si];
             if (!fx) return;
             if (!Array.isArray(fx.rawCh)) fx.rawCh = new Array(fp).fill(0);
+            while (fx.rawCh.length < fp) fx.rawCh.push(0);
             fx.rawCh[cIdx] = Math.round(v);
           });
           syncFadersAndRig(); markDmxDirty(); persist();
@@ -855,7 +865,7 @@ function buildContextFaders(fxType) {
       rfRow.className = "flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t t-line";
       const rfHint = document.createElement("span");
       rfHint.className = "text-[10.5px] t-mute";
-      rfHint.textContent = "v10.0.0 · MIB Pro & Tab Rig Pro";
+      rfHint.textContent = "v11.0.0 · Full Optimization & Hardening";
       const rfBtn = document.createElement("button");
       rfBtn.type = "button";
       rfBtn.id = "btnBeamFxRefresh";
@@ -1408,6 +1418,7 @@ function syncSelectionUI() {
         if (state.pp && state.pp.target === delKey) state.pp.target = "all";
         if (state.ppPar && state.ppPar.target === delKey) state.ppPar.target = "all";
         if (state.ppStrobe && state.ppStrobe.target === delKey) state.ppStrobe.target = "all";
+        if (state.chase && state.chase.target === delKey) state.chase.target = "beam";
         (state.cueBanks || []).forEach((bk) => (bk.buttons || []).forEach((btn) => {
           if (btn.target === delKey) btn.target = "all";
         }));
@@ -1459,216 +1470,264 @@ function syncTelemetryUI() {
   const f = state.fx[idx];
   if (!f) return;
 
-  $("#telFixtureInfo").textContent = `L${idx + 1} · ${getProfileShortName(getFixtureProfile(f))} (Ch ${f.addr})`;
-  if (f.type === "beam") {
-    const pt = computePhysicalDmxPanTilt(f, f.pan, f.tilt);
-    $("#telDmxPt").textContent = `Pan ${pt.panCoarse}.${String(pt.panFine).padStart(3, "0")} · Tilt ${pt.tiltCoarse}.${String(pt.tiltFine).padStart(3, "0")}`;
-  } else {
-    $("#telDmxPt").textContent = `RGBW ${Math.round(f.r)},${Math.round(f.g)},${Math.round(f.b)},${Math.round(f.w || 0)}`;
-  }
   const distTxt = activeTelemetry.hitFloor ? `${activeTelemetry.dist.toFixed(1)}m` : ">16m";
   const diamTxt = activeTelemetry.hitFloor ? `Ø ${activeTelemetry.diam.toFixed(2)}m` : "--";
-  $("#telOptics").textContent = `Jarak ${distTxt} · ${diamTxt}`;
 
   const hud = $("#hudTelemetry");
-  if (hud) hud.textContent = `L${idx + 1} ${TYPE_META[f.type].short} · ${distTxt} · ${diamTxt}`;
+  if (hud) {
+    const hudTxt = `L${idx + 1} ${TYPE_META[f.type].short} · ${distTxt} · ${diamTxt}`;
+    if (hud.textContent !== hudTxt) hud.textContent = hudTxt;
+  }
+
+  if (activeTab !== "ctrl") return;
+
+  const infoEl = $("#telFixtureInfo");
+  if (infoEl) {
+    const infoTxt = `L${idx + 1} · ${getProfileShortName(getFixtureProfile(f))} (Ch ${f.addr})`;
+    if (infoEl.textContent !== infoTxt) infoEl.textContent = infoTxt;
+  }
+  const ptEl = $("#telDmxPt");
+  if (ptEl) {
+    let ptTxt;
+    if (f.type === "beam") {
+      const pt = computePhysicalDmxPanTilt(f, f.pan, f.tilt);
+      ptTxt = `Pan ${pt.panCoarse}.${String(pt.panFine).padStart(3, "0")} · Tilt ${pt.tiltCoarse}.${String(pt.tiltFine).padStart(3, "0")}`;
+    } else {
+      ptTxt = `RGBW ${Math.round(f.r)},${Math.round(f.g)},${Math.round(f.b)},${Math.round(f.w || 0)}`;
+    }
+    if (ptEl.textContent !== ptTxt) ptEl.textContent = ptTxt;
+  }
+  const optEl = $("#telOptics");
+  if (optEl) {
+    const optTxt = `Jarak ${distTxt} · ${diamTxt}`;
+    if (optEl.textContent !== optTxt) optEl.textContent = optTxt;
+  }
 }
+
+let faderUiDirty = true;
+let rigUiDirty = true;
 
 function syncFadersAndRig() {
   const idx = getActiveIdx();
   const f = state.fx[idx];
   if (!f) return;
 
-  buildContextFaders(f.type);
+  const onCtrl = (activeTab === "ctrl");
+  const onRig  = (activeTab === "rig");
 
-  const selList = Array.from(sel).map((i) => state.fx[i]).filter(Boolean);
-  const activeSel = selList.length ? selList : (state.fx[0] ? [state.fx[0]] : []);
-  const isRawDirectSel = activeSel.length > 0 && activeSel.every((fxItem) => { const p = getFixtureProfile(fxItem); return !!(p && p.isRawDirect); });
+  if (onCtrl) {
+    faderUiDirty = false;
+    buildContextFaders(f.type);
 
-  if (faderViewMode === "dimbank") {
-    state.fx.forEach((fxItem, fi) => {
-      const tr = $("#dimbank_tr_" + fi);
-      const ob = $("#dimbank_out_" + fi);
-      if (tr) setVerticalTrackVisual(tr, fxItem.dim ?? 0);
-      if (ob) ob.textContent = String(Math.round(fxItem.dim ?? 0));
-      const strip = tr ? tr.closest(".vfader-strip") : null;
-      if (strip) {
-        strip.classList.toggle("is-selected", sel.has(fi));
-        const dot = strip.querySelector(".dimbank-dot");
-        if (dot) dot.style.background = fixtureColorToCss(fxItem);
-      }
-    });
-  } else if (isRawDirectSel) {
-    const actF = activeSel[0];
-    const fp = clamp(Math.round((getFixtureProfile(actF) && getFixtureProfile(actF).footprint) || 16), 1, 32);
-    if (!Array.isArray(actF.rawCh)) actF.rawCh = new Array(fp).fill(0);
-    for (let c = 1; c <= fp; c++) {
-      const ctrl = $("#fad_raw_" + c);
-      const out = $("#out_raw_" + c);
-      if (!ctrl || !out) continue;
-      const rv = Number(actF.rawCh[c - 1] || 0);
-      if (ctrl.classList.contains("hfader-track")) setHorizontalTrackVisual(ctrl, rv, 255);
-      else setVerticalTrackVisual(ctrl, rv);
-      out.textContent = String(Math.round(rv));
-    }
-  } else {
-    ["dim", "pan", "tilt", "col", "strobe", "gobo", "prism", "prot", "prism2", "ringDim", "ringCol", "ringFx", "fx", "zoom", "focus", "ptSpeed", "reset", "lamp", "r", "g", "b", "w", "macro", "speed", "aux1"].forEach((k) => {
-      const ctrl = $("#fad_" + k);
-      const out = $("#out_" + k);
-      if (!ctrl || !out) return;
-      const pFx = getPrimaryFixtureForChannel(k);
-      const rawVal = pFx ? (pFx[k] ?? 0) : 0;
-      if (ctrl.tagName === "INPUT") ctrl.value = String(rawVal);
-      else if (ctrl.classList.contains("hfader-track")) setHorizontalTrackVisual(ctrl, rawVal, 255);
-      else setVerticalTrackVisual(ctrl, rawVal);
-      out.textContent = (k === "pan" || k === "tilt") ? Number(rawVal).toFixed(1) : String(Math.round(rawVal));
-    });
-    const customChSet = new Set();
-    activeSel.forEach((fxItem) => {
-      const p = getFixtureProfile(fxItem);
-      if (!p || !p.customCh) return;
-      Object.keys(p.customCh).forEach((ck) => {
-        const ch = Number(ck);
-        if (Number.isInteger(ch) && ch >= 1 && ch <= 32) customChSet.add(ch);
+    const selList = Array.from(sel).map((i) => state.fx[i]).filter(Boolean);
+    const activeSel = selList.length ? selList : (state.fx[0] ? [state.fx[0]] : []);
+    const isRawDirectSel = activeSel.length > 0 && activeSel.every((fxItem) => { const p = getFixtureProfile(fxItem); return !!(p && p.isRawDirect); });
+
+    if (faderViewMode === "dimbank") {
+      state.fx.forEach((fxItem, fi) => {
+        const tr = $("#dimbank_tr_" + fi);
+        const ob = $("#dimbank_out_" + fi);
+        if (tr) setVerticalTrackVisual(tr, fxItem.dim ?? 0);
+        if (ob) {
+          const vTxt = String(Math.round(fxItem.dim ?? 0));
+          if (ob.textContent !== vTxt) ob.textContent = vTxt;
+        }
+        const strip = tr ? tr.closest(".vfader-strip") : null;
+        if (strip) {
+          strip.classList.toggle("is-selected", sel.has(fi));
+          const dot = strip.querySelector(".dimbank-dot");
+          if (dot) dot.style.background = fixtureColorToCss(fxItem);
+        }
       });
-    });
-    if (customChSet.size > 0) {
-      customChSet.forEach((ch) => {
-        const ctrl = $("#fad_cch_" + ch);
-        const out = $("#out_cch_" + ch);
-        if (!ctrl || !out) return;
-        const pFx = getPrimaryFixtureForCustomCh(ch);
-        const rv = (pFx && Array.isArray(pFx.rawCh)) ? Number(pFx.rawCh[ch - 1] || 0) : 0;
+    } else if (isRawDirectSel) {
+      const actF = activeSel[0];
+      const fp = clamp(Math.round((getFixtureProfile(actF) && getFixtureProfile(actF).footprint) || 16), 1, 32);
+      if (!Array.isArray(actF.rawCh)) actF.rawCh = new Array(fp).fill(0);
+      for (let c = 1; c <= fp; c++) {
+        const ctrl = $("#fad_raw_" + c);
+        const out = $("#out_raw_" + c);
+        if (!ctrl || !out) continue;
+        const rv = Number(actF.rawCh[c - 1] || 0);
         if (ctrl.classList.contains("hfader-track")) setHorizontalTrackVisual(ctrl, rv, 255);
         else setVerticalTrackVisual(ctrl, rv);
-        out.textContent = String(Math.round(rv));
+        const vTxt = String(Math.round(rv));
+        if (out.textContent !== vTxt) out.textContent = vTxt;
+      }
+    } else {
+      ["dim", "pan", "tilt", "col", "strobe", "gobo", "prism", "prot", "prism2", "ringDim", "ringCol", "ringFx", "fx", "zoom", "focus", "ptSpeed", "reset", "lamp", "r", "g", "b", "w", "macro", "speed", "aux1"].forEach((k) => {
+        const ctrl = $("#fad_" + k);
+        const out = $("#out_" + k);
+        if (!ctrl || !out) return;
+        const pFx = getPrimaryFixtureForChannel(k);
+        const rawVal = pFx ? (pFx[k] ?? 0) : 0;
+        if (ctrl.tagName === "INPUT") ctrl.value = String(rawVal);
+        else if (ctrl.classList.contains("hfader-track")) setHorizontalTrackVisual(ctrl, rawVal, 255);
+        else setVerticalTrackVisual(ctrl, rawVal);
+        const vTxt = (k === "pan" || k === "tilt") ? Number(rawVal).toFixed(1) : String(Math.round(rawVal));
+        if (out.textContent !== vTxt) out.textContent = vTxt;
       });
-    }
-  }
-  if (typeof drawFaderXyPad === "function" && activeTab === "ctrl" && faderDeckTab === "pos") {
-    drawFaderXyPad();
-  }
-
-  const actProf = getFixtureProfile(f);
-  if (f.type === "beam") {
-    const slot = resolveBeamWheelSlot(f.col, actProf);
-    if ($("#activeColorLabel")) $("#activeColorLabel").textContent = (actProf && actProf.useColorWheel)
-      ? `${slot.name} (DMX ${Math.round(f.col)})`
-      : `Spektrum DMX ${Math.round(f.col)}`;
-  } else {
-    if ($("#activeColorLabel")) $("#activeColorLabel").textContent = `R${Math.round(f.r)} G${Math.round(f.g)} B${Math.round(f.b)} W${Math.round(f.w || 0)}`;
-  }
-
-  syncRigStageSummaryUI();
-
-  // Pan/Tilt Limiter inputs
-  if ($("#chkPtLimit")) {
-    $("#chkPtLimit").checked = !!state.ptLimit.enabled;
-    $("#limPanMin").value = String(state.ptLimit.panMin);
-    $("#limPanMax").value = String(state.ptLimit.panMax);
-    $("#limTiltMin").value = String(state.ptLimit.tiltMin);
-    $("#limTiltMax").value = String(state.ptLimit.tiltMax);
-  }
-
-  if ($("#rigActiveName")) $("#rigActiveName").textContent = `${getFixtureDisplayName(f, idx)} · ${getProfileShortName(actProf)}`;
-  $("#fxTypeSelect").value = f.type;
-  const profSel = $("#fxProfileSelect");
-  if (profSel) {
-    const profSig = f.type + "|" + (state.profileBank || []).filter((p) => p && p.type === f.type).map((p) => `${p.id}:${p.name}:${p.footprint}`).join(",");
-    if (profSel.dataset.sig !== profSig) {
-      ensureProfileBankIntegrity();
-      profSel.innerHTML = "";
-      state.profileBank.filter((p) => p.type === f.type).forEach((p) => {
-        profSel.add(new Option(`${p.name} (${p.footprint}CH)`, p.id));
-      });
-      profSel.dataset.sig = profSig;
-    }
-    profSel.value = actProf.id;
-  }
-  $("#fxBeamAngle").value = String(f.beamAngle);
-  if ($("#fxLabelInp") && document.activeElement !== $("#fxLabelInp")) {
-    $("#fxLabelInp").value = f.label || "";
-  }
-  const setPosTrack = (id, val, minFallback, maxFallback) => {
-    const tr = $("#" + id);
-    if (!tr || typeof setHorizontalTrackVisual !== "function") return;
-    const mn = Number(tr.dataset.min ?? minFallback);
-    const mx = Number(tr.dataset.max ?? maxFallback);
-    setHorizontalTrackVisual(tr, clamp(Number(val) - mn, 0, Math.max(0.1, mx - mn)), Math.max(0.1, mx - mn));
-  };
-  setPosTrack("posXTrack", f.x, -7, 7);
-  if ($("#posXOut")) $("#posXOut").textContent = Number(f.x).toFixed(1) + "m";
-  setPosTrack("posYTrack", f.y, 0.2, 8.5);
-  if ($("#posYOut")) $("#posYOut").textContent = Number(f.y).toFixed(1) + "m";
-  setPosTrack("posZTrack", f.z, -6, 6);
-  if ($("#posZOut")) $("#posZOut").textContent = Number(f.z).toFixed(1) + "m";
-
-  const addrInp = $("#posAddr");
-  if (addrInp) {
-    addrInp.max = String(state.maxCh);
-    if (document.activeElement !== addrInp) addrInp.value = String(f.addr);
-  }
-  const fp = getFixtureFootprint(f);
-  if ($("#addrFootprint")) {
-    const dmxSig = state.maxCh + "|" + state.fx.map((x) => x.addr + ":" + x.profileId + ":" + getFixtureFootprint(x)).join(",");
-    if (dmxSig !== _rigDmxSig) {
-      _rigConflictSet = new Set();
-      _rigOverflowSet = new Set();
-      try {
-        analyzeDmxChannels(state.fx).entries.forEach((r) => {
-          const li = Number(r.l) - 1;
-          if (!Number.isFinite(li) || li < 0) return;
-          if (r.conflict) _rigConflictSet.add(li);
-          if (r.overflow) _rigOverflowSet.add(li);
+      const customChSet = new Set();
+      activeSel.forEach((fxItem) => {
+        const p = getFixtureProfile(fxItem);
+        if (!p || !p.customCh) return;
+        Object.keys(p.customCh).forEach((ck) => {
+          const ch = Number(ck);
+          if (Number.isInteger(ch) && ch >= 1 && ch <= 32) customChSet.add(ch);
         });
-      } catch (err) {}
-      _rigDmxSig = dmxSig;
+      });
+      if (customChSet.size > 0) {
+        customChSet.forEach((ch) => {
+          const ctrl = $("#fad_cch_" + ch);
+          const out = $("#out_cch_" + ch);
+          if (!ctrl || !out) return;
+          const pFx = getPrimaryFixtureForCustomCh(ch);
+          const rv = (pFx && Array.isArray(pFx.rawCh)) ? Number(pFx.rawCh[ch - 1] || 0) : 0;
+          if (ctrl.classList.contains("hfader-track")) setHorizontalTrackVisual(ctrl, rv, 255);
+          else setVerticalTrackVisual(ctrl, rv);
+          const vTxt = String(Math.round(rv));
+          if (out.textContent !== vTxt) out.textContent = vTxt;
+        });
+      }
     }
-    const fpEl = $("#addrFootprint");
-    let fpTxt = state.maxCh > 512
-      ? `${formatDmxChShort(f.addr)} (${fp}CH)`
-      : `Ch ${f.addr}–${f.addr + fp - 1}`;
-    const isConflict = _rigConflictSet.has(idx);
-    const isOverflow = _rigOverflowSet.has(idx);
-    if (isConflict) fpTxt += " · ⚠ Bentrok";
-    if (isOverflow) fpTxt += " · ⚠ Overflow";
-    fpEl.textContent = fpTxt;
-    fpEl.style.color = (isConflict || isOverflow) ? "var(--bad)" : "var(--cyan)";
-  }
+    if (typeof drawFaderXyPad === "function" && faderDeckTab === "pos") {
+      drawFaderXyPad();
+    }
 
-  $("#fxMount").value = f.mount || "hanging";
-  $("#fxBaseYaw").value = String(f.baseYaw || 0);
+    const actProf = getFixtureProfile(f);
+    const colLbl = $("#activeColorLabel");
+    if (colLbl) {
+      let nextColTxt;
+      if (f.type === "beam") {
+        const slot = resolveBeamWheelSlot(f.col, actProf);
+        nextColTxt = (actProf && actProf.useColorWheel)
+          ? `${slot.name} (DMX ${Math.round(f.col)})`
+          : `Spektrum DMX ${Math.round(f.col)}`;
+      } else {
+        nextColTxt = `R${Math.round(f.r)} G${Math.round(f.g)} B${Math.round(f.b)} W${Math.round(f.w || 0)}`;
+      }
+      if (colLbl.textContent !== nextColTxt) colLbl.textContent = nextColTxt;
+    }
 
-  const isBeam = f.type === "beam";
-  $("#beamCalBox").classList.toggle("hidden", !isBeam);
-  $("#staticBracketBox").classList.toggle("hidden", isBeam);
-
-  if (isBeam) {
-    if ($("#fxHeadYaw")) $("#fxHeadYaw").value = String(f.headYaw || 0);
-    $("#btnInvPan").setAttribute("aria-pressed", String(!!f.invertPan));
-    $("#btnInvTilt").setAttribute("aria-pressed", String(!!f.invertTilt));
-    $("#fxPanRange").value = String(f.panRange || 540);
-    $("#fxTiltRange").value = String(f.tiltRange || 270);
-    $("#fxPanTrim").value = String(f.panTrim || 0);
-    $("#fxTiltTrim").value = String(f.tiltTrim || 0);
+    const liveDots = $$("#fixtureChips button span:first-child");
+    for (let i = 0; i < state.fx.length; i++) {
+      if (liveDots[i]) liveDots[i].style.background = fixtureColorToCss(state.fx[i]);
+    }
   } else {
-    if ($("#brkPanTrack") && typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual($("#brkPanTrack"), f.pan, 255);
-    if ($("#brkPanOut")) $("#brkPanOut").textContent = Math.round(((f.pan / 255) - 0.5) * 540) + "°";
-    if ($("#brkTiltTrack") && typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual($("#brkTiltTrack"), f.tilt, 255);
-    if ($("#brkTiltOut")) $("#brkTiltOut").textContent = Math.round(((f.tilt / 255) - 0.5) * 270) + "°";
+    faderUiDirty = true;
   }
-  if (activeTab === "rig" && typeof drawPtLimiterCanvas === "function") drawPtLimiterCanvas();
 
-  const liveDots = $$("#fixtureChips button span:first-child");
-  const rigDots = $$("#rigChips button span:first-child");
-  state.fx.forEach((fxItem, i) => {
-    const c = fixtureColorToCss(fxItem);
-    if (liveDots[i]) liveDots[i].style.background = c;
-    if (rigDots[i]) rigDots[i].style.background = c;
-  });
+  if (onRig) {
+    rigUiDirty = false;
+    const actProf = getFixtureProfile(f);
+    syncRigStageSummaryUI();
+
+    // Pan/Tilt Limiter inputs
+    if ($("#chkPtLimit")) {
+      $("#chkPtLimit").checked = !!state.ptLimit.enabled;
+      $("#limPanMin").value = String(state.ptLimit.panMin);
+      $("#limPanMax").value = String(state.ptLimit.panMax);
+      $("#limTiltMin").value = String(state.ptLimit.tiltMin);
+      $("#limTiltMax").value = String(state.ptLimit.tiltMax);
+    }
+
+    if ($("#rigActiveName")) $("#rigActiveName").textContent = `${getFixtureDisplayName(f, idx)} · ${getProfileShortName(actProf)}`;
+    $("#fxTypeSelect").value = f.type;
+    const profSel = $("#fxProfileSelect");
+    if (profSel) {
+      const profSig = f.type + "|" + (state.profileBank || []).filter((p) => p && p.type === f.type).map((p) => `${p.id}:${p.name}:${p.footprint}`).join(",");
+      if (profSel.dataset.sig !== profSig) {
+        ensureProfileBankIntegrity();
+        profSel.innerHTML = "";
+        state.profileBank.filter((p) => p.type === f.type).forEach((p) => {
+          profSel.add(new Option(`${p.name} (${p.footprint}CH)`, p.id));
+        });
+        profSel.dataset.sig = profSig;
+      }
+      profSel.value = actProf.id;
+    }
+    $("#fxBeamAngle").value = String(f.beamAngle);
+    if ($("#fxLabelInp") && document.activeElement !== $("#fxLabelInp")) {
+      $("#fxLabelInp").value = f.label || "";
+    }
+    const setPosTrack = (id, val, minFallback, maxFallback) => {
+      const tr = $("#" + id);
+      if (!tr || typeof setHorizontalTrackVisual !== "function") return;
+      const mn = Number(tr.dataset.min ?? minFallback);
+      const mx = Number(tr.dataset.max ?? maxFallback);
+      setHorizontalTrackVisual(tr, clamp(Number(val) - mn, 0, Math.max(0.1, mx - mn)), Math.max(0.1, mx - mn));
+    };
+    setPosTrack("posXTrack", f.x, -7, 7);
+    if ($("#posXOut")) $("#posXOut").textContent = Number(f.x).toFixed(1) + "m";
+    setPosTrack("posYTrack", f.y, 0.2, 8.5);
+    if ($("#posYOut")) $("#posYOut").textContent = Number(f.y).toFixed(1) + "m";
+    setPosTrack("posZTrack", f.z, -6, 6);
+    if ($("#posZOut")) $("#posZOut").textContent = Number(f.z).toFixed(1) + "m";
+
+    const addrInp = $("#posAddr");
+    if (addrInp) {
+      addrInp.max = String(state.maxCh);
+      if (document.activeElement !== addrInp) addrInp.value = String(f.addr);
+    }
+    const fp = getFixtureFootprint(f);
+    if ($("#addrFootprint")) {
+      const dmxSig = state.maxCh + "|" + state.fx.map((x) => x.addr + ":" + x.profileId + ":" + getFixtureFootprint(x)).join(",");
+      if (dmxSig !== _rigDmxSig) {
+        _rigConflictSet = new Set();
+        _rigOverflowSet = new Set();
+        try {
+          analyzeDmxChannels(state.fx).entries.forEach((r) => {
+            const li = Number(r.l) - 1;
+            if (!Number.isFinite(li) || li < 0) return;
+            if (r.conflict) _rigConflictSet.add(li);
+            if (r.overflow) _rigOverflowSet.add(li);
+          });
+        } catch (err) {}
+        _rigDmxSig = dmxSig;
+      }
+      const fpEl = $("#addrFootprint");
+      let fpTxt = state.maxCh > 512
+        ? `${formatDmxChShort(f.addr)} (${fp}CH)`
+        : `Ch ${f.addr}–${f.addr + fp - 1}`;
+      const isConflict = _rigConflictSet.has(idx);
+      const isOverflow = _rigOverflowSet.has(idx);
+      if (isConflict) fpTxt += " · ⚠ Bentrok";
+      if (isOverflow) fpTxt += " · ⚠ Overflow";
+      fpEl.textContent = fpTxt;
+      fpEl.style.color = (isConflict || isOverflow) ? "var(--bad)" : "var(--cyan)";
+    }
+
+    $("#fxMount").value = f.mount || "hanging";
+    $("#fxBaseYaw").value = String(f.baseYaw || 0);
+
+    const isBeam = f.type === "beam";
+    $("#beamCalBox").classList.toggle("hidden", !isBeam);
+    $("#staticBracketBox").classList.toggle("hidden", isBeam);
+
+    if (isBeam) {
+      if ($("#fxHeadYaw")) $("#fxHeadYaw").value = String(f.headYaw || 0);
+      $("#btnInvPan").setAttribute("aria-pressed", String(!!f.invertPan));
+      $("#btnInvTilt").setAttribute("aria-pressed", String(!!f.invertTilt));
+      $("#fxPanRange").value = String(f.panRange || 540);
+      $("#fxTiltRange").value = String(f.tiltRange || 270);
+      $("#fxPanTrim").value = String(f.panTrim || 0);
+      $("#fxTiltTrim").value = String(f.tiltTrim || 0);
+    } else {
+      if ($("#brkPanTrack") && typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual($("#brkPanTrack"), f.pan, 255);
+      if ($("#brkPanOut")) $("#brkPanOut").textContent = Math.round(((f.pan / 255) - 0.5) * 540) + "°";
+      if ($("#brkTiltTrack") && typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual($("#brkTiltTrack"), f.tilt, 255);
+      if ($("#brkTiltOut")) $("#brkTiltOut").textContent = Math.round(((f.tilt / 255) - 0.5) * 270) + "°";
+    }
+    if (typeof drawPtLimiterCanvas === "function") drawPtLimiterCanvas();
+
+    const rigDots = $$("#rigChips button span:first-child");
+    for (let i = 0; i < state.fx.length; i++) {
+      if (rigDots[i]) rigDots[i].style.background = fixtureColorToCss(state.fx[i]);
+    }
+  } else {
+    rigUiDirty = true;
+  }
 
   syncTelemetryUI();
-  updateAllFaderTracks();
 }
 
 function syncSpeedMulUI() {
@@ -1787,6 +1846,16 @@ function syncPatternUI() {
   const strRunning = !!(strobePatActive && !fxStopping.strobe);
   const anyFxRunning = beamRunning || parRunning || strRunning;
 
+  // Update HUD FX badge (selalu diperbarui meski tidak di Tab FX)
+  const fxBadge = $("#patBadge");
+  if (fxBadge) {
+    fxBadge.classList.toggle("hidden", !anyFxRunning);
+    const activeNames = [beamRunning ? "BEAM" : "", parRunning ? "PAR" : "", strRunning ? "STR" : ""].filter(Boolean);
+    if (activeNames.length) fxBadge.textContent = "FX: " + activeNames.join("+");
+  }
+  syncLiveQuickButtons();
+  if (activeTab !== "fx") return;
+
   // FX Master Bar (Size Master + Soft Start/Stop)
   if (!state.fxMaster) state.fxMaster = { sizeMul: 100, softSec: 0 };
   if ($("#fxSizeMaster")) $("#fxSizeMaster").value = String(state.fxMaster.sizeMul ?? 100);
@@ -1799,70 +1868,89 @@ function syncPatternUI() {
   if ($("#fxDotPar"))    $("#fxDotPar").classList.toggle("hidden", !parRunning);
   if ($("#fxDotStrobe")) $("#fxDotStrobe").classList.toggle("hidden", !strRunning);
 
-  // Update HUD FX badge
-  const fxBadge = $("#patBadge");
-  if (fxBadge) {
-    fxBadge.classList.toggle("hidden", !anyFxRunning);
-    const activeNames = [beamRunning ? "BEAM" : "", parRunning ? "PAR" : "", strRunning ? "STR" : ""].filter(Boolean);
-    if (activeNames.length) fxBadge.textContent = "FX: " + activeNames.join("+");
-  }
-
   // Active config object & active pattern key
   const curCfg = tp === "par" ? state.ppPar : (tp === "strobe" ? state.ppStrobe : state.pp);
   const curKey = curCfg.type;
+  const grpSig = (state.customGroups || []).map((g) => `${g.id}:${g.name}`).join("|");
 
   // Show Beam-only vs Color-only advanced boxes inside foldout
   if ($("#fxBeamAdvBox"))   $("#fxBeamAdvBox").classList.toggle("hidden", tp !== "beam");
   if ($("#fxColorMetaRow")) $("#fxColorMetaRow").classList.toggle("hidden", tp === "beam");
   if ($("#fxColorWaveBox")) $("#fxColorWaveBox").classList.toggle("hidden", tp === "beam");
 
-  // Populate Target dropdown for active FX type (All / Selected / Custom Groups)
+  // Populate Target dropdown for active FX type (cached by type + customGroups)
   const tgtSel = $("#fxPatTargetSel");
   if (tgtSel) {
-    const typeLbl = tp === "par" ? "Par" : (tp === "strobe" ? "Strobe" : "Beam");
-    tgtSel.innerHTML = "";
-    tgtSel.add(new Option(`Semua ${typeLbl}`, "all"));
-    tgtSel.add(new Option(`${typeLbl} Terpilih`, "selected"));
-    (state.customGroups || []).forEach((g) => tgtSel.add(new Option(`★ ${g.name}`, "grp:" + g.id)));
+    const tgtSig = tp + "|" + grpSig;
+    if (tgtSel.dataset.sig !== tgtSig) {
+      tgtSel.dataset.sig = tgtSig;
+      const typeLbl = tp === "par" ? "Par" : (tp === "strobe" ? "Strobe" : "Beam");
+      tgtSel.innerHTML = "";
+      tgtSel.add(new Option(`Semua ${typeLbl}`, "all"));
+      tgtSel.add(new Option(`${typeLbl} Terpilih`, "selected"));
+      (state.customGroups || []).forEach((g) => tgtSel.add(new Option(`★ ${g.name}`, "grp:" + g.id)));
+    }
     const wantTgt = curCfg.target || "all";
     if (!Array.from(tgtSel.options).some((o) => o.value === wantTgt)) curCfg.target = "all";
     tgtSel.value = curCfg.target || "all";
   }
 
-  // Render sub-category chips
+  // Render sub-category chips (rebuild only when FX type changes)
   const curCat = fxSubCat[tp] || (tp === "beam" ? "pop" : "all");
   const subHost = $("#fxSubCatBar");
   if (subHost) {
-    subHost.innerHTML = "";
-    (FX_SUBCAT_DEFS[tp] || []).forEach(([ck, lbl]) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "btn btn-xs no-pin";
-      b.setAttribute("aria-pressed", String(curCat === ck));
-      b.textContent = lbl;
-      b.onclick = () => { fxSubCat[tp] = ck; syncPatternUI(); };
-      subHost.appendChild(b);
-    });
+    if (subHost.dataset.tp !== tp) {
+      subHost.dataset.tp = tp;
+      subHost.innerHTML = "";
+      const subFrag = document.createDocumentFragment();
+      (FX_SUBCAT_DEFS[tp] || []).forEach(([ck, lbl]) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "btn btn-xs no-pin";
+        b.dataset.cat = ck;
+        b.setAttribute("aria-pressed", String(curCat === ck));
+        b.textContent = lbl;
+        b.onclick = () => { fxSubCat[tp] = ck; syncPatternUI(); };
+        subFrag.appendChild(b);
+      });
+      subHost.appendChild(subFrag);
+    } else {
+      Array.from(subHost.children).forEach((b) => {
+        b.setAttribute("aria-pressed", String(b.dataset.cat === curCat));
+      });
+    }
   }
 
-  // Render compact 2-column Pattern Picker Grid
+  // Render compact 2-column Pattern Picker Grid (rebuild only when type/category changes; toggle .is-picked in-place!)
   const grid = $("#fxPatGrid");
   if (grid) {
-    grid.innerHTML = "";
-    const items = getPatternListForFxTab(tp, curCat);
-    items.forEach(({ key, name }) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "fx-pat-btn no-pin" + (key === curKey ? " is-picked" : "");
-      b.textContent = name;
-      b.title = name;
-      b.onclick = () => {
-        curCfg.type = key;
-        syncPatternUI();
-        persist();
-      };
-      grid.appendChild(b);
-    });
+    const gridSig = tp + "|" + curCat;
+    if (grid.dataset.sig !== gridSig) {
+      grid.dataset.sig = gridSig;
+      grid.innerHTML = "";
+      const gridFrag = document.createDocumentFragment();
+      const items = getPatternListForFxTab(tp, curCat);
+      items.forEach(({ key, name }) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.dataset.patKey = key;
+        b.className = "fx-pat-btn no-pin" + (key === curKey ? " is-picked" : "");
+        b.textContent = name;
+        b.title = name;
+        b.onclick = () => {
+          const activeCfg = fxActiveTab === "par" ? state.ppPar : (fxActiveTab === "strobe" ? state.ppStrobe : state.pp);
+          activeCfg.type = key;
+          syncPatternUI();
+          persist();
+        };
+        gridFrag.appendChild(b);
+      });
+      grid.appendChild(gridFrag);
+    } else {
+      Array.from(grid.children).forEach((b) => {
+        b.classList.toggle("is-picked", b.dataset.patKey === curKey);
+      });
+    }
   }
 
   // Update active pattern title, target info, Play & One-Shot buttons
@@ -2015,118 +2103,138 @@ function syncPatternUI() {
       : (tp === "beam" ? "⚙ Lanjutan Pola & MAtricks (Pan/Tilt · Rotasi · Block · Bounce)" : "⚙ Lanjutan Warna, Gelombang & MAtricks (Warna A/B · Gelombang · Floor · Wings)");
   }
 
-  // Saved Patterns, Combo & Chase Presets List
+  // Saved Patterns, Combo & Chase Presets List (cached by signature so slider drags do 0 DOM rebuild!)
   const ul = $("#patList");
   if (ul) {
-    ul.innerHTML = "";
-    if (!state.patterns.length) {
-      ul.innerHTML = '<li class="text-xs t-mute italic py-2">Belum ada preset pola/kombo/chase tersimpan.</li>';
-    } else {
-      const groups = [
-        { label: "🌀 Pola Otomatis & Kombo", tint: "div-tint-cyan", items: state.patterns.filter((p) => p && (p.fxKind || "beam") !== "chase") },
-        { label: "⚡ Dimmer FX & Color Chase Pro", tint: "div-tint-violet", items: state.patterns.filter((p) => p && p.fxKind === "chase") }
-      ].filter((g) => g.items.length > 0);
+    const patListSig = `${state.bpmSync ? 1 : 0}|${grpSig}|` + (state.patterns || []).map((p, idx) => {
+      if (!p) return "";
+      if (!p.id) p.id = "pat_" + idx + "_" + Date.now();
+      const on = (typeof isSavedFxPresetActive === "function" && isSavedFxPresetActive(p.id)) ? 1 : 0;
+      const fk = p.fxKind || "beam";
+      if (fk === "combo") return `${p.id}:${p.name}:c:${p.beamOn?1:0}${p.parOn?1:0}${p.strobeOn?1:0}${p.chaseOn?1:0}:${on}`;
+      if (fk === "chase") {
+        const ch = p.chase || {};
+        return `${p.id}:${p.name}:ch:${ch.target}:${ch.dimMode}:${ch.waveform}:${ch.colMode}:${ch.beats}:${ch.period}:${on}`;
+      }
+      return `${p.id}:${p.name}:${fk}:${p.type}:${p.period}:${p.spread}:${on}`;
+    }).join(";");
 
-      const chTgtMap = { beam: "Beam", all: "Semua", both: "Par+Str", par: "Par", strobe: "Strobe" };
-      const chDimMap = { chase_lr: "L→R", chase_rl: "R→L", wings_in: "Wings In", wings_out: "Wings Out", odd_even: "Ganjil-Genap", sparkle: "Sparkle" };
-      const chWfMap  = { smooth: "Smooth", meteor: "Meteor", ramp: "Ramp" };
-      const chColMap = { swap2: "2-Warna", swap3: "3-Warna", swap4: "4-Warna", rainbow: "Rainbow" };
+    if (ul.dataset.sig !== patListSig) {
+      ul.dataset.sig = patListSig;
+      ul.innerHTML = "";
+      if (!state.patterns.length) {
+        ul.innerHTML = '<li class="text-xs t-mute italic py-2">Belum ada preset pola/kombo/chase tersimpan.</li>';
+      } else {
+        const frag = document.createDocumentFragment();
+        const groups = [
+          { label: "🌀 Pola Otomatis & Kombo", tint: "div-tint-cyan", items: state.patterns.filter((p) => p && (p.fxKind || "beam") !== "chase") },
+          { label: "⚡ Dimmer FX & Color Chase Pro", tint: "div-tint-violet", items: state.patterns.filter((p) => p && p.fxKind === "chase") }
+        ].filter((g) => g.items.length > 0);
 
-      groups.forEach((grp, gIdx) => {
-        const divLi = document.createElement("li");
-        divLi.className = `custom-divider ${grp.tint} list-none${gIdx > 0 ? " pt-1" : ""}`;
-        const lineL = document.createElement("span");
-        lineL.className = "custom-divider-line";
-        const lblEl = document.createElement("span");
-        lblEl.className = "custom-divider-lbl";
-        lblEl.textContent = grp.label;
-        const lineR = document.createElement("span");
-        lineR.className = "custom-divider-line";
-        divLi.append(lineL, lblEl, lineR);
-        ul.appendChild(divLi);
+        const chTgtMap = { beam: "Beam", all: "Semua", both: "Par+Str", par: "Par", strobe: "Strobe" };
+        const chDimMap = { chase_lr: "L→R", chase_rl: "R→L", wings_in: "Wings In", wings_out: "Wings Out", odd_even: "Ganjil-Genap", sparkle: "Sparkle" };
+        const chWfMap  = { smooth: "Smooth", meteor: "Meteor", ramp: "Ramp" };
+        const chColMap = { swap2: "2-Warna", swap3: "3-Warna", swap4: "4-Warna", rainbow: "Rainbow" };
 
-        grp.items.forEach((p) => {
-          if (!p.id) p.id = "pat_" + state.patterns.indexOf(p) + "_" + Date.now();
-          const li = document.createElement("li");
-          li.className = "flex flex-wrap items-center gap-2 p-2 rounded-xl border t-panel-2";
-          const info = document.createElement("div");
-          info.className = "flex-1 min-w-[120px]";
-          const fxKind = p.fxKind || "beam";
-          let subDesc = "";
-          if (fxKind === "combo") {
-            const parts = [
-              p.beamOn ? "Beam" : "",
-              p.parOn ? "Par" : "",
-              p.strobeOn ? "Strobe" : "",
-              p.chaseOn ? "Chase" : ""
-            ].filter(Boolean);
-            subDesc = `★ KOMBO · ${parts.join(" + ") || "Kosong"}`;
-          } else if (fxKind === "chase") {
-            const ch = (p.chase && typeof p.chase === "object") ? p.chase : makeDefaultChase();
-            let tgtTxt = chTgtMap[ch.target] || "Beam";
-            if (typeof ch.target === "string" && ch.target.startsWith("grp:")) {
-              const gid = ch.target.slice(4);
-              const g = (state.customGroups || []).find((x) => x && x.id === gid);
-              tgtTxt = g ? ("★ " + g.name) : "Grup";
-            }
-            const parts = [tgtTxt];
-            if (ch.dimMode && ch.dimMode !== "none") {
-              const dm = chDimMap[ch.dimMode] || ch.dimMode;
-              const wf = ch.waveform && ch.waveform !== "snap" ? (" " + (chWfMap[ch.waveform] || ch.waveform)) : "";
-              parts.push(dm + wf);
-            }
-            if (ch.colMode && ch.colMode !== "none") {
-              parts.push(chColMap[ch.colMode] || ch.colMode);
-            }
-            parts.push(state.bpmSync ? `${ch.beats || 2}B` : `${Number(ch.period || 2).toFixed(1)}s`);
-            subDesc = parts.join(" · ");
-          } else {
-            const pLabel = fxKind === "par"
-              ? ((PAR_PATTERNS_DEF[p.type] && PAR_PATTERNS_DEF[p.type].name) || p.type)
-              : (fxKind === "strobe"
-                  ? ((STROBE_PATTERNS_DEF[p.type] && STROBE_PATTERNS_DEF[p.type].name) || p.type)
-                  : ((PATTERNS_DEF[p.type] && PATTERNS_DEF[p.type][0]) || p.type));
-            subDesc = `[${fxKind.toUpperCase()}] ${pLabel} · ${p.period}s · Fase ${p.spread}%`;
-          }
-          info.innerHTML = `<div class="text-xs font-semibold flex items-center gap-1.5"></div><div class="text-[11px] t-mute"></div>`;
-          if (fxKind === "combo") {
-            const bdg = document.createElement("span");
-            bdg.className = "fx-combo-badge";
-            bdg.textContent = "KOMBO";
-            info.firstChild.append(bdg, document.createTextNode(p.name));
-          } else {
-            info.firstChild.textContent = p.name;
-          }
-          info.lastChild.textContent = subDesc;
+        groups.forEach((grp, gIdx) => {
+          const divLi = document.createElement("li");
+          divLi.className = `custom-divider ${grp.tint} list-none${gIdx > 0 ? " pt-1" : ""}`;
+          const lineL = document.createElement("span");
+          lineL.className = "custom-divider-line";
+          const lblEl = document.createElement("span");
+          lblEl.className = "custom-divider-lbl";
+          lblEl.textContent = grp.label;
+          const lineR = document.createElement("span");
+          lineR.className = "custom-divider-line";
+          divLi.append(lineL, lblEl, lineR);
+          frag.appendChild(divLi);
 
-          const isPresetOn = typeof isSavedFxPresetActive === "function" && isSavedFxPresetActive(p.id);
-          const btnUse = document.createElement("button");
-          btnUse.className = "btn btn-xs " + (isPresetOn ? "btn-acc font-bold" : "btn-cyan");
-          btnUse.setAttribute("aria-pressed", String(isPresetOn));
-          btnUse.textContent = isPresetOn ? "■ Stop" : "▶ Pakai";
-          btnUse.dataset.pinKey = "patpreset:" + p.id;
-          btnUse.dataset.pinLabel = fxKind === "combo" ? ("⭐ " + p.name) : (fxKind === "chase" ? ("⚡ " + p.name) : ("Pola: " + p.name));
-          btnUse.onclick = () => applySavedFxPreset(p, true);
-          const btnDel = document.createElement("button");
-          btnDel.className = "btn btn-xs btn-danger no-pin"; btnDel.textContent = "Hapus";
-          btnDel.onclick = () => {
-            if (guardLiveLocked("Hapus Preset Pola")) return;
-            pushUndo();
-            if (typeof isSavedFxPresetActive === "function" && isSavedFxPresetActive(p.id)) {
-              applySavedFxPreset(p, true);
+          grp.items.forEach((p) => {
+            if (!p.id) p.id = "pat_" + state.patterns.indexOf(p) + "_" + Date.now();
+            const li = document.createElement("li");
+            li.className = "flex flex-wrap items-center gap-2 p-2 rounded-xl border t-panel-2";
+            const info = document.createElement("div");
+            info.className = "flex-1 min-w-[120px]";
+            const fxKind = p.fxKind || "beam";
+            let subDesc = "";
+            if (fxKind === "combo") {
+              const parts = [
+                p.beamOn ? "Beam" : "",
+                p.parOn ? "Par" : "",
+                p.strobeOn ? "Strobe" : "",
+                p.chaseOn ? "Chase" : ""
+              ].filter(Boolean);
+              subDesc = `★ KOMBO · ${parts.join(" + ") || "Kosong"}`;
+            } else if (fxKind === "chase") {
+              const ch = (p.chase && typeof p.chase === "object") ? p.chase : makeDefaultChase();
+              let tgtTxt = chTgtMap[ch.target] || "Beam";
+              if (typeof ch.target === "string" && ch.target.startsWith("grp:")) {
+                const gid = ch.target.slice(4);
+                const g = (state.customGroups || []).find((x) => x && x.id === gid);
+                tgtTxt = g ? ("★ " + g.name) : "Grup";
+              }
+              const parts = [tgtTxt];
+              if (ch.dimMode && ch.dimMode !== "none") {
+                const dm = chDimMap[ch.dimMode] || ch.dimMode;
+                const wf = ch.waveform && ch.waveform !== "snap" ? (" " + (chWfMap[ch.waveform] || ch.waveform)) : "";
+                parts.push(dm + wf);
+              }
+              if (ch.colMode && ch.colMode !== "none") {
+                parts.push(chColMap[ch.colMode] || ch.colMode);
+              }
+              parts.push(state.bpmSync ? `${ch.beats || 2}B` : `${Number(ch.period || 2).toFixed(1)}s`);
+              subDesc = parts.join(" · ");
+            } else {
+              const pLabel = fxKind === "par"
+                ? ((PAR_PATTERNS_DEF[p.type] && PAR_PATTERNS_DEF[p.type].name) || p.type)
+                : (fxKind === "strobe"
+                    ? ((STROBE_PATTERNS_DEF[p.type] && STROBE_PATTERNS_DEF[p.type].name) || p.type)
+                    : ((PATTERNS_DEF[p.type] && PATTERNS_DEF[p.type][0]) || p.type));
+              subDesc = `[${fxKind.toUpperCase()}] ${pLabel} · ${p.period}s · Fase ${p.spread}%`;
             }
-            const realIdx = state.patterns.indexOf(p);
-            if (realIdx >= 0) state.patterns.splice(realIdx, 1);
-            persist(true); syncPatternUI();
-          };
-          li.append(info, btnUse, btnDel);
-          ul.appendChild(li);
+            info.innerHTML = `<div class="text-xs font-semibold flex items-center gap-1.5"></div><div class="text-[11px] t-mute"></div>`;
+            if (fxKind === "combo") {
+              const bdg = document.createElement("span");
+              bdg.className = "fx-combo-badge";
+              bdg.textContent = "KOMBO";
+              info.firstChild.append(bdg, document.createTextNode(p.name));
+            } else {
+              info.firstChild.textContent = p.name;
+            }
+            info.lastChild.textContent = subDesc;
+
+            const isPresetOn = typeof isSavedFxPresetActive === "function" && isSavedFxPresetActive(p.id);
+            const btnUse = document.createElement("button");
+            btnUse.className = "btn btn-xs " + (isPresetOn ? "btn-acc font-bold" : "btn-cyan");
+            btnUse.setAttribute("aria-pressed", String(isPresetOn));
+            btnUse.textContent = isPresetOn ? "■ Stop" : "▶ Pakai";
+            btnUse.dataset.pinKey = "patpreset:" + p.id;
+            btnUse.dataset.pinLabel = fxKind === "combo" ? ("⭐ " + p.name) : (fxKind === "chase" ? ("⚡ " + p.name) : ("Pola: " + p.name));
+            btnUse.onclick = () => applySavedFxPreset(p, true);
+            const btnDel = document.createElement("button");
+            btnDel.className = "btn btn-xs btn-danger no-pin"; btnDel.textContent = "Hapus";
+            btnDel.onclick = () => {
+              if (guardLiveLocked("Hapus Preset Pola")) return;
+              pushUndo();
+              if (typeof isSavedFxPresetActive === "function" && isSavedFxPresetActive(p.id)) {
+                applySavedFxPreset(p, true);
+              }
+              const realIdx = state.patterns.indexOf(p);
+              if (realIdx >= 0) state.patterns.splice(realIdx, 1);
+              persist(true); syncPatternUI();
+            };
+            li.append(info, btnUse, btnDel);
+            frag.appendChild(li);
+          });
         });
-      });
+        ul.appendChild(frag);
+      }
     }
   }
-  syncLiveQuickButtons();
-  updateAllFaderTracks();
+  ["#fxSizeMaster", "#patSize", "#patPeriod", "#patSpread", "#patPanSize", "#patTiltSize", "#patRotate", "#fxPatWidth", "#fxPatFloor"].forEach((s) => {
+    const el = $(s);
+    if (el) updateFaderTrackFill(el);
+  });
   if (typeof drawFxMiniPath2D === "function" && activeTab === "fx") {
     fxLast2dDrawMs = 0;
     drawFxMiniPath2D(activeNowSec);
@@ -2267,6 +2375,25 @@ function renderCueList() {
   const bk = getActiveCueBank();
   const btns = bk.buttons;
 
+  if (typeof lastCueBarSig !== "undefined") lastCueBarSig = "";
+
+  // Sync DMX Table Viewer source dropdown (selalu sinkron meski tidak sedang di Tab Cue)
+  const dsrc = $("#dmxSource");
+  if (dsrc) {
+    const prevVal = dsrc.value;
+    dsrc.innerHTML = "";
+    dsrc.add(new Option("Sekarang (Live)", "live"));
+    btns.forEach((b, i) => dsrc.add(new Option(`${i + 1}. ${b.name}`, "cb:" + b.id)));
+    const hasPrev = Array.from(dsrc.options).some((o) => o.value === prevVal);
+    dsrc.value = hasPrev ? prevVal : "live";
+  }
+
+  if (activeTab !== "cue") {
+    markDmxDirty();
+    syncCustomBoardActiveStates();
+    return;
+  }
+
   syncCueMibUI(false);
 
   if ($("#cueCountBadge")) $("#cueCountBadge").textContent = `(${btns.length})`;
@@ -2290,17 +2417,6 @@ function renderCueList() {
   }
   $$(".cue-edit-ctrl").forEach((el) => el.classList.toggle("hidden", liveLocked));
 
-  // Sync DMX Table Viewer source dropdown
-  const dsrc = $("#dmxSource");
-  if (dsrc) {
-    const prevVal = dsrc.value;
-    dsrc.innerHTML = "";
-    dsrc.add(new Option("Sekarang (Live)", "live"));
-    btns.forEach((b, i) => dsrc.add(new Option(`${i + 1}. ${b.name}`, "cb:" + b.id)));
-    const hasPrev = Array.from(dsrc.options).some((o) => o.value === prevVal);
-    dsrc.value = hasPrev ? prevVal : "live";
-  }
-
   const host = $("#cueList");
   if (!host) return;
   host.innerHTML = "";
@@ -2309,9 +2425,11 @@ function renderCueList() {
     host.className = "space-y-2";
     host.innerHTML = '<div class="text-xs t-mute text-center py-5 rounded-xl border border-dashed t-line">Belum ada Tombol Cue di bank ini. Pakai <strong>⚡ Template</strong>, <strong>📥 Impor Cue</strong>, atau tekan <strong>💾 Simpan Jadi Tombol Cue</strong>.</div>';
     markDmxDirty();
+    syncCustomBoardActiveStates();
     return;
   }
 
+  const cueFrag = document.createDocumentFragment();
   if (!isEdit) {
     // MODE LIVE: Grid 2 kolom tombol Cue siap pencet (Multi-Target Paralel + Toggle/Flash!)
     host.className = "grid grid-cols-2 gap-2";
@@ -2362,8 +2480,9 @@ function renderCueList() {
       } else {
         card.onclick = () => toggleCueButton(btn.id);
       }
-      host.appendChild(card);
+      cueFrag.appendChild(card);
     });
+    host.appendChild(cueFrag);
   } else {
     // MODE EDIT: Pengaturan lengkap + Editor Per-Step (S1/S2/S3...) + Target + Flash + Panduan Mixer
     host.className = "space-y-2.5";
@@ -2660,8 +2779,9 @@ function renderCueList() {
 
       r4.append(bTest, bMix, bExp1, bDup, bDel);
       box.append(r1, r2, rStep, r4);
-      host.appendChild(box);
+      cueFrag.appendChild(box);
     });
+    host.appendChild(cueFrag);
   }
   markDmxDirty();
   syncCustomBoardActiveStates();
@@ -2717,17 +2837,27 @@ function deleteCue(idx) {
 
 function syncChaseUI() {
   const ch = state.chase;
+  const chOn = !!(chaseRunning && !fxStopping.chase);
+  const badge = $("#chaseBadge");
+  if (badge) badge.classList.toggle("hidden", !chOn);
+  syncLiveQuickButtons();
+  if (activeTab !== "fx") return;
+
   const ct = $("#chaseTarget");
   if (ct) {
-    ct.innerHTML = "";
-    [
-      ["beam", "Beam Saja"],
-      ["all", "Semua Lampu"],
-      ["both", "Par LED + Strobe"],
-      ["par", "Par LED Saja"],
-      ["strobe", "Strobe Saja"]
-    ].forEach(([v, t]) => ct.add(new Option(t, v)));
-    (state.customGroups || []).forEach((g) => ct.add(new Option(`★ Grup: ${g.name} (${g.indices.length})`, "grp:" + g.id)));
+    const ctSig = (state.customGroups || []).map((g) => `${g.id}:${g.name}:${g.indices.length}`).join("|");
+    if (ct.dataset.sig !== ctSig) {
+      ct.dataset.sig = ctSig;
+      ct.innerHTML = "";
+      [
+        ["beam", "Beam Saja"],
+        ["all", "Semua Lampu"],
+        ["both", "Par LED + Strobe"],
+        ["par", "Par LED Saja"],
+        ["strobe", "Strobe Saja"]
+      ].forEach(([v, t]) => ct.add(new Option(t, v)));
+      (state.customGroups || []).forEach((g) => ct.add(new Option(`★ Grup: ${g.name} (${g.indices.length})`, "grp:" + g.id)));
+    }
     if (!Array.from(ct.options).some((o) => o.value === ch.target)) ch.target = "beam";
     ct.value = ch.target;
   }
@@ -2775,16 +2905,15 @@ function syncChaseUI() {
       $("#chaseSpeedOut").textContent = Number(ch.period).toFixed(1) + "s";
     }
   }
-  const chOn = !!(chaseRunning && !fxStopping.chase);
   const btn = $("#btnChaseToggle");
   if (btn) {
     btn.textContent = chOn ? "■ Stop Chase" : "▶ Jalankan Chase";
     btn.setAttribute("aria-pressed", String(chOn));
   }
-  const badge = $("#chaseBadge");
-  if (badge) badge.classList.toggle("hidden", !chOn);
-  syncLiveQuickButtons();
-  updateAllFaderTracks();
+  ["#chaseWidth", "#chaseFloor", "#chaseSpeed"].forEach((s) => {
+    const el = $(s);
+    if (el) updateFaderTrackFill(el);
+  });
 }
 
 
@@ -2859,9 +2988,12 @@ function renderPausedFixtureStrip(tmSec) {
     const colCss = (eff.isBlinder || eff.isStrobeFlash)
       ? "#ffffff"
       : fixtureColorToCss({ type: f.type, profileId: f.profileId, col: eff.col, r: eff.r, g: eff.g, b: eff.b, w: eff.w });
-    orb.style.backgroundColor = bri > 0.03 ? colCss : "#1f1b2e";
-    orb.style.opacity = String(bri > 0.03 ? clamp(0.32 + bri * 0.68, 0.32, 1) : 0.45);
-    orb.style.boxShadow = bri > 0.12 ? `0 0 ${Math.round(4 + bri * 8)}px ${colCss}` : "none";
+    const bg = bri > 0.03 ? colCss : "#1f1b2e";
+    const op = String(bri > 0.03 ? Number(clamp(0.32 + bri * 0.68, 0.32, 1).toFixed(2)) : 0.45);
+    const sh = bri > 0.12 ? `0 0 ${Math.round(4 + bri * 8)}px ${colCss}` : "none";
+    if (orb._pBg !== bg) { orb._pBg = bg; orb.style.backgroundColor = bg; }
+    if (orb._pOp !== op) { orb._pOp = op; orb.style.opacity = op; }
+    if (orb._pSh !== sh) { orb._pSh = sh; orb.style.boxShadow = sh; }
   }
 }
 
@@ -2915,7 +3047,7 @@ function openMonitor3D() {
 function openEdit3D() {
   if (guardLiveLocked("Studio Edit 3D")) return;
   if (stageMode === "edit") return;
-  edit3dBackupSnapshot = JSON.stringify({ stage: state.stage, fx: state.fx, cues: state.cues, cueBanks: state.cueBanks, cueDraftSteps });
+  edit3dBackupSnapshot = JSON.stringify({ stage: state.stage, fx: state.fx, cues: state.cues, cueBanks: state.cueBanks, customGroups: state.customGroups, customLooks: state.customLooks, cueDraftSteps });
   stageMode = "edit";
   monitorAutoOrbit = false;
   monitorCleanView = false;
@@ -2945,6 +3077,8 @@ function closeStage3DMode(saveEdit = true) {
           prevSnapObj.fx = bak.fx;
           prevSnapObj.cues = bak.cues;
           prevSnapObj.cueBanks = bak.cueBanks;
+          if (Array.isArray(bak.customGroups)) prevSnapObj.customGroups = bak.customGroups;
+          if (bak.customLooks && typeof bak.customLooks === "object") prevSnapObj.customLooks = bak.customLooks;
           undoStack.push(JSON.stringify(prevSnapObj));
           if (undoStack.length > MAX_UNDO) undoStack.shift();
           redoStack = [];
@@ -2956,12 +3090,23 @@ function closeStage3DMode(saveEdit = true) {
       showToast("✓ Custom Panggung & Rig disimpan — Editor 3D dimatikan (0% beban RAM)!", "ok");
     } else if (edit3dBackupSnapshot) {
       try {
+        const prevLen = state.fx.length;
         const bak = JSON.parse(edit3dBackupSnapshot);
         state.stage = sanitizeStageData(bak.stage);
         state.fx = bak.fx;
         state.cues = bak.cues;
         state.cueBanks = bak.cueBanks;
+        if (Array.isArray(bak.customGroups)) state.customGroups = bak.customGroups;
+        if (bak.customLooks && typeof bak.customLooks === "object") state.customLooks = bak.customLooks;
         cueDraftSteps = Array.isArray(bak.cueDraftSteps) ? bak.cueDraftSteps : [];
+        sel = new Set(Array.from(sel).filter((i) => Number.isInteger(i) && i >= 0 && i < state.fx.length));
+        if (!sel.size && state.fx.length > 0) sel.add(0);
+        if (state.fx.length !== prevLen) {
+          liveOverride.color = null;
+          liveBuskBlend = null;
+          if (typeof syncLiveOverrideUI === "function") syncLiveOverrideUI();
+        }
+        if (typeof markDmxDirty === "function") markDmxDirty();
         rebuild3D();
         if (typeof renderCueList === "function") renderCueList();
         if (typeof renderCueDraftUI === "function") renderCueDraftUI();
@@ -3603,10 +3748,19 @@ function renderEdit3DDrawerBody() {
         rawCh: Array.isArray(f.rawCh) ? f.rawCh.slice(0, 32) : new Array(16).fill(0)
       });
       state.fx.push(twin);
-      state.cues.forEach((q) => q.state.push(Object.assign({}, q.state[actIdx] || makeFixtureState(twin))));
-      state.cueBanks.forEach((bk) => bk.buttons.forEach((btn) => btn.steps.forEach((stItem) => stItem.state.push(Object.assign({}, stItem.state[actIdx] || makeFixtureState(twin))))));
+      const cloneMirState = (srcSt) => srcSt
+        ? Object.assign({}, srcSt, Array.isArray(srcSt.rawCh) ? { rawCh: srcSt.rawCh.slice(0, 32) } : {})
+        : makeFixtureState(twin);
+      state.cues.forEach((q) => q.state.push(cloneMirState(q.state[actIdx])));
+      state.cueBanks.forEach((bk) => bk.buttons.forEach((btn) => btn.steps.forEach((stItem) => stItem.state.push(cloneMirState(stItem.state[actIdx])))));
+      if (state.customLooks && typeof state.customLooks === "object") {
+        Object.values(state.customLooks).forEach((lk) => {
+          if (lk && Array.isArray(lk.state)) lk.state.push(cloneMirState(lk.state[actIdx]));
+        });
+      }
       cueDraftSteps.forEach((stItem) => { if (Array.isArray(stItem.state)) stItem.state.push(makeFixtureState(twin)); });
       sel = new Set([state.fx.length - 1]);
+      if (typeof markDmxDirty === "function") markDmxDirty();
       rebuild3D();
       renderEdit3DDrawerBody();
       showToast(`⇄ L${state.fx.length} duplikat simetris (X=${twin.x}m, Ch ${twin.addr}) ditambahkan!`, "ok");
@@ -3672,7 +3826,6 @@ function stepFixtureSelection(delta) {
   renderColorSwatches();
   syncSelectionUI();
   syncFadersAndRig();
-  if (typeof drawFaderXyPad === "function" && faderDeckTab === "pos") drawFaderXyPad();
 }
 
 function syncFaderProUI() {
@@ -3700,8 +3853,10 @@ function syncFaderProUI() {
   if ($("#faderSwatchBox")) $("#faderSwatchBox").classList.toggle("hidden", faderColorSub !== "swatch");
   if ($("#faderHsiBox")) $("#faderHsiBox").classList.toggle("hidden", faderColorSub !== "hsi");
 
-  if (faderDeckTab === "pos") drawFaderXyPad();
-  if (faderDeckTab === "col" && faderColorSub === "hsi") drawFaderHsiCanvas();
+  if (activeTab === "ctrl") {
+    if (faderDeckTab === "pos") drawFaderXyPad();
+    if (faderDeckTab === "col" && faderColorSub === "hsi") drawFaderHsiCanvas();
+  }
   syncCustomBoardActiveStates();
 }
 
@@ -3879,7 +4034,6 @@ function setupFaderXyPadEvents() {
     }
 
     syncFadersAndRig();
-    drawFaderXyPad();
     markDmxDirty();
     persist();
   };
@@ -4267,8 +4421,10 @@ function syncRigProUI() {
   if ($("#rigPanePos"))  $("#rigPanePos").classList.toggle("hidden", rigEditTab !== "pos");
   if ($("#rigPaneCal"))  $("#rigPaneCal").classList.toggle("hidden", rigEditTab !== "cal");
   $$(".rig-edit-ctrl").forEach((el) => el.classList.toggle("hidden", !!liveLocked));
-  renderRigTemplatesUI();
-  drawPtLimiterCanvas();
+  if (activeTab === "rig") {
+    renderRigTemplatesUI();
+    drawPtLimiterCanvas();
+  }
 }
 
 function renderRigTemplatesUI() {

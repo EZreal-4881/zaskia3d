@@ -70,6 +70,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class ArtNetPlugin extends Plugin implements InputManager.InputDeviceListener {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final ExecutorService probeExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
     private final Object pendingLock = new Object();
     private final Map<Integer, PendingFrame> pendingByUniv = new LinkedHashMap<>();
     private final AtomicBoolean drainingFrames = new AtomicBoolean(false);
@@ -229,6 +230,7 @@ public class ArtNetPlugin extends Plugin implements InputManager.InputDeviceList
         final String ip = call.getString("ip", "192.168.4.1");
         final int port = call.getInt("port", 6454);
         final int hz = call.getInt("hz", 35);
+        lastSendError = "";
         Context ctx = getContext();
         if (ctx == null) {
             call.reject("Context tidak tersedia");
@@ -283,6 +285,7 @@ public class ArtNetPlugin extends Plugin implements InputManager.InputDeviceList
         synchronized (pendingLock) {
             pendingByUniv.clear();
         }
+        lastSendError = "";
 
         executor.execute(() -> {
             byte[] stopBytes = null;
@@ -682,7 +685,7 @@ public class ArtNetPlugin extends Plugin implements InputManager.InputDeviceList
         final boolean isBase64 = Boolean.TRUE.equals(call.getBoolean("isBase64", false));
         final String mimeType = call.getString("mimeType", "application/octet-stream");
 
-        executor.execute(() -> {
+        ioExecutor.execute(() -> {
             Context ctx = getContext();
             if (ctx == null) {
                 call.reject("Context tidak tersedia");
@@ -696,9 +699,17 @@ public class ArtNetPlugin extends Plugin implements InputManager.InputDeviceList
                 String displayPath = "Documents/Zaskia3D/" + subfolder + "/" + filename;
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    String relPath = Environment.DIRECTORY_DOCUMENTS + "/Zaskia3D/" + subfolder + "/";
+                    boolean isImage = (mimeType != null && mimeType.toLowerCase().startsWith("image/"));
+                    String relPath = isImage
+                            ? (Environment.DIRECTORY_PICTURES + "/Zaskia3D/" + subfolder + "/")
+                            : (Environment.DIRECTORY_DOCUMENTS + "/Zaskia3D/" + subfolder + "/");
+                    if (isImage) {
+                        displayPath = "Pictures/Zaskia3D/" + subfolder + "/" + filename;
+                    }
                     ContentResolver resolver = ctx.getContentResolver();
-                    Uri collection = MediaStore.Files.getContentUri("external");
+                    Uri collection = isImage
+                            ? MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                            : MediaStore.Files.getContentUri("external");
 
                     try {
                         resolver.delete(
@@ -751,7 +762,7 @@ public class ArtNetPlugin extends Plugin implements InputManager.InputDeviceList
     @PluginMethod
     public void listFiles(PluginCall call) {
         final String subfolder = sanitizeSubfolder(call.getString("subfolder", "Proyek"));
-        executor.execute(() -> {
+        ioExecutor.execute(() -> {
             Context ctx = getContext();
             JSArray arr = new JSArray();
             if (ctx == null) {
@@ -821,7 +832,7 @@ public class ArtNetPlugin extends Plugin implements InputManager.InputDeviceList
     public void readFile(PluginCall call) {
         final String subfolder = sanitizeSubfolder(call.getString("subfolder", "Proyek"));
         final String filename = sanitizeFilename(call.getString("filename", ""));
-        executor.execute(() -> {
+        ioExecutor.execute(() -> {
             Context ctx = getContext();
             if (ctx == null || filename.isEmpty()) {
                 call.reject("Nama file tidak valid");
@@ -875,7 +886,7 @@ public class ArtNetPlugin extends Plugin implements InputManager.InputDeviceList
 
     @PluginMethod
     public void getMemoryStats(PluginCall call) {
-        executor.execute(() -> {
+        ioExecutor.execute(() -> {
             try {
                 Context ctx = getContext();
                 if (ctx == null) {
@@ -939,6 +950,7 @@ public class ArtNetPlugin extends Plugin implements InputManager.InputDeviceList
         }
         executor.shutdownNow();
         probeExecutor.shutdownNow();
+        ioExecutor.shutdownNow();
         if (!ArtNetForegroundService.isRunning()) {
             ArtNetForegroundService.closeSocketQuietly();
         }

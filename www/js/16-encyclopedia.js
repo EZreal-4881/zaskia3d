@@ -715,10 +715,13 @@ function renderEncyContent(jumpCardId = null) {
     return;
   }
 
+  const carFrag = document.createDocumentFragment();
   encyFiltered.forEach((card, idx) => {
-    car.appendChild(createEncyFlipSlide(card, idx));
+    carFrag.appendChild(createEncyFlipSlide(card, idx));
   });
+  car.appendChild(carFrag);
 
+  const listFrag = document.createDocumentFragment();
   encyFiltered.forEach((card, idx) => {
     const catMeta = ENCY_CAT_MAP[card.cat] || ENCY_CATS[1];
     const isFav = encyFavs.has(card.id);
@@ -740,8 +743,9 @@ function renderEncyContent(jumpCardId = null) {
       if (encyListMode === "full") setEncyListMode("split", false);
       scrollEncyCarouselTo(idx, true);
     };
-    listHost.appendChild(row);
+    listFrag.appendChild(row);
   });
+  listHost.appendChild(listFrag);
 
   let targetIdx = 0;
   if (jumpCardId) {

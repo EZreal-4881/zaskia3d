@@ -332,6 +332,10 @@ function bindEvents() {
   $("#btnAutoBusk").onclick = () => {
     autoBusk.active = !autoBusk.active;
     autoBusk.lastStepMs = 0;
+    if (autoBusk.active && typeof aiDir !== "undefined" && aiDir.active && typeof stopAiDirector === "function") {
+      stopAiDirector(true);
+      pushSystemLog("Auto-Busk diaktifkan: AI Auto-Director dimatikan otomatis.");
+    }
     syncAutoBuskUI();
     if (autoBusk.active) { tickAutoBusk(activeNowMs || performance.now()); showToast(`Auto-Busk AKTIF (Mood: ${autoBusk.mood}).`, "ok"); }
   };
@@ -379,8 +383,12 @@ function bindEvents() {
   };
   $("#btnAiDislike").onclick = () => {
     if (!aiDir.active) { showToast("Aktifkan AI Auto-Director dulu.", "warn"); return; }
+    if (aiDir.phase === "standby" || aiDir.phase === "mc" || aiDir.phase === "break") {
+      showToast(`Sedang di fase ${aiDir.phase.toUpperCase()} — ganti kandidat berlaku saat musik (Intro/Build/Drop).`, "info");
+      return;
+    }
     rewardOrPenalizeCurrentAiBundle(-0.70);
-    applyAiDirectorChoice(aiDir.phase === "standby" || aiDir.phase === "mc" ? "intro" : aiDir.phase, activeNowMs || performance.now(), false, true);
+    applyAiDirectorChoice(aiDir.phase, activeNowMs || performance.now(), false, true);
     showToast("👎 Diganti langsung ke kandidat terbaik berikutnya!");
   };
   if ($("#btnAiHybridToggle")) $("#btnAiHybridToggle").onclick = toggleAiHybridMode;
@@ -1699,7 +1707,7 @@ function bindEvents() {
   $("#btnTestRawToggle").onclick = () => {
     if (guardLiveLocked("Test Raw")) return;
     testRaw.active = !testRaw.active;
-    renderTestRawUI();
+    syncTestRawValuesUI();
     showToast(testRaw.active ? "🧪 Output Test Raw AKTIF — Mesin Live di-bypass." : "Output Test Raw dimatikan — Kembali ke Mesin Live.", testRaw.active ? "warn" : "ok");
   };
   $("#testTargetFx").onchange = (e) => {
@@ -1735,21 +1743,24 @@ function bindEvents() {
       if (!raw) return;
       const num = Number(raw);
       if (Number.isFinite(num) && num >= 1 && num <= 32) {
+        const nextFp = Math.round(num);
+        if (testRaw.customScanMode && testRaw.scanFootprint === nextFp) return;
         testRaw.customScanMode = true;
-        testRaw.scanFootprint = Math.round(num);
+        testRaw.scanFootprint = nextFp;
         renderTestRawUI();
       }
     };
     $("#testScanCustomInp").onchange = (e) => {
       const v = clamp(Math.round(Number(e.target.value) || 22), 1, 32);
       e.target.value = String(v);
+      if (testRaw.customScanMode && testRaw.scanFootprint === v) return;
       testRaw.customScanMode = true;
       testRaw.scanFootprint = v;
       renderTestRawUI();
     };
   }
   if ($("#btnTestSaveProfile")) $("#btnTestSaveProfile").onclick = saveLiveMappedProfileFromTest;
-  $("#btnTestResetZero").onclick = () => { testRaw.values.fill(0); renderTestRawUI(); };
+  $("#btnTestResetZero").onclick = () => { testRaw.values.fill(0); syncTestRawValuesUI(); };
   $("#btnTestQuickLight").onclick = () => {
     const sampleFx = getTestTargetFixtureSample();
     if (!sampleFx) { showToast("Tidak ada unit target aktif."); return; }
@@ -1771,7 +1782,7 @@ function bindEvents() {
       const ch = getOff(ck);
       if (ch > 0) testRaw.values[ch - 1] = 255;
     });
-    renderTestRawUI();
+    syncTestRawValuesUI();
   };
   const saveShutterFromTest = (field, labelTxt) => {
     const sampleFx = getTestTargetFixtureSample();
@@ -1939,9 +1950,11 @@ function bindEvents() {
   if ($("#fxLabelInp")) {
     $("#fxLabelInp").oninput = (e) => {
       if (guardLiveLocked("Ubah Nama Lampu")) { syncFadersAndRig(); return; }
-      const f = state.fx[getActiveIdx()];
+      const idx = getActiveIdx();
+      const f = state.fx[idx];
       if (!f) return;
       f.label = String(e.target.value || "").slice(0, 18);
+      if ($("#rigActiveName")) $("#rigActiveName").textContent = `${getFixtureDisplayName(f, idx)} · ${getProfileShortName(getFixtureProfile(f))}`;
       syncSelectionUI();
       if (typeof refreshFixture3DLabels === "function") refreshFixture3DLabels();
       persist();
@@ -2036,12 +2049,12 @@ function bindEvents() {
     syncFadersAndRig(); persist();
   };
   $("#fxBaseYaw").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].baseYaw = [0, 90, 180, 270].includes(Number(e.target.value)) ? Number(e.target.value) : 0; syncFadersAndRig(); persist(); };
-  $("#btnInvPan").onclick = () => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].invertPan = !state.fx[getActiveIdx()].invertPan; syncFadersAndRig(); persist(); };
-  $("#btnInvTilt").onclick = () => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].invertTilt = !state.fx[getActiveIdx()].invertTilt; syncFadersAndRig(); persist(); };
+  $("#btnInvPan").onclick = () => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].invertPan = !state.fx[getActiveIdx()].invertPan; syncFadersAndRig(); markDmxDirty(); persist(); };
+  $("#btnInvTilt").onclick = () => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].invertTilt = !state.fx[getActiveIdx()].invertTilt; syncFadersAndRig(); markDmxDirty(); persist(); };
   $("#fxPanRange").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].panRange = safeNum(e.target.value, 180, 630, 540); syncFadersAndRig(); persist(); };
   $("#fxTiltRange").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].tiltRange = safeNum(e.target.value, 90, 270, 270); syncFadersAndRig(); persist(); };
-  $("#fxPanTrim").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].panTrim = safeNum(e.target.value, -30, 30, 0); syncFadersAndRig(); persist(); };
-  $("#fxTiltTrim").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].tiltTrim = safeNum(e.target.value, -30, 30, 0); syncFadersAndRig(); persist(); };
+  $("#fxPanTrim").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].panTrim = safeNum(e.target.value, -30, 30, 0); syncFadersAndRig(); markDmxDirty(); persist(); };
+  $("#fxTiltTrim").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].tiltTrim = safeNum(e.target.value, -30, 30, 0); syncFadersAndRig(); markDmxDirty(); persist(); };
   if ($("#fxHeadYaw")) $("#fxHeadYaw").onchange = (e) => {
     if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
     pushUndo();
@@ -2053,7 +2066,7 @@ function bindEvents() {
     if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
     pushUndo();
     Object.assign(state.fx[getActiveIdx()], { mount: "hanging", baseYaw: 0, headYaw: 0, invertPan: false, invertTilt: false, panRange: 540, tiltRange: 270, panTrim: 0, tiltTrim: 0 });
-    syncFadersAndRig(); persist(); showToast("Kalibrasi lampu ini direset.");
+    syncFadersAndRig(); markDmxDirty(); persist(); showToast("Kalibrasi lampu ini direset.");
   };
 
   // TAB 7: DMX PRO FINAL BUILD (FLIP CARDS · 2048CH · PATCH MAP · PARK · DIP · MERGE PRESET)
@@ -2074,9 +2087,10 @@ function bindEvents() {
   // Batas Konsol: 256 / 512 / 1024 / 2048 Ch
   $$(".univ-btn").forEach((btn) => {
     btn.onclick = () => {
+      if (guardLiveLocked("Ubah Batas DMX")) return;
       const ch = Number(btn.dataset.ch);
       state.maxCh = [256, 512, 1024, 2048].includes(ch) ? ch : 256;
-      syncMasterBarUI(); syncFadersAndRig(); renderDMX(true); syncDmxProUI(); persist();
+      syncMasterBarUI(); syncFadersAndRig(); markDmxDirty(); syncDmxProUI(); persist();
       showToast(`Batas DMX diset ke ${state.maxCh} Ch (${Math.ceil(state.maxCh / 512)} Universe).`);
     };
   });
@@ -2098,7 +2112,7 @@ function bindEvents() {
       f.addr = Math.round(safeNum(inp.value, 1, state.maxCh, f.addr));
       syncFadersAndRig();
       if (typeof refreshFixture3DLabels === "function") refreshFixture3DLabels();
-      renderTestRawUI(); renderDMX(true); renderDmxPatchMap(); renderDipSwitchCalculator(); persist(true);
+      renderTestRawUI(); renderDMX(true); if (dmxPatchTab === "tbl") renderDipSwitchCalculator(); persist(true);
       showToast(`Alamat L${dmxPatchSelectedFx + 1} diubah ke ${formatDmxChShort(f.addr)}.`, "ok");
     };
   }
@@ -2122,16 +2136,22 @@ function bindEvents() {
   if ($("#dmxParkNum")) {
     $("#dmxParkNum").oninput = (e) => {
       const v = clamp(Math.round(Number(e.target.value) || 0), 0, 255);
-      if ($("#dmxParkSlider")) $("#dmxParkSlider").value = String(v);
-      if (typeof updateAllFaderTracks === "function") updateAllFaderTracks();
+      const sl = $("#dmxParkSlider");
+      if (sl) {
+        sl.value = String(v);
+        if (typeof updateFaderTrackFill === "function") updateFaderTrackFill(sl);
+      }
     };
   }
   $$(".dpark-preset").forEach((b) => {
     b.onclick = () => {
       const v = Number(b.dataset.val);
-      if ($("#dmxParkSlider")) $("#dmxParkSlider").value = String(v);
+      const sl = $("#dmxParkSlider");
+      if (sl) {
+        sl.value = String(v);
+        if (typeof updateFaderTrackFill === "function") updateFaderTrackFill(sl);
+      }
       if ($("#dmxParkNum")) $("#dmxParkNum").value = String(v);
-      if (typeof updateAllFaderTracks === "function") updateAllFaderTracks();
     };
   });
   if ($("#btnDmxParkSave")) {
@@ -2173,7 +2193,7 @@ function bindEvents() {
       renderProfileEditor();
     };
   });
-  if ($("#btnCopyDmx")) $("#btnCopyDmx").onclick = () => { renderDMX(true); const ok = copyToClipboard(dmxTxtCache); showToast(ok ? "Tabel DMX tersalin!" : "Gagal menyalin.", ok ? "ok" : "bad"); };
+  if ($("#btnCopyDmx")) $("#btnCopyDmx").onclick = () => { renderDMX(true, true); const ok = copyToClipboard(dmxTxtCache); showToast(ok ? "Tabel DMX tersalin!" : "Gagal menyalin.", ok ? "ok" : "bad"); };
 
   // Ekspor Per-Tipe & Impor Merge Anti-Timpa Multi-File
   if ($("#btnExportPreset")) {
@@ -2767,6 +2787,10 @@ function bindEvents() {
       setTimeout(fitCanvas, 120);
     }
   };
+  window.addEventListener("pagehide", () => { if (typeof flushPersistNow === "function") flushPersistNow(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && typeof flushPersistNow === "function") flushPersistNow();
+  });
   window.addEventListener("resize", onViewportResize);
   window.addEventListener("orientationchange", () => {
     setTimeout(onViewportResize, 120);
@@ -2778,76 +2802,103 @@ function bindEvents() {
    17. MAIN 60FPS ANIMATION LOOP & SAFE INITIALIZATION
    ============================================================================ */
 let fpsFrames = 0;
+let fps3dFrames = 0;
+let last3dRenderMs = 0;
 let fpsLastTime = 0;
 let telemetryTick = 0;
 
+let lastAnimateErrLogMs = 0;
 function animateLoop(nowMs) {
-  lastRafNowMs = nowMs;
-  activeNowMs = nowMs;
-  activeNowSec = nowMs * 0.001;
-  const dtSec = prevFrameSec > 0 ? clamp(activeNowSec - prevFrameSec, 0.001, 0.1) : 0.016;
-  prevFrameSec = activeNowSec;
+  try {
+    lastRafNowMs = nowMs;
+    activeNowMs = nowMs;
+    activeNowSec = nowMs * 0.001;
+    const dtSec = prevFrameSec > 0 ? clamp(activeNowSec - prevFrameSec, 0.001, 0.1) : 0.016;
+    prevFrameSec = activeNowSec;
 
-  if (typeof tickFxEnvelopesAndOneShot === "function") tickFxEnvelopesAndOneShot(activeNowSec, dtSec);
-  if (cueSlots.length || cueReleaseTransitions.length) tickPlayback(nowMs);
-  if (smoothTrans) tickSmoothTransition(nowMs);
-  tickAutoBusk(nowMs);
-  tickMicBeat(nowMs);
-  tickAiDirector(nowMs);
-  tickMicMonitor(nowMs);
-  tickSafeCmd(nowMs);
-  tickAutoShowPlayback();
-  tickCueTimecode();
+    if (typeof tickFxEnvelopesAndOneShot === "function") tickFxEnvelopesAndOneShot(activeNowSec, dtSec);
+    if (cueSlots.length || cueReleaseTransitions.length) tickPlayback(nowMs);
+    if (smoothTrans) tickSmoothTransition(nowMs);
+    tickAutoBusk(nowMs);
+    tickMicBeat(nowMs);
+    tickAiDirector(nowMs);
+    tickMicMonitor(nowMs);
+    tickSafeCmd(nowMs);
+    tickAutoShowPlayback();
+    tickCueTimecode();
 
-  // Always compute final 512-byte DMX universe (Single-Gate: Test Raw OR Live) & send Art-Net UDP
-  const activeChCount = computeLiveDmxUniverse(activeNowSec);
-  tickArtNetOutput(nowMs);
+    // Demand-driven DMX Universe compute:
+    // - Art-Net ON  -> hitung tepat pada jadwal Hz Art-Net (10–44 Hz), terpisah dari cap FPS 3D!
+    // - Art-Net OFF -> hitung 8 Hz khusus saat Tab DMX Monitor aktif, atau 1 Hz untuk badge Ch Aktif.
+    if (state.artnet.enabled) {
+      tickArtNetOutput(nowMs, true);
+    }
 
-  if (hasWebGL && !pause3D) {
-    update3D(activeNowSec, dtSec);
-    updateCamera();
-    renderer.render(scene, camera);
-  } else if (pause3D && typeof renderPausedFixtureStrip === "function") {
-    renderPausedFixtureStrip(activeNowSec);
-  }
+    if (hasWebGL && !pause3D) {
+      // Cap FPS khusus visual 3D WebGL (Hemat ~25fps · Standar ~30fps · Ultra ~60fps) tanpa memengaruhi Art-Net/Cue/Audio!
+      const q3dMode = (state.stage && state.stage.quality3d) || "med";
+      const min3dMs = q3dMode === "low" ? 40 : (q3dMode === "high" ? 16 : 32);
+      if (last3dRenderMs === 0 || (nowMs - last3dRenderMs) >= min3dMs) {
+        const dt3dSec = last3dRenderMs > 0 ? clamp((nowMs - last3dRenderMs) * 0.001, 0.001, 0.1) : dtSec;
+        last3dRenderMs = nowMs;
+        update3D(activeNowSec, dt3dSec);
+        updateCamera();
+        renderer.render(scene, camera);
+        fps3dFrames++;
+      }
+    } else if (pause3D && typeof renderPausedFixtureStrip === "function") {
+      renderPausedFixtureStrip(activeNowSec);
+    }
 
-  if (activeTab === "dmx" && nowMs - lastMonTickMs > 125) {
-    lastMonTickMs = nowMs;
-    renderLiveDmxMonitor();
-  }
-  if (activeTab === "fx" && typeof drawFxMiniPath2D === "function") {
-    drawFxMiniPath2D(activeNowSec);
-  }
-  if (activeTab === "indikator") {
-    renderIndikatorTab(false);
-  }
-  if (activeTab === "custom" && typeof syncCustomLayerBadgeAndDrawer === "function") {
-    syncCustomLayerBadgeAndDrawer(false);
-  }
-  if (typeof tickEsp32Monitor === "function") {
-    tickEsp32Monitor(nowMs);
-  }
+    if (activeTab === "dmx" && dmxPatchTab === "mon" && nowMs - lastMonTickMs > 125) {
+      lastMonTickMs = nowMs;
+      if (nowMs - lastDmxComputeMs > 90) computeLiveDmxUniverse(activeNowSec);
+      renderLiveDmxMonitor();
+    }
+    if (activeTab === "fx" && typeof drawFxMiniPath2D === "function") {
+      drawFxMiniPath2D(activeNowSec);
+    }
+    if (activeTab === "indikator") {
+      renderIndikatorTab(false);
+    }
+    if (activeTab === "custom" && typeof syncCustomLayerBadgeAndDrawer === "function") {
+      syncCustomLayerBadgeAndDrawer(false);
+    }
+    if (typeof tickEsp32Monitor === "function") {
+      tickEsp32Monitor(nowMs);
+    }
 
-  if (nowMs - telemetryTick > 160) {
-    telemetryTick = nowMs;
-    syncTelemetryUI();
-  }
+    if (nowMs - telemetryTick > 160) {
+      telemetryTick = nowMs;
+      syncTelemetryUI();
+    }
 
-  fpsFrames++;
-  if (nowMs - fpsLastTime >= 1000) {
-    const badge = $("#fpsBadge");
-    if (badge) badge.textContent = pause3D ? "3D OFF" : (fpsFrames + " FPS");
-    artNetPps = artNetSentCount;
-    artNetSentCount = 0;
-    const statsEl = $("#artnetStats");
-    if (statsEl) statsEl.textContent = `${artNetPps} pkt/dtk · Ch Aktif: ${activeChCount}`;
-    if (state.artnet.enabled) syncArtNetUI();
-    if (activeTab === "custom" && typeof syncCustomKbdStatusUI === "function") syncCustomKbdStatusUI();
-    fpsFrames = 0;
-    fpsLastTime = nowMs;
+    fpsFrames++;
+    if (nowMs - fpsLastTime >= 1000) {
+      const badge = $("#fpsBadge");
+      if (badge) badge.textContent = pause3D ? "3D OFF" : (fps3dFrames + " FPS");
+      artNetPps = artNetSentCount;
+      artNetSentCount = 0;
+      if (nowMs - lastDmxComputeMs > 500) computeLiveDmxUniverse(activeNowSec);
+      const statsEl = $("#artnetStats");
+      if (statsEl) statsEl.textContent = `${artNetPps} pkt/dtk · Ch Aktif: ${lastActiveChCount}`;
+      if (state.artnet.enabled) syncArtNetUI(true);
+      if (activeTab === "custom" && typeof syncCustomKbdStatusUI === "function") syncCustomKbdStatusUI();
+      fpsFrames = 0;
+      fps3dFrames = 0;
+      fpsLastTime = nowMs;
+    }
+  } catch (err) {
+    const errNow = performance.now();
+    if (errNow - lastAnimateErrLogMs > 3000) {
+      lastAnimateErrLogMs = errNow;
+      const msg = (err && err.message) ? err.message : String(err || "Kesalahan loop utama");
+      if (typeof pushSystemLog === "function") pushSystemLog("animateLoop: " + msg, "err", "LOOP-ERR");
+    }
+  } finally {
+    if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+    requestAnimationFrame(animateLoop);
   }
-
-  requestAnimationFrame(animateLoop);
 }
 
 window.onload = function () {
@@ -2902,7 +2953,7 @@ window.onload = function () {
   if (typeof initCustomKeyboardBridge === "function") initCustomKeyboardBridge();
   if (typeof syncCustomKbdStatusUI === "function") syncCustomKbdStatusUI();
   if (typeof syncIndLogErrBadge === "function") syncIndLogErrBadge();
-  pushSystemLog("Zaskia3D v10.0.0 (MIB Pro & Tab Rig Pro) siap digunakan.");
+  pushSystemLog("Zaskia3D v11.0.0 (Full Optimization & Hardening) siap digunakan.");
   if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {
     setTimeout(() => {
       if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {

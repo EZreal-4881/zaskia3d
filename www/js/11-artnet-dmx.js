@@ -35,6 +35,7 @@ function toggleFaderBlind(forceState = null) {
       showToast("Matikan Output Test Raw dulu sebelum memakai Blind Edit.", "warn");
       return;
     }
+    computeLiveDmxUniverse(activeNowSec || (performance.now() * 0.001));
     blindHoldUniverse.set(dmxUniverse);
     faderBlind = true;
     pushSystemLog("🕶 Blind Edit AKTIF — output Art-Net ditahan di frame terakhir.");
@@ -59,6 +60,8 @@ let artNetWifiBound = false;
 let artNetBgRunning = false;
 let webWakeLockSentinel = null;
 let lastMonTickMs = 0;
+let lastDmxComputeMs = 0;
+let lastActiveChCount = 0;
 let bgFallbackTimer = null;
 
 let lastFsCfgSendMs = 0;
@@ -197,6 +200,7 @@ function applyDmxParkLayer() {
 
 function computeLiveDmxUniverse(tmSec) {
   dmxUniverse.fill(0);
+  lastDmxComputeMs = activeNowMs || performance.now();
   const maxLimit = clamp(Number(state.maxCh) || 256, 1, 2048);
 
   // GATE A: TEST MANUAL RAW (ISOLATED — tidak dicampur DMX Park atau Live Engine)
@@ -216,6 +220,7 @@ function computeLiveDmxUniverse(tmSec) {
         }
       }
     }
+    lastActiveChCount = activeChCount;
     return activeChCount;
   }
 
@@ -231,6 +236,7 @@ function computeLiveDmxUniverse(tmSec) {
     for (let k = 0; k < maxLimit; k++) {
       if (dmxUniverse[k] > 0) cnt++;
     }
+    lastActiveChCount = cnt;
     return cnt;
   }
 
@@ -303,14 +309,17 @@ function computeLiveDmxUniverse(tmSec) {
   for (let k = 0; k < maxLimit; k++) {
     if (dmxUniverse[k] > 0) activeChCount++;
   }
+  lastActiveChCount = activeChCount;
   return activeChCount;
 }
 
-function tickArtNetOutput(nowMs) {
+function tickArtNetOutput(nowMs, computeFresh = false) {
   if (!state.artnet.enabled) return;
   const intervalMs = 1000 / clamp(state.artnet.hz || 35, 10, 44);
   if (nowMs - artNetLastSendMs < intervalMs) return;
   artNetLastSendMs = nowMs;
+
+  if (computeFresh) computeLiveDmxUniverse(activeNowSec || (nowMs * 0.001));
 
   if ((performance.now() - lastFsCfgSendMs) > 2500) sendFailsafeConfigToEsp32();
 
@@ -369,78 +378,85 @@ function tickArtNetOutput(nowMs) {
   }
 }
 
+let artNetToggling = false;
 async function toggleArtNetEnabled() {
-  state.artnet.enabled = !state.artnet.enabled;
-  artNetLastErr = "";
-  initArtNetHeader();
-  const plugin = getNativeArtNetPlugin();
+  if (artNetToggling) return;
+  artNetToggling = true;
+  try {
+    state.artnet.enabled = !state.artnet.enabled;
+    artNetLastErr = "";
+    initArtNetHeader();
+    const plugin = getNativeArtNetPlugin();
 
-  if (state.artnet.enabled) {
-    applyWakeLock(state.artnet.wakeLock);
-    startBackgroundJsFallback();
-    if (plugin) {
-      if (typeof plugin.requestNotifPermission === "function") {
-        try { await plugin.requestNotifPermission(); } catch (e) {}
+    if (state.artnet.enabled) {
+      applyWakeLock(state.artnet.wakeLock);
+      startBackgroundJsFallback();
+      if (plugin) {
+        if (typeof plugin.requestNotifPermission === "function") {
+          try { await plugin.requestNotifPermission(); } catch (e) {}
+        }
+        if (typeof plugin.startBackground === "function") {
+          try {
+            const res = await plugin.startBackground({
+              ip: state.artnet.ip || "192.168.4.1",
+              port: state.artnet.port || 6454,
+              hz: state.artnet.hz || 35
+            });
+            artNetBgRunning = !!(res && res.backgroundRunning);
+          } catch (e) {}
+        }
       }
-      if (typeof plugin.startBackground === "function") {
+      artNetDropLogged = false;
+      sendFailsafeConfigToEsp32();
+      const fsInfo = state.artnet.failsafeEnabled !== false ? ` · Failsafe ${state.artnet.failsafeTimeoutSec || 2.5}s` : "";
+      pushSystemLog(`Art-Net LIVE → ${state.artnet.ip}:${state.artnet.port} (${state.artnet.hz}Hz${fsInfo})`);
+      showToast(
+        artNetNativeReady
+          ? `Art-Net LIVE + Background aktif${fsInfo} → ${state.artnet.ip}:${state.artnet.port}`
+          : "Art-Net aktif dalam mode Simulasi Browser.",
+        "ok"
+      );
+    } else {
+      stopBackgroundJsFallback();
+      const stopPayload = buildStopResmiPayloadBase64();
+      if (state.maxCh > 512 && plugin && typeof plugin.send === "function") {
+        const univCount = clamp(Math.ceil((Number(state.maxCh) || 256) / 512), 1, 4);
+        for (let uOff = 1; uOff < univCount; uOff++) {
+          if (!artNetUnivHadData[uOff]) continue;
+          initArtNetHeader(true, uOff);
+          artNetPacket[12] = artNetSeq;
+          artNetSeq = artNetSeq >= 255 ? 1 : artNetSeq + 1;
+          artNetPacket.set(dmxUniverse.subarray(uOff * 512, uOff * 512 + 512), 18);
+          try {
+            await plugin.send({
+              ip: state.artnet.ip || "192.168.4.1",
+              port: state.artnet.port || 6454,
+              payload: uint8ToBase64(artNetPacket)
+            });
+          } catch (e) {}
+          artNetUnivHadData[uOff] = false;
+        }
+      }
+      if (plugin && typeof plugin.stopBackground === "function") {
         try {
-          const res = await plugin.startBackground({
+          await plugin.stopBackground({
             ip: state.artnet.ip || "192.168.4.1",
             port: state.artnet.port || 6454,
-            hz: state.artnet.hz || 35
-          });
-          artNetBgRunning = !!(res && res.backgroundRunning);
-        } catch (e) {}
-      }
-    }
-    artNetDropLogged = false;
-    sendFailsafeConfigToEsp32();
-    const fsInfo = state.artnet.failsafeEnabled !== false ? ` · Failsafe ${state.artnet.failsafeTimeoutSec || 2.5}s` : "";
-    pushSystemLog(`Art-Net LIVE → ${state.artnet.ip}:${state.artnet.port} (${state.artnet.hz}Hz${fsInfo})`);
-    showToast(
-      artNetNativeReady
-        ? `Art-Net LIVE + Background aktif${fsInfo} → ${state.artnet.ip}:${state.artnet.port}`
-        : "Art-Net aktif dalam mode Simulasi Browser.",
-      "ok"
-    );
-  } else {
-    stopBackgroundJsFallback();
-    const stopPayload = buildStopResmiPayloadBase64();
-    if (state.maxCh > 512 && plugin && typeof plugin.send === "function") {
-      const univCount = clamp(Math.ceil((Number(state.maxCh) || 256) / 512), 1, 4);
-      for (let uOff = 1; uOff < univCount; uOff++) {
-        if (!artNetUnivHadData[uOff]) continue;
-        initArtNetHeader(true, uOff);
-        artNetPacket[12] = artNetSeq;
-        artNetSeq = artNetSeq >= 255 ? 1 : artNetSeq + 1;
-        artNetPacket.set(dmxUniverse.subarray(uOff * 512, uOff * 512 + 512), 18);
-        try {
-          await plugin.send({
-            ip: state.artnet.ip || "192.168.4.1",
-            port: state.artnet.port || 6454,
-            payload: uint8ToBase64(artNetPacket)
+            stopPayload
           });
         } catch (e) {}
-        artNetUnivHadData[uOff] = false;
       }
+      artNetBgRunning = false;
+      artNetDropLogged = false;
+      pushSystemLog("Art-Net Stop Resmi (0xFF ×3) → lampu langsung diam.");
+      showToast("■ Art-Net dihentikan (Stop Resmi terkirim ke ESP32).");
     }
-    if (plugin && typeof plugin.stopBackground === "function") {
-      try {
-        await plugin.stopBackground({
-          ip: state.artnet.ip || "192.168.4.1",
-          port: state.artnet.port || 6454,
-          stopPayload
-        });
-      } catch (e) {}
-    }
-    artNetBgRunning = false;
-    artNetDropLogged = false;
-    pushSystemLog("Art-Net Stop Resmi (0xFF ×3) → lampu langsung diam.");
-    showToast("■ Art-Net dihentikan (Stop Resmi terkirim ke ESP32).");
+
+    syncArtNetUI();
+    persist();
+  } finally {
+    artNetToggling = false;
   }
-
-  syncArtNetUI();
-  persist();
 }
 
 let bgWorker = null;
@@ -490,8 +506,7 @@ function runBackgroundDmxStep() {
   tickSafeCmd(nowMs);
   tickAutoShowPlayback();
   tickCueTimecode();
-  computeLiveDmxUniverse(activeNowSec);
-  tickArtNetOutput(nowMs);
+  tickArtNetOutput(nowMs, true);
 }
 
 function startBackgroundJsFallback() {
@@ -566,53 +581,79 @@ function checkNativeArtNetStatus() {
   }
 }
 
-function syncArtNetUI() {
+function syncArtNetUI(statusOnly = false) {
   const an = state.artnet;
-  if ($("#artnetIp")) $("#artnetIp").value = an.ip;
-  if ($("#artnetUniv")) $("#artnetUniv").value = String(an.universe);
-  if ($("#artnetHz")) $("#artnetHz").value = String(an.hz);
-  if ($("#chkWakeLock")) $("#chkWakeLock").checked = !!an.wakeLock;
-  if ($("#chkArtNetFailsafe")) $("#chkArtNetFailsafe").checked = an.failsafeEnabled !== false;
-  if ($("#artnetFsTimeout")) $("#artnetFsTimeout").value = String(an.failsafeTimeoutSec || 2.5);
-  if ($("#artnetFsMode")) $("#artnetFsMode").value = String([0, 1, 2].includes(Number(an.failsafeMode)) ? Number(an.failsafeMode) : 1);
-  if ($("#chkArtNetAutoStart")) $("#chkArtNetAutoStart").checked = !!an.autoStart;
+  if (!statusOnly) {
+    const ipEl = $("#artnetIp");
+    if (ipEl && document.activeElement !== ipEl) ipEl.value = an.ip;
+    const univEl = $("#artnetUniv");
+    if (univEl && document.activeElement !== univEl) univEl.value = String(an.universe);
+    const hzEl = $("#artnetHz");
+    if (hzEl && document.activeElement !== hzEl) hzEl.value = String(an.hz);
+    if ($("#chkWakeLock")) $("#chkWakeLock").checked = !!an.wakeLock;
+    if ($("#chkArtNetFailsafe")) $("#chkArtNetFailsafe").checked = an.failsafeEnabled !== false;
+    const fsToEl = $("#artnetFsTimeout");
+    if (fsToEl && document.activeElement !== fsToEl) fsToEl.value = String(an.failsafeTimeoutSec || 2.5);
+    if ($("#artnetFsMode")) $("#artnetFsMode").value = String([0, 1, 2].includes(Number(an.failsafeMode)) ? Number(an.failsafeMode) : 1);
+    if ($("#chkArtNetAutoStart")) $("#chkArtNetAutoStart").checked = !!an.autoStart;
 
-  const btn = $("#btnArtNetToggle");
-  if (btn) {
-    btn.textContent = an.enabled ? "■ Stop Art-Net" : "▶ Kirim Art-Net";
-    btn.setAttribute("aria-pressed", String(!!an.enabled));
+    const btn = $("#btnArtNetToggle");
+    if (btn) {
+      btn.textContent = an.enabled ? "■ Stop Art-Net" : "▶ Kirim Art-Net";
+      btn.setAttribute("aria-pressed", String(!!an.enabled));
+    }
+    const qBtn = $("#btnArtNetQuick");
+    if (qBtn) qBtn.setAttribute("aria-pressed", String(!!an.enabled));
+    const qDot = $("#artnetQuickDot");
+    if (qDot) qDot.classList.toggle("is-live", !!an.enabled);
+
+    const dot = $("#artnetDot");
+    if (dot) dot.classList.toggle("is-live", !!an.enabled);
+    const badge = $("#artnetBadge");
+    if (badge) badge.classList.toggle("hidden", !an.enabled);
   }
-  const qBtn = $("#btnArtNetQuick");
-  if (qBtn) qBtn.setAttribute("aria-pressed", String(!!an.enabled));
-  const qDot = $("#artnetQuickDot");
-  if (qDot) qDot.classList.toggle("is-live", !!an.enabled);
-  const qTxt = $("#artnetQuickTxt");
-  if (qTxt) qTxt.textContent = an.enabled ? `${artNetPps || an.hz}Hz` : "Art-Net";
 
-  const dot = $("#artnetDot");
-  if (dot) dot.classList.toggle("is-live", !!an.enabled);
-  const badge = $("#artnetBadge");
-  if (badge) badge.classList.toggle("hidden", !an.enabled);
+  const qTxt = $("#artnetQuickTxt");
+  if (qTxt) {
+    const nextQ = an.enabled ? `${artNetPps || an.hz}Hz` : "Art-Net";
+    if (qTxt.textContent !== nextQ) qTxt.textContent = nextQ;
+  }
 
   const st = $("#artnetModeStatus");
   if (st) {
+    let nextTxt, nextCol;
     if (artNetNativeReady) {
       const routeTxt = artNetWifiBound ? "Wi-Fi Terkunci" : "Jalur Default";
       const bgTxt = artNetBgRunning ? " · BG Service ON" : "";
-      st.textContent = artNetLastErr
+      nextTxt = artNetLastErr
         ? `APK Native · Error: ${artNetLastErr}`
         : `APK Native (${routeTxt}${bgTxt}) → ${an.ip}:${an.port}`;
-      st.style.color = artNetLastErr ? "var(--bad)" : "var(--ok)";
+      nextCol = artNetLastErr ? "var(--bad)" : "var(--ok)";
     } else {
-      st.textContent = an.enabled
+      nextTxt = an.enabled
         ? `Simulasi Browser (Build APK untuk kirim UDP & Background Service ke ${an.ip})`
         : "Mode Browser (Build APK untuk output Wi-Fi UDP & Folder Documents/Zaskia3D)";
-      st.style.color = "var(--mute)";
+      nextCol = "var(--mute)";
     }
+    if (st.textContent !== nextTxt) st.textContent = nextTxt;
+    if (st.style.color !== nextCol) st.style.color = nextCol;
   }
 }
 
+let _dmxLabelMapCache = null;
+let _dmxLabelMapSig = "";
+function invalidateDmxLabelCache() {
+  _dmxLabelMapSig = "";
+}
+
 function buildChannelLabelMap() {
+  let sig = `${state.maxCh}|${state.fx.length}|`;
+  for (let i = 0; i < state.fx.length; i++) {
+    const f = state.fx[i];
+    sig += `${f.addr}:${f.type}:${f.profileId || ""},`;
+  }
+  if (_dmxLabelMapCache && _dmxLabelMapSig === sig) return _dmxLabelMapCache;
+
   const map = {};
   state.fx.forEach((f, i) => {
     const rows = getFixtureChannels(f, i, f, "static");
@@ -623,6 +664,8 @@ function buildChannelLabelMap() {
       }
     });
   });
+  _dmxLabelMapSig = sig;
+  _dmxLabelMapCache = map;
   return map;
 }
 
@@ -642,8 +685,12 @@ function renderLiveDmxMonitor() {
     uSel.classList.toggle("hidden", !(maxLimit > 512 && isBlockRange));
     const maxU = Math.max(0, Math.ceil(maxLimit / 512) - 1);
     if (dmxMonUniv > maxU) dmxMonUniv = 0;
-    uSel.value = String(dmxMonUniv);
-    Array.from(uSel.options).forEach((opt) => { opt.disabled = Number(opt.value) > maxU; });
+    const uValStr = String(dmxMonUniv);
+    if (uSel.value !== uValStr) uSel.value = uValStr;
+    if (uSel.dataset.maxU !== String(maxU)) {
+      uSel.dataset.maxU = String(maxU);
+      Array.from(uSel.options).forEach((opt) => { opt.disabled = Number(opt.value) > maxU; });
+    }
   }
 
   let chList = [];
@@ -664,41 +711,68 @@ function renderLiveDmxMonitor() {
     for (let c = offset + a; c <= lim; c++) chList.push(c);
   }
 
-  const keySig = `${mode}|${dmxMonShowLabels ? 1 : 0}|P:${parkKeys.join(",")}|` + chList.join(",");
+  const keySig = `${mode}|${maxLimit}|${dmxMonUniv}|${dmxMonShowLabels ? 1 : 0}|P:${parkKeys.join(",")}|` + chList.join(",");
   if (host.dataset.sig !== keySig) {
     host.dataset.sig = keySig;
     host.innerHTML = "";
+    host._cellRefs = [];
     if (!chList.length) {
       host.innerHTML = `<div class="col-span-full text-center text-[11px] t-mute py-4">${mode === "parked" ? "Belum ada channel yang diparkir." : "Tidak ada channel aktif (>0) saat ini."}</div>`;
       return;
     }
-    chList.forEach((ch) => {
+    const frag = document.createDocumentFragment();
+    const cellRefs = [];
+    for (let ci = 0; ci < chList.length; ci++) {
+      const ch = chList[ci];
       const cell = document.createElement("div");
-      cell.className = "dmx-cell" + (dmxPark[ch] !== undefined ? " is-parked" : "");
+      const isPk = dmxPark[ch] !== undefined;
+      cell.className = "dmx-cell" + (isPk ? " is-parked" : "");
       cell.dataset.ch = String(ch);
       const chTxt = maxLimit > 512 ? formatDmxChShort(ch) : `Ch ${ch}`;
       const lbl = labelMap[ch] || "";
       cell.title = `${chTxt}${lbl ? " · " + lbl : ""} — ketuk untuk Park/Kunci`;
-      cell.innerHTML =
-        `<div class="dmx-cell-bar" style="height:0%"></div>` +
-        `<div class="dmx-cell-ch">${dmxPark[ch] !== undefined ? "🅿 " : ""}${chTxt}</div>` +
-        (dmxMonShowLabels && lbl ? `<div class="dmx-cell-lbl">${lbl}</div>` : "") +
-        `<div class="dmx-cell-val">0</div>`;
+
+      const barEl = document.createElement("div");
+      barEl.className = "dmx-cell-bar";
+      barEl.style.height = "0%";
+      const chEl = document.createElement("div");
+      chEl.className = "dmx-cell-ch";
+      chEl.textContent = (isPk ? "🅿 " : "") + chTxt;
+      cell.append(barEl, chEl);
+      if (dmxMonShowLabels && lbl) {
+        const lblEl = document.createElement("div");
+        lblEl.className = "dmx-cell-lbl";
+        lblEl.textContent = lbl;
+        cell.appendChild(lblEl);
+      }
+      const valEl = document.createElement("div");
+      valEl.className = "dmx-cell-val";
+      valEl.textContent = "0";
+      cell.appendChild(valEl);
+
       cell.onclick = () => openDmxParkModal(ch, lbl);
-      host.appendChild(cell);
-    });
+      frag.appendChild(cell);
+      cellRefs.push({ cell, ch, barEl, valEl, lastVal: -1, lastPk: isPk });
+    }
+    host.appendChild(frag);
+    host._cellRefs = cellRefs;
   }
 
-  const cells = host.children;
-  for (let k = 0; k < cells.length; k++) {
-    const cell = cells[k];
-    const ch = Number(cell.dataset.ch);
-    if (!ch) continue;
-    const v = dmxUniverse[ch - 1] || 0;
-    const isPk = dmxPark[ch] !== undefined;
-    cell.classList.toggle("is-parked", isPk);
-    if (cell.firstChild) cell.firstChild.style.height = Math.round((v / 255) * 100) + "%";
-    if (cell.lastChild) cell.lastChild.textContent = String(v);
+  const refs = host._cellRefs;
+  if (!refs) return;
+  for (let k = 0; k < refs.length; k++) {
+    const r = refs[k];
+    const v = dmxUniverse[r.ch - 1] || 0;
+    const isPk = dmxPark[r.ch] !== undefined;
+    if (isPk !== r.lastPk) {
+      r.lastPk = isPk;
+      r.cell.classList.toggle("is-parked", isPk);
+    }
+    if (v !== r.lastVal) {
+      r.lastVal = v;
+      r.barEl.style.height = Math.round((v / 255) * 100) + "%";
+      r.valEl.textContent = String(v);
+    }
   }
 }
 
@@ -706,17 +780,19 @@ function openDmxParkModal(ch, lbl = "") {
   dmxParkEditCh = clamp(Math.round(Number(ch) || 1), 1, Math.max(256, state.maxCh));
   const modal = $("#dmxParkModal");
   if (!modal) return;
+  if (!state.artnet.enabled) computeLiveDmxUniverse(activeNowSec || (performance.now() * 0.001));
   const curVal = dmxPark[dmxParkEditCh] !== undefined ? dmxPark[dmxParkEditCh] : (dmxUniverse[dmxParkEditCh - 1] || 0);
   const chDisp = state.maxCh > 512 ? `${formatDmxChShort(dmxParkEditCh)} (Abs ${dmxParkEditCh})` : `Ch ${dmxParkEditCh}`;
   if ($("#dmxParkTitle")) $("#dmxParkTitle").textContent = `🅿 Park ${chDisp}${lbl ? " · " + lbl : ""}`;
   if ($("#dmxParkSub")) $("#dmxParkSub").textContent = dmxPark[dmxParkEditCh] !== undefined
     ? `Sedang terkunci di DMX ${dmxPark[dmxParkEditCh]} (kebal Cue/FX/Blackout)`
     : "Kunci channel ini di angka tetap (misal Hazer / Lampu Kerja)";
-  if ($("#dmxParkSlider")) $("#dmxParkSlider").value = String(curVal);
+  const pkSlider = $("#dmxParkSlider");
+  if (pkSlider) pkSlider.value = String(curVal);
   if ($("#dmxParkNum")) $("#dmxParkNum").value = String(curVal);
   if ($("#btnDmxParkRelease")) $("#btnDmxParkRelease").disabled = (dmxPark[dmxParkEditCh] === undefined);
   modal.classList.remove("hidden");
-  if (typeof updateAllFaderTracks === "function") updateAllFaderTracks();
+  if (pkSlider && typeof updateFaderTrackFill === "function") updateFaderTrackFill(pkSlider);
 }
 
 function closeDmxParkModal() {
@@ -865,11 +941,15 @@ function renderDipSwitchCalculator(explicitAddr = null) {
 
   if (fxSel) {
     const prev = fxSel.value;
-    fxSel.innerHTML = "";
-    state.fx.forEach((f, i) => {
-      fxSel.add(new Option(`L${i + 1} · ${getProfileShortName(getFixtureProfile(f))} (Ch ${f.addr})`, String(i)));
-    });
-    fxSel.add(new Option("Ketik Alamat Manual...", "manual"));
+    const fxSig = state.fx.map((f, i) => `${i}:${f.profileId || ""}:${getProfileShortName(getFixtureProfile(f))}:${f.addr}`).join("|");
+    if (fxSel.dataset.sig !== fxSig) {
+      fxSel.dataset.sig = fxSig;
+      fxSel.innerHTML = "";
+      state.fx.forEach((f, i) => {
+        fxSel.add(new Option(`L${i + 1} · ${getProfileShortName(getFixtureProfile(f))} (Ch ${f.addr})`, String(i)));
+      });
+      fxSel.add(new Option("Ketik Alamat Manual...", "manual"));
+    }
     if (explicitAddr !== null) fxSel.value = "manual";
     else if (Array.from(fxSel.options).some((o) => o.value === prev)) fxSel.value = prev;
     else fxSel.value = "0";
@@ -886,15 +966,25 @@ function renderDipSwitchCalculator(explicitAddr = null) {
   const uNum = Math.floor((absAddr - 1) / 512) + 1;
   const localAddr = ((absAddr - 1) % 512) + 1;
   const onPins = [];
-  host.innerHTML = "";
+  if (!host._dipPins) {
+    host.innerHTML = "";
+    const frag = document.createDocumentFragment();
+    const pins = [];
+    for (let bit = 0; bit < 9; bit++) {
+      const wt = 1 << bit;
+      const pin = document.createElement("div");
+      pin.className = "dip-pin";
+      pin.innerHTML = `<div class="dip-num">${bit + 1}</div><div class="dip-slot"><div class="dip-knob"></div></div><div class="dip-wt">${wt}</div>`;
+      frag.appendChild(pin);
+      pins.push(pin);
+    }
+    host.appendChild(frag);
+    host._dipPins = pins;
+  }
   for (let bit = 0; bit < 9; bit++) {
-    const wt = 1 << bit;
-    const isOn = (localAddr & wt) !== 0;
+    const isOn = (localAddr & (1 << bit)) !== 0;
     if (isOn) onPins.push(bit + 1);
-    const pin = document.createElement("div");
-    pin.className = "dip-pin" + (isOn ? " is-on" : "");
-    pin.innerHTML = `<div class="dip-num">${bit + 1}</div><div class="dip-slot"><div class="dip-knob"></div></div><div class="dip-wt">${wt}</div>`;
-    host.appendChild(pin);
+    host._dipPins[bit].classList.toggle("is-on", isOn);
   }
   if ($("#dipAddrInfo")) {
     const onTxt = onPins.length ? `ON: ${onPins.join(",")}` : "Semua OFF";
@@ -936,9 +1026,13 @@ function syncDmxProUI() {
   if ($("#chkDmxMonLabels")) $("#chkDmxMonLabels").checked = !!dmxMonShowLabels;
 
   if (activeTab === "dmx") {
-    if (dmxPatchTab === "map") renderDmxPatchMap();
-    else if (dmxPatchTab === "mon") renderLiveDmxMonitor();
-    else if (dmxPatchTab === "tbl") { renderDMX(true); renderDipSwitchCalculator(); }
+    if (dmxPatchTab === "map") { renderDMX(false, false, true); renderDmxPatchMap(); }
+    else if (dmxPatchTab === "mon") {
+      renderDMX(false, false, true);
+      if (!state.artnet.enabled) computeLiveDmxUniverse(activeNowSec || (performance.now() * 0.001));
+      renderLiveDmxMonitor();
+    }
+    else if (dmxPatchTab === "tbl") { renderDMX(false, false, true); renderDipSwitchCalculator(); }
   }
 }
 

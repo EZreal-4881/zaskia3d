@@ -363,7 +363,7 @@ void setupOtaWebRoutes() {
   });
   otaServer.on("/update", HTTP_POST,
     []() {
-      bool ok = !Update.hasError();
+      bool ok = !Update.hasError() && Update.isFinished();
       otaServer.send(200, "text/html",
         ok ? "<html><body style='background:#0f0d15;color:#34d399;font-family:sans-serif;padding:24px'><h3>Update Berhasil! ESP32 restart...</h3></body></html>"
            : "<html><body style='background:#0f0d15;color:#f87171;font-family:sans-serif;padding:24px'><h3>Update Gagal! Pastikan file .ino.bin benar.</h3></body></html>");
@@ -375,9 +375,15 @@ void setupOtaWebRoutes() {
       if (upload.status == UPLOAD_FILE_START) {
         Update.begin(UPDATE_SIZE_UNKNOWN);
       } else if (upload.status == UPLOAD_FILE_WRITE) {
-        Update.write(upload.buf, upload.currentSize);
+        if (Update.isRunning()) {
+          Update.write(upload.buf, upload.currentSize);
+        }
       } else if (upload.status == UPLOAD_FILE_END) {
-        Update.end(true);
+        if (Update.isRunning()) {
+          Update.end(true);
+        }
+      } else if (upload.status == UPLOAD_FILE_ABORTED) {
+        Update.abort();
       }
     }
   );
@@ -417,16 +423,23 @@ void startNetworkStack() {
     WiFi.setSleep(false);
     esp_wifi_set_ps(WIFI_PS_NONE);
     esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW20);
-    WiFi.begin(cfgStaSsid.c_str(), cfgStaPass.c_str());
+    WiFi.begin(cfgStaSsid.c_str(), cfgStaPass.length() > 0 ? cfgStaPass.c_str() : nullptr);
 
     unsigned long t0 = millis();
+    unsigned long bootHoldStart = 0;
     while (WiFi.status() != WL_CONNECTED && (millis() - t0) < 8000UL) {
       delay(80);
-      digitalWrite(STATUS_LED, ((millis() / 160UL) % 2UL) ? HIGH : LOW);
-      // Tetap cek tombol BOOT saat mencoba konek router
-      if (digitalRead(BOOT_BTN_PIN) == LOW && (millis() - t0) > 4000UL) {
-        resetNetConfigToFactory(true);
-        break;
+      unsigned long nowLoop = millis();
+      digitalWrite(STATUS_LED, ((nowLoop / 160UL) % 2UL) ? HIGH : LOW);
+      // Tetap cek tombol BOOT saat mencoba konek router (wajib ditahan >= 4 detik penuh!)
+      if (digitalRead(BOOT_BTN_PIN) == LOW) {
+        if (bootHoldStart == 0) bootHoldStart = nowLoop;
+        if ((nowLoop - bootHoldStart) >= 4000UL) {
+          resetNetConfigToFactory(true);
+          break;
+        }
+      } else {
+        bootHoldStart = 0;
       }
     }
 
@@ -596,7 +609,7 @@ void handleWifiConfigPacket(const uint8_t* buf, int len, IPAddress remoteIp, uin
       uint8_t newMode = buf[14] ? 1 : 0;
       if (newMode != cfgWifiMode) { cfgWifiMode = newMode; needNvsSave = true; needWifiRestart = true; }
       if (ok3 && inStaSsid != cfgStaSsid) { cfgStaSsid = inStaSsid; needNvsSave = true; if (cfgWifiMode == 1) needWifiRestart = true; }
-      if (ok4 && inStaPass.length() > 0 && inStaPass != cfgStaPass) { cfgStaPass = inStaPass; needNvsSave = true; if (cfgWifiMode == 1) needWifiRestart = true; }
+      if (ok4 && inStaPass != cfgStaPass) { cfgStaPass = inStaPass; needNvsSave = true; if (cfgWifiMode == 1) needWifiRestart = true; }
     }
   }
 
@@ -915,9 +928,9 @@ void setup() {
   bootResetReason = (uint8_t)rr;
   if (rr == ESP_RST_BROWNOUT) {
     brownoutFlag = true;
-    if (cfgTxMode == 1)      { cfgTxMode = 2; brownoutAutoStepFlag = true; } // 19.5 -> 17.0
-    else if (cfgTxMode == 2) { cfgTxMode = 3; brownoutAutoStepFlag = true; } // 17.0 -> 15.0
-    else if (cfgTxMode == 3) { cfgTxMode = 0; brownoutAutoStepFlag = true; } // 15.0 -> Default
+    if (cfgTxMode == 0 || cfgTxMode == 1) { cfgTxMode = 2; brownoutAutoStepFlag = true; } // Default/19.5 -> 17.0
+    else if (cfgTxMode == 2)              { cfgTxMode = 3; brownoutAutoStepFlag = true; } // 17.0 -> 15.0
+    else if (cfgTxMode == 3)              { cfgTxMode = 4; brownoutAutoStepFlag = true; } // 15.0 -> 11.0
     if (brownoutAutoStepFlag) saveNetConfigToNvs();
   }
 
@@ -953,7 +966,7 @@ void loop() {
   checkPhysicalBootReset(now);
 
   // 2. Restart Wi-Fi terjadwal setelah ACK paket konfigurasi sempat terkirim keluar
-  if (pendingWifiRestart && now >= pendingWifiRestartAt) {
+  if (pendingWifiRestart && (long)(now - pendingWifiRestartAt) >= 0) {
     pendingWifiRestart = false;
     startNetworkStack();
   }

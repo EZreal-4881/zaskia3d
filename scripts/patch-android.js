@@ -35,7 +35,7 @@ const perms = [
 ];
 
 for (const p of perms) {
-  if (!manifest.includes(p)) {
+  if (!manifest.includes(`"${p}"`)) {
     manifest = manifest.replace(
       "<application",
       `    <uses-permission android:name="${p}" />\n\n    <application`
@@ -44,13 +44,13 @@ for (const p of perms) {
 }
 
 // Legacy storage permissions for Android <= 9 (Android 10+ uses MediaStore Scoped Storage)
-if (!manifest.includes("android.permission.WRITE_EXTERNAL_STORAGE")) {
+if (!manifest.includes('"android.permission.WRITE_EXTERNAL_STORAGE"')) {
   manifest = manifest.replace(
     "<application",
     '    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />\n\n    <application'
   );
 }
-if (!manifest.includes("android.permission.READ_EXTERNAL_STORAGE")) {
+if (!manifest.includes('"android.permission.READ_EXTERNAL_STORAGE"')) {
   manifest = manifest.replace(
     "<application",
     '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n\n    <application'

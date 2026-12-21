@@ -556,9 +556,8 @@ function evalAiDirectorForFixture(i, f, fxTime) {
   const allowFatigueRest = (tun.fatigueAutoRest !== false) && !aiDir.manualPhase;
 
   const calcAim = (tx, ty, tz) => {
-    const tmp = Object.assign({}, f);
-    aimFixtureAtPoint(tmp, tx, ty, tz);
-    return { pan: tmp.pan, tilt: tmp.tilt };
+    const pt = calcAimScratch(f, tx, ty, tz);
+    return { pan: pt.pan, tilt: pt.tilt };
   };
 
   const pal = dna.palettes[aiDir.currentPaletteIdx % dna.palettes.length] || dna.palettes[0];
@@ -662,7 +661,7 @@ function evalAiDirectorForFixture(i, f, fxTime) {
       const aiCueTargets = fCue ? resolveCueTargetIndices(fCue.btn.target || "all") : [];
       if (fCue && aiCueTargets.includes(i) && fCue.btn.steps && fCue.btn.steps.length) {
         const steps = fCue.btn.steps;
-        const stIdx = steps.length > 1 ? ((aiDir.beatInBar - 1 + aiDir.barInPhrase) % steps.length) : 0;
+        const stIdx = steps.length > 1 ? (Math.max(0, (((aiDir.barInPhrase || 1) - 1) * 4) + ((aiDir.beatInBar || 1) - 1)) % steps.length) : 0;
         const cs = steps[stIdx].state[i];
         if (cs) {
           out.dim = cs.dim;
@@ -835,14 +834,14 @@ function evalAiDirectorForFixture(i, f, fxTime) {
   }
 
   // Smooth Pan/Tilt Crossfade (Durasi dapat diatur di Panel Tuning 0-1200ms)
-  if (f.type === "beam" && aiDir.crossfadeFrom && aiDir.crossfadeFrom[i] && aiDir.crossfadeDurMs > 0) {
+  if (aiDir.crossfadeFrom && aiDir.crossfadeDurMs > 0) {
     const p = clamp((activeNowMs - aiDir.crossfadeT0Ms) / aiDir.crossfadeDurMs, 0, 1);
-    if (p < 1) {
+    if (p >= 1) {
+      aiDir.crossfadeFrom = null;
+    } else if (f.type === "beam" && aiDir.crossfadeFrom[i]) {
       const ease = p * p * (3 - 2 * p);
       out.pan = aiDir.crossfadeFrom[i].pan + (out.pan - aiDir.crossfadeFrom[i].pan) * ease;
       out.tilt = aiDir.crossfadeFrom[i].tilt + (out.tilt - aiDir.crossfadeFrom[i].tilt) * ease;
-    } else if (i === state.fx.length - 1) {
-      aiDir.crossfadeFrom = null;
     }
   }
 
@@ -1170,7 +1169,9 @@ function setAiDirectorProfile(dnaKey) {
   if (!AI_DNA_PROFILES[dnaKey]) return;
   state.aiDirector.profile = dnaKey;
   if (aiDir.hybridHint) aiDir.hybridHint.profile = "";
-  if (aiDir.active) applyAiDirectorChoice(aiDir.phase === "standby" ? "intro" : aiDir.phase, activeNowMs || performance.now(), false, true);
+  if (aiDir.active && (aiDir.phase === "intro" || aiDir.phase === "build" || aiDir.phase === "drop")) {
+    applyAiDirectorChoice(aiDir.phase, activeNowMs || performance.now(), false, true);
+  }
   persist();
   syncAiDirectorUI();
   showToast(`Profil AI: ${AI_DNA_PROFILES[dnaKey].label}`, "ok");
@@ -1210,6 +1211,9 @@ function advanceAiBeatGrid(nowMs, isRealHit) {
 
 function tickAiDirector(nowMs) {
   if (!aiDir.active || !aiDir.analyser || !aiDir.freqBuf || testRaw.active) return;
+  // Cap 60 Hz agar HP layar 90/120Hz tidak menghitung FFT dobel (tetap 100% identik di 60Hz)
+  if (aiDir.lastTickMs && (nowMs - aiDir.lastTickMs) < 15) return;
+  aiDir.lastTickMs = nowMs;
   if (aiDir.ctx && aiDir.ctx.state === "suspended") {
     try { aiDir.ctx.resume(); } catch (e) {}
   }

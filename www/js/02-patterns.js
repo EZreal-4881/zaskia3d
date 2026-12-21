@@ -1647,10 +1647,26 @@ function tickFxEnvelopesAndOneShot(tmSec, dtSec) {
   }
 }
 
+let fxLast2dStaticSig = "";
 function drawFxMiniPath2D(tmSec) {
   if (activeTab !== "fx") return;
   const nowMs = activeNowMs || performance.now();
-  if ((nowMs - fxLast2dDrawMs) < 50) return;
+  const tp = fxActiveTab || "beam";
+  const isRunning = tp === "beam"
+    ? !!(patTargets && patTargets.length && !fxStopping.beam)
+    : (tp === "par" ? !!(parPatActive && !fxStopping.par) : !!(strobePatActive && !fxStopping.strobe));
+  const minInterval = isRunning ? 66 : 250;
+  if ((nowMs - fxLast2dDrawMs) < minInterval) return;
+
+  const sizeMaster = clamp(((state.fxMaster && state.fxMaster.sizeMul) ?? 100) / 100, 0, 1);
+  if (!isRunning) {
+    const cfg = tp === "beam" ? state.pp : (tp === "par" ? state.ppPar : state.ppStrobe);
+    const sig = tp + "|" + sizeMaster + "|" + (cfg ? `${cfg.type}|${cfg.size}|${cfg.panSize}|${cfg.tiltSize}|${cfg.rotate}|${cfg.spread}|${cfg.mirror}|${cfg.target}|${cfg.colA}|${cfg.colB}|${cfg.colC}` : "") + "|" + state.fx.length;
+    if (sig === fxLast2dStaticSig) return;
+    fxLast2dStaticSig = sig;
+  } else {
+    fxLast2dStaticSig = "";
+  }
   fxLast2dDrawMs = nowMs;
   const cv = $("#fxMiniPreviewCanvas");
   if (!cv) return;
@@ -1662,8 +1678,6 @@ function drawFxMiniPath2D(tmSec) {
   ctx.fillRect(0, 0, W, H);
 
   const fxT = getFxTimeSec(tmSec);
-  const tp = fxActiveTab || "beam";
-  const sizeMaster = clamp(((state.fxMaster && state.fxMaster.sizeMul) ?? 100) / 100, 0, 1);
 
   if (tp === "beam") {
     // Center crosshair

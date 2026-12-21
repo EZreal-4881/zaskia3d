@@ -254,12 +254,32 @@ function autoPatchDmx(mode = "block16") {
   showToast(msgMap[mode] || "Auto-Patch selesai.", "ok");
 }
 
+let _effFrameMs = -1;
+let _effFrameFxTime = -1;
+let _effFrameCache = [];
+function invalidateEffFrameCache() {
+  _effFrameMs = -1;
+  _effFrameCache.length = 0;
+}
+
 function markDmxDirty() {
   lastDmxSignature = "";
+  lastDmxTableSignature = "";
+  invalidateEffFrameCache();
+  if (typeof invalidateDmxLabelCache === "function") invalidateDmxLabelCache();
   if (activeTab === "dmx") renderDMX(true);
 }
 
-function renderDMX(force = false) {
+let lastDmxTableSignature = "";
+function renderDMX(force = false, needTxtOnly = false, skipPatchMap = false) {
+  if (typeof invalidateDmxLabelCache === "function" && force) invalidateDmxLabelCache();
+  if (activeTab !== "dmx" && !needTxtOnly) {
+    lastDmxSignature = "";
+    lastDmxTableSignature = "";
+    updateHeaderMeta();
+    return;
+  }
+
   const srcSelect = $("#dmxSource");
   const val = srcSelect ? srcSelect.value : "live";
   let cueObj = null;
@@ -281,9 +301,10 @@ function renderDMX(force = false) {
     const prof = getFixtureProfile(f);
     const hasRawOrCustom = !!(prof && (prof.isRawDirect || Object.keys(prof.customCh || {}).length > 0));
     const rawSig = hasRawOrCustom && Array.isArray(s.rawCh) ? ":" + s.rawCh.join(".") : "";
-    sig += `${f.addr}:${f.type}:${f.profileId || ""}:${Math.round(s.dim)},${(s.pan||0).toFixed(1)},${(s.tilt||0).toFixed(1)},${Math.round(s.col||0)},${Math.round(s.strobe||0)},${Math.round(s.gobo||0)},${Math.round(s.prism||0)}${rawSig}|`;
+    sig += `${f.addr}:${f.type}:${f.profileId || ""}:${f.invertPan ? 1 : 0}${f.invertTilt ? 1 : 0}:${f.panTrim || 0},${f.tiltTrim || 0}:${Math.round(s.dim)},${(s.pan||0).toFixed(1)},${(s.tilt||0).toFixed(1)},${Math.round(s.col||0)},${Math.round(s.strobe||0)},${Math.round(s.gobo||0)},${Math.round(s.prism||0)}${rawSig}|`;
   }
-  if (!force && sig === lastDmxSignature) return;
+  const showTableNow = (activeTab === "dmx" && (typeof dmxPatchTab === "undefined" || dmxPatchTab === "tbl"));
+  if (!force && sig === lastDmxSignature && (!showTableNow || sig === lastDmxTableSignature) && !needTxtOnly) return;
   lastDmxSignature = sig;
 
   const { entries, conflictCount, overflowCount } = analyzeDmxChannels(stArr);
@@ -306,48 +327,6 @@ function renderDMX(force = false) {
     }
   }
 
-  const wrap = $("#dmxTableWrap");
-  if (!wrap) return;
-  const table = document.createElement("table");
-  table.className = "dmx-table";
-
-  const thead = document.createElement("thead");
-  const trH = document.createElement("tr");
-  ["Lampu", "Ch", "Fungsi", "Nilai", "Status"].forEach((txt) => {
-    const th = document.createElement("th");
-    th.textContent = txt;
-    trH.appendChild(th);
-  });
-  thead.appendChild(trH);
-  table.appendChild(thead);
-
-  const tbody = document.createElement("tbody");
-  let txt = `Zaskia3D by Ipnu — ${cueObj ? cueObj.name : "Sekarang (Live)"}\n`;
-
-  entries.forEach((r) => {
-    const tr = document.createElement("tr");
-    if (r.conflict || r.overflow) tr.className = "row-bad";
-
-    const tdL = document.createElement("td");
-    tdL.textContent = `L${r.l} (${TYPE_META[r.type].short})`;
-    const tdC = document.createElement("td");
-    tdC.textContent = formatDmxChShort(r.ch);
-    const tdF = document.createElement("td");
-    tdF.textContent = r.fn;
-    const tdV = document.createElement("td");
-    tdV.textContent = String(r.v);
-    const tdS = document.createElement("td");
-    tdS.textContent = r.overflow ? `>${state.maxCh}` : r.conflict ? "Bentrok" : "OK";
-
-    tr.append(tdL, tdC, tdF, tdV, tdS);
-    tbody.appendChild(tr);
-    txt += `Lampu ${r.l} (${TYPE_META[r.type].label}) ch${r.ch} ${r.fn} = ${r.v}\n`;
-  });
-
-  table.appendChild(tbody);
-  wrap.innerHTML = "";
-  wrap.appendChild(table);
-  dmxTxtCache = txt;
   const topB = $("#dmxTopBadge");
   if (topB) {
     const pCnt = Object.keys(dmxPark || {}).length;
@@ -362,7 +341,64 @@ function renderDMX(force = false) {
       topB.className = "ind-status-pill is-ok";
     }
   }
-  if (typeof renderDmxPatchMap === "function" && activeTab === "dmx") renderDmxPatchMap();
+
+  if (showTableNow || needTxtOnly) {
+    let txt = `Zaskia3D by Ipnu — ${cueObj ? cueObj.name : "Sekarang (Live)"}\n`;
+    if (showTableNow) {
+      const wrap = $("#dmxTableWrap");
+      if (wrap) {
+        const table = document.createElement("table");
+        table.className = "dmx-table";
+
+        const thead = document.createElement("thead");
+        const trH = document.createElement("tr");
+        const cols = ["Lampu", "Ch", "Fungsi", "Nilai", "Status"];
+        for (let ci = 0; ci < cols.length; ci++) {
+          const th = document.createElement("th");
+          th.textContent = cols[ci];
+          trH.appendChild(th);
+        }
+        thead.appendChild(trH);
+        table.appendChild(thead);
+
+        const tbody = document.createElement("tbody");
+        const frag = document.createDocumentFragment();
+        for (let ei = 0; ei < entries.length; ei++) {
+          const r = entries[ei];
+          const tr = document.createElement("tr");
+          if (r.conflict || r.overflow) tr.className = "row-bad";
+
+          const tdL = document.createElement("td");
+          tdL.textContent = `L${r.l} (${TYPE_META[r.type].short})`;
+          const tdC = document.createElement("td");
+          tdC.textContent = formatDmxChShort(r.ch);
+          const tdF = document.createElement("td");
+          tdF.textContent = r.fn;
+          const tdV = document.createElement("td");
+          tdV.textContent = String(r.v);
+          const tdS = document.createElement("td");
+          tdS.textContent = r.overflow ? `>${state.maxCh}` : r.conflict ? "Bentrok" : "OK";
+
+          tr.append(tdL, tdC, tdF, tdV, tdS);
+          frag.appendChild(tr);
+          txt += `Lampu ${r.l} (${TYPE_META[r.type].label}) ch${r.ch} ${r.fn} = ${r.v}\n`;
+        }
+        tbody.appendChild(frag);
+        table.appendChild(tbody);
+        wrap.innerHTML = "";
+        wrap.appendChild(table);
+        lastDmxTableSignature = sig;
+      }
+    } else {
+      for (let ei = 0; ei < entries.length; ei++) {
+        const r = entries[ei];
+        txt += `Lampu ${r.l} (${TYPE_META[r.type].label}) ch${r.ch} ${r.fn} = ${r.v}\n`;
+      }
+    }
+    dmxTxtCache = txt;
+  }
+
+  if (!skipPatchMap && typeof renderDmxPatchMap === "function" && activeTab === "dmx" && dmxPatchTab === "map") renderDmxPatchMap();
   updateHeaderMeta();
 }
 
@@ -371,11 +407,34 @@ function renderDMX(force = false) {
    7B. UNIFIED NON-DESTRUCTIVE LIVE LAYER STACK (FADER -> CUE -> COLOR -> LOOK -> FLASH)
    ============================================================================ */
 
+const _aimScratch = {
+  type: "beam", x: 0, y: 0, z: 0, mount: "hanging", baseYaw: 0, headYaw: 0,
+  panRange: 540, tiltRange: 270, pan: 127.5, tilt: 108
+};
+function calcAimScratch(f, tx, ty, tz) {
+  _aimScratch.type = f.type;
+  _aimScratch.x = f.x;
+  _aimScratch.y = f.y;
+  _aimScratch.z = f.z;
+  _aimScratch.mount = f.mount;
+  _aimScratch.baseYaw = f.baseYaw;
+  _aimScratch.headYaw = f.headYaw;
+  _aimScratch.panRange = f.panRange;
+  _aimScratch.tiltRange = f.tiltRange;
+  _aimScratch.pan = f.pan;
+  _aimScratch.tilt = f.tilt;
+  aimFixtureAtPoint(_aimScratch, tx, ty, tz);
+  return _aimScratch;
+}
+
 function evalLookOverrideForFixture(fxIdx, f, lookKey, fxTime) {
   const prof = getFixtureProfile(f);
 
   // Safe Park tetap khusus Beam sesuai kesepakatan (tidak mengubah Par/Strobe)
   if (lookKey === "park" && f.type !== "beam") return null;
+
+  // Hormati sakelar "Ikut Look & AI" per profil (termasuk untuk Custom Look; Safe Park tetap memarkir Beam)
+  if (lookKey !== "park" && prof && prof.followLookAi === false) return null;
 
   // Cek apakah slot Look ini sudah direkam custom oleh operator (v7.8.0)
   const customRec = (state.customLooks && state.customLooks[lookKey] && Array.isArray(state.customLooks[lookKey].state))
@@ -388,9 +447,6 @@ function evalLookOverrideForFixture(fxIdx, f, lookKey, fxTime) {
   if (lookKey === "park") {
     return { pan: 127.5, tilt: 127.5, dim: 0, col: 0, strobe: 0, gobo: 0, prism: 0, prot: 0, prism2: 0, zoom: 0, fx: 0, ringDim: 0, ringCol: 0, ringFx: 0, dimMul: 1 };
   }
-
-  // Hormati sakelar "Ikut Look & AI" per profil
-  if (prof && prof.followLookAi === false) return null;
 
   if (f.type === "par") {
     if (lookKey === "mc") return { dim: 215, r: 255, g: 225, b: 175, w: 200, strobe: 0, dimMul: 1 };
@@ -431,9 +487,8 @@ function evalLookOverrideForFixture(fxIdx, f, lookKey, fxTime) {
   const findCol = (nm, fb) => mapColorNameToFixtureDmx(nm, prof, fb);
   const norm = beams.length > 1 ? (r / (beams.length - 1)) * 2 - 1 : 0;
   const calcAim = (tx, ty, tz) => {
-    const tmp = Object.assign({}, f);
-    aimFixtureAtPoint(tmp, tx, ty, tz);
-    return { pan: tmp.pan, tilt: tmp.tilt };
+    const pt = calcAimScratch(f, tx, ty, tz);
+    return { pan: pt.pan, tilt: pt.tilt };
   };
 
   if (lookKey === "mc") {
@@ -640,7 +695,18 @@ function applyBaseFxAndChaseLayer(i, f, fxTime, out, dimMul, aiHasMotion, aiCont
 }
 
 function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipBuskBlend = false, ignoreTempLayers = false) {
+  const useFrameCache = !ignoreMaster && !skipBuskBlend && !ignoreTempLayers && activeNowMs > 0;
+  if (useFrameCache) {
+    if (_effFrameMs !== activeNowMs || _effFrameFxTime !== fxTime) {
+      _effFrameMs = activeNowMs;
+      _effFrameFxTime = fxTime;
+      _effFrameCache.length = 0;
+    } else if (_effFrameCache[i] !== undefined) {
+      return _effFrameCache[i];
+    }
+  }
   const prof = getFixtureProfile(f);
+  const hasRawOrCustom = !!(prof && (prof.isRawDirect || (prof.customCh && Object.keys(prof.customCh).length > 0)));
   const masterFactor = ignoreMaster ? 1 : (blackout ? 0 : (masterDim / 100));
   const wheelWhiteDmx = (prof && prof.wheel && prof.wheel[0]) ? prof.wheel[0].dmx : 0;
 
@@ -653,7 +719,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
     ptSpeed: f.ptSpeed || 0, reset: f.reset || 0, lamp: f.lamp || 0,
     ringDim: f.ringDim || 0, ringCol: f.ringCol || 0, ringFx: f.ringFx || 0,
     macro: f.macro || 0, speed: f.speed || 0, aux1: f.aux1 || 0,
-    rawCh: Array.isArray(f.rawCh) ? f.rawCh.slice(0, 32) : null
+    rawCh: (hasRawOrCustom && Array.isArray(f.rawCh)) ? f.rawCh : null
   };
   let dimMul = 1;
   let isMibDark = false;
@@ -746,7 +812,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
           out.aux1 = cs.aux1 ?? 0;
         }
       }
-      if (Array.isArray(cs.rawCh)) out.rawCh = cs.rawCh.slice(0, 32);
+      if (hasRawOrCustom && Array.isArray(cs.rawCh)) out.rawCh = cs.rawCh;
       // Dynamic FX recipe embedded inside this Cue slot (Beam, Par LED, Strobe & Chase)!
       if (mk.fx && slBtn && slBtn.dynamicFx) {
         const dfx = slBtn.dynamicFx;
@@ -866,7 +932,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
         if (lk.macro !== undefined) out.macro = lk.macro;
         if (lk.speed !== undefined) out.speed = lk.speed;
       }
-      if (Array.isArray(lk.rawCh)) out.rawCh = lk.rawCh.slice(0, 32);
+      if (hasRawOrCustom && Array.isArray(lk.rawCh)) out.rawCh = lk.rawCh;
       dimMul = lk.dimMul;
     }
     if (liveOverride.look === "park" && f.type === "beam" && typeof parkMibState !== "undefined" && parkMibState.active) {
@@ -986,7 +1052,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
         out.macro = ms.macro ?? 0; out.speed = ms.speed ?? 0; out.aux1 = ms.aux1 ?? 0;
       }
     }
-    if (Array.isArray(ms.rawCh)) out.rawCh = ms.rawCh.slice(0, 32);
+    if (hasRawOrCustom && Array.isArray(ms.rawCh)) out.rawCh = ms.rawCh;
   }
 
   // LAYER 4.8: Programmer Highlight (HL · Non-Destruktif · Terpilih Putih Terang, Lainnya Padam)
@@ -1054,8 +1120,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
     out.dim = 255;
     dimMul = 1;
     if (f.type === "beam") {
-      const tmpAim = Object.assign({}, f);
-      aimFixtureAtPoint(tmpAim, f.x * 0.4, Math.max(1.2, state.aimY), (state.stage.depth / 2) + 1.4);
+      const tmpAim = calcAimScratch(f, f.x * 0.4, Math.max(1.2, state.aimY), (state.stage.depth / 2) + 1.4);
       out.pan = tmpAim.pan;
       out.tilt = tmpAim.tilt;
       out.prism = 210;
@@ -1106,7 +1171,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
   const finalRingDim = ringDark ? 0 : Math.round(clamp((out.ringDim || 0) * masterFactor * subMul, 0, 255));
   const finalStrobe = finalDim <= 0 ? 0 : Math.round(out.strobe || 0);
 
-  return {
+  const _res = {
     dim: finalDim,
     pan: lim.pan,
     tilt: lim.tilt,
@@ -1139,5 +1204,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
     isBeamHit,
     isFlashingThis
   };
+  if (useFrameCache) _effFrameCache[i] = _res;
+  return _res;
 }
 

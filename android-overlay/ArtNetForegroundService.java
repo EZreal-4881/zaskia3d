@@ -48,7 +48,8 @@ public class ArtNetForegroundService extends Service {
     private static final Object SOCKET_LOCK = new Object();
     private static final Object RING_LOCK = new Object();
     private static DatagramSocket sharedSocket;
-    private static Network boundWifiNetwork;
+    private static volatile Network boundWifiNetwork;
+    private static long lastWifiCheckMs = 0;
     private static String cachedIp;
     private static InetAddress cachedAddr;
 
@@ -153,11 +154,18 @@ public class ArtNetForegroundService extends Service {
 
     public static void ensureSocketReady(Context ctx) {
         synchronized (SOCKET_LOCK) {
-            Network wifiNet = findWifiNetwork(ctx);
+            long nowMs = System.currentTimeMillis();
             boolean needRebuild = (sharedSocket == null || sharedSocket.isClosed());
-            if (!needRebuild && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                if (wifiNet != null && !wifiNet.equals(boundWifiNetwork)) {
-                    needRebuild = true;
+            Network wifiNet = boundWifiNetwork;
+            if (needRebuild || (nowMs - lastWifiCheckMs) >= 1500L) {
+                wifiNet = findWifiNetwork(ctx);
+                lastWifiCheckMs = nowMs;
+                if (!needRebuild && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    if (wifiNet != null && !wifiNet.equals(boundWifiNetwork)) {
+                        needRebuild = true;
+                    } else if (wifiNet == null && boundWifiNetwork != null) {
+                        needRebuild = true;
+                    }
                 }
             }
             if (needRebuild) {
@@ -191,6 +199,7 @@ public class ArtNetForegroundService extends Service {
                 sharedSocket = null;
             }
             boundWifiNetwork = null;
+            lastWifiCheckMs = 0;
             cachedAddr = null;
             cachedIp = null;
         }
@@ -326,7 +335,7 @@ public class ArtNetForegroundService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : ACTION_START;
         if (ACTION_STOP.equals(action)) {
-            stopSelfSafely();
+            stopSelfSafely(startId);
             return START_NOT_STICKY;
         }
 
@@ -445,7 +454,7 @@ public class ArtNetForegroundService extends Service {
         }, periodMs, periodMs, TimeUnit.MILLISECONDS);
     }
 
-    private void stopSelfSafely() {
+    private void stopSelfSafely(int startId) {
         serviceRunning = false;
         clearAllRings();
         if (pulseTask != null) {
@@ -465,7 +474,11 @@ public class ArtNetForegroundService extends Service {
             }
         } catch (Exception ignored) {
         }
-        stopSelf();
+        if (startId > 0) {
+            stopSelf(startId);
+        } else {
+            stopSelf();
+        }
     }
 
     private void createNotificationChannel() {

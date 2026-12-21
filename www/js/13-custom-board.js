@@ -254,6 +254,7 @@ function executeCustomPin(pinKey) {
     const val = Number(vStr);
     pushUndo();
     sel.forEach((i) => {
+      if (!state.fx[i]) return;
       if ((k === "prism" || k === "gobo") && state.fx[i].type !== "beam") return;
       state.fx[i][k] = val;
     });
@@ -392,6 +393,7 @@ function isCustomPinActive(pinKey) {
 }
 
 function syncCustomBoardActiveStates() {
+  if (activeTab !== "custom") return;
   $$("#customBoardGrid .custom-tile").forEach((tile) => {
     const on = isCustomPinActive(tile.dataset.pinKey);
     tile.classList.toggle("is-active", on);
@@ -468,12 +470,13 @@ function renderCustomBoard() {
   grid.classList.toggle("is-edit-mode", isEdit);
   if (emptyEl) emptyEl.classList.toggle("hidden", pg.items.length > 0);
 
+  const gridFrag = document.createDocumentFragment();
   let curSubGrid = null;
   const ensureSubGrid = () => {
     if (!curSubGrid) {
       curSubGrid = document.createElement("div");
       curSubGrid.className = "custom-board-subgrid";
-      grid.appendChild(curSubGrid);
+      gridFrag.appendChild(curSubGrid);
     }
     return curSubGrid;
   };
@@ -501,7 +504,7 @@ function renderCustomBoard() {
         } else {
           divEl.append(lineL);
         }
-        grid.appendChild(divEl);
+        gridFrag.appendChild(divEl);
         return;
       }
 
@@ -556,7 +559,7 @@ function renderCustomBoard() {
       });
 
       card.append(top, colRow);
-      grid.appendChild(card);
+      gridFrag.appendChild(card);
       return;
     }
 
@@ -735,9 +738,10 @@ function renderCustomBoard() {
       }
 
       card.append(top, colRow, szRow, hkRow);
-      grid.appendChild(card);
+      gridFrag.appendChild(card);
     }
   });
+  grid.appendChild(gridFrag);
 }
 
 /* ============================================================================
