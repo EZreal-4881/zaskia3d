@@ -1,0 +1,124 @@
+ZASKIA3D — CHANGELOG v12.0.0 (Audit Stabilitas Live, Anti-Panas & Fix Lintas Modul)
+============================================================
+Versi UI       : v12.0.0
+Android Build  : 12.0.0 (120000)
+Tanggal        : 2026-12-21
+
+1. OPTIMASI ANTI-PANAS HP & EFISIENSI GPU/CPU (ART-NET TETAP 100% PENUH)
+- Pembatasan FPS khusus render 3D WebGL sesuai kualitas (Hemat ~25 FPS ·
+  Standar ~30 FPS · Ultra ~60 FPS), sementara jalur Art-Net 25–40 Hz, Cue,
+  dan Audio tetap berjalan penuh tanpa terhambat.
+- Pengurangan beban GPU 3D: powerPreference "default", batas DPR (1.0 / 1.15
+  / 1.5), batas 3 sinar prism 3D pada mode Hemat (output DMX fisik tetap
+  8-facet penuh), dan penghapusan backdrop-filter: blur() pada HUD di atas
+  kanvas 3D.
+- Pengurangan alokasi memori/GC per frame di mesin DMX & AI:
+  • Cache 1-frame bersama pada computeEffectiveFixtureOutput() (otomatis
+    dibersihkan lewat markDmxDirty() & akhir frame, 100% byte-identik).
+  • Cache indeks lampu terurut otomatis (_fxIdxCache) untuk Beam/Par/Strobe.
+  • Objek scratch bersama calcAimScratch() di Look Instan, AI Director, dan
+    Drop Hit serta penghapusan salin array rawCh berulang untuk unit standar.
+  • Debounce simpan localStorage persist() (450 ms + flush aman pada
+    pagehide/visibilitychange).
+- Penghematan DOM & DSP: lazy refresh Tab Fader/Rig/Test/DMX, lewati update
+  DOM di luar tab aktif (Custom Board, Mic Meter, FX 2D Preview), update
+  in-place #indBeamGrid & cache gradient EQ 16-band di Tab Indikator, batas
+  60 Hz DSP AI/Mic pada layar 90/120 Hz, serta DocumentFragment di Tab Custom
+  dan Ensiklopedia.
+- Optimasi Native Android (ArtNetForegroundService.java & ArtNetPlugin.java):
+  • Cache pengecekan jaringan Wi-Fi tiap 1.5 dtk (langsung cek ulang saat
+    socket null/closed/error) memangkas ~98% panggilan Binder IPC Android.
+  • Isolasi thread ioExecutor khusus baca/simpan file & statistik RAM agar
+    tidak pernah mengganggu jalur pengiriman UDP Art-Net.
+
+2. PERBAIKAN BUG KRITIS MESIN LIVE, TAB TEST, DMX, RIG, FADER, FX & CUE
+- Proteksi anti-mati try/catch/finally pada animateLoop() agar error 1 frame
+  tak terduga tidak pernah menghentikan loop panggung (log dibatasi per 3 dtk).
+- Anti double-tap async pada toggleArtNetEnabled() (penjaga artNetToggling)
+  dan pembersihan lastSendError saat start/stop Art-Net agar Foreground
+  Service Android selalu sinkron dengan UI.
+- Live Lock kini ikut mengunci tombol batas konsol DMX (256/512/1024/2048 Ch).
+- Tab Rig ↔ Tab DMX: Invert Pan/Tilt, Pan/Tilt Trim, dan Reset Kalibrasi kini
+  langsung menyegarkan Tabel DMX (markDmxDirty() & cache signature renderDMX).
+- Tab FX/Chase ↔ Tab Cue: snapAll() dan bakeDynamicFxForMixerPreview() kini
+  otomatis mengangkat dimmer & warna fallback Par/Strobe saat Bake "Jadikan
+  Cue" dari Chase dengan fader dasar dim < 5.
+
+3. PERBAIKAN BUG TAB AI, TAB LIVE & AUDIO/MIC
+- Tab AI Director:
+  • Perbaikan rumus indeks step untuk Cue bertag AI, pembersihan
+    aiDir.crossfadeFrom pada rig campuran, serta guard setAiDirectorProfile()
+    dan tombol Dislike saat berada di fase MC / Break / Standby.
+- Tab Live:
+  • Perbaikan releaseAllLiveOverrides() agar tidak menghapus transisi
+    liveBuskBlend miliknya sendiri, validasi targetMode/splitSig pada warna
+    tunggal & split Beam, tombol Auto-Busk otomatis mematikan AI Director
+    yang sedang aktif, serta prioritas followLookAi === false di atas Custom
+    Look non-Park.
+- Audio & Mikrofon:
+  • Menutup kebocoran AudioContext ketika getUserMedia() gagal, menambahkan
+    guard double-tap micBeatStarting & micMonitorStarting, dan mengecek
+    !audioEl.src sebelum acquireMicOwner() agar AI Director / Mic Beat tidak
+    ikut dimatikan saat file lagu belum dipilih.
+
+4. PERBAIKAN BUG LINTAS MODUL (UNDO, EDIT 3D, RIG, PRESET & INDIKATOR)
+- Tab Indikator:
+  • runLampConnectionDiagnostic() kini membaca an.conflictCount &
+    an.overflowCount sehingga bentrok & overflow channel DMX benar-benar
+    terdeteksi.
+  • Perbaikan domain jam Monitor ESP32 (performance.now() menggantikan
+    Date.now()) agar tidak selalu melapor false-timeout saat ESP32 aktif.
+  • Pengaman isFactoryResetting + pembersihan persistPending saat Reset
+    Universal Pabrik agar event pagehide tidak menyimpan balik data lama.
+- Undo/Redo & Custom Board:
+  • restoreUndoSnapshot() kini memfilter sel sesuai state.fx.length,
+    membersihkan liveOverride.color saat jumlah/tipe lampu berubah, memanggil
+    markDmxDirty(), ditambah guard anti-crash pada tombol pin qfx:.
+- Studio Edit 3D:
+  • Tombol ⇄ Mirror X (+Lampu) kini ikut mengisi state.customLooks, menyalin
+    array rawCh secara terpisah di Cue & Custom Look, dan memanggil
+    markDmxDirty().
+  • Batal Edit 3D kini memulihkan state.customGroups, state.customLooks,
+    menyaring sel agar bebas out-of-bounds, dan mereset liveOverride.color.
+- Rig, Preset & Proyek:
+  • addFixture() dan addMultipleFixtures() ikut menyelaraskan state.customLooks.
+  • applyStagePreset() memanggil pushUndo() di awal, melakukan patch blok 16CH
+    langsung tanpa merusak stack Undo, dan membersihkan Grup/Look/Color.
+  • importProjectJson() otomatis mematikan AI Director, Mic Beat, Auto-Busk,
+    Auto-Show, serta mengosongkan dmxPark sebelum memuat proyek baru.
+  • sortFixturesLeftToRight() me-remap liveOverride.color mengikuti posisi
+    lampu baru; deleteActiveFixture() & applyRigTemplateObject() membersihkan
+    liveOverride.color.
+  • Impor multi-file preset memakai try/catch per file sehingga 1 file rusak
+    tidak membatalkan impor file valid lainnya.
+
+5. PERBAIKAN NATIVE ANDROID, FIRMWARE ESP32 & SCRIPT BUILD
+- Native Android (android-overlay/):
+  • saveFile() Android 10–15 kini menyimpan file gambar PNG (Denah 2D &
+    Screenshot 3D) ke Pictures/Zaskia3D/Denah/ via MediaStore.Images agar
+    bebas error Scoped Storage di Android 11–15 (Proyek/Preset/Rig tetap di
+    Documents/Zaskia3D/).
+  • Menjadikan boundWifiNetwork volatile dan memakai stopSelf(startId) agar
+    intent ACTION_STOP terlambat tidak mematikan service yang baru menyala.
+- Firmware ESP32 (esp32_artnet_node/esp32_artnet_node.ino):
+  • OTA Web Update kini memeriksa !Update.hasError() && Update.isFinished(),
+    menjaga Update.isRunning(), dan menangani UPLOAD_FILE_ABORTED.
+  • Mode Router STA kini mendukung Wi-Fi Open (tanpa sandi: izinkan kosongkan
+    staPass dan kirim nullptr ke WiFi.begin()).
+  • Urutan turun daya Anti-Bootloop Brownout diperbaiki menjadi
+    Default/19.5 -> 17.0 -> 15.0 -> 11.0 dBm (tidak lagi melonjak ke 19.5 dBm).
+  • Perbaikan rollover millis() pada pendingWifiRestart serta tombol BOOT saat
+    konek router kini wajib ditahan >= 4 detik penuh.
+- Script Build (scripts/):
+  • make-offline.js mendukung redirect relatif CDN (new URL) dan mengunci cwd
+    Tailwind ke folder root proyek.
+  • patch-android.js mengecek nama izin manifest dengan tanda kutip eksak
+    agar bebas salah deteksi substring.
+
+6. KOMPATIBILITAS UPDATE LANGSUNG (TIMPA VERSI LAMA)
+- Menggunakan appId (com.previslampu.pro), keystore stabil (zaskia3d-stable.jks),
+  protokol biner ESP32, dan skema localStorage yang kompatibel penuh dengan
+  versi sebelumnya.
+- Android versionCode disiapkan untuk 120000 (v12.0.0) sehingga APK bisa
+  langsung diinstal menimpa versi lama tanpa menghapus proyek, Cue, profil
+  lampu, atau setelan.

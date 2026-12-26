@@ -157,7 +157,7 @@ public class ArtNetForegroundService extends Service {
             long nowMs = System.currentTimeMillis();
             boolean needRebuild = (sharedSocket == null || sharedSocket.isClosed());
             Network wifiNet = boundWifiNetwork;
-            if (needRebuild || (nowMs - lastWifiCheckMs) >= 1500L) {
+            if (needRebuild || (nowMs - lastWifiCheckMs) >= 5000L) {
                 wifiNet = findWifiNetwork(ctx);
                 lastWifiCheckMs = nowMs;
                 if (!needRebuild && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -422,8 +422,8 @@ public class ArtNetForegroundService extends Service {
         pulseTask = scheduler.scheduleAtFixedRate(() -> {
             if (!serviceRunning) return;
             long nowMs = System.currentTimeMillis();
-            // Jika WebView JS masih aktif mengirim (<160ms lalu), biarkan JS yang memegang kendali penuh
-            if ((nowMs - lastDirectSendMs) < 160L) return;
+            // Jika WebView JS masih aktif mengirim (<400ms lalu), biarkan JS yang memegang kendali penuh
+            if ((nowMs - lastDirectSendMs) < 400L) return;
 
             // WebView sedang dibekukan Android -> putar ulang ring buffer frame Cue/FX secara native!
             byte[][] batch = new byte[MAX_TRACKED_UNIV][];

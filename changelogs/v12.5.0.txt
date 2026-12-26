@@ -1,0 +1,125 @@
+ZASKIA3D — CHANGELOG v12.5.0 (Overhaul Pan/Tilt, ESP32 v2, Blind Pro & Custom)
+============================================================
+Versi UI       : v12.5.0
+Android Build  : 12.5.0 (120500)
+Tanggal        : 2026-12-27
+
+1. OVERHAUL KINEMATIKA PAN/TILT, MODE BIDIK (IK) & KALIBRASI TAB RIG
+- Perbaikan tanda arah headYaw pada mode Lantai (standing) vs Truss (hanging):
+  • Penambahan helper getBeamHeadYawRad(f) (01-state.js) yang menyelaraskan
+    identitas rotasi quaternion mode Lantai agar headYaw +90° ("Putar Kanan")
+    konsisten mengarah ke +X (Kanan) di update3D() maupun aimFixtureAtPoint().
+- Perombakan solver Inverse Kinematics aimFixtureAtPoint() (02-patterns.js):
+  • Filter kandidat 2-tier yang kini sadar batas mekanik sekaligus state.ptLimit
+    (otomatis memilih cabang flip-head bila cabang utama terhalang limiter).
+  • Skor cabang kanonik + histeresis motor menghilangkan garis lompatan
+    flip-180° di tengah panggung serta mencegah 2 lampu memilih cabang
+    berlawanan saat membidik target yang sama.
+  • Proyeksi sudut error minimum berbasis dot-product saat target masuk area
+    dead-zone, serta perbaikan flipBeamHead180() agar batal aman bila panRange
+    < 360° atau mentok batas limiter.
+- Perbaikan arah Tilt & isolasi Mode Bidik:
+  • Penambahan applyTiltRaiseDelta() (01-state.js) yang sadar mount (Lantai/
+    Truss) dan cabang Tilt sehingga efek Build-Up (04-dmx-layers.js) serta AI
+    Director (08-ai-director.js) benar-benar menaikkan sinar ke +Y di lantai.
+  • Mode Bidik (handleStageTap) dan applyPosPalette() kini otomatis melepas
+    layer yang menimpa Pan/Tilt (Beam FX, Look Instan, otoritas gerak AI).
+- Multi-Seleksi, Limiter Bebas, MirrorPan Simetris & Trim ±45:
+  • Seluruh kontrol kalibrasi di #panel-rig kini mengubah semua Beam terpilih
+    (sel) sekaligus, langsung memicu markDmxDirty(), pushUndo(), dan
+    sendFailsafeConfigToEsp32().
+  • Rentang panTrim/tiltTrim diperluas menjadi ±45 DMX dengan stepper −/+,
+    readout transparan "Logis -> DMX Fisik", serta indikator peringatan
+    otomatis saat output DMX mentok saturasi 0 atau 255.
+  • Single-pass Limiter (_ptLimited: true di 04-dmx-layers.js), pembukaan
+    kunci kaku Limiter (sanitizePtLimitObj: 0..245 / 10..255, min + 10 <= max)
+    untuk batas zona satu-sisi, preset "sky" & "front" sadar Lantai/Truss,
+    cache signature renderDMX() menyertakan state.ptLimit, dan telemetri
+    #telDmxPt kini membaca output efektif aktual.
+  • Perbaikan Mirror Pan 3-zona simetris lewat getFixtureMirrorSide(f) (Kiri
+    x < -0.05 · Tengah netral |x| <= 0.05 · Kanan x > +0.05, dilewati pada
+    input angka presisi) serta penyelarasan Mirror X (+Lampu) di Edit 3D.
+- Tes Cepat Kalibrasi Sinar 3-Langkah & Kompas 4-Arah 1-Ketuk (#rig_editor):
+  • Penambahan Layer 4.95 rigCalTest non-destruktif (04-dmx-layers.js, tepat
+    di bawah Blackout & Flash) agar operator dapat menyelaraskan arah fisik
+    ke 3D tanpa menebak posisi colokan/LCD/standby dan tanpa mengotori fader.
+  • Kompas 4-Arah menghitung otomatis headYaw = (arahFisik - baseYaw + 360)
+    mod 360 untuk seluruh unit terpilih, terisolasi penuh dari Mode Blind
+    (!isBlindPreview + auto-off sebelum rekam blindHoldUniverse), serta
+    otomatis mati bersih saat pindah tab/sub-tab, Mode Bidik, Edit 3D, Live
+    Lock, Undo/Redo, Impor Proyek, Template Rig, dan Reset Pabrik.
+
+2. PROTOKOL BINER UDP Z3DFSCFG v2 & FIRMWARE ESP32
+- Peningkatan protokol sinkronisasi failsafe Z3DFSCFG ke v2 (buf[8] = 0x02)
+  pada 11-artnet-dmx.js dan esp32_artnet_node/esp32_artnet_node.ino:
+  • Ukuran record per-Beam diperluas dari 14B menjadi 19B (maks 16 Beam =
+    320B, muat aman dalam udpBuf[580]) dengan backward compatibility penuh
+    untuk menerima paket v1 (0x01) lama tanpa crash.
+  • Mengirim batas DMX fisik per-unit (physPanMin/Max, physTiltMin/Max) hasil
+    computePhysicalDmxPanTilt() pasca invert & trim ±45 sehingga failsafe
+    ESP32 tidak lagi mengunci lampu terbalik ke zona terlarang.
+  • Penambahan bitmask calFlags per-unit (panDirNeg = isRight ^ invertPan ^
+    standing; tiltDirNeg = invertTilt ^ standing) menggantikan mirror paksa
+    hardcoded (i >= beamCount / 2) pada Failsafe Mode 2.
+
+3. ROMBAK UX TAB CUSTOM SHOWBOARD (LAYAR 6 INCI & 25+ TOMBOL)
+- Pin Target Grup Otomatis & Toast Map Key (~4,2 dtk):
+  • Bar Mode Pin membaca seluruh divider beserta warna aksennya ([Bawah] +
+    daftar grup, auto-sembunyi jika belum ada divider) dan menyisipkan pin
+    baru tepat di urutan terakhir grup target sebelum divider berikutnya.
+  • Toast konfirmasi pin menyediakan tombol instan [Map Key] untuk membuka
+    dialog mapping di atas tab mana pun tanpa pindah tab atau scroll.
+- Mode Atur Susunan Anti-Melar & 1 Bar Aksi Melayang (0px di Mode Live):
+  • Form edit inline dipindahkan ke modal ringkas (#customItemEditModal) agar
+    kepadatan grid Mode Edit identik 1:1 dengan Mode Live dengan posisi scroll
+    terkunci, memunculkan 1 bar aksi tipis (Pindah · Map · Edit · Hapus) tanpa
+    long-press sehingga tombol jenis Flash 100% aman dari salah picu.
+- Pindah 2-Ketuk ("Angkat -> Taruh") & Pindah Grup Presisi:
+  • Status pindah tipis (Pindah · Paling Atas · Batal) yang bebas scroll tanpa
+    bentrok drag-and-drop; ketuk tombol tujuan menyisip tepat di indeksnya,
+    ketuk divider memindahkan item ke urutan terakhir grup divider tersebut.
+- Deteksi Bentrok Keyboard Otomatis & Ambil Alih 1-Klik (#customKbdMapModal):
+  • Pengecekan dua arah terhadap seluruh pin Tab Custom + Wake Key serta
+    shortcut global sistem (Shift, Ctrl, Alt, Meta, Tab, F5/F11/F12, Ctrl+Z,
+    Ctrl+Y) dengan tombol [Ambil Alih] 1-klik dan mode live-listening aktif.
+- Perbaikan 6 bug rantai lintas modul (01, 10, 12, 13, 15, index.html, CSS):
+  • Guard syncCustomBoardActiveStates() & pemisahan aria-pressed="false" vs
+    aria-selected agar kartu Mode Edit tidak menyala oranye/hijau palsu.
+  • Penyesuaian urutan cascade CSS di bawah .custom-tile.tint-*, auto-save
+    nama di Modal Edit sebelum tap opsi lain, cleanup state penuh saat Impor
+    Proyek / Ganti Halaman / Pindah Tab / Live Lock, serta auto-close Modal
+    Edit & Modal Map Key jika item target hilang terkena Undo.
+
+4. UPGRADE DUAL-PATH BLIND ENGINE, FASE AWAL FX & RESPONS ART-NET
+- Dual-Path Blind Engine (11-artnet-dmx.js, 12-ui-core.js):
+  • Dukungan mode Live-Through & Freeze, kontrol tampilan Blind/Live, Blind
+    Edit Cue Step (startBlindEditCueStep), Grab Live to Blind, stack
+    Undo/Redo khusus Blind (doBlindUndo/doBlindRedo), serta Commit dengan
+    pilihan durasi fade tanpa membocorkan perubahan ke DMX fisik.
+- Sinkronisasi Fase Awal FX t=0 (01-state.js, 02-patterns.js, 04-dmx-layers.js):
+  • Penambahan fxKindOriginSec dan getFxRelativeTimeSec() agar pola Par,
+    Strobe, dan Chase selalu dimulai presisi dari langkah pertama di jalur FX
+    langsung, Combo, maupun Cue.
+- Optimasi Respons Jalur Art-Net (11-artnet-dmx.js):
+  • Penambahan jalur flush instan (flushArtNetNow() & _dispatchArtNetFrame())
+    untuk memangkas latensi respons tombol aksi cepat dan Flash ke ESP32.
+
+5. INTEGRITAS KONTRAK KODE & PENJAGA HARDWARE
+- Pembaruan indeks kontrak otomatis ZASKIA3D_CONTRACTS.md (scripts/
+  gen-contracts.js) lintas 17 modul JS + index.html dengan seluruh 10
+  // GUARD: hardware tetap utuh (Soft-Strobe, LED Bar macro:0, Dimmer
+  255-Lock, 6-Layer Non-Destructive + Flash tembus Blackout, Safe Beam
+  Command 5 dtk, WebView Mic Audio, Anti-Reset Auto-Nudge, Stop Resmi
+  Byte[13]=0xFF, DMX Park, dan Single-Gate DMX).
+
+6. KOMPATIBILITAS UPDATE LANGSUNG (TIMPA VERSI LAMA)
+- Menggunakan appId (com.previslampu.pro), keystore stabil
+  (zaskia3d-stable.jks), protokol biner ESP32 backward compatible (v1 & v2),
+  dan skema localStorage yang kompatibel penuh dengan v12.0.0.
+- Android versionCode disiapkan untuk 120500 (v12.5.0) sehingga APK dapat
+  langsung diinstal menimpa versi lama tanpa menghapus proyek, Cue, profil
+  lampu, atau setelan.
+- Catatan Migrasi: proyek lama yang memakai mode Lantai (standing) dengan
+  headYaw 90°/270° kini mengikuti arah kanan/kiri standar baru; lakukan uji
+  singkat lewat Kompas 4-Arah di Tab Rig dan flash ulang firmware ESP32
+  terbaru untuk mengaktifkan Z3DFSCFG v2.

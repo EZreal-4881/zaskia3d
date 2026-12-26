@@ -347,6 +347,7 @@ function startCueButton(btnId, mode = "button", bankBtnIdx = 0, carryMs = 0, ref
     targetSet,
     stepIdx: 0,
     stepT0Ms: baseNow - clamp(carryMs, 0, 50),
+    fxOriginSec: getFxTimeSec(Number.isFinite(refNowMs) ? (refNowMs * 0.001) : (performance.now() * 0.001)),
     paused: false,
     pauseStartMs: 0,
     pausedByLook: false,
@@ -676,6 +677,7 @@ function tickSingleCueSlot(sl, nowMs) {
   const mibCfg = (state && state.mibCfg) || makeDefaultMibCfg();
   const mibActive = !sl.isFlash && isCueSlotMibEnabled(btn);
   if (!mibActive && (sl.mibGateActive || sl.mibGateMs > 0)) {
+    const wasGate = !!sl.mibGateActive;
     sl.mibGateMs = 0;
     sl.mibGateActive = false;
     sl.mibPlan = {};
@@ -683,11 +685,14 @@ function tickSingleCueSlot(sl, nowMs) {
     sl.mibPtEase = {};
     sl.stepT0Ms = nowMs;
     sl.lastBeatTickMs = nowMs;
+    if (wasGate) sl.fxOriginSec = getFxTimeSec(nowMs * 0.001);
   }
   const effGateMs = mibActive ? (sl.mibGateMs || 0) : 0;
   const elapsed = Math.max(0, nowMs - sl.stepT0Ms);
   const inMibGate = effGateMs > 0 && elapsed < effGateMs;
+  const wasInMibGate = !!sl.mibGateActive;
   sl.mibGateActive = inMibGate;
+  if (wasInMibGate && !inMibGate) sl.fxOriginSec = getFxTimeSec(nowMs * 0.001);
   if (inMibGate) sl.lastBeatTickMs = nowMs;
   const effElapsed = Math.max(0, elapsed - effGateMs);
   const p = inMibGate ? 0 : (rawDurMs > 0 ? clamp(effElapsed / rawDurMs, 0, 1) : 1);

@@ -597,6 +597,46 @@ input[type="range"].fader::-moz-range-thumb {
   border-bottom: 1px solid var(--cyan);
   color: var(--ink);
 }
+.pick-target-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 2px;
+  -webkit-overflow-scrolling: touch;
+}
+.pick-target-chip {
+  --chip-col: var(--cyan);
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease, box-shadow 0.12s ease;
+}
+.pick-target-chip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--chip-col);
+  flex: none;
+}
+.pick-target-chip.is-picked {
+  border-color: var(--chip-col);
+  background: color-mix(in srgb, var(--chip-col) 24%, var(--panel));
+  box-shadow: 0 0 0 1px var(--chip-col);
+}
+.pick-mode-active #panel-ai button:not(.no-pin),
 .pick-mode-active #panel-live button:not(.no-pin),
 .pick-mode-active #panel-ctrl button:not(.no-pin),
 .pick-mode-active #panel-fx button:not(.no-pin),
@@ -902,6 +942,122 @@ textarea,
 .custom-tile.tint-violet,  .custom-edit-card.tint-violet  { border-color: #a855f7; background-color: rgba(168, 85, 247, 0.22); }
 .custom-tile.tint-blue,    .custom-edit-card.tint-blue    { border-color: #3b82f6; background-color: rgba(59, 130, 246, 0.24); }
 .custom-tile.tint-pink,    .custom-edit-card.tint-pink    { border-color: #ec4899; background-color: rgba(236, 72, 153, 0.22); }
+
+/* Mode Atur Susunan Anti-Melar, Floating Action Bar (0px saat Live) & Modal Mapping */
+.custom-board-grid.has-floating-bar {
+  padding-bottom: 68px;
+}
+.custom-tile.is-edit-tile {
+  cursor: pointer;
+  border-style: dashed;
+}
+.custom-tile.is-edit-selected {
+  border-style: solid !important;
+  border-color: var(--cyan) !important;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.55), inset 0 0 10px rgba(56, 189, 248, 0.22);
+}
+.custom-tile.is-move-source {
+  border-style: dashed !important;
+  border-color: #f59e0b !important;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.65), inset 0 0 12px rgba(245, 158, 11, 0.28);
+  opacity: 0.82;
+}
+.custom-divider.is-edit-divider {
+  cursor: pointer;
+  border-radius: 6px;
+  border: 1px dashed transparent;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+.custom-divider.is-edit-divider:hover {
+  border-color: rgba(148, 163, 184, 0.35);
+}
+.custom-divider.is-edit-selected {
+  border-color: var(--cyan) !important;
+  border-style: solid !important;
+  background: rgba(56, 189, 248, 0.14);
+}
+.custom-divider.is-move-source {
+  border-color: #f59e0b !important;
+  border-style: dashed !important;
+  background: rgba(245, 158, 11, 0.16);
+  opacity: 0.85;
+}
+.custom-board-grid.is-move-active .custom-tile:not(.is-move-source) {
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.32);
+}
+.custom-board-grid.is-move-active .custom-divider:not(.is-move-source) {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.07);
+}
+.custom-float-bar {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  z-index: 52;
+  width: min(96vw, 480px);
+  padding: 6px 8px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--cyan) 65%, var(--line));
+  background: color-mix(in srgb, var(--panel) 94%, #000);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(8px);
+}
+.custom-float-bar.is-move-mode {
+  border-color: #f59e0b;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(245, 158, 11, 0.45);
+}
+.custom-float-bar.hidden {
+  display: none !important;
+}
+.custom-float-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.custom-float-row.hidden {
+  display: none !important;
+}
+.custom-float-name,
+.custom-float-move-txt {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.custom-float-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+body.custom-float-bar-open #toastHost {
+  bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+}
+.kbd-map-listen-box {
+  padding: 12px 10px;
+  border-radius: 10px;
+  border: 1.5px dashed rgba(56, 189, 248, 0.72);
+  background: rgba(56, 189, 248, 0.10);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.kbd-map-conflict-box {
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(245, 158, 11, 0.8);
+  background: rgba(245, 158, 11, 0.14);
+  color: var(--ink);
+}
+.kbd-map-conflict-box.is-system {
+  border-color: rgba(248, 113, 113, 0.82);
+  background: rgba(248, 113, 113, 0.14);
+}
 
 .custom-color-dot {
   width: 22px;
@@ -2667,6 +2823,57 @@ input[type="range"].fader.eq16-band-slider::-moz-range-track {
   color: #ffffff !important;
   border-color: #a78bfa !important;
   box-shadow: 0 0 14px rgba(139, 92, 246, 0.65);
+}
+
+/* Blind Edit Pro 1-Row Compact Bar, 3D Overlay Pill & Active/Dirty Chip Indicator */
+.blind-bar {
+  background: linear-gradient(135deg, rgba(76, 29, 149, 0.94), rgba(46, 16, 101, 0.94));
+  border-color: rgba(167, 139, 250, 0.6) !important;
+  box-shadow: 0 0 14px rgba(124, 58, 237, 0.28);
+  min-height: 34px;
+}
+.blind-bar .btn-xs {
+  padding: 2px 7px;
+  min-height: 24px;
+  font-size: 10.5px;
+}
+.blind-bar .blind-seg-btn.is-freeze {
+  background: rgba(14, 165, 233, 0.35) !important;
+  color: #e0f2fe !important;
+  border-color: rgba(56, 189, 248, 0.75) !important;
+}
+.blind-bar .blind-commit-btn {
+  background: linear-gradient(135deg, #10b981, #059669) !important;
+  color: #ffffff !important;
+  border-color: #34d399 !important;
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.38);
+}
+.blind-bar .blind-commit-btn.is-cue-update {
+  background: linear-gradient(135deg, #06b6d4, #0284c7) !important;
+  border-color: #67e8f9 !important;
+  box-shadow: 0 0 8px rgba(6, 182, 212, 0.45);
+}
+.blind-stage-pill .stage-hud-btn {
+  background: rgba(30, 14, 66, 0.86);
+  border-color: rgba(167, 139, 250, 0.55);
+  color: #f5f3ff;
+  font-size: 10px;
+  padding: 2px 6px;
+}
+.blind-stage-pill .stage-hud-btn.is-active {
+  background: #7c3aed;
+  border-color: #ddd6fe;
+  color: #ffffff;
+}
+#stageWrap.is-blind-preview {
+  box-shadow: inset 0 0 0 2px rgba(167, 139, 250, 0.85), 0 0 18px rgba(124, 58, 237, 0.35);
+}
+#stageWrap.is-blind-active #stageHint {
+  display: none;
+}
+#fixtureChips button.is-blind-dirty {
+  border-color: #f59e0b !important;
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.55), 0 0 8px rgba(167, 139, 250, 0.45);
 }
 
 

@@ -248,7 +248,13 @@ function runLampConnectionDiagnostic() {
   // 3. Penghalang Layer Software & Konflik DMX
   const blockers = [];
   if (typeof testRaw !== "undefined" && testRaw.active) blockers.push("Gate A Test Raw 16CH AKTIF (mem-bypass mesin Live)");
-  if (typeof faderBlind !== "undefined" && faderBlind) blockers.push("Blind Edit AKTIF (output fisik ditahan di frame lama)");
+  if (typeof faderBlind !== "undefined" && faderBlind) {
+    if (typeof faderBlindMode !== "undefined" && faderBlindMode === "freeze") {
+      blockers.push("Blind Edit FREEZE AKTIF (output fisik ditahan di snapshot; Blackout/Flash/Park tetap tembus)");
+    } else {
+      blockers.push("Blind Edit AKTIF (panggung tetap Live Jalan; editan fader 3D belum diterapkan)");
+    }
+  }
   if (blackout) blockers.push("BLACKOUT AKTIF (semua dimmer dipaksa 0)");
   if (masterDim < 10) blockers.push(`Master Dimmer rendah (${masterDim}%)`);
   if (groupSubDim) {
@@ -628,7 +634,7 @@ function getPriorityLayerSnapshot() {
   return [
     { id: "test",     name: "Test Raw 16CH",    on: !!testRaw.active,     detail: testRaw.active ? "Bypass semua mesin Live" : "Mati", clear: () => { testRaw.active = false; renderTestRawUI(); } },
     { id: "blackout", name: "BLACKOUT",         on: !!blackout,           detail: blackout ? "Semua Dimmer 0" : "Mati", clear: () => { blackout = false; syncMasterBarUI(); } },
-    { id: "blind",    name: "Blind Edit (Hold)",on: !!faderBlind,         detail: faderBlind ? "Art-Net tahan frame lama (3D edit)" : "Mati", clear: () => { if (typeof toggleFaderBlind === "function") toggleFaderBlind(false); } },
+    { id: "blind",    name: "Blind Edit",       on: !!faderBlind,         detail: faderBlind ? ((typeof blindCueTarget !== "undefined" && blindCueTarget) ? `Edit Cue: ${blindCueTarget.btnName} S${blindCueTarget.stepIdx + 1}` : `${(typeof faderBlindMode !== "undefined" && faderBlindMode === "freeze") ? "Panggung FREEZE" : "Panggung LIVE Jalan"} · ${typeof countBlindDirtyFixtures === "function" ? countBlindDirtyFixtures() : 0} diubah`) : "Mati", clear: () => { if (typeof blindCueTarget !== "undefined" && blindCueTarget && typeof revertFaderBlind === "function") revertFaderBlind(); else if (typeof commitFaderBlind === "function") commitFaderBlind(); else if (typeof toggleFaderBlind === "function") toggleFaderBlind(false); } },
     { id: "park",     name: "🅿 DMX Channel Park", on: Object.keys(dmxPark || {}).length > 0, detail: Object.keys(dmxPark || {}).length > 0 ? `${Object.keys(dmxPark).length} Ch dikunci (kebal Blackout)` : "Mati", clear: () => { if (typeof clearAllDmxParks === "function") clearAllDmxParks(true); } },
     { id: "hl",       name: "Highlight (HL)",   on: !!faderHighlight,     detail: faderHighlight ? `Putih terang (${sel.size} lampu terpilih)` : "Mati", clear: () => { if (typeof toggleFaderHighlight === "function") toggleFaderHighlight(false); } },
     { id: "flash",    name: "Flash / Bump",     on: isFlashOn,            detail: isFlashOn ? "Ditahan aktif" : "Mati", clear: null },
@@ -912,6 +918,7 @@ async function performUniversalFactoryReset() {
   try { stopMicBeat(true); } catch (e) {}
   try { stopMicMonitor(true); } catch (e) {}
   try { stopPlayback(false); } catch (e) {}
+  try { if (typeof rigCalTest !== "undefined") rigCalTest.active = false; } catch (e) {}
   try {
     const plugin = getNativeArtNetPlugin();
     if (plugin && typeof plugin.stopBackground === "function") {

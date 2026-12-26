@@ -703,6 +703,7 @@ function tickAutoBusk(nowMs, forceNow = false) {
 }
 
 // Safe Hold 3s Lamp ON / Lamp OFF / Motor Reset (Redsun Beam 271)
+// GUARD: Safe Beam Command wajib pulsa 5 dtk lalu auto-zero ke 0 agar Beam discharge tidak reset berulang.
 function triggerSafeBeamCmd(cmd) {
   let key = "lamp", val = 200, label = "Lamp ON";
   if (cmd === "lamp_on") { key = "lamp"; val = 200; label = "Lamp ON (DMX 200)"; }

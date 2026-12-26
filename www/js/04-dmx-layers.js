@@ -6,6 +6,7 @@
 /* ============================================================================
    7. PER-TYPE DMX ENGINE (CALIBRATED SHUTTER + FULL 16CH + CONFLICT DETECTOR)
    ============================================================================ */
+// GUARD: Dimmer 255-Lock ballast discharge (Redsun 271): jika lockDim255 aktif, <15 wajib 0 dan >=15 wajib 255.
 function mapBeamDimmerDmx(rawDim, fxOrProf = null) {
   const v = clamp(Math.round(rawDim ?? 0), 0, 255);
   const prof = fxOrProf ? getFixtureProfile(fxOrProf) : getProfileById(null, "beam");
@@ -46,7 +47,9 @@ function getFixtureChannels(f, fxIdx, srcState, shutterOverrideMode = null) {
   const rgbScale = offs.dim > 0 ? 1 : clamp((st.dim ?? f.dim ?? 255) / 255, 0, 1);
 
   if (f.type === "beam") {
-    const lim = applyPanTiltLimiter(f, st.pan ?? f.pan, st.tilt ?? f.tilt);
+    const rawP = st.pan ?? f.pan;
+    const rawT = st.tilt ?? f.tilt;
+    const lim = st._ptLimited ? { pan: rawP, tilt: rawT } : applyPanTiltLimiter(f, rawP, rawT);
     const pt = computePhysicalDmxPanTilt(f, lim.pan, lim.tilt);
     const rawPtSpeed = Math.round(st.ptSpeed ?? 0);
     const effPtSpeed = rawPtSpeed > 0 ? rawPtSpeed : Math.round(prof.ptSpeedDefault || 0);
@@ -293,7 +296,8 @@ function renderDMX(force = false, needTxtOnly = false, skipPatchMap = false) {
   }
   const stArr = cueObj ? cueObj.state : state.fx;
 
-  let sig = `${val}|${state.maxCh}|${state.fx.length}|`;
+  const limS = state.ptLimit || {};
+  let sig = `${val}|${state.maxCh}|${state.fx.length}|${limS.enabled ? 1 : 0}:${limS.panMin ?? 20}-${limS.panMax ?? 235}:${limS.tiltMin ?? 25}-${limS.tiltMax ?? 220}|`;
   for (let i = 0; i < state.fx.length; i++) {
     const f = state.fx[i];
     const s = stArr[i];
@@ -625,7 +629,7 @@ function applyBaseFxAndChaseLayer(i, f, fxTime, out, dimMul, aiHasMotion, aiCont
     if (rank >= 0) {
       const envP = (state.fxMaster && state.fxMaster.softSec > 0.02) ? clamp(fxSoftEnv.par, 0, 1) : 1;
       const ampP = clamp(envP * fxSizeMaster, 0, 1);
-      const ep = evalParPatternForFixture(i, rank, pars.length, fxTime, state.ppPar);
+      const ep = evalParPatternForFixture(i, rank, pars.length, getFxRelativeTimeSec(fxTime, fxKindOriginSec.par), state.ppPar);
       if (ep && ampP > 0.002) {
         const targetDim = Math.max(out.dim, 235) * ep.dimMul;
         out.dim = out.dim + (targetDim - out.dim) * ampP;
@@ -644,7 +648,7 @@ function applyBaseFxAndChaseLayer(i, f, fxTime, out, dimMul, aiHasMotion, aiCont
     if (rank >= 0) {
       const envS = (state.fxMaster && state.fxMaster.softSec > 0.02) ? clamp(fxSoftEnv.strobe, 0, 1) : 1;
       const ampS = clamp(envS * fxSizeMaster, 0, 1);
-      const es = evalStrobePatternForFixture(i, rank, strs.length, fxTime, state.ppStrobe);
+      const es = evalStrobePatternForFixture(i, rank, strs.length, getFxRelativeTimeSec(fxTime, fxKindOriginSec.strobe), state.ppStrobe);
       if (es && ampS > 0.002) {
         const targetDim = Math.max(out.dim, 245) * es.dimMul;
         out.dim = out.dim + (targetDim - out.dim) * ampS;
@@ -660,7 +664,7 @@ function applyBaseFxAndChaseLayer(i, f, fxTime, out, dimMul, aiHasMotion, aiCont
     }
   }
   if (kindMask.chase && chaseRunning && !aiHasDim) {
-    const ch = evalChaseForFixture(i, fxTime, false);
+    const ch = evalChaseForFixture(i, getFxRelativeTimeSec(fxTime, fxKindOriginSec.chase), false);
     if (ch) {
       const envC = (state.fxMaster && state.fxMaster.softSec > 0.02) ? clamp(fxSoftEnv.chase, 0, 1) : 1;
       const effAmp = clamp(envC * fxSizeMaster, 0, 1);
@@ -694,8 +698,14 @@ function applyBaseFxAndChaseLayer(i, f, fxTime, out, dimMul, aiHasMotion, aiCont
   return dimMul;
 }
 
-function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipBuskBlend = false, ignoreTempLayers = false) {
-  const useFrameCache = !ignoreMaster && !skipBuskBlend && !ignoreTempLayers && activeNowMs > 0;
+// GUARD: 6-Layer non-destructive (jangan mutasi state.fx); Layer 6 Flash & AI Drop Flash wajib tembus Blackout/BO Hold.
+function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipBuskBlend = false, ignoreTempLayers = false, blindModeOpt = null) {
+  const isBlindPreview = blindModeOpt === "blind_preview";
+  const isLiveBase = blindModeOpt === "live_base";
+  const isBlindIsolateBase = isBlindPreview && (typeof faderBlindMode === "undefined" || faderBlindMode !== "freeze");
+  const skipEditorOverlays = ignoreTempLayers || isLiveBase;
+  const skipStageTempFx = ignoreTempLayers || isBlindPreview;
+  const useFrameCache = !ignoreMaster && !skipBuskBlend && !ignoreTempLayers && !blindModeOpt && activeNowMs > 0;
   if (useFrameCache) {
     if (_effFrameMs !== activeNowMs || _effFrameFxTime !== fxTime) {
       _effFrameMs = activeNowMs;
@@ -707,7 +717,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
   }
   const prof = getFixtureProfile(f);
   const hasRawOrCustom = !!(prof && (prof.isRawDirect || (prof.customCh && Object.keys(prof.customCh).length > 0)));
-  const masterFactor = ignoreMaster ? 1 : (blackout ? 0 : (masterDim / 100));
+  const masterFactor = (ignoreMaster || isBlindPreview) ? 1 : (blackout ? 0 : (masterDim / 100));
   const wheelWhiteDmx = (prof && prof.wheel && prof.wheel[0]) ? prof.wheel[0].dmx : 0;
 
   // LAYER 1: Base Fader state
@@ -725,13 +735,13 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
   let isMibDark = false;
 
   // Check all active Cue slots controlling THIS fixture i (bottom-to-top: Toggle -> Flash overlay!)
-  const lookBlocksThisFx = !!(liveOverride.look && !(liveOverride.look === "park" && f.type !== "beam"));
-  const fxCueSlots = !lookBlocksThisFx ? getActiveCueSlotsForFixture(i) : [];
+  const lookBlocksThisFx = !isBlindIsolateBase && !!(liveOverride.look && !(liveOverride.look === "park" && f.type !== "beam"));
+  const fxCueSlots = (!isBlindIsolateBase && !lookBlocksThisFx) ? getActiveCueSlotsForFixture(i) : [];
   const fxCueSlot = fxCueSlots.length ? fxCueSlots[fxCueSlots.length - 1] : null;
   const cueReplacesFx = fxCueSlots.some((sl) => !!(sl.curBtn && sl.curBtn.mask && sl.curBtn.mask.fx));
 
   // LAYER 1.5: AI Auto-Director (100% Offline, Non-Destruktif, Hormati 4 Izin Co-Pilot!)
-  const aiAppliesHere = aiDir.active && !lookBlocksThisFx && !fxCueSlot && (!prof || prof.followLookAi !== false);
+  const aiAppliesHere = !isBlindIsolateBase && aiDir.active && !lookBlocksThisFx && !fxCueSlot && (!prof || prof.followLookAi !== false);
   const aiHasMotion = aiAppliesHere && state.aiDirector.auth.motion;
   const aiHasDim = aiAppliesHere && state.aiDirector.auth.dim;
   const aiControlsParStr = aiAppliesHere && (state.aiDirector.auth.dim || state.aiDirector.auth.color);
@@ -744,7 +754,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
   const ovStrobe = isKindOverlayingCue("strobe");
   const ovChase = isKindOverlayingCue("chase");
 
-  if (!lookBlocksThisFx && !cueReplacesFx) {
+  if (!isBlindIsolateBase && !lookBlocksThisFx && !cueReplacesFx) {
     dimMul = applyBaseFxAndChaseLayer(i, f, fxTime, out, dimMul, aiHasMotion, aiControlsParStr, aiHasDim, {
       beam: !ovBeam, par: !ovPar, strobe: !ovStrobe, chase: !ovChase
     });
@@ -831,11 +841,12 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
             }
           }
         }
+        const slotFxTime = getFxRelativeTimeSec(fxTime, sl.fxOriginSec);
         if (!sl.mibGateActive && dfx.parPatActive && dfx.ppPar && f.type === "par" && typeof evalParPatternForFixture === "function" && !(ovPar && parPatActive && ((parPatTargets && parPatTargets.includes(i)) || (!parPatTargets && f.type === "par")))) {
           const pars = getParIndicesSorted().filter((idx) => (!sl.targetSet || sl.targetSet.has(idx)) && !(getFixtureProfile(state.fx[idx]) && getFixtureProfile(state.fx[idx]).isRawDirect));
           const rank = pars.indexOf(i);
           if (rank >= 0) {
-            const ep = evalParPatternForFixture(i, rank, pars.length, fxTime, dfx.ppPar);
+            const ep = evalParPatternForFixture(i, rank, pars.length, slotFxTime, dfx.ppPar);
             if (ep) {
               out.dim = Math.max(out.dim, 235);
               dimMul *= ep.dimMul;
@@ -847,7 +858,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
           const strs = getStrobeIndicesSorted().filter((idx) => (!sl.targetSet || sl.targetSet.has(idx)) && !(getFixtureProfile(state.fx[idx]) && getFixtureProfile(state.fx[idx]).isRawDirect));
           const rank = strs.indexOf(i);
           if (rank >= 0) {
-            const es = evalStrobePatternForFixture(i, rank, strs.length, fxTime, dfx.ppStrobe);
+            const es = evalStrobePatternForFixture(i, rank, strs.length, slotFxTime, dfx.ppStrobe);
             if (es) {
               out.dim = Math.max(out.dim, 245);
               dimMul *= es.dimMul;
@@ -858,7 +869,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
           }
         }
         if (!sl.mibGateActive && dfx.chaseActive && dfx.chase && !(ovChase && chaseRunning && evalChaseForFixture(i, fxTime, false))) {
-          const ch = evalCustomChaseForFixture(i, fxTime, dfx.chase);
+          const ch = evalCustomChaseForFixture(i, slotFxTime, dfx.chase);
           if (ch) {
             dimMul *= ch.dimMul;
             if (f.type === "beam" && ch.beamCol !== null) out.col = ch.beamCol;
@@ -876,7 +887,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
         out.ringDim = 0;
       }
     }
-  } else if (!lookBlocksThisFx && cueReleaseTransitions.length) {
+  } else if (!isBlindIsolateBase && !lookBlocksThisFx && cueReleaseTransitions.length) {
     // Smooth Release: blend gracefully from released Cue back to Layer 1 base output
     const nowMs = activeNowMs || performance.now();
     for (let rIdx = cueReleaseTransitions.length - 1; rIdx >= 0; rIdx--) {
@@ -916,7 +927,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
   }
 
   // LAYER 3: Look Instan Non-Destructive Override (Beam + Par + Strobe; Safe Park tetap khusus Beam)
-  if (liveOverride.look) {
+  if (!isBlindIsolateBase && liveOverride.look) {
     const lk = evalLookOverrideForFixture(i, f, liveOverride.look, fxTime);
     if (lk) {
       if (f.type === "beam") {
@@ -952,7 +963,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
   }
 
   // LAYER 4: Semantic Color Override (Pasangan Warna Kontras / Split Warna lintas merek & grup)
-  if (liveOverride.color && liveOverride.color.cols && liveOverride.color.cols[i] !== undefined) {
+  if (!isBlindIsolateBase && liveOverride.color && liveOverride.color.cols && liveOverride.color.cols[i] !== undefined) {
     if (!(liveOverride.look === "park" && f.type === "beam")) {
       const entry = liveOverride.color.cols[i];
       if (entry && typeof entry === "object") {
@@ -971,12 +982,12 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
   }
 
   // LAYER 4b: Mic Beat Dimmer Pump
-  if (micBeat.active && micBeat.action === "pump" && !micBeat.isSilent && micBeat.hitCount > 0 && !(liveOverride.look === "park" && f.type === "beam")) {
+  if (!isBlindIsolateBase && micBeat.active && micBeat.action === "pump" && !micBeat.isSilent && micBeat.hitCount > 0 && !(liveOverride.look === "park" && f.type === "beam")) {
     dimMul = clamp(dimMul * (0.28 + 0.72 * micBeat.pumpLevel), 0, 1);
   }
 
   // LAYER 4.2: Live Optics Override Non-Destruktif (Gobo · Prisma · Spin · Frost · Strobe Rate)
-  if (liveOverride.optics && !(liveOverride.look === "park" && f.type === "beam")) {
+  if (!isBlindIsolateBase && liveOverride.optics && !(liveOverride.look === "park" && f.type === "beam")) {
     const opt = liveOverride.optics;
     if (f.type === "beam") {
       if (opt.gobo !== null && opt.gobo !== undefined) out.gobo = opt.gobo;
@@ -995,11 +1006,13 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
     }
   }
 
-  // Smooth Busk Fade Blend (transisi halus saat ganti Look Instan / Warna Live sesuai Busk Fade Time)
-  if (!skipBuskBlend && typeof liveBuskBlend !== "undefined" && liveBuskBlend && liveBuskBlend.fromArr && liveBuskBlend.fromArr[i]) {
+  // Smooth Busk Fade Blend (transisi halus saat ganti Look Instan / Warna Live / Selective Blind Commit)
+  if (!skipBuskBlend && !isBlindIsolateBase && typeof liveBuskBlend !== "undefined" && liveBuskBlend && liveBuskBlend.fromArr) {
     const nowB = activeNowMs || performance.now();
     const pB = clamp((nowB - liveBuskBlend.t0Ms) / Math.max(1, liveBuskBlend.durMs), 0, 1);
-    if (pB < 1) {
+    if (pB >= 1) {
+      liveBuskBlend = null;
+    } else if (liveBuskBlend.fromArr[i]) {
       const easeB = pB * pB * (3 - 2 * pB);
       const a = liveBuskBlend.fromArr[i];
       out.dim = a.dim + (out.dim * dimMul - a.dim) * easeB;
@@ -1007,7 +1020,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
       if (f.type === "beam") {
         out.pan = a.pan + (out.pan - a.pan) * easeB;
         out.tilt = a.tilt + (out.tilt - a.tilt) * easeB;
-        out.zoom = (a.zoom || 0) + ((out.zoom || 0) - (a.zoom || 0)) * easeB;
+        out.zoom = (a.zoom || 0) + ((a.zoom || 0) - (a.zoom || 0)) * easeB;
         if (pB < 0.45) { out.col = a.col; out.gobo = a.gobo; out.prism = a.prism; out.prot = a.prot; }
       } else {
         out.r = a.r + (out.r - a.r) * easeB;
@@ -1015,14 +1028,12 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
         out.b = a.b + (out.b - a.b) * easeB;
         out.w = a.w + (out.w - a.w) * easeB;
       }
-    } else if (i === state.fx.length - 1) {
-      liveBuskBlend = null;
     }
   }
 
   // LAYER 4.5: Temporary 3D Preview (Mixer Guide "👁 Lihat di 3D" & Edit Cue "👁 Intip Step")
   // Diletakkan di atas Look & Color Override agar wujud step selalu tampil 100% akurat!
-  if (!ignoreTempLayers && mixerPreviewSnap && mixerPreviewSnap.state && mixerPreviewSnap.state[i] && (!mixerPreviewSnap.targetSet || mixerPreviewSnap.targetSet.has(i))) {
+  if (!skipEditorOverlays && mixerPreviewSnap && mixerPreviewSnap.state && mixerPreviewSnap.state[i] && (!mixerPreviewSnap.targetSet || mixerPreviewSnap.targetSet.has(i))) {
     const ms = mixerPreviewSnap.state[i];
     const mk = mixerPreviewSnap.mask || null;
     if (!mk || mk.dim) {
@@ -1056,7 +1067,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
   }
 
   // LAYER 4.8: Programmer Highlight (HL · Non-Destruktif · Terpilih Putih Terang, Lainnya Padam)
-  if (!ignoreTempLayers && typeof faderHighlight !== "undefined" && faderHighlight && !mixerPreviewSnap) {
+  if (!skipEditorOverlays && typeof faderHighlight !== "undefined" && faderHighlight && !mixerPreviewSnap) {
     if (sel && sel.has(i)) {
       out.dim = 255;
       dimMul = 1;
@@ -1078,7 +1089,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
   }
 
   // LAYER 4.9: Patch Map Unit Identify Blink (2 detik kedip putih untuk cek fisik alamat lampu)
-  if (!ignoreTempLayers && typeof dmxIdentify !== "undefined" && dmxIdentify && dmxIdentify.active) {
+  if (!skipEditorOverlays && typeof dmxIdentify !== "undefined" && dmxIdentify && dmxIdentify.active) {
     const nowId = activeNowMs || performance.now();
     if (nowId < dmxIdentify.untilMs) {
       if (i === dmxIdentify.fxIdx) {
@@ -1095,23 +1106,42 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
     }
   }
 
+  // LAYER 4.95: Non-Destructive Rig Calibration Quick Test (Tes Depan / Kanan / Atas di Tab Rig)
+  if (!skipEditorOverlays && !isBlindPreview && typeof rigCalTest !== "undefined" && rigCalTest && rigCalTest.active && activeTab === "rig" && rigEditTab === "cal" && stageMode !== "edit" && f.type === "beam" && sel && sel.has(i)) {
+    out.dim = 255;
+    dimMul = 1;
+    out.strobe = 0;
+    out.col = wheelWhiteDmx;
+    out.gobo = 0; out.prism = 0; out.prot = 0; out.prism2 = 0; out.fx = 0;
+    if (rigCalTest.mode === "right") {
+      out.pan = (f.mount === "standing") ? 102.5 : 152.5;
+      out.tilt = 80;
+    } else if (rigCalTest.mode === "up") {
+      out.pan = 127.5;
+      out.tilt = typeof applyTiltRaiseDelta === "function" ? applyTiltRaiseDelta(f, 80, 28) : 52;
+    } else {
+      out.pan = 127.5;
+      out.tilt = 80;
+    }
+  }
+
   // LAYER 5: Safe Lamp / Motor Reset 5-sec Pulse
-  if (f.type === "beam" && safeCmdOverride.active) {
+  if (!isBlindPreview && f.type === "beam" && safeCmdOverride.active) {
     if (safeCmdOverride.key === "reset") out.reset = safeCmdOverride.value;
     if (safeCmdOverride.key === "lamp") out.lamp = safeCmdOverride.value;
   }
 
   // LAYER 5.5: Momentary Show Impact (BO Hold · Build-Up · Drop Hit)
-  const isBoHold = !ignoreTempLayers && typeof isLiveImpactActive === "function" && isLiveImpactActive("bohold");
-  const isBuildUp = !ignoreTempLayers && typeof isLiveImpactActive === "function" && isLiveImpactActive("buildup");
-  const isDropHit = !ignoreTempLayers && typeof isLiveImpactActive === "function" && isLiveImpactActive("drophit");
+  const isBoHold = !skipStageTempFx && typeof isLiveImpactActive === "function" && isLiveImpactActive("bohold");
+  const isBuildUp = !skipStageTempFx && typeof isLiveImpactActive === "function" && isLiveImpactActive("buildup");
+  const isDropHit = !skipStageTempFx && typeof isLiveImpactActive === "function" && isLiveImpactActive("drophit");
 
   if (isBuildUp && !isBoHold) {
     const bProg = clamp(((activeNowMs || performance.now()) - (liveImpactStartMs.buildup || activeNowMs)) / 3200, 0, 1);
     out.dim = Math.max(out.dim, Math.round(180 + 75 * bProg));
     out.strobe = Math.max(out.strobe || 0, Math.round(65 + 185 * bProg));
     dimMul = 1;
-    if (f.type === "beam") out.tilt = clamp(out.tilt - 22 * bProg, 0, 255);
+    if (f.type === "beam") out.tilt = typeof applyTiltRaiseDelta === "function" ? applyTiltRaiseDelta(f, out.tilt, 22 * bProg) : clamp(out.tilt - 22 * bProg, 0, 255);
     else if (f.type === "strobe") {
       if ((out.r + out.g + out.b + out.w) < 30) { out.r = 255; out.g = 255; out.b = 255; out.w = 255; }
       out.macro = 0;
@@ -1134,16 +1164,16 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
   }
 
   // LAYER 6: Momentary Flash / Bump (Highest Priority — Pierces Blackout & BO Hold!)
-  const isBlinder = !ignoreTempLayers && isFlashActive("blinder");
-  const isStrobeFlash = !ignoreTempLayers && isFlashActive("strobe");
-  const isAiDropFlash = !ignoreTempLayers && !!(aiAppliesHere && f.type === "beam" && state.aiDirector && state.aiDirector.auth && state.aiDirector.auth.dim !== false && activeNowMs < (aiDir.dropFlashUntilMs || 0));
-  const isBeamHit = !ignoreTempLayers && isFlashActive("beamhit") && f.type === "beam";
+  const isBlinder = !skipStageTempFx && isFlashActive("blinder");
+  const isStrobeFlash = !skipStageTempFx && isFlashActive("strobe");
+  const isAiDropFlash = !skipStageTempFx && !!(aiAppliesHere && f.type === "beam" && state.aiDirector && state.aiDirector.auth && state.aiDirector.auth.dim !== false && activeNowMs < (aiDir.dropFlashUntilMs || 0));
+  const isBeamHit = !skipStageTempFx && isFlashActive("beamhit") && f.type === "beam";
   const isFlashingThis = isBlinder || isStrobeFlash || isBeamHit;
-  const isBoLive = !ignoreMaster && !isFlashingThis && (blackout || isBoHold);
+  const isBoLive = !ignoreMaster && !isBlindPreview && !isFlashingThis && (blackout || isBoHold);
   const hasDimCh = !!(prof && prof.offs && prof.offs.dim > 0);
 
   // Group Master / Submaster Dimmer (Non-Destruktif per tipe: Beam / Par / Strobe)
-  const subMul = (ignoreMaster || isFlashingThis || isDropHit)
+  const subMul = (ignoreMaster || isBlindPreview || isFlashingThis || isDropHit)
     ? 1
     : clamp(((groupSubDim && groupSubDim[f.type] !== undefined ? groupSubDim[f.type] : 100) / 100), 0, 1);
 
@@ -1167,7 +1197,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
 
   const forceWhite = isBlinder || isStrobeFlash;
   const isNonBeamDark = f.type !== "beam" && isBoLive;
-  const ringDark = !isFlashingThis && (blackout || isBoHold || masterFactor <= 0 || subMul <= 0 || (!ignoreTempLayers && typeof faderHighlight !== "undefined" && faderHighlight && !mixerPreviewSnap && !(sel && sel.has(i))));
+  const ringDark = !isFlashingThis && ((!isBlindPreview && (blackout || isBoHold)) || masterFactor <= 0 || subMul <= 0 || (!skipEditorOverlays && typeof faderHighlight !== "undefined" && faderHighlight && !mixerPreviewSnap && !(sel && sel.has(i))));
   const finalRingDim = ringDark ? 0 : Math.round(clamp((out.ringDim || 0) * masterFactor * subMul, 0, 255));
   const finalStrobe = finalDim <= 0 ? 0 : Math.round(out.strobe || 0);
 
@@ -1202,7 +1232,8 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
     isBlinder,
     isStrobeFlash,
     isBeamHit,
-    isFlashingThis
+    isFlashingThis,
+    _ptLimited: true
   };
   if (useFrameCache) _effFrameCache[i] = _res;
   return _res;

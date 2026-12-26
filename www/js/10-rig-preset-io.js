@@ -541,6 +541,11 @@ function setLiveLocked(locked) {
   if (liveLocked) {
     if (stageMode === "edit" && typeof closeStage3DMode === "function") closeStage3DMode(false);
     testRaw.active = false;
+    if (typeof rigCalTest !== "undefined" && rigCalTest.active) {
+      rigCalTest.active = false;
+      if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+      if (typeof markDmxDirty === "function") markDmxDirty();
+    }
     setCustomPickMode(false);
     customEditMode = false;
     cueViewEditMode = false;
@@ -1372,7 +1377,7 @@ function buildRigTemplatePayload(name) {
   const embeddedCustomProfiles = (state.profileBank || []).filter((p) => !p.builtin && usedProfIds.has(p.id));
   return {
     app: "zaskia3d_rig_template",
-    version: "11.0.0",
+    version: "12.5.0",
     id: "rtpl_" + Date.now(),
     name: String(name || "Rig Pribadi").trim().slice(0, 32) || "Rig Pribadi",
     savedAt: new Date().toISOString().slice(0, 16).replace("T", " "),
@@ -1411,6 +1416,7 @@ function applyRigTemplateObject(tpl, sourceLabel = "") {
 
   pushUndo();
   stopPlayback(false, false);
+  if (typeof rigCalTest !== "undefined") rigCalTest.active = false;
   if (typeof stopAllFxAndChase === "function") stopAllFxAndChase(true);
 
   // Jika file membawa profil custom, gabungkan secara NON-DESTRUKTIF (tidak pernah menimpa preset tipe lain!)
@@ -1443,13 +1449,15 @@ function applyRigTemplateObject(tpl, sourceLabel = "") {
     state.customGroups = state.customGroups.filter((g) => Array.isArray(g.indices) && g.indices.length > 0);
   }
   if (tpl.ptLimit && typeof tpl.ptLimit === "object") {
-    state.ptLimit = {
-      enabled: !!tpl.ptLimit.enabled,
-      panMin: Math.round(safeNum(tpl.ptLimit.panMin, 0, 127, 20)),
-      panMax: Math.round(safeNum(tpl.ptLimit.panMax, 128, 255, 235)),
-      tiltMin: Math.round(safeNum(tpl.ptLimit.tiltMin, 0, 127, 25)),
-      tiltMax: Math.round(safeNum(tpl.ptLimit.tiltMax, 128, 255, 220))
-    };
+    state.ptLimit = typeof sanitizePtLimitObj === "function"
+      ? sanitizePtLimitObj(tpl.ptLimit)
+      : {
+        enabled: !!tpl.ptLimit.enabled,
+        panMin: Math.round(safeNum(tpl.ptLimit.panMin, 0, 245, 20)),
+        panMax: Math.round(safeNum(tpl.ptLimit.panMax, 10, 255, 235)),
+        tiltMin: Math.round(safeNum(tpl.ptLimit.tiltMin, 0, 245, 25)),
+        tiltMax: Math.round(safeNum(tpl.ptLimit.tiltMax, 10, 255, 220))
+      };
   }
   // Selaraskan panjang array state di Cue / CueBank secara aman agar tidak out-of-bounds
   const resizeArr = (arr) => {
@@ -1721,10 +1729,17 @@ function importProjectJson(rawText) {
   renderedFaderMode = "";
   rebuildStageEnvironment(); rebuild3D(); renderColorSwatches(); renderPresetLibraryUI(); renderProfileEditor();
   syncMasterBarUI(); syncSelectionUI(); syncFadersAndRig(); syncPatternUI(); syncChaseUI();
-  liveOverride.look = null; liveOverride.color = null; liveOverride.optics = { gobo: null, prism: null, spin: false, frost: null, strobe: null }; liveBuskBlend = null; lookRecMode = false; faderBlind = false; faderHighlight = false; if (typeof blindHoldUniverse !== "undefined") blindHoldUniverse.fill(0); if (typeof resetGroupSubDims === 'function') resetGroupSubDims(false);
+  liveOverride.look = null; liveOverride.color = null; liveOverride.optics = { gobo: null, prism: null, spin: false, frost: null, strobe: null }; liveBuskBlend = null; lookRecMode = false; faderHighlight = false; if (typeof resetBlindRuntimeState === "function") resetBlindRuntimeState(); else { faderBlind = false; if (typeof blindHoldUniverse !== "undefined") blindHoldUniverse.fill(0); } if (typeof resetGroupSubDims === 'function') resetGroupSubDims(false);
   loadMicConfigIntoRuntime(); syncMicBeatUI(); syncLiveOverrideUI();
   if (typeof syncAllActiveEq16Filters === "function") syncAllActiveEq16Filters(); if (typeof syncEq16ControlsUI === "function") syncEq16ControlsUI(); syncAiDirectorUI(); syncAiGenUI();
   testRaw.active = false; testRaw.mappedSampleSig = "";
+  if (typeof rigCalTest !== "undefined") rigCalTest.active = false;
+  if (typeof setCustomPickMode === "function") setCustomPickMode(false);
+  customEditMode = false;
+  if (typeof releaseAllHeldKeyboardPins === "function") releaseAllHeldKeyboardPins();
+  if (typeof cancelKbdLearn === "function") cancelKbdLearn();
+  if (typeof resetCustomEditSelection === "function") resetCustomEditSelection();
+  if (typeof resetCustomPickTarget === "function") resetCustomPickTarget();
   renderPalettes(); renderAutoShowTimeline(); if (typeof syncAutoBuskUI === "function") syncAutoBuskUI(); if (typeof renderTestRawUI === "function") renderTestRawUI(); syncUndoButtons(); renderCueList(); renderCustomBoard(); if (typeof markDmxDirty === "function") markDmxDirty(); renderDMX(true);
   syncArtNetUI();
   if (typeof syncFaderProUI === "function") syncFaderProUI();
@@ -1743,6 +1758,15 @@ function applyPosPalette(pal, forceAllBeams = false) {
   if (!targets.length) { showToast("Tidak ada Beam untuk Palette Posisi.", "warn"); return; }
 
   pushUndo(); stopPlayback(false);
+  if (typeof liveOverride !== "undefined" && liveOverride.look && typeof clearLiveLookOverride === "function") {
+    clearLiveLookOverride(false, true);
+  }
+  if (Array.isArray(patTargets) && patTargets.some((bi) => targets.includes(bi)) && typeof requestFxStop === "function") {
+    requestFxStop("beam", true);
+  }
+  if (typeof aiDir !== "undefined" && aiDir.active && state.aiDirector && state.aiDirector.auth && state.aiDirector.auth.motion) {
+    showToast("⚠ Izin Gerak AI Director sedang aktif (menimpa posisi Palette). Matikan izin Gerak AI agar posisi tampil langsung.", "warn");
+  }
   const mapTo = new Map();
   if (pal.preset) {
     const n = targets.length;

@@ -22,10 +22,16 @@ function switchTab(tabName) {
   }
   if (tabName !== "custom") {
     if (typeof cancelKbdLearn === "function") cancelKbdLearn();
+    if (typeof onLeaveCustomTab === "function") onLeaveCustomTab();
     if (typeof setCustomLayerDrawerOpen === "function") setCustomLayerDrawerOpen(false);
   }
   if (tabName !== "cue" && typeof clearEditStepPreview === "function") {
     clearEditStepPreview();
+  }
+  if (tabName !== "rig" && typeof rigCalTest !== "undefined" && rigCalTest.active) {
+    rigCalTest.active = false;
+    if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+    if (typeof markDmxDirty === "function") markDmxDirty();
   }
   if (tabName === "indikator") {
     renderIndikatorTab(true);
@@ -167,6 +173,14 @@ function getPrimaryFixtureForChannel(key) {
   return ordered.length ? state.fx[ordered[0]] : state.fx[actIdx];
 }
 
+function getFixtureMirrorSide(f) {
+  if (!f) return 0;
+  const x = Number(f.x) || 0;
+  if (x > 0.05) return 1;
+  if (x < -0.05) return -1;
+  return 0;
+}
+
 function captureFaderDragBaseline(key, startSliderVal) {
   const ordered = getChannelTargetsSorted(key);
   const baseVals = {};
@@ -179,7 +193,7 @@ function captureFaderDragBaseline(key, startSliderVal) {
     ordered,
     baseVals,
     activeIdx,
-    activeSideRight: !!(activeFx && activeFx.x > 0.05)
+    activeSide: getFixtureMirrorSide(activeFx)
   };
   return faderDragSnap;
 }
@@ -188,7 +202,7 @@ function applyFaderChannelValue(key, rawVal, forceAbsolute = false) {
   const val = clamp(Number(rawVal) || 0, 0, 255);
   const refFx = getPrimaryFixtureForChannel(key);
   const refProf = refFx ? getFixtureProfile(refFx) : null;
-  const refSideRight = !!(refFx && refFx.x > 0.05);
+  const refSide = getFixtureMirrorSide(refFx);
 
   const ordered = (!forceAbsolute && faderDragSnap && faderDragSnap.key === key)
     ? faderDragSnap.ordered
@@ -214,8 +228,8 @@ function applyFaderChannelValue(key, rawVal, forceAbsolute = false) {
       } else {
         let dir = 1;
         if (key === "pan" && state.mirrorPan) {
-          const isRight = f.x > 0.05;
-          dir = (isRight !== snap.activeSideRight) ? -1 : 1;
+          const fSide = getFixtureMirrorSide(f);
+          dir = (fSide !== 0 && snap.activeSide !== 0 && fSide !== snap.activeSide) ? -1 : 1;
         }
         const next = clamp(base + delta * dir, 0, 255);
         f[key] = (key === "pan" || key === "tilt") ? Number(next.toFixed(2)) : Math.round(next);
@@ -226,9 +240,9 @@ function applyFaderChannelValue(key, rawVal, forceAbsolute = false) {
       const f = state.fx[idx];
       if (!f) return;
       const p = getFixtureProfile(f);
-      if (key === "pan" && state.mirrorPan && ordered.length > 1) {
-        const isRight = f.x > 0.05;
-        f.pan = (isRight !== refSideRight) ? Number((255 - val).toFixed(2)) : val;
+      if (key === "pan" && !forceAbsolute && state.mirrorPan && ordered.length > 1) {
+        const fSide = getFixtureMirrorSide(f);
+        f.pan = (fSide !== 0 && refSide !== 0 && fSide !== refSide) ? Number((255 - val).toFixed(2)) : val;
       } else if (key === "col" && f.type === "beam" && refProf && p && refProf.id !== p.id && refProf.useColorWheel && p.useColorWheel) {
         f.col = mapColorDmxBetweenProfiles(val, refProf, p);
       } else {
@@ -865,7 +879,7 @@ function buildContextFaders(fxType) {
       rfRow.className = "flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t t-line";
       const rfHint = document.createElement("span");
       rfHint.className = "text-[10.5px] t-mute";
-      rfHint.textContent = "v11.0.0 · Full Optimization & Hardening";
+      rfHint.textContent = "v12.5.0 · Overhaul Pan/Tilt, ESP32 v2, Blind Pro & Custom";
       const rfBtn = document.createElement("button");
       rfBtn.type = "button";
       rfBtn.id = "btnBeamFxRefresh";
@@ -1462,6 +1476,7 @@ function syncSelectionUI() {
   renderChipSet("#fixtureChips", false);
   renderChipSet("#rigChips", true);
   renderSplitColorSelects();
+  if (typeof syncBlindDirtyChips === "function") syncBlindDirtyChips();
   syncCustomBoardActiveStates();
 }
 
@@ -1490,7 +1505,10 @@ function syncTelemetryUI() {
   if (ptEl) {
     let ptTxt;
     if (f.type === "beam") {
-      const pt = computePhysicalDmxPanTilt(f, f.pan, f.tilt);
+      const eff = (!testRaw.active && typeof computeEffectiveFixtureOutput === "function")
+        ? computeEffectiveFixtureOutput(idx, f, getFxTimeSec(activeNowSec))
+        : applyPanTiltLimiter(f, f.pan, f.tilt);
+      const pt = computePhysicalDmxPanTilt(f, eff.pan, eff.tilt);
       ptTxt = `Pan ${pt.panCoarse}.${String(pt.panFine).padStart(3, "0")} · Tilt ${pt.tiltCoarse}.${String(pt.tiltFine).padStart(3, "0")}`;
     } else {
       ptTxt = `RGBW ${Math.round(f.r)},${Math.round(f.g)},${Math.round(f.b)},${Math.round(f.w || 0)}`;
@@ -1630,7 +1648,12 @@ function syncFadersAndRig() {
       $("#limTiltMax").value = String(state.ptLimit.tiltMax);
     }
 
-    if ($("#rigActiveName")) $("#rigActiveName").textContent = `${getFixtureDisplayName(f, idx)} · ${getProfileShortName(actProf)}`;
+    if ($("#rigActiveName")) {
+      const selCnt = sel ? sel.size : 1;
+      $("#rigActiveName").textContent = selCnt > 1
+        ? `${getFixtureDisplayName(f, idx)} (+${selCnt - 1} lain · Edit Massal Kalibrasi)`
+        : `${getFixtureDisplayName(f, idx)} · ${getProfileShortName(actProf)}`;
+    }
     $("#fxTypeSelect").value = f.type;
     const profSel = $("#fxProfileSelect");
     if (profSel) {
@@ -1711,6 +1734,34 @@ function syncFadersAndRig() {
       $("#fxTiltRange").value = String(f.tiltRange || 270);
       $("#fxPanTrim").value = String(f.panTrim || 0);
       $("#fxTiltTrim").value = String(f.tiltTrim || 0);
+
+      // Sinkron status Tes Cepat, Kompas 4-arah, & Readout DMX Fisik transparan
+      const calActive = !!(typeof rigCalTest !== "undefined" && rigCalTest.active);
+      const calMode = (typeof rigCalTest !== "undefined" && rigCalTest.mode) || "front";
+      $$(".cal-test-btn").forEach((b) => b.setAttribute("aria-pressed", String(calActive && b.dataset.caltest === calMode)));
+      const stEl = $("#rigCalTestStatus");
+      if (stEl) {
+        const mNames = { front: "TES DEPAN AKTIF", right: "TES KANAN AKTIF", up: "TES ATAS AKTIF" };
+        stEl.textContent = calActive ? (mNames[calMode] || "TES AKTIF") : "Mati (Fader Normal)";
+        stEl.style.color = calActive ? "var(--cyan)" : "";
+      }
+      const effDir = (((Number(f.baseYaw) || 0) + (Number(f.headYaw) || 0)) % 360 + 360) % 360;
+      $$(".cal-dir-btn").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.caldir) === effDir)));
+
+      const roEl = $("#rigCalReadout");
+      if (roEl) {
+        if (calActive && typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+        const effOut = (!testRaw.active && typeof computeEffectiveFixtureOutput === "function")
+          ? computeEffectiveFixtureOutput(idx, f, getFxTimeSec(activeNowSec))
+          : applyPanTiltLimiter(f, f.pan, f.tilt);
+        const pRaw = (f.invertPan ? (255 - effOut.pan) : effOut.pan) + (f.panTrim || 0);
+        const tRaw = (f.invertTilt ? (255 - effOut.tilt) : effOut.tilt) + (f.tiltTrim || 0);
+        const pt = computePhysicalDmxPanTilt(f, effOut.pan, effOut.tilt);
+        const clipped = (pRaw < -0.01 || pRaw > 255.01 || tRaw < -0.01 || tRaw > 255.01);
+        const flags = [f.invertPan ? "InvP" : "", f.invertTilt ? "InvT" : "", clipped ? "⚠ MENTOK" : ""].filter(Boolean).join("·");
+        roEl.textContent = `Logis P:${effOut.pan.toFixed(1)} T:${effOut.tilt.toFixed(1)} → DMX P:${pt.panFloat.toFixed(1)} T:${pt.tiltFloat.toFixed(1)}${flags ? " (" + flags + ")" : ""}`;
+        roEl.style.color = clipped ? "var(--warn, #ffb347)" : "";
+      }
     } else {
       if ($("#brkPanTrack") && typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual($("#brkPanTrack"), f.pan, 255);
       if ($("#brkPanOut")) $("#brkPanOut").textContent = Math.round(((f.pan / 255) - 0.5) * 540) + "°";
@@ -1728,6 +1779,7 @@ function syncFadersAndRig() {
   }
 
   syncTelemetryUI();
+  if (typeof faderBlind !== "undefined" && faderBlind && typeof syncBlindBarUI === "function") syncBlindBarUI();
 }
 
 function syncSpeedMulUI() {
@@ -2302,6 +2354,7 @@ function bindCueFlashButtonEvents(el, btnId) {
     try { el.setPointerCapture(e.pointerId); } catch (err) {}
     notifyAiOperatorOverride("cuebtn:" + btnId);
     startCueButton(btnId, "button", 0, 0, null, true);
+    if (typeof flushArtNetNow === "function") flushArtNetNow();
   };
   const endHold = () => {
     if (!holding) return;
@@ -2310,10 +2363,14 @@ function bindCueFlashButtonEvents(el, btnId) {
     if (remMs > 12) {
       relTimer = setTimeout(() => {
         relTimer = null;
-        if (!holding) stopCueSlotByBtnId(btnId, false, true);
+        if (!holding) {
+          stopCueSlotByBtnId(btnId, false, true);
+          if (typeof flushArtNetNow === "function") flushArtNetNow();
+        }
       }, remMs);
     } else {
       stopCueSlotByBtnId(btnId, false, true);
+      if (typeof flushArtNetNow === "function") flushArtNetNow();
     }
   };
   el.addEventListener("pointerdown", startHold);
@@ -2477,6 +2534,8 @@ function renderCueList() {
       card.append(topRow, titleDiv, subDiv, prog);
       if (isFlash) {
         bindCueFlashButtonEvents(card, btn.id);
+      } else if (typeof bindFastLiveTap === "function") {
+        bindFastLiveTap(card, () => toggleCueButton(btn.id), { mode: "tap" });
       } else {
         card.onclick = () => toggleCueButton(btn.id);
       }
@@ -2640,11 +2699,21 @@ function renderCueList() {
       bEye.title = `Lihat wujud Step S${selStepIdx + 1} di layar 3D`;
       bEye.onclick = () => toggleEditStepPreview(btn.id, selStepIdx);
 
+      const isBlindEditingThis = !!(typeof faderBlind !== "undefined" && faderBlind && typeof blindCueTarget !== "undefined" && blindCueTarget && blindCueTarget.btnId === btn.id && blindCueTarget.stepIdx === selStepIdx);
+      const bBlindEd = document.createElement("button");
+      bBlindEd.type = "button";
+      bBlindEd.className = "btn btn-xs no-pin" + (isBlindEditingThis ? " btn-acc" : "");
+      bBlindEd.textContent = isBlindEditingThis ? "🕶 Editing..." : "🕶 Edit Blind";
+      bBlindEd.title = `Edit Step S${selStepIdx + 1} di layar 3D secara Blind (panggung tetap Live Jalan, tidak terganggu!) lalu klik Update Cue`;
+      bBlindEd.onclick = () => {
+        if (typeof startBlindEditCueStep === "function") startBlindEditCueStep(btn.id, selStepIdx);
+      };
+
       const bPull = document.createElement("button");
       bPull.type = "button";
       bPull.className = "btn btn-xs no-pin";
       bPull.textContent = "✎ Ke Fader";
-      bPull.title = `Muat nilai Step S${selStepIdx + 1} ke Tab Fader supaya mudah diedit tipis lalu Timpa`;
+      bPull.title = `Muat nilai Step S${selStepIdx + 1} ke Tab Fader secara langsung (Live)`;
       bPull.onclick = () => {
         pushUndo();
         if (typeof clearEditStepPreview === "function") clearEditStepPreview();
@@ -2680,7 +2749,7 @@ function renderCueList() {
         persist(); renderCueList();
         showToast(`Step S${selStepIdx + 1} di "${btn.name}" diperbarui.`, "ok");
       };
-      stepActRow.append(bEye, bPull, bUpdSt);
+      stepActRow.append(bEye, bBlindEd, bPull, bUpdSt);
 
       if (btn.steps.length > 1) {
         const bDelSt = document.createElement("button");
@@ -2982,7 +3051,14 @@ function renderPausedFixtureStrip(tmSec) {
     const f = state.fx[i];
     const chip = host.children[i];
     if (!chip) continue;
-    const eff = testRaw.active ? makeFixtureState(f) : computeEffectiveFixtureOutput(i, f, fxTime);
+    let eff;
+    if (testRaw.active) {
+      eff = makeFixtureState(f);
+    } else if (typeof faderBlind !== "undefined" && faderBlind && typeof resolveStagePreviewFixtureOutput === "function") {
+      eff = resolveStagePreviewFixtureOutput(i, f, fxTime);
+    } else {
+      eff = computeEffectiveFixtureOutput(i, f, fxTime);
+    }
     const bri = clamp((eff.dim || 0) / 255, 0, 1);
     const orb = chip.firstChild;
     const colCss = (eff.isBlinder || eff.isStrobeFlash)
@@ -3740,10 +3816,9 @@ function renderEdit3DDrawerBody() {
         return;
       }
       const maxEnd = state.fx.reduce((m, x) => Math.max(m, (x.addr || 1) + getFixtureFootprint(x) - 1), 0);
-      const mirYaw = (360 - (f.baseYaw || 0)) % 360;
       const twin = Object.assign({}, f, {
         x: Number((-f.x).toFixed(2)),
-        baseYaw: mirYaw,
+        baseYaw: f.baseYaw || 0,
         addr: typeof findNextFreeDmxAddr === "function" ? findNextFreeDmxAddr(getFixtureFootprint(f), 1, state.maxCh) : clamp(maxEnd + 1, 1, state.maxCh),
         rawCh: Array.isArray(f.rawCh) ? f.rawCh.slice(0, 32) : new Array(16).fill(0)
       });
@@ -3828,12 +3903,105 @@ function stepFixtureSelection(delta) {
   syncFadersAndRig();
 }
 
+function syncBlindDirtyChips() {
+  const chips = $$("#fixtureChips button");
+  if (!chips.length) return;
+  const isOn = !!(typeof faderBlind !== "undefined" && faderBlind);
+  const mask = (isOn && typeof getBlindDirtyFixtureMask === "function") ? getBlindDirtyFixtureMask() : null;
+  for (let i = 0; i < chips.length; i++) {
+    chips[i].classList.toggle("is-blind-dirty", !!(mask && mask[i]));
+  }
+}
+
+function syncBlindBarUI() {
+  const isOn = !!(typeof faderBlind !== "undefined" && faderBlind);
+  const mode = (typeof faderBlindMode !== "undefined" && faderBlindMode === "freeze") ? "freeze" : "live";
+  const view = (typeof faderBlindView !== "undefined" && faderBlindView === "live") ? "live" : "blind";
+  const fadeSec = typeof faderBlindFadeSec !== "undefined" ? Number(faderBlindFadeSec) : 1;
+  const cueTgt = (typeof blindCueTarget !== "undefined") ? blindCueTarget : null;
+
+  if ($("#blindControlBar")) $("#blindControlBar").classList.toggle("hidden", !isOn);
+  if ($("#blindStagePill")) $("#blindStagePill").classList.toggle("hidden", !isOn);
+  if ($("#stageWrap")) {
+    $("#stageWrap").classList.toggle("is-blind-active", isOn);
+    $("#stageWrap").classList.toggle("is-blind-preview", isOn && view === "blind");
+  }
+
+  const badge = $("#blindBadge");
+  if (badge) {
+    badge.classList.toggle("hidden", !isOn);
+    if (isOn) {
+      if (view === "live") {
+        badge.textContent = mode === "freeze" ? "👁 INTIP LIVE (FREEZE)" : "👁 INTIP LIVE";
+      } else if (cueTgt) {
+        badge.textContent = `🕶 EDIT CUE: ${cueTgt.btnName} S${cueTgt.stepIdx + 1}`;
+      } else {
+        badge.textContent = mode === "freeze" ? "🕶 BLIND · FREEZE" : "🕶 BLIND · LIVE";
+      }
+    }
+  }
+  syncBlindDirtyChips();
+  if (!isOn) return;
+
+  const dirtyMask = typeof getBlindDirtyFixtureMask === "function" ? getBlindDirtyFixtureMask() : [];
+  const dirty = dirtyMask.reduce((acc, v) => acc + (v ? 1 : 0), 0);
+  const dirtyEl = $("#blindDirtyBadge");
+  if (dirtyEl) {
+    if (cueTgt) {
+      dirtyEl.textContent = dirty > 0
+        ? `🕶 ${cueTgt.btnName} S${cueTgt.stepIdx + 1} (${dirty})`
+        : `🕶 ${cueTgt.btnName} S${cueTgt.stepIdx + 1}`;
+    } else {
+      dirtyEl.textContent = dirty > 0 ? `🕶 ${dirty} ubah` : "🕶 Blind";
+    }
+    dirtyEl.style.color = dirty > 0 ? "#fde68a" : "#ede9fe";
+  }
+
+  const modeBtn = $("#btnBlindModeToggle");
+  if (modeBtn) {
+    modeBtn.textContent = mode === "freeze" ? "❄️ Freeze" : "🟢 Live";
+    modeBtn.classList.toggle("is-freeze", mode === "freeze");
+  }
+
+  const fadeBtn = $("#btnBlindFadeCycle");
+  if (fadeBtn) {
+    fadeBtn.classList.toggle("hidden", !!cueTgt);
+    fadeBtn.textContent = fadeSec > 0.02 ? `⏱${fadeSec % 1 ? fadeSec.toFixed(1) : fadeSec}s` : "⏱Snap";
+  }
+
+  const viewBtn = $("#btnBlindViewToggle");
+  if (viewBtn) {
+    viewBtn.textContent = view === "live" ? "🕶 Blind" : "👁 Live";
+    viewBtn.classList.toggle("is-active", view === "live");
+  }
+
+  const clearBtn = $("#btnBlindClearSel");
+  if (clearBtn) {
+    const selDirty = !!(sel && Array.from(sel).some((idx) => dirtyMask[idx]));
+    clearBtn.classList.toggle("hidden", !selDirty);
+  }
+
+  const commitBtn = $("#btnBlindCommit");
+  if (commitBtn) {
+    commitBtn.classList.toggle("is-cue-update", !!cueTgt);
+    if (cueTgt) {
+      commitBtn.textContent = "💾 Update Cue";
+      commitBtn.title = `Simpan editan Blind ke "${cueTgt.btnName}" Step S${cueTgt.stepIdx + 1} tanpa mengubah panggung`;
+    } else {
+      commitBtn.textContent = "🚀 Terapkan";
+      commitBtn.title = fadeSec > 0.02
+        ? `Terapkan perubahan Blind ke panggung Live dengan Fade ${fadeSec}s`
+        : "Terapkan perubahan Blind ke panggung Live secara instan (Snap)";
+    }
+  }
+}
+
 function syncFaderProUI() {
   // Highlight & Blind buttons + HUD Badges
   if ($("#btnFaderHighlight")) $("#btnFaderHighlight").setAttribute("aria-pressed", String(!!faderHighlight));
   if ($("#hlBadge")) $("#hlBadge").classList.toggle("hidden", !faderHighlight);
   if ($("#btnFaderBlind")) $("#btnFaderBlind").setAttribute("aria-pressed", String(!!faderBlind));
-  if ($("#blindBadge")) $("#blindBadge").classList.toggle("hidden", !faderBlind);
+  syncBlindBarUI();
 
   // Relative, Fan, View, Attribute Bank, Fine
   if ($("#btnFaderRel")) $("#btnFaderRel").setAttribute("aria-pressed", String(!!faderRelMode));
@@ -3986,7 +4154,7 @@ function setupFaderXyPadEvents() {
   let startX = 0, startY = 0;
   let orderedBeams = [];
   let basePt = {};
-  let activeRight = false;
+  let activeSide = 0;
 
   const applyDrag = (clientX, clientY) => {
     if (!orderedBeams.length) return;
@@ -4011,8 +4179,8 @@ function setupFaderXyPadEvents() {
           nextP = clamp(b.pan + dPan * fac, 0, 255);
           nextT = clamp(b.tilt + dTilt * fac, 0, 255);
         } else {
-          const isRight = f.x > 0.05;
-          const pDir = (state.mirrorPan && n > 1 && isRight !== activeRight) ? -1 : 1;
+          const fSide = getFixtureMirrorSide(f);
+          const pDir = (state.mirrorPan && n > 1 && fSide !== 0 && activeSide !== 0 && fSide !== activeSide) ? -1 : 1;
           nextP = clamp(b.pan + dPan * pDir, 0, 255);
           nextT = clamp(b.tilt + dTilt, 0, 255);
         }
@@ -4025,8 +4193,8 @@ function setupFaderXyPadEvents() {
       orderedBeams.forEach((bi) => {
         const f = state.fx[bi];
         if (!f) return;
-        const isRight = f.x > 0.05;
-        f.pan = (state.mirrorPan && n > 1 && isRight !== activeRight)
+        const fSide = getFixtureMirrorSide(f);
+        f.pan = (state.mirrorPan && n > 1 && fSide !== 0 && activeSide !== 0 && fSide !== activeSide)
           ? Number((255 - targetPan).toFixed(2))
           : Number(targetPan.toFixed(2));
         f.tilt = Number(targetTilt.toFixed(2));
@@ -4056,7 +4224,7 @@ function setupFaderXyPadEvents() {
     });
     const actIdx = getActiveIdx();
     const actFx = orderedBeams.includes(actIdx) ? state.fx[actIdx] : state.fx[orderedBeams[0]];
-    activeRight = !!(actFx && actFx.x > 0.05);
+    activeSide = getFixtureMirrorSide(actFx);
     applyDrag(e.clientX, e.clientY);
   });
 

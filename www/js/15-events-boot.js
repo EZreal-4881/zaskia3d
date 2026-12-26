@@ -152,7 +152,7 @@ function bindEvents() {
   $$(".tab-btn").forEach((btn) => { btn.onclick = () => switchTab(btn.dataset.tab); });
 
   // Master Bar Controls
-  $("#btnBlackout").onclick = () => { blackout = !blackout; syncMasterBarUI(); };
+  bindFastLiveTap($("#btnBlackout"), () => { blackout = !blackout; syncMasterBarUI(); }, { mode: "down" });
   $("#masterDim").oninput = (e) => { masterDim = Number(e.target.value); $("#masterDimOut").textContent = masterDim + "%"; };
   $("#hazeSlider").oninput = (e) => { state.haze = Number(e.target.value); $("#hazeOut").textContent = state.haze + "%"; persist(); };
 
@@ -235,7 +235,7 @@ function bindEvents() {
     };
   }
   if ($("#btnLookResetDef")) $("#btnLookResetDef").onclick = resetAllCustomLooks;
-  $$(".quick-look").forEach((b) => { b.onclick = () => applyQuickLook(b.dataset.look); });
+  $$(".quick-look").forEach((b) => { bindFastLiveTap(b, () => applyQuickLook(b.dataset.look), { mode: "tap" }); });
 
   ["beam", "par", "strobe"].forEach((tKey) => {
     ["#subDimTrack_", "#customSubDimTrack_"].forEach((prefix) => {
@@ -573,6 +573,8 @@ function bindEvents() {
   $("#customPageSelect").onchange = (e) => {
     if (typeof releaseAllHeldKeyboardPins === "function") releaseAllHeldKeyboardPins();
     if (typeof cancelKbdLearn === "function") cancelKbdLearn();
+    if (typeof resetCustomEditSelection === "function") resetCustomEditSelection();
+    if (typeof resetCustomPickTarget === "function") resetCustomPickTarget();
     state.activeCustomPageId = e.target.value;
     persist();
     renderCustomBoard();
@@ -581,6 +583,10 @@ function bindEvents() {
     if (guardLiveLocked("Tambah Halaman Custom")) return;
     const nm = prompt("Nama Halaman Custom Baru:", "Halaman " + (state.customPages.length + 1));
     if (!nm || !nm.trim()) return;
+    if (typeof releaseAllHeldKeyboardPins === "function") releaseAllHeldKeyboardPins();
+    if (typeof cancelKbdLearn === "function") cancelKbdLearn();
+    if (typeof resetCustomEditSelection === "function") resetCustomEditSelection();
+    if (typeof resetCustomPickTarget === "function") resetCustomPickTarget();
     pushUndo();
     const np = { id: "page_" + Date.now(), name: nm.trim().slice(0, 32), items: [] };
     state.customPages.push(np);
@@ -601,6 +607,10 @@ function bindEvents() {
     if (state.customPages.length <= 1) { showToast("Minimal harus ada 1 halaman Custom.", "warn"); return; }
     const pg = getActiveCustomPage();
     if (!confirm(`Hapus halaman "${pg.name}" beserta ${pg.items.length} tombol di dalamnya?`)) return;
+    if (typeof releaseAllHeldKeyboardPins === "function") releaseAllHeldKeyboardPins();
+    if (typeof cancelKbdLearn === "function") cancelKbdLearn();
+    if (typeof resetCustomEditSelection === "function") resetCustomEditSelection();
+    if (typeof resetCustomPickTarget === "function") resetCustomPickTarget();
     pushUndo();
     const idx = state.customPages.findIndex((p) => p.id === state.activeCustomPageId);
     if (idx >= 0) state.customPages.splice(idx, 1);
@@ -716,6 +726,67 @@ function bindEvents() {
     };
   }
 
+  // Bar Aksi Melayang Mode Atur Susunan & Pindah 2-Ketuk
+  if ($("#btnCustomActMove")) $("#btnCustomActMove").onclick = () => { if (typeof startCustomTwoTapMove === "function") startCustomTwoTapMove(); };
+  if ($("#btnCustomActMap")) $("#btnCustomActMap").onclick = () => {
+    if (customEditSelectedId && typeof startKbdLearn === "function") {
+      startKbdLearn({ kind: "item", itemId: customEditSelectedId, pageId: getActiveCustomPage().id });
+    }
+  };
+  if ($("#btnCustomActEdit")) $("#btnCustomActEdit").onclick = () => {
+    if (customEditSelectedId && typeof openCustomItemEditModal === "function") openCustomItemEditModal(customEditSelectedId);
+  };
+  if ($("#btnCustomActDel")) $("#btnCustomActDel").onclick = () => { if (typeof deleteSelectedCustomItem === "function") deleteSelectedCustomItem(); };
+  if ($("#btnCustomActClear")) $("#btnCustomActClear").onclick = () => { if (typeof resetCustomEditSelection === "function") resetCustomEditSelection(); };
+  if ($("#btnCustomMoveTop")) $("#btnCustomMoveTop").onclick = () => { if (typeof moveCustomSourceToTop === "function") moveCustomSourceToTop(); };
+  if ($("#btnCustomMoveCancel")) $("#btnCustomMoveCancel").onclick = () => { if (typeof cancelCustomTwoTapMove === "function") cancelCustomTwoTapMove(); };
+
+  // Modal Edit Ringkas Item Custom
+  if ($("#btnCustomItemEditClose")) $("#btnCustomItemEditClose").onclick = () => { if (typeof closeCustomItemEditModal === "function") closeCustomItemEditModal(); };
+  if ($("#btnCustomItemEditDone")) $("#btnCustomItemEditDone").onclick = () => { if (typeof closeCustomItemEditModal === "function") closeCustomItemEditModal(); };
+  if ($("#customItemEditModal")) $("#customItemEditModal").onclick = (e) => {
+    if (e.target === $("#customItemEditModal") && typeof closeCustomItemEditModal === "function") closeCustomItemEditModal();
+  };
+  if ($("#customItemEditNameInp")) {
+    $("#customItemEditNameInp").onchange = () => { if (typeof saveCustomItemEditModalName === "function") saveCustomItemEditModalName(); };
+    $("#customItemEditNameInp").onkeydown = (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (typeof closeCustomItemEditModal === "function") closeCustomItemEditModal(true);
+      }
+    };
+  }
+  if ($("#btnCustomItemEditMap")) $("#btnCustomItemEditMap").onclick = () => {
+    const id = customItemEditModalId;
+    if (!id) return;
+    if (typeof closeCustomItemEditModal === "function") closeCustomItemEditModal(true);
+    if (typeof startKbdLearn === "function") startKbdLearn({ kind: "item", itemId: id, pageId: getActiveCustomPage().id });
+  };
+  if ($("#btnCustomItemEditClearKey")) $("#btnCustomItemEditClearKey").onclick = () => {
+    if (!customItemEditModalId) return;
+    if (typeof saveCustomItemEditModalName === "function") saveCustomItemEditModalName();
+    const pg = getActiveCustomPage();
+    const item = (pg.items || []).find((x) => x.id === customItemEditModalId);
+    if (!item || !item.hotkeyCode) return;
+    pushUndo();
+    item.hotkeyCode = "";
+    item.hotkeyLabel = "";
+    persist();
+    renderCustomBoard();
+    if (typeof openCustomItemEditModal === "function") openCustomItemEditModal(item.id);
+    if (kbdRuntime.testerMounted) mountKeyboardTesterUI();
+    showToast("Shortcut keyboard dihapus.", "info");
+  };
+
+  // Modal Mapping Keyboard + Ambil Alih 1-Klik
+  if ($("#btnCustomKbdMapClose")) $("#btnCustomKbdMapClose").onclick = () => { if (typeof cancelKbdLearn === "function") cancelKbdLearn(); };
+  if ($("#btnCustomKbdMapCancel")) $("#btnCustomKbdMapCancel").onclick = () => { if (typeof cancelKbdLearn === "function") cancelKbdLearn(); };
+  if ($("#customKbdMapModal")) $("#customKbdMapModal").onclick = (e) => {
+    if (e.target === $("#customKbdMapModal") && typeof cancelKbdLearn === "function") cancelKbdLearn();
+  };
+  if ($("#btnCustomKbdTakeover")) $("#btnCustomKbdTakeover").onclick = () => { if (typeof confirmKbdConflictTakeover === "function") confirmKbdConflictTakeover(); };
+  if ($("#btnCustomKbdMapClear")) $("#btnCustomKbdMapClear").onclick = () => { if (typeof clearCurrentLearnTargetKey === "function") clearCurrentLearnTargetKey(); };
+
   // Capture-phase interceptor untuk Mode Pilih Tombol (NON-DESTRUKTIF: tombol asli tidak pernah hilang!)
   const handleCustomPickCapture = (e, requirePinnablePanel) => {
     if (!customPickMode) return;
@@ -732,24 +803,7 @@ function bindEvents() {
 
     const info = extractPinInfoFromButton(btnEl);
     if (!info) return;
-    const pg = getActiveCustomPage();
-    if (pg.items.some((x) => x.pinKey === info.pinKey)) {
-      showToast(`"${info.label}" sudah ada di ${pg.name}.`, "warn");
-      return;
-    }
-    pushUndo();
-    pg.items.push({
-      id: "pin_" + Date.now() + "_" + Math.floor(Math.random() * 999),
-      pinKey: info.pinKey,
-      label: info.label,
-      sub: info.sub,
-      color: "default",
-      size: "2x1",
-      span2: false
-    });
-    persist();
-    renderCustomBoard();
-    showToast(`⭐ "${info.label}" ditambahkan ke ${pg.name}!`, "ok");
+    pinInfoToActiveCustomPage(info);
   };
   $("#ctrlScroll").addEventListener("click", (e) => handleCustomPickCapture(e, true), true);
   if ($("#masterBarWrap")) {
@@ -766,6 +820,13 @@ function bindEvents() {
   if ($("#btnSelNext")) $("#btnSelNext").onclick = () => stepFixtureSelection(1);
   if ($("#btnFaderHighlight")) $("#btnFaderHighlight").onclick = () => toggleFaderHighlight();
   if ($("#btnFaderBlind")) $("#btnFaderBlind").onclick = () => toggleFaderBlind();
+  if ($("#btnBlindModeToggle")) $("#btnBlindModeToggle").onclick = () => setFaderBlindMode(faderBlindMode === "freeze" ? "live" : "freeze");
+  if ($("#btnBlindFadeCycle")) $("#btnBlindFadeCycle").onclick = () => cycleFaderBlindFade();
+  if ($("#btnBlindViewToggle")) $("#btnBlindViewToggle").onclick = () => setFaderBlindView(faderBlindView === "live" ? "blind" : "live");
+  if ($("#btnBlindGrabLive")) $("#btnBlindGrabLive").onclick = () => grabLiveToBlind();
+  if ($("#btnBlindClearSel")) $("#btnBlindClearSel").onclick = () => clearBlindSelectedFixtures();
+  if ($("#btnBlindRevert")) $("#btnBlindRevert").onclick = () => revertFaderBlind();
+  if ($("#btnBlindCommit")) $("#btnBlindCommit").onclick = () => commitFaderBlind();
   if ($("#btnCopyAttrOpen")) $("#btnCopyAttrOpen").onclick = openCopyAttrModal;
   if ($("#btnCopyAttrClose")) $("#btnCopyAttrClose").onclick = closeCopyAttrModal;
   if ($("#copyAttrModal")) $("#copyAttrModal").onclick = (e) => { if (e.target === $("#copyAttrModal")) closeCopyAttrModal(); };
@@ -843,9 +904,16 @@ function bindEvents() {
       if (!beams.length) { showToast("Pilih minimal 1 lampu Beam untuk Flip Head 180°.", "warn"); return; }
       pushUndo();
       stopPlayback(false);
-      beams.forEach((bi) => flipBeamHead180(state.fx[bi]));
+      let flipped = 0;
+      beams.forEach((bi) => { if (flipBeamHead180(state.fx[bi])) flipped++; });
       syncFadersAndRig(); markDmxDirty(); persist();
-      showToast(`🔄 Flip Head 180° diterapkan ke ${beams.length} Beam (arah sorotan tetap sama).`, "ok");
+      if (flipped === 0) {
+        showToast("⚠ Flip Head 180° dibatalkan: posisi flip keluar rentang Pan / batas Limiter.", "warn");
+      } else if (flipped < beams.length) {
+        showToast(`🔄 Flip Head 180° diterapkan ke ${flipped}/${beams.length} Beam (${beams.length - flipped} dilewati karena batas Pan/Limiter).`, "warn");
+      } else {
+        showToast(`🔄 Flip Head 180° diterapkan ke ${flipped} Beam (arah sorotan tetap sama).`, "ok");
+      }
     };
   }
   $$(".fader-kelvin-btn").forEach((b) => {
@@ -1579,10 +1647,10 @@ function bindEvents() {
   }
 
   // Live Transport Cue (Tanpa tombol ganda: Putar Bank selalu mulai bank · Stop Semua hentikan semua slot!)
-  $("#btnCueGo").onclick = cueGoNext;
-  $("#btnCueBack").onclick = cueGoBack;
-  $("#btnCuePause").onclick = toggleCuePause;
-  $("#btnCueStop").onclick = () => stopPlayback(true, true);
+  bindFastLiveTap($("#btnCueGo"), cueGoNext, { mode: "tap" });
+  bindFastLiveTap($("#btnCueBack"), cueGoBack, { mode: "tap" });
+  bindFastLiveTap($("#btnCuePause"), toggleCuePause, { mode: "tap" });
+  bindFastLiveTap($("#btnCueStop"), () => stopPlayback(true, true), { mode: "tap" });
   $("#btnPlayAll").onclick = () => startCueBank(0);
   $("#btnCueBulkTime").onclick = () => {
     if (guardLiveLocked("Fade Massal")) return;
@@ -1806,17 +1874,33 @@ function bindEvents() {
 
   // TAB 6: RIG PRO FINAL BUILD (v8.0.0 — Flip 3-in-1 · Console Faders · Template Rig · Limiter 2D)
   $$(".rig-edit-tab").forEach((b) => {
-    b.onclick = () => { rigEditTab = b.dataset.retab || "info"; syncRigProUI(); };
+    b.onclick = () => {
+      rigEditTab = b.dataset.retab || "info";
+      if (rigEditTab !== "cal" && typeof rigCalTest !== "undefined" && rigCalTest.active) {
+        rigCalTest.active = false;
+        if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+        if (typeof markDmxDirty === "function") markDmxDirty();
+      }
+      syncRigProUI();
+      if (rigEditTab === "cal") syncFadersAndRig();
+    };
   });
 
   const onPtLimChange = () => {
     if (guardLiveLocked("Pan/Tilt Limiter")) { syncFadersAndRig(); return; }
-    state.ptLimit.enabled = $("#chkPtLimit").checked;
-    state.ptLimit.panMin = Math.round(safeNum($("#limPanMin").value, 0, 127, 20));
-    state.ptLimit.panMax = Math.round(safeNum($("#limPanMax").value, 128, 255, 235));
-    state.ptLimit.tiltMin = Math.round(safeNum($("#limTiltMin").value, 0, 127, 25));
-    state.ptLimit.tiltMax = Math.round(safeNum($("#limTiltMax").value, 128, 255, 220));
+    pushUndo();
+    const rawLim = {
+      enabled: $("#chkPtLimit").checked,
+      panMin: Math.round(safeNum($("#limPanMin").value, 0, 245, 20)),
+      panMax: Math.round(safeNum($("#limPanMax").value, 10, 255, 235)),
+      tiltMin: Math.round(safeNum($("#limTiltMin").value, 0, 245, 25)),
+      tiltMax: Math.round(safeNum($("#limTiltMax").value, 10, 255, 220))
+    };
+    state.ptLimit = typeof sanitizePtLimitObj === "function" ? sanitizePtLimitObj(rawLim) : rawLim;
+    if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+    syncFadersAndRig();
     drawPtLimiterCanvas();
+    markDmxDirty();
     sendFailsafeConfigToEsp32();
     persist();
   };
@@ -1831,11 +1915,16 @@ function bindEvents() {
       if (guardLiveLocked("Pan/Tilt Limiter")) { syncFadersAndRig(); return; }
       const k = b.dataset.plim;
       pushUndo();
+      const actFx = state.fx[getActiveIdx()];
+      const beamsAll = state.fx.filter((x) => x && x.type === "beam");
+      const standingCnt = beamsAll.filter((x) => x.mount === "standing").length;
+      const isStandingRig = (actFx && actFx.type === "beam") ? (actFx.mount === "standing") : (standingCnt > beamsAll.length / 2);
       if (k === "full")       Object.assign(state.ptLimit, { enabled: true,  panMin: 20,  panMax: 235, tiltMin: 25, tiltMax: 220 });
-      else if (k === "front") Object.assign(state.ptLimit, { enabled: true,  panMin: 55,  panMax: 200, tiltMin: 60, tiltMax: 195 });
-      else if (k === "sky")   Object.assign(state.ptLimit, { enabled: true,  panMin: 30,  panMax: 225, tiltMin: 10, tiltMax: 135 });
+      else if (k === "front") Object.assign(state.ptLimit, isStandingRig ? { enabled: true, panMin: 55, panMax: 200, tiltMin: 45, tiltMax: 125 } : { enabled: true, panMin: 55, panMax: 200, tiltMin: 55, tiltMax: 125 });
+      else if (k === "sky")   Object.assign(state.ptLimit, isStandingRig ? { enabled: true, panMin: 30, panMax: 225, tiltMin: 65, tiltMax: 190 } : { enabled: true, panMin: 30, panMax: 225, tiltMin: 10, tiltMax: 115 });
       else                    Object.assign(state.ptLimit, { enabled: false, panMin: 0,   panMax: 255, tiltMin: 0,  tiltMax: 255 });
-      syncMasterBarUI(); syncFadersAndRig(); drawPtLimiterCanvas(); sendFailsafeConfigToEsp32(); persist(true);
+      if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+      syncMasterBarUI(); syncFadersAndRig(); drawPtLimiterCanvas(); markDmxDirty(); sendFailsafeConfigToEsp32(); persist(true);
     };
   });
   if ($("#btnPtLimCapMin")) {
@@ -1845,9 +1934,12 @@ function bindEvents() {
       if (!f || f.type !== "beam") { showToast("Pilih 1 lampu Beam dulu.", "warn"); return; }
       pushUndo();
       state.ptLimit.enabled = true;
-      state.ptLimit.panMin = clamp(Math.round(f.pan), 0, Math.min(127, state.ptLimit.panMax - 10));
-      state.ptLimit.tiltMin = clamp(Math.round(f.tilt), 0, Math.min(127, state.ptLimit.tiltMax - 10));
-      syncMasterBarUI(); syncFadersAndRig(); drawPtLimiterCanvas(); sendFailsafeConfigToEsp32(); persist(true);
+      state.ptLimit.panMin = clamp(Math.round(f.pan), 0, 245);
+      if (state.ptLimit.panMax < state.ptLimit.panMin + 10) state.ptLimit.panMax = clamp(state.ptLimit.panMin + 10, 10, 255);
+      state.ptLimit.tiltMin = clamp(Math.round(f.tilt), 0, 245);
+      if (state.ptLimit.tiltMax < state.ptLimit.tiltMin + 10) state.ptLimit.tiltMax = clamp(state.ptLimit.tiltMin + 10, 10, 255);
+      if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+      syncMasterBarUI(); syncFadersAndRig(); drawPtLimiterCanvas(); markDmxDirty(); sendFailsafeConfigToEsp32(); persist(true);
       showToast(`📍 Batas Min diset dari L${getActiveIdx() + 1} (Pan ${state.ptLimit.panMin} · Tilt ${state.ptLimit.tiltMin}).`, "ok");
     };
   }
@@ -1858,9 +1950,12 @@ function bindEvents() {
       if (!f || f.type !== "beam") { showToast("Pilih 1 lampu Beam dulu.", "warn"); return; }
       pushUndo();
       state.ptLimit.enabled = true;
-      state.ptLimit.panMax = clamp(Math.round(f.pan), Math.max(128, state.ptLimit.panMin + 10), 255);
-      state.ptLimit.tiltMax = clamp(Math.round(f.tilt), Math.max(128, state.ptLimit.tiltMin + 10), 255);
-      syncMasterBarUI(); syncFadersAndRig(); drawPtLimiterCanvas(); sendFailsafeConfigToEsp32(); persist(true);
+      state.ptLimit.panMax = clamp(Math.round(f.pan), 10, 255);
+      if (state.ptLimit.panMin > state.ptLimit.panMax - 10) state.ptLimit.panMin = clamp(state.ptLimit.panMax - 10, 0, 245);
+      state.ptLimit.tiltMax = clamp(Math.round(f.tilt), 10, 255);
+      if (state.ptLimit.tiltMin > state.ptLimit.tiltMax - 10) state.ptLimit.tiltMin = clamp(state.ptLimit.tiltMax - 10, 0, 245);
+      if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+      syncMasterBarUI(); syncFadersAndRig(); drawPtLimiterCanvas(); markDmxDirty(); sendFailsafeConfigToEsp32(); persist(true);
       showToast(`📍 Batas Max diset dari L${getActiveIdx() + 1} (Pan ${state.ptLimit.panMax} · Tilt ${state.ptLimit.tiltMax}).`, "ok");
     };
   }
@@ -2038,35 +2133,172 @@ function bindEvents() {
   $("#btnBracketCenter").onclick = () => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } aimFixtureAtPoint(state.fx[getActiveIdx()], 0, state.aimY, 0); syncFadersAndRig(); persist(); };
   $$(".rig-arrange-btn").forEach((b) => { b.onclick = () => autoArrangeFixtures(b.dataset.arr); });
 
-  // Kalibrasi Fisik
+  // Kalibrasi Fisik (Multi-Seleksi: berlaku ke semua unit terpilih di sel + sinkron DMX & ESP32)
+  const getCalTargets = (beamOnly = false) => {
+    const arr = Array.from(sel).filter((i) => state.fx[i] && (!beamOnly || state.fx[i].type === "beam"));
+    if (arr.length) return arr;
+    const act = getActiveIdx();
+    return (state.fx[act] && (!beamOnly || state.fx[act].type === "beam")) ? [act] : [];
+  };
+  const finishCalEdit = () => {
+    if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+    syncFadersAndRig();
+    markDmxDirty();
+    sendFailsafeConfigToEsp32();
+    persist();
+  };
+
   $("#fxMount").onchange = (e) => {
     if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
     pushUndo();
-    const f = state.fx[getActiveIdx()];
-    f.mount = e.target.value === "standing" ? "standing" : "hanging";
-    if (f.mount === "standing" && f.y > 2.5) f.y = 0.3;
-    if (f.mount === "hanging" && f.y < 1.5) f.y = Number((state.stage.trussH - 0.15).toFixed(1));
-    syncFadersAndRig(); persist();
+    const nextMount = e.target.value === "standing" ? "standing" : "hanging";
+    const deckY = Number((clamp(Number((state.stage && state.stage.deckH) || 0), 0, 1.5) + 0.3).toFixed(1));
+    const trussY = Math.max(0.5, Number(((state.stage && state.stage.trussH ? state.stage.trussH : 5.5) - 0.15).toFixed(1)));
+    getCalTargets(false).forEach((i) => {
+      const f = state.fx[i];
+      f.mount = nextMount;
+      if (f.mount === "standing" && f.y > 2.5) f.y = deckY;
+      if (f.mount === "hanging" && f.y < 1.5) f.y = trussY;
+    });
+    finishCalEdit();
   };
-  $("#fxBaseYaw").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].baseYaw = [0, 90, 180, 270].includes(Number(e.target.value)) ? Number(e.target.value) : 0; syncFadersAndRig(); persist(); };
-  $("#btnInvPan").onclick = () => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].invertPan = !state.fx[getActiveIdx()].invertPan; syncFadersAndRig(); markDmxDirty(); persist(); };
-  $("#btnInvTilt").onclick = () => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].invertTilt = !state.fx[getActiveIdx()].invertTilt; syncFadersAndRig(); markDmxDirty(); persist(); };
-  $("#fxPanRange").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].panRange = safeNum(e.target.value, 180, 630, 540); syncFadersAndRig(); persist(); };
-  $("#fxTiltRange").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].tiltRange = safeNum(e.target.value, 90, 270, 270); syncFadersAndRig(); persist(); };
-  $("#fxPanTrim").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].panTrim = safeNum(e.target.value, -30, 30, 0); syncFadersAndRig(); markDmxDirty(); persist(); };
-  $("#fxTiltTrim").onchange = (e) => { if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; } pushUndo(); state.fx[getActiveIdx()].tiltTrim = safeNum(e.target.value, -30, 30, 0); syncFadersAndRig(); markDmxDirty(); persist(); };
+  $("#fxBaseYaw").onchange = (e) => {
+    if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
+    pushUndo();
+    const yv = [0, 90, 180, 270].includes(Number(e.target.value)) ? Number(e.target.value) : 0;
+    getCalTargets(false).forEach((i) => { state.fx[i].baseYaw = yv; });
+    finishCalEdit();
+  };
+  $("#btnInvPan").onclick = () => {
+    if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
+    const targets = getCalTargets(true);
+    if (!targets.length) return;
+    pushUndo();
+    const refIdx = (state.fx[getActiveIdx()] && state.fx[getActiveIdx()].type === "beam") ? getActiveIdx() : targets[0];
+    const nextVal = !state.fx[refIdx].invertPan;
+    targets.forEach((i) => { state.fx[i].invertPan = nextVal; });
+    finishCalEdit();
+  };
+  $("#btnInvTilt").onclick = () => {
+    if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
+    const targets = getCalTargets(true);
+    if (!targets.length) return;
+    pushUndo();
+    const refIdx = (state.fx[getActiveIdx()] && state.fx[getActiveIdx()].type === "beam") ? getActiveIdx() : targets[0];
+    const nextVal = !state.fx[refIdx].invertTilt;
+    targets.forEach((i) => { state.fx[i].invertTilt = nextVal; });
+    finishCalEdit();
+  };
+  $("#fxPanRange").onchange = (e) => {
+    if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
+    const targets = getCalTargets(true);
+    if (!targets.length) return;
+    pushUndo();
+    const rv = safeNum(e.target.value, 180, 630, 540);
+    targets.forEach((i) => { state.fx[i].panRange = rv; });
+    finishCalEdit();
+  };
+  $("#fxTiltRange").onchange = (e) => {
+    if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
+    const targets = getCalTargets(true);
+    if (!targets.length) return;
+    pushUndo();
+    const rv = safeNum(e.target.value, 90, 270, 270);
+    targets.forEach((i) => { state.fx[i].tiltRange = rv; });
+    finishCalEdit();
+  };
+  $("#fxPanTrim").onchange = (e) => {
+    if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
+    const targets = getCalTargets(true);
+    if (!targets.length) return;
+    pushUndo();
+    const tv = safeNum(e.target.value, -45, 45, 0);
+    targets.forEach((i) => { state.fx[i].panTrim = tv; });
+    finishCalEdit();
+  };
+  $("#fxTiltTrim").onchange = (e) => {
+    if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
+    const targets = getCalTargets(true);
+    if (!targets.length) return;
+    pushUndo();
+    const tv = safeNum(e.target.value, -45, 45, 0);
+    targets.forEach((i) => { state.fx[i].tiltTrim = tv; });
+    finishCalEdit();
+  };
   if ($("#fxHeadYaw")) $("#fxHeadYaw").onchange = (e) => {
     if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
+    const targets = getCalTargets(true);
+    if (!targets.length) return;
     pushUndo();
     const hv = Number(e.target.value);
-    state.fx[getActiveIdx()].headYaw = [0, 90, 180, 270].includes(hv) ? hv : 0;
-    syncFadersAndRig(); persist();
+    const val = [0, 90, 180, 270].includes(hv) ? hv : 0;
+    targets.forEach((i) => { state.fx[i].headYaw = val; });
+    finishCalEdit();
   };
+  $$(".cal-test-btn").forEach((b) => {
+    b.onclick = () => {
+      if (guardLiveLocked("Tes Kalibrasi Rig")) return;
+      if (typeof faderBlind !== "undefined" && faderBlind) {
+        if (typeof rigCalTest !== "undefined") rigCalTest.active = false;
+        syncFadersAndRig();
+        showToast("⚠ Matikan Mode Blind dulu agar Tes Cepat 3D ↔ Fisik tampil serentak di 3D dan lampu fisik.", "warn");
+        return;
+      }
+      const mode = b.dataset.caltest || "front";
+      if (rigCalTest.active && rigCalTest.mode === mode) {
+        rigCalTest.active = false;
+      } else {
+        rigCalTest.active = true;
+        rigCalTest.mode = mode;
+      }
+      if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+      syncFadersAndRig();
+      markDmxDirty();
+    };
+  });
+  $$(".cal-dir-btn").forEach((b) => {
+    b.onclick = () => {
+      if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
+      const targets = getCalTargets(true);
+      if (!targets.length) return;
+      const physDir = Number(b.dataset.caldir) || 0;
+      pushUndo();
+      targets.forEach((i) => {
+        const f = state.fx[i];
+        const by = Number(f.baseYaw) || 0;
+        f.headYaw = ((physDir - by) % 360 + 360) % 360;
+      });
+      finishCalEdit();
+      const dLbl = { 0: "Depan", 90: "Kanan", 180: "Belakang", 270: "Kiri" }[physDir] || (physDir + "°");
+      showToast(`🧭 Arah 3D diselaraskan ke ${dLbl} untuk ${targets.length} Beam!`, "ok");
+    };
+  });
+  $$(".cal-trim-step").forEach((b) => {
+    b.onclick = () => {
+      if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
+      const targets = getCalTargets(true);
+      if (!targets.length) return;
+      const key = b.dataset.trim === "tiltTrim" ? "tiltTrim" : "panTrim";
+      const step = Number(b.dataset.step) || 0;
+      pushUndo();
+      const refIdx = (state.fx[getActiveIdx()] && state.fx[getActiveIdx()].type === "beam") ? getActiveIdx() : targets[0];
+      const baseVal = Number(state.fx[refIdx][key]) || 0;
+      const nextVal = safeNum(Number((baseVal + step).toFixed(1)), -45, 45, 0);
+      targets.forEach((i) => { state.fx[i][key] = nextVal; });
+      finishCalEdit();
+    };
+  });
   $("#btnResetCal").onclick = () => {
     if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
+    const targets = getCalTargets(false);
+    if (!targets.length) return;
     pushUndo();
-    Object.assign(state.fx[getActiveIdx()], { mount: "hanging", baseYaw: 0, headYaw: 0, invertPan: false, invertTilt: false, panRange: 540, tiltRange: 270, panTrim: 0, tiltTrim: 0 });
-    syncFadersAndRig(); markDmxDirty(); persist(); showToast("Kalibrasi lampu ini direset.");
+    if (typeof rigCalTest !== "undefined") rigCalTest.active = false;
+    targets.forEach((i) => {
+      Object.assign(state.fx[i], { mount: "hanging", baseYaw: 0, headYaw: 0, invertPan: false, invertTilt: false, panRange: 540, tiltRange: 270, panTrim: 0, tiltTrim: 0 });
+    });
+    finishCalEdit();
+    showToast(`↺ Kalibrasi ${targets.length} lampu direset.`);
   };
 
   // TAB 7: DMX PRO FINAL BUILD (FLIP CARDS · 2048CH · PATCH MAP · PARK · DIP · MERGE PRESET)
@@ -2547,7 +2779,7 @@ function bindEvents() {
   const isAnyBlockingOverlayOpen = () => {
     if ($("#encyOverlay") && $("#encyOverlay").classList.contains("is-open")) return true;
     if (stageMode === "edit") return true;
-    const modalIds = ["#plotModal", "#mixerGuideModal", "#faderPrecModal", "#copyAttrModal", "#rigAddModal", "#rigSwapModal", "#rigBatchModal", "#dmxParkModal"];
+    const modalIds = ["#plotModal", "#mixerGuideModal", "#faderPrecModal", "#copyAttrModal", "#rigAddModal", "#rigSwapModal", "#rigBatchModal", "#dmxParkModal", "#customItemEditModal", "#customKbdMapModal"];
     return modalIds.some((id) => $(id) && !$(id).classList.contains("hidden"));
   };
   const isTypingTarget = (el) => {
@@ -2566,15 +2798,30 @@ function bindEvents() {
     if (typeof kbdRuntime !== "undefined" && kbdRuntime.learnTarget) {
       e.preventDefault();
       e.stopPropagation();
+      if (!kbdRuntime.nativeSupported && !kbdRuntime.browserFallbackConnected) {
+        kbdRuntime.browserFallbackConnected = true;
+        kbdRuntime.lastKeyActivityMs = performance.now();
+        if (typeof syncCustomKbdStatusUI === "function") syncCustomKbdStatusUI();
+      }
       if (!e.repeat && typeof handleKbdLearnKey === "function") {
         const code = normalizeKbdCode(e);
-        handleKbdLearnKey(code, formatKbdShortLabel(code, e.key));
+        handleKbdLearnKey(code, formatKbdShortLabel(code, e.key), e);
       }
       return;
     }
 
     // 2. Escape menutup modal / overlay / mode stage
     if (e.key === "Escape") {
+      if ($("#customItemEditModal") && !$("#customItemEditModal").classList.contains("hidden")) {
+        e.preventDefault();
+        if (typeof closeCustomItemEditModal === "function") closeCustomItemEditModal();
+        return;
+      }
+      if (typeof customMoveSourceId !== "undefined" && customMoveSourceId) {
+        e.preventDefault();
+        if (typeof cancelCustomTwoTapMove === "function") cancelCustomTwoTapMove();
+        return;
+      }
       if (typeof encyOpen !== "undefined" && encyOpen && typeof closeEncyclopedia === "function") {
         e.preventDefault();
         closeEncyclopedia();
@@ -2953,7 +3200,7 @@ window.onload = function () {
   if (typeof initCustomKeyboardBridge === "function") initCustomKeyboardBridge();
   if (typeof syncCustomKbdStatusUI === "function") syncCustomKbdStatusUI();
   if (typeof syncIndLogErrBadge === "function") syncIndLogErrBadge();
-  pushSystemLog("Zaskia3D v11.0.0 (Full Optimization & Hardening) siap digunakan.");
+  pushSystemLog("Zaskia3D v12.5.0 (Overhaul Pan/Tilt, ESP32 v2, Blind Pro & Custom) siap digunakan.");
   if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {
     setTimeout(() => {
       if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {

@@ -752,7 +752,7 @@ function evalAiDirectorForFixture(i, f, fxTime) {
 
       if (phase === "build" && !slowOverride) {
         const buildProg = clamp((activeNowMs - aiDir.phaseEnteredMs) / 5000, 0, 1);
-        out.tilt = clamp(out.tilt - buildProg * 28, 0, 255);
+        out.tilt = typeof applyTiltRaiseDelta === "function" ? applyTiltRaiseDelta(f, out.tilt, buildProg * 28) : clamp(out.tilt - buildProg * 28, 0, 255);
         out.dim = Math.round(195 + buildProg * 60);
       } else if (phase === "drop" && !slowOverride) {
         out.dim = 255;
@@ -777,7 +777,7 @@ function evalAiDirectorForFixture(i, f, fxTime) {
           if (ch) out.dimMul *= ch.dimMul;
         }
         if ((bar === 8 || bar === 16) && beat === 4) {
-          out.tilt = clamp(out.tilt - 20, 0, 255);
+          out.tilt = typeof applyTiltRaiseDelta === "function" ? applyTiltRaiseDelta(f, out.tilt, 20) : clamp(out.tilt - 20, 0, 255);
         }
         out.strobe = 0;
         aiDir.currentGoboKey = `gobo:${out.gobo > 0 ? 1 : 0}_pr:${out.prism > 0 ? 1 : 0}`;

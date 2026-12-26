@@ -565,6 +565,7 @@ function getStrobeEffectivePeriodSec(cfg = null) {
   return Math.max(0.25, c.period || 2);
 }
 
+// GUARD: Wajib kunci macro:0 agar LED Bar tidak masuk auto-program pabrik, dan w:0 pada pola warna pekat.
 function evalStrobePatternForFixture(fxIdx, rank, totalCount, tmSec, cfg = null) {
   const c = cfg || (state && state.ppStrobe) || { type: "drop_mgun", intensity: 100, period: 2, beats: 2, spread: 25, rev: false, dirMode: "fwd", colA: "#ffffff", colB: "#00e5ff" };
   const mt = computeMatricksRank(rank, totalCount, c);
@@ -1008,22 +1009,45 @@ function aimFixtureAtPoint(f, tx, ty, tz) {
   let lz = -dx * sy + dz * cy;
   if (standing) { lx = -lx; ly = -ly; }
 
-  const panRange = f.panRange || 540;
-  const tiltRange = f.tiltRange || 270;
+  const panRange = Math.max(180, Number(f.panRange) || 540);
+  const tiltRange = Math.max(90, Number(f.tiltRange) || 270);
   const maxPanRad = (panRange / 2) * DEG2RAD;
   const maxTiltRad = (tiltRange / 2) * DEG2RAD;
+  const curPanRad = ((clamp(Number(f.pan ?? 127.5), 0, 255) / 255) - 0.5) * panRange * DEG2RAD;
+  const curTiltRad = ((clamp(Number(f.tilt ?? 108), 0, 255) / 255) - 0.5) * tiltRange * DEG2RAD;
+
+  const useLim = !!(f.type === "beam" && typeof state !== "undefined" && state.ptLimit && state.ptLimit.enabled);
+  const limPMin = useLim ? Math.min(state.ptLimit.panMin, state.ptLimit.panMax) : 0;
+  const limPMax = useLim ? Math.max(state.ptLimit.panMin, state.ptLimit.panMax) : 255;
+  const limTMin = useLim ? Math.min(state.ptLimit.tiltMin, state.ptLimit.tiltMax) : 0;
+  const limTMax = useLim ? Math.max(state.ptLimit.tiltMin, state.ptLimit.tiltMax) : 255;
+  const panToDmx = (rad) => ((rad * RAD2DEG) / panRange + 0.5) * 255;
+  const tiltToDmx = (rad) => ((rad * RAD2DEG) / tiltRange + 0.5) * 255;
+  const inPtLimit = (pDmx, tDmx) => !useLim || (pDmx >= limPMin - 1e-3 && pDmx <= limPMax + 1e-3 && tDmx >= limTMin - 1e-3 && tDmx <= limTMax + 1e-3);
 
   const tBase = Math.acos(clamp(-ly, -1, 1));
-  if (tBase < 1e-4) { f.tilt = 127.5; return; }
+  if (tBase < 1e-4) {
+    f.pan = clamp(Number(f.pan ?? 127.5), limPMin, limPMax);
+    f.tilt = clamp(127.5, limTMin, limTMax);
+    return;
+  }
   if (tBase > Math.PI - 1e-4) {
-    const clampedT = clamp(Math.PI, -maxTiltRad, maxTiltRad);
-    f.tilt = clamp(((clampedT * RAD2DEG) / tiltRange + 0.5) * 255, 0, 255);
+    const tNeg = tiltToDmx(-maxTiltRad);
+    const tPos = tiltToDmx(maxTiltRad);
+    const preferPos = curTiltRad > 0;
+    const tPick = inPtLimit(clamp(f.pan ?? 127.5, limPMin, limPMax), preferPos ? tPos : tNeg)
+      ? (preferPos ? tPos : tNeg)
+      : (inPtLimit(clamp(f.pan ?? 127.5, limPMin, limPMax), preferPos ? tNeg : tPos) ? (preferPos ? tNeg : tPos) : (preferPos ? tPos : tNeg));
+    f.pan = clamp(Number(f.pan ?? 127.5), limPMin, limPMax);
+    f.tilt = clamp(tPick, limTMin, limTMax);
     return;
   }
 
-  // Base Sorotan Kepala (headYaw): yoke visual = pan + headYaw -> pan fisik = arah target - headYaw
-  const headYawRad = (f.type === "beam" ? (f.headYaw || 0) : 0) * DEG2RAD;
-  const rawP = Math.atan2(-lx, -lz) - headYawRad;
+  // Base Sorotan Kepala (headYaw): selalu searah baseYaw (+90° = Kanan) di mode Truss maupun Lantai
+  const headYawEff = typeof getBeamHeadYawRad === "function"
+    ? getBeamHeadYawRad(f)
+    : ((f.type === "beam" ? (f.headYaw || 0) : 0) * (standing ? -1 : 1) * DEG2RAD);
+  const rawP = Math.atan2(-lx, -lz) - headYawEff;
   const pBase = Math.atan2(Math.sin(rawP), Math.cos(rawP));
 
   const candidates = [
@@ -1034,17 +1058,63 @@ function aimFixtureAtPoint(f, tx, ty, tz) {
     [pBase - Math.PI, -tBase]
   ];
 
-  let bestP = pBase, bestT = clamp(tBase, -maxTiltRad, maxTiltRad), bestScore = Infinity;
+  // Skor anti-lompatan flip 180°: prioritaskan cabang kanonik ct <= 0 (seragam antar-lampu) + jarak terdekat ke curPan
+  const scoreCand = (cp, ct) => Math.abs(cp - curPanRad) + 0.15 * Math.abs(cp) + (ct > 1e-4 ? 4.0 : 0);
+
+  let bestTier1 = null, bestScore1 = Infinity;
+  let bestTier2 = null, bestScore2 = Infinity;
   for (let c = 0; c < candidates.length; c++) {
     const cp = candidates[c][0], ct = candidates[c][1];
-    if (Math.abs(cp) <= maxPanRad + 1e-4 && Math.abs(ct) <= maxTiltRad + 1e-4) {
-      const score = Math.abs(cp);
-      if (score < bestScore) { bestScore = score; bestP = cp; bestT = ct; }
+    if (Math.abs(cp) > maxPanRad + 1e-4 || Math.abs(ct) > maxTiltRad + 1e-4) continue;
+    const pDmx = panToDmx(cp), tDmx = tiltToDmx(ct);
+    const sc = scoreCand(cp, ct);
+    if (inPtLimit(pDmx, tDmx)) {
+      if (sc < bestScore1) { bestScore1 = sc; bestTier1 = [pDmx, tDmx]; }
+    } else if (sc < bestScore2) {
+      bestScore2 = sc;
+      bestTier2 = [pDmx, tDmx];
     }
   }
 
-  f.pan = clamp(((bestP * RAD2DEG) / panRange + 0.5) * 255, 0, 255);
-  f.tilt = clamp(((bestT * RAD2DEG) / tiltRange + 0.5) * 255, 0, 255);
+  if (bestTier1) {
+    f.pan = clamp(bestTier1[0], 0, 255);
+    f.tilt = clamp(bestTier1[1], 0, 255);
+    return;
+  }
+
+  // Fallback jika target di dead-zone (tBase > maxTiltRad) atau semua kandidat terpotong ptLimit:
+  // cari pasangan (cp, ct) dalam rentang yang meminimalkan error sudut 3D terhadap target (lx, ly, lz)
+  const clampedT = clamp(tBase, -maxTiltRad, maxTiltRad);
+  const fbCands = [
+    [pBase, clampedT],
+    [pBase - 2 * Math.PI, clampedT],
+    [pBase + 2 * Math.PI, clampedT],
+    [pBase + Math.PI, -clampedT],
+    [pBase - Math.PI, -clampedT]
+  ];
+  let bestFbP = bestTier2 ? bestTier2[0] : panToDmx(clamp(pBase, -maxPanRad, maxPanRad));
+  let bestFbT = bestTier2 ? bestTier2[1] : tiltToDmx(clampedT);
+  let bestFbCost = Infinity;
+  for (let c = 0; c < fbCands.length; c++) {
+    const cpClamped = clamp(fbCands[c][0], -maxPanRad, maxPanRad);
+    const ctClamped = clamp(fbCands[c][1], -maxTiltRad, maxTiltRad);
+    const pDmx = clamp(panToDmx(cpClamped), limPMin, limPMax);
+    const tDmx = clamp(tiltToDmx(ctClamped), limTMin, limTMax);
+    const pAct = ((pDmx / 255) - 0.5) * panRange * DEG2RAD + headYawEff;
+    const tAct = ((tDmx / 255) - 0.5) * tiltRange * DEG2RAD;
+    const ax = -Math.sin(tAct) * Math.sin(pAct);
+    const ay = -Math.cos(tAct);
+    const az = -Math.sin(tAct) * Math.cos(pAct);
+    const angErr = Math.acos(clamp(ax * lx + ay * ly + az * lz, -1, 1));
+    const cost = angErr * 100 + Math.abs((((pDmx / 255) - 0.5) * panRange * DEG2RAD) - curPanRad) * 0.2;
+    if (cost < bestFbCost) {
+      bestFbCost = cost;
+      bestFbP = pDmx;
+      bestFbT = tDmx;
+    }
+  }
+  f.pan = clamp(bestFbP, 0, 255);
+  f.tilt = clamp(bestFbT, 0, 255);
 }
 
 function evalCustomPatternForFixture(fxIdx, rank, totalCount, tmSec, ppCfg) {
@@ -1296,6 +1366,7 @@ function restoreFullFxSnapshot(snap, skipKinds = null) {
   const prevInTrans = _inSavedFxTransition;
   _inSavedFxTransition = true;
   try {
+    const sharedOrigin = getFxTimeSec(performance.now() * 0.001);
     const items = [
       ["beam", !!snap.beamOn, snap.pp],
       ["par", !!snap.parOn, snap.ppPar],
@@ -1306,7 +1377,7 @@ function restoreFullFxSnapshot(snap, skipKinds = null) {
       if (skipKinds && skipKinds[k]) continue;
       applyOrDeferCfgRestore(k, cfgObj, willRun);
       if (willRun) {
-        if (requestFxStart(k, false)) {
+        if (requestFxStart(k, false, sharedOrigin)) {
           fxOverlayCueSlots[k] = (snap.prevOverlay && snap.prevOverlay[k]) || null;
         } else {
           fxOverlayCueSlots[k] = null;
@@ -1345,6 +1416,7 @@ function toggleSavedFxPreset(p, autoStart = true) {
     let startedAny = false;
     _inSavedFxTransition = true;
     try {
+      const sharedOrigin = getFxTimeSec(performance.now() * 0.001);
       const pairs = [
         ["beam", !!p.beamOn, p.pp],
         ["par", !!p.parOn, p.ppPar],
@@ -1361,7 +1433,7 @@ function toggleSavedFxPreset(p, autoStart = true) {
               Object.assign(state[FX_STATE_KEY_MAP[k]], cfgObj);
             }
           }
-          if (requestFxStart(k, false)) {
+          if (requestFxStart(k, false, sharedOrigin)) {
             startedAny = true;
             captureCueOverlayForKind(k);
           }
@@ -1493,7 +1565,7 @@ function toggleSavedFxPreset(p, autoStart = true) {
   syncChaseUI();
 }
 
-function requestFxStart(kind, isOneShot = false) {
+function requestFxStart(kind, isOneShot = false, originSecOverride = null) {
   const softSec = Number((state.fxMaster && state.fxMaster.softSec) || 0);
   if (kind === "beam") {
     const tg = resolvePatternTargetsForType("beam", (state.pp && state.pp.target) || "all");
@@ -1508,6 +1580,7 @@ function requestFxStart(kind, isOneShot = false) {
     parPatTargets = tg;
     parPatActive = true;
     fxStopping.par = false;
+    fxKindOriginSec.par = Number.isFinite(originSecOverride) ? originSecOverride : getFxTimeSec(performance.now() * 0.001);
     if (softSec <= 0.02) fxSoftEnv.par = 1;
     fxOneShot.par = isOneShot ? { elapsedSec: 0, periodSec: getParEffectivePeriodSec() } : null;
   } else if (kind === "strobe") {
@@ -1516,12 +1589,14 @@ function requestFxStart(kind, isOneShot = false) {
     strobePatTargets = tg;
     strobePatActive = true;
     fxStopping.strobe = false;
+    fxKindOriginSec.strobe = Number.isFinite(originSecOverride) ? originSecOverride : getFxTimeSec(performance.now() * 0.001);
     if (softSec <= 0.02) fxSoftEnv.strobe = 1;
     fxOneShot.strobe = isOneShot ? { elapsedSec: 0, periodSec: getStrobeEffectivePeriodSec() } : null;
   } else if (kind === "chase") {
     if (!getChaseTargetIndices().length) { showToast("Tidak ada lampu yang cocok dengan target Chase.", "warn"); return false; }
     chaseRunning = true;
     fxStopping.chase = false;
+    fxKindOriginSec.chase = Number.isFinite(originSecOverride) ? originSecOverride : getFxTimeSec(performance.now() * 0.001);
     if (softSec <= 0.02) fxSoftEnv.chase = 1;
   } else {
     return false;
@@ -1733,6 +1808,9 @@ function drawFxMiniPath2D(tmSec) {
   } else {
     // Par LED or Strobe live color/dimmer mini bars
     const isPar = tp === "par";
+    const fxTKind = isRunning
+      ? getFxRelativeTimeSec(fxT, isPar ? fxKindOriginSec.par : fxKindOriginSec.strobe)
+      : fxT;
     const tg = isPar ? getParPatternTargetIndices() : getStrobePatternTargetIndices();
     const n = Math.max(2, Math.min(tg.length || 4, 8));
     const pad = 5;
@@ -1741,8 +1819,8 @@ function drawFxMiniPath2D(tmSec) {
     for (let r = 0; r < n; r++) {
       const fi = tg[r] !== undefined ? tg[r] : 0;
       const ev = isPar
-        ? evalParPatternForFixture(fi, r, n, fxT, state.ppPar)
-        : evalStrobePatternForFixture(fi, r, n, fxT, state.ppStrobe);
+        ? evalParPatternForFixture(fi, r, n, fxTKind, state.ppPar)
+        : evalStrobePatternForFixture(fi, r, n, fxTKind, state.ppStrobe);
       const bri = clamp((ev ? ev.dimMul : 0) * sizeMaster, 0, 1);
       const bh = Math.max(3, Math.round(bri * (H - 12)));
       const x = pad + r * (bw + gap);
@@ -1781,29 +1859,26 @@ function flipBeamHead180(f) {
 
   const panDeg = ((clamp(f.pan, 0, 255) / 255) - 0.5) * panRange;
   const tiltDeg = ((clamp(f.tilt, 0, 255) / 255) - 0.5) * tiltRange;
+  const nextTiltDeg = -tiltDeg;
+  if (Math.abs(nextTiltDeg) > halfTilt + 0.01) return false;
 
-  const candA = panDeg + 180;
-  const candB = panDeg - 180;
-  const validA = Math.abs(candA) <= halfPan + 0.01;
-  const validB = Math.abs(candB) <= halfPan + 0.01;
-
-  let nextPanDeg = panDeg;
-  if (validA && validB) {
-    nextPanDeg = Math.abs(candA) < Math.abs(candB) ? candA : candB;
-  } else if (validA) {
-    nextPanDeg = candA;
-  } else if (validB) {
-    nextPanDeg = candB;
-  } else {
-    // Fallback jika rentang Pan sangat kecil (< 360°)
-    nextPanDeg = panDeg >= 0 ? (panDeg - 180) : (panDeg + 180);
-  }
-
-  const nextTiltDeg = clamp(-tiltDeg, -halfTilt, halfTilt);
-  const rawPan = clamp(((nextPanDeg / panRange) + 0.5) * 255, 0, 255);
   const rawTilt = clamp(((nextTiltDeg / tiltRange) + 0.5) * 255, 0, 255);
-  const lim = applyPanTiltLimiter(f, rawPan, rawTilt);
-  f.pan = Number(lim.pan.toFixed(2));
-  f.tilt = Number(lim.tilt.toFixed(2));
+  const useLim = !!(typeof state !== "undefined" && state.ptLimit && state.ptLimit.enabled);
+  const limPMin = useLim ? Math.min(state.ptLimit.panMin, state.ptLimit.panMax) : 0;
+  const limPMax = useLim ? Math.max(state.ptLimit.panMin, state.ptLimit.panMax) : 255;
+  const limTMin = useLim ? Math.min(state.ptLimit.tiltMin, state.ptLimit.tiltMax) : 0;
+  const limTMax = useLim ? Math.max(state.ptLimit.tiltMin, state.ptLimit.tiltMax) : 255;
+  if (useLim && (rawTilt < limTMin - 0.05 || rawTilt > limTMax + 0.05)) return false;
+
+  const cands = [panDeg + 180, panDeg - 180]
+    .filter((deg) => Math.abs(deg) <= halfPan + 0.01)
+    .map((deg) => ({ deg, dmx: clamp(((deg / panRange) + 0.5) * 255, 0, 255) }))
+    .filter((c) => !useLim || (c.dmx >= limPMin - 0.05 && c.dmx <= limPMax + 0.05));
+
+  if (!cands.length) return false;
+  cands.sort((a, b) => Math.abs(a.deg) - Math.abs(b.deg));
+
+  f.pan = Number(cands[0].dmx.toFixed(2));
+  f.tilt = Number(rawTilt.toFixed(2));
   return true;
 }

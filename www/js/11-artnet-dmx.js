@@ -7,6 +7,7 @@
    15. SINGLE-GATE LIVE DMX 512 BUFFER + BACKGROUND ART-NET FOREGROUND SERVICE
    ============================================================================ */
 const beamNudgeState = [];
+// GUARD: Anti-Reset Auto-Nudge geser col(+-3)/gobo/prism(+-4) 115ms hanya di DMX fisik agar MCU Beam tidak reset.
 function triggerBeamFxRefresh(indices = null, delayMs = 0) {
   const nowMs = activeNowMs || performance.now();
   const list = Array.isArray(indices) ? indices : state.fx.map((f, i) => f.type === "beam" ? i : -1).filter((i) => i >= 0);
@@ -27,6 +28,636 @@ const dmxUniverse = new Uint8Array(2048);
 const blindHoldUniverse = new Uint8Array(2048);
 const artNetUnivHadData = [true, false, false, false];
 
+const BLIND_FADER_KEYS = [
+  "dim", "pan", "tilt", "col", "r", "g", "b", "w",
+  "strobe", "gobo", "prism", "prot", "prism2", "fx",
+  "zoom", "focus", "ptSpeed", "ringDim", "ringCol", "ringFx",
+  "macro", "speed", "aux1"
+];
+let blindBaseFx = null;
+let blindHoldEff = null;
+let blindPrevHighlight = false;
+let blindEnteredAtMs = 0;
+let blindCueTarget = null;        // { btnId, stepIdx, btnName, target } saat mode BlindEdit Cue (gaya grandMA3)
+let blindCueBaseline = null;      // Snapshot awal step Cue yang sedang diedit Blind (untuk diff & Clear Selection)
+let blindUndoStack = [];          // Isolated Undo stack khusus draft fader Blind (0% sentuh panggung Live / undoStack utama)
+let blindRedoStack = [];
+const BLIND_FADE_PRESETS = [0, 1, 2, 3];
+
+function clearBlindUndoHistory() {
+  blindUndoStack = [];
+  blindRedoStack = [];
+}
+
+function captureBlindFxSnapshot() {
+  return JSON.stringify(state.fx.map(cloneBlindFx));
+}
+
+function pushBlindUndo() {
+  if (!faderBlind) return;
+  const snap = captureBlindFxSnapshot();
+  if (blindUndoStack.length && blindUndoStack[blindUndoStack.length - 1] === snap) return;
+  blindUndoStack.push(snap);
+  const cap = (typeof MAX_UNDO === "number" && MAX_UNDO > 0) ? MAX_UNDO : 40;
+  if (blindUndoStack.length > cap) blindUndoStack.shift();
+  blindRedoStack = [];
+  if (typeof syncUndoButtons === "function") syncUndoButtons();
+}
+
+function _applyBlindUndoSnapshot(jsonStr, label) {
+  let arr = null;
+  try { arr = JSON.parse(jsonStr); } catch (_) { return false; }
+  if (!Array.isArray(arr) || arr.length !== state.fx.length) return false;
+  _restoreStateFxFromBase(arr);
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+  if (typeof syncFadersAndRig === "function") syncFadersAndRig();
+  if (typeof syncFaderProUI === "function") syncFaderProUI();
+  if (typeof markDmxDirty === "function") markDmxDirty();
+  if (typeof syncUndoButtons === "function") syncUndoButtons();
+  showToast(label, "info");
+  return true;
+}
+
+function doBlindUndo() {
+  if (!faderBlind || !blindUndoStack.length) return;
+  blindRedoStack.push(captureBlindFxSnapshot());
+  const prev = blindUndoStack.pop();
+  _applyBlindUndoSnapshot(prev, "🕶 Blind: Perubahan fader diurungkan (Undo).");
+}
+
+function doBlindRedo() {
+  if (!faderBlind || !blindRedoStack.length) return;
+  blindUndoStack.push(captureBlindFxSnapshot());
+  const next = blindRedoStack.pop();
+  _applyBlindUndoSnapshot(next, "🕶 Blind: Perubahan fader dikembalikan (Redo).");
+}
+
+function cloneBlindFx(f) {
+  const c = Object.assign({}, f);
+  if (Array.isArray(f.rawCh)) c.rawCh = f.rawCh.slice();
+  return c;
+}
+
+function resetBlindRuntimeState() {
+  faderBlind = false;
+  faderBlindView = "blind";
+  blindBaseFx = null;
+  blindHoldEff = null;
+  blindPrevHighlight = false;
+  blindEnteredAtMs = 0;
+  blindCueTarget = null;
+  blindCueBaseline = null;
+  clearBlindUndoHistory();
+  blindHoldUniverse.fill(0);
+  if (typeof syncUndoButtons === "function") syncUndoButtons();
+}
+
+function getBlindDiffBaseline() {
+  if (blindCueTarget && Array.isArray(blindCueBaseline) && blindCueBaseline.length === state.fx.length) {
+    return blindCueBaseline;
+  }
+  return blindBaseFx;
+}
+
+function isBlindFixtureDirty(i, baseList = null) {
+  const ref = baseList || getBlindDiffBaseline();
+  if (!faderBlind || !Array.isArray(ref) || ref.length !== state.fx.length) return false;
+  const cur = state.fx[i];
+  const base = ref[i];
+  if (!cur || !base) return false;
+  for (let k = 0; k < BLIND_FADER_KEYS.length; k++) {
+    const key = BLIND_FADER_KEYS[k];
+    if (Math.abs((Number(cur[key]) || 0) - (Number(base[key]) || 0)) > 0.05) return true;
+  }
+  if (Array.isArray(cur.rawCh) || Array.isArray(base.rawCh)) {
+    const a = Array.isArray(cur.rawCh) ? cur.rawCh : [];
+    const b = Array.isArray(base.rawCh) ? base.rawCh : [];
+    const len = Math.max(a.length, b.length);
+    for (let r = 0; r < len; r++) {
+      if ((a[r] || 0) !== (b[r] || 0)) return true;
+    }
+  }
+  return false;
+}
+
+function getBlindDirtyFixtureMask() {
+  const ref = getBlindDiffBaseline();
+  const mask = new Array(state.fx.length).fill(false);
+  if (!faderBlind || !Array.isArray(ref) || ref.length !== state.fx.length) return mask;
+  for (let i = 0; i < state.fx.length; i++) {
+    mask[i] = isBlindFixtureDirty(i, ref);
+  }
+  return mask;
+}
+
+function countBlindDirtyFixtures() {
+  const ref = getBlindDiffBaseline();
+  if (!faderBlind || !Array.isArray(ref) || ref.length !== state.fx.length) return 0;
+  let dirty = 0;
+  for (let i = 0; i < state.fx.length; i++) {
+    if (isBlindFixtureDirty(i, ref)) dirty++;
+  }
+  return dirty;
+}
+
+function computeBlindFrozenFixtureEff(i, fBase, held) {
+  if (!fBase || !held) return held;
+  const isBoHold = typeof isLiveImpactActive === "function" && isLiveImpactActive("bohold");
+  const isBlinder = isFlashActive("blinder");
+  const isStrobeFlash = isFlashActive("strobe");
+  const isBeamHit = isFlashActive("beamhit") && fBase.type === "beam";
+  const isFlashingThis = isBlinder || isStrobeFlash || isBeamHit;
+  const masterFactor = blackout ? 0 : (masterDim / 100);
+  const subMul = (isFlashingThis)
+    ? 1
+    : clamp(((groupSubDim && groupSubDim[fBase.type] !== undefined ? groupSubDim[fBase.type] : 100) / 100), 0, 1);
+  const hasSafeCmd = !!(fBase.type === "beam" && safeCmdOverride && safeCmdOverride.active);
+  const needOverride = blackout || isBoHold || isFlashingThis || hasSafeCmd || masterFactor < 0.999 || subMul < 0.999;
+
+  if (!needOverride) return held;
+
+  const prof = getFixtureProfile(fBase);
+  const wheelWhiteDmx = (prof && prof.wheel && prof.wheel[0]) ? prof.wheel[0].dmx : 0;
+  const outEff = Object.assign({}, held);
+  outEff.isBlinder = isBlinder;
+  outEff.isStrobeFlash = isStrobeFlash;
+  outEff.isBeamHit = isBeamHit;
+  outEff.isFlashingThis = isFlashingThis;
+
+  if (hasSafeCmd) {
+    if (safeCmdOverride.key === "reset") outEff.reset = safeCmdOverride.value;
+    if (safeCmdOverride.key === "lamp") outEff.lamp = safeCmdOverride.value;
+  }
+
+  if (isFlashingThis) {
+    outEff.dim = 255;
+    if (isBlinder || isStrobeFlash) {
+      if (fBase.type === "beam") {
+        outEff.col = wheelWhiteDmx;
+        outEff.gobo = 0; outEff.prism = 0; outEff.prot = 0; outEff.prism2 = 0; outEff.fx = 0;
+      } else {
+        outEff.r = 255; outEff.g = 255; outEff.b = 255; outEff.w = 255; outEff.macro = 0;
+      }
+    }
+    if (isStrobeFlash) {
+      outEff.strobe = 255;
+      outEff.shutterOverride = "fast";
+    } else {
+      outEff.strobe = 0;
+      outEff.shutterOverride = "open";
+    }
+  } else if (blackout || isBoHold) {
+    // Blackout AMAN saat Freeze: padamkan dimmer/shutter/RGBW/ring, PERTAHANKAN Pan/Tilt agar motor Beam tidak pulang ke 0!
+    outEff.dim = 0;
+    outEff.strobe = 0;
+    outEff.ringDim = 0;
+    outEff.ringCol = 0;
+    outEff.ringFx = 0;
+    if (fBase.type !== "beam") {
+      outEff.r = 0; outEff.g = 0; outEff.b = 0; outEff.w = 0; outEff.macro = 0;
+    }
+    outEff.shutterOverride = "closed";
+  } else {
+    const scale = clamp(masterFactor * subMul, 0, 1);
+    outEff.dim = Math.round(clamp((held.dim || 0) * scale, 0, 255));
+    outEff.ringDim = Math.round(clamp((held.ringDim || 0) * scale, 0, 255));
+    if (outEff.dim <= 0) outEff.strobe = 0;
+  }
+  return outEff;
+}
+
+function resolveStagePreviewFixtureOutput(i, f, fxTime) {
+  if (!faderBlind) return computeEffectiveFixtureOutput(i, f, fxTime);
+  if (faderBlindView === "live") {
+    const fBase = (Array.isArray(blindBaseFx) && blindBaseFx[i]) ? blindBaseFx[i] : f;
+    if (faderBlindMode === "freeze" && Array.isArray(blindHoldEff) && blindHoldEff[i]) {
+      return computeBlindFrozenFixtureEff(i, fBase, blindHoldEff[i]);
+    }
+    return computeEffectiveFixtureOutput(i, fBase, fxTime, false, false, false, "live_base");
+  }
+  return computeEffectiveFixtureOutput(i, f, fxTime, false, false, false, "blind_preview");
+}
+
+function captureBlindStageOutputs(tmSec, ignoreMaster = true) {
+  const fxTime = getFxTimeSec(tmSec);
+  if (faderBlind && faderBlindMode === "freeze" && Array.isArray(blindHoldEff) && blindHoldEff.length === state.fx.length) {
+    return blindHoldEff.map((e) => Object.assign({}, e));
+  }
+  const srcList = (faderBlind && Array.isArray(blindBaseFx) && blindBaseFx.length === state.fx.length) ? blindBaseFx : state.fx;
+  return srcList.map((f, i) => {
+    const res = computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster, false, true, faderBlind ? "live_base" : null);
+    return Object.assign({}, res);
+  });
+}
+
+function setFaderBlindMode(mode) {
+  const next = mode === "freeze" ? "freeze" : "live";
+  if (next === faderBlindMode) return;
+  const tmSec = activeNowSec || (performance.now() * 0.001);
+  if (faderBlind && next === "freeze") {
+    blindHoldEff = captureBlindStageOutputs(tmSec, true);
+    computeLiveDmxUniverse(tmSec);
+    blindHoldUniverse.set(dmxUniverse);
+    faderBlindMode = "freeze";
+    pushSystemLog("🕶 Blind Mode: FREEZE Panggung — DMX fisik ditahan (Blackout/Flash/Park tetap tembus).");
+    showToast("❄️ Panggung di-FREEZE — bebas uji FX, Cue, Look & Fader di 3D (Blackout/Flash tetap tembus).", "info");
+  } else if (faderBlind && next === "live") {
+    if (Array.isArray(blindHoldEff) && blindHoldEff.length === state.fx.length) {
+      liveBuskBlend = {
+        t0Ms: activeNowMs || performance.now(),
+        durMs: 600,
+        fromArr: blindHoldEff.map((e) => Object.assign({}, e))
+      };
+    }
+    faderBlindMode = "live";
+    pushSystemLog("🕶 Blind Mode: LIVE JALAN — panggung melanjutkan show dengan fader dasar sebelum Blind.");
+    showToast("🟢 Panggung LIVE JALAN — Cue/FX/AI tetap hidup sambil Anda edit fader di 3D.", "ok");
+  } else {
+    faderBlindMode = next;
+  }
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+  if (typeof syncFaderProUI === "function") syncFaderProUI();
+  if (typeof renderIndikatorTab === "function" && activeTab === "indikator") renderIndikatorTab(true);
+}
+
+function setFaderBlindView(view) {
+  const next = view === "live" ? "live" : "blind";
+  if (next === faderBlindView) return;
+  faderBlindView = next;
+  if (typeof syncFaderProUI === "function") syncFaderProUI();
+}
+
+function setFaderBlindFadeSec(sec) {
+  const v = clamp(Number(sec) || 0, 0, 10);
+  faderBlindFadeSec = v;
+  if (typeof syncFaderProUI === "function") syncFaderProUI();
+}
+
+function cycleFaderBlindFade() {
+  const cur = Number(faderBlindFadeSec) || 0;
+  let idx = BLIND_FADE_PRESETS.findIndex((x) => Math.abs(x - cur) < 0.05);
+  const next = BLIND_FADE_PRESETS[(idx + 1) % BLIND_FADE_PRESETS.length];
+  setFaderBlindFadeSec(next);
+}
+
+function clearBlindSelectedFixtures() {
+  if (!faderBlind) return;
+  const ref = getBlindDiffBaseline();
+  if (!Array.isArray(ref) || ref.length !== state.fx.length) return;
+  const targets = (sel && sel.size > 0) ? Array.from(sel) : [];
+  if (!targets.length) return;
+  let cleared = 0;
+  if (typeof pushUndo === "function") pushUndo();
+  for (let t = 0; t < targets.length; t++) {
+    const i = targets[t];
+    const f = state.fx[i];
+    const base = ref[i];
+    if (!f || !base || !isBlindFixtureDirty(i, ref)) continue;
+    for (let k = 0; k < BLIND_FADER_KEYS.length; k++) {
+      const key = BLIND_FADER_KEYS[k];
+      if (base[key] !== undefined) f[key] = base[key];
+    }
+    if (Array.isArray(base.rawCh)) f.rawCh = base.rawCh.slice();
+    cleared++;
+  }
+  if (cleared === 0) {
+    showToast("Lampu terpilih belum diubah dari kondisi awal Blind.", "info");
+    return;
+  }
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+  if (typeof syncFadersAndRig === "function") syncFadersAndRig();
+  if (typeof syncFaderProUI === "function") syncFaderProUI();
+  if (typeof markDmxDirty === "function") markDmxDirty();
+  showToast(`🧹 ${cleared} lampu terpilih di-reset ke baseline Blind.`, "info");
+}
+
+function startBlindEditCueStep(btnId, stepIdx = 0) {
+  if (typeof guardLiveLocked === "function" && guardLiveLocked("Edit Blind Cue")) return;
+  if (testRaw && testRaw.active) {
+    showToast("Matikan Output Test Raw dulu sebelum memakai Edit Blind Cue.", "warn");
+    return;
+  }
+  const found = typeof findCueButtonAnywhere === "function" ? findCueButtonAnywhere(btnId) : null;
+  if (!found || !found.btn || !Array.isArray(found.btn.steps) || !found.btn.steps[stepIdx]) {
+    showToast("Step Cue tidak ditemukan.", "warn");
+    return;
+  }
+  const btn = found.btn;
+  const stepObj = btn.steps[stepIdx];
+  const tmSec = activeNowSec || (performance.now() * 0.001);
+
+  if (typeof clearEditStepPreview === "function") clearEditStepPreview();
+
+  // Jika belum Blind, tangkap snapshot panggung asli (blindBaseFx) dan aktifkan Blind Live-Through!
+  if (!faderBlind) {
+    blindBaseFx = state.fx.map(cloneBlindFx);
+    blindHoldEff = captureBlindStageOutputs(tmSec, true);
+    computeLiveDmxUniverse(tmSec);
+    blindHoldUniverse.set(dmxUniverse);
+    blindPrevHighlight = !!(typeof faderHighlight !== "undefined" && faderHighlight);
+    blindEnteredAtMs = activeNowMs || performance.now();
+    faderBlindMode = "live";
+    faderBlind = true;
+  } else if (Array.isArray(blindBaseFx) && blindBaseFx.length === state.fx.length) {
+    // Kembalikan state.fx dulu ke blindBaseFx sebelum memuat step Cue agar lampu di luar target Cue bersih
+    for (let i = 0; i < state.fx.length; i++) {
+      const f = state.fx[i];
+      const base = blindBaseFx[i];
+      if (!f || !base) continue;
+      for (let k = 0; k < BLIND_FADER_KEYS.length; k++) {
+        const key = BLIND_FADER_KEYS[k];
+        if (base[key] !== undefined) f[key] = base[key];
+      }
+      if (Array.isArray(base.rawCh)) f.rawCh = base.rawCh.slice();
+    }
+  }
+
+  // Muat nilai step Cue ke sandbox Blind (state.fx) tanpa mengganggu panggung fisik!
+  const tIdxs = typeof resolveCueTargetIndices === "function"
+    ? resolveCueTargetIndices(btn.target || "all")
+    : state.fx.map((_, idx) => idx);
+  for (let t = 0; t < tIdxs.length; t++) {
+    const fi = tIdxs[t];
+    const f = state.fx[fi];
+    const st = stepObj.state && stepObj.state[fi];
+    if (!f || !st) continue;
+    for (let k = 0; k < BLIND_FADER_KEYS.length; k++) {
+      const key = BLIND_FADER_KEYS[k];
+      if (st[key] !== undefined) f[key] = st[key];
+    }
+    if (Array.isArray(st.rawCh)) f.rawCh = st.rawCh.slice(0, 32);
+    f.reset = 0;
+    f.lamp = 0;
+  }
+
+  // Pilih lampu target pertama jika lampu terpilih saat ini di luar target Cue
+  if (tIdxs.length > 0 && sel && !tIdxs.some((idx) => sel.has(idx))) {
+    sel = new Set([tIdxs[0]]);
+  }
+
+  blindCueTarget = {
+    btnId: btn.id,
+    stepIdx,
+    btnName: btn.name || "Cue",
+    target: btn.target || "all"
+  };
+  blindCueBaseline = state.fx.map(cloneBlindFx);
+  clearBlindUndoHistory();
+  faderBlindView = "blind";
+
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+  if (typeof switchTab === "function") switchTab("ctrl");
+  if (typeof syncSelectionUI === "function") syncSelectionUI();
+  if (typeof syncFadersAndRig === "function") syncFadersAndRig();
+  if (typeof syncFaderProUI === "function") syncFaderProUI();
+  if (typeof syncUndoButtons === "function") syncUndoButtons();
+  if (typeof renderCueList === "function") renderCueList();
+  pushSystemLog(`🕶 BlindEdit Cue: "${btn.name}" Step S${stepIdx + 1} (panggung tetap Live Jalan).`);
+  showToast(`🕶 Edit Blind "${btn.name}" (S${stepIdx + 1}) — atur di 3D lalu klik "💾 Update Cue" (panggung tidak berubah).`, "info");
+}
+
+function grabLiveToBlind() {
+  if (!faderBlind) return;
+  const tmSec = activeNowSec || (performance.now() * 0.001);
+  const liveSnap = captureBlindStageOutputs(tmSec, true);
+  if (typeof pushUndo === "function") pushUndo();
+  for (let i = 0; i < state.fx.length; i++) {
+    const f = state.fx[i];
+    const s = liveSnap[i];
+    if (!f || !s) continue;
+    for (let k = 0; k < BLIND_FADER_KEYS.length; k++) {
+      const key = BLIND_FADER_KEYS[k];
+      if (s[key] !== undefined) f[key] = s[key];
+    }
+    if (Array.isArray(s.rawCh)) f.rawCh = s.rawCh.slice();
+  }
+  faderBlindView = "blind";
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+  if (typeof syncFadersAndRig === "function") syncFadersAndRig();
+  if (typeof syncFaderProUI === "function") syncFaderProUI();
+  if (typeof markDmxDirty === "function") markDmxDirty();
+  showToast("⚡ Output panggung saat ini disalin ke Blind — siap dimodifikasi tanpa mengganggu panggung.", "ok");
+}
+
+function _restoreStateFxFromBase(baseArr) {
+  if (!Array.isArray(baseArr) || baseArr.length !== state.fx.length) return false;
+  for (let i = 0; i < state.fx.length; i++) {
+    const f = state.fx[i];
+    const base = baseArr[i];
+    if (!f || !base) continue;
+    for (let k = 0; k < BLIND_FADER_KEYS.length; k++) {
+      const key = BLIND_FADER_KEYS[k];
+      if (base[key] !== undefined) f[key] = base[key];
+    }
+    if (Array.isArray(base.rawCh)) f.rawCh = base.rawCh.slice();
+  }
+  return true;
+}
+
+function commitFaderBlind(fadeSecOverride = null) {
+  if (!faderBlind) return;
+
+  // MODE A: BLIND EDIT CUE (gaya grandMA3 BlindEdit -> Update Cue tanpa menyentuh panggung!)
+  if (blindCueTarget) {
+    const tgt = blindCueTarget;
+    const found = typeof findCueButtonAnywhere === "function" ? findCueButtonAnywhere(tgt.btnId) : null;
+    if (!found || !found.btn || !Array.isArray(found.btn.steps) || !found.btn.steps[tgt.stepIdx]) {
+      showToast("Cue target sudah dihapus — perubahan dibatalkan dengan aman.", "warn");
+      revertFaderBlind();
+      return;
+    }
+    const btn = found.btn;
+    const stepObj = btn.steps[tgt.stepIdx];
+    const dirtyCnt = countBlindDirtyFixtures();
+    const newSnap = typeof snapAll === "function" ? snapAll(false) : state.fx.map(makeFixtureState);
+    const prevStepState = Array.isArray(stepObj.state) ? stepObj.state : [];
+    const tSet = new Set(typeof resolveCueTargetIndices === "function" ? resolveCueTargetIndices(btn.target || "all") : state.fx.map((_, idx) => idx));
+
+    // Pertahankan nilai fixture di luar target Cue agar tidak tertimpa
+    const mergedState = newSnap.map((st, idx) => {
+      if (!tSet.has(idx) && prevStepState[idx]) return Object.assign({}, prevStepState[idx]);
+      return st;
+    });
+
+    // Kembalikan state.fx ke blindBaseFx agar panggung Live TIDAK berubah/berkedip!
+    const wasFreeze = faderBlindMode === "freeze";
+    const fromFreezeArr = (wasFreeze && Array.isArray(blindHoldEff)) ? blindHoldEff.map((e) => Object.assign({}, e)) : null;
+    _restoreStateFxFromBase(blindBaseFx);
+
+    // Simpan ke Cue Step (catat ke undoStack utama karena perubahan Cue bersifat permanen)
+    if (typeof pushUndo === "function") pushUndo(true);
+    stepObj.state = mergedState;
+
+    // Jika Cue ini kebetulan sedang aktif berjalan di step yang sama, segarkan target output-nya
+    if (typeof getCueSlotByBtnId === "function") {
+      const runSl = getCueSlotByBtnId(btn.id);
+      if (runSl && runSl.stepIdx === tgt.stepIdx && typeof cloneSnapStateArr === "function") {
+        runSl.toState = cloneSnapStateArr(mergedState);
+        if (runSl.phase === "hold" || runSl.phase === "static") {
+          runSl.curOutput = cloneSnapStateArr(mergedState);
+        }
+      }
+    }
+
+    let hlAutoCleared = false;
+    if (!blindPrevHighlight && typeof faderHighlight !== "undefined" && faderHighlight) {
+      faderHighlight = false;
+      hlAutoCleared = true;
+    }
+
+    faderBlind = false;
+    faderBlindView = "blind";
+    blindBaseFx = null;
+    blindHoldEff = null;
+    blindPrevHighlight = false;
+    blindEnteredAtMs = 0;
+    blindCueTarget = null;
+    blindCueBaseline = null;
+    clearBlindUndoHistory();
+
+    if (wasFreeze && fromFreezeArr) {
+      liveBuskBlend = { t0Ms: activeNowMs || performance.now(), durMs: 500, fromArr: fromFreezeArr };
+    }
+
+    if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+    if (typeof syncFaderProUI === "function") syncFaderProUI();
+    if (typeof syncFadersAndRig === "function") syncFadersAndRig();
+    if (typeof syncUndoButtons === "function") syncUndoButtons();
+    if (typeof markDmxDirty === "function") markDmxDirty();
+    if (typeof persist === "function") persist();
+    if (typeof renderCueList === "function") renderCueList();
+    if (state.artnet && state.artnet.enabled) flushArtNetNow();
+    if (typeof renderIndikatorTab === "function" && activeTab === "indikator") renderIndikatorTab(true);
+
+    pushSystemLog(`💾 BlindEdit Cue UPDATED: "${btn.name}" S${tgt.stepIdx + 1} (${dirtyCnt} lampu diubah, panggung tidak terganggu).`);
+    showToast(`💾 Cue "${btn.name}" S${tgt.stepIdx + 1} diperbarui (${dirtyCnt} lampu)${hlAutoCleared ? " · HL dimatikan" : ""} — panggung tetap aman.`, "ok");
+    return;
+  }
+
+  // MODE B: SELECTIVE BLIND PROGRAMMER COMMIT (Hanya lampu yang diubah yang di-fade masuk ke Live!)
+  const tmSec = activeNowSec || (performance.now() * 0.001);
+  const nowMs = activeNowMs || performance.now();
+  const dirtyMask = getBlindDirtyFixtureMask();
+  const dirtyCnt = dirtyMask.reduce((acc, v) => acc + (v ? 1 : 0), 0);
+  const wasFreeze = faderBlindMode === "freeze";
+  const fadeSec = fadeSecOverride !== null ? clamp(Number(fadeSecOverride) || 0, 0, 10) : clamp(Number(faderBlindFadeSec) || 0, 0, 10);
+  const needBlend = fadeSec > 0.02 && (dirtyCnt > 0 || wasFreeze);
+
+  // Selective Fade (gaya grandMA3): saat mode Live-Through, hanya fixture yang disentuh (dirtyMask[i] === true)
+  // yang ikut crossfade; fixture yang tidak disentuh diisi null agar animasi live-nya tidak terganggu!
+  let fromArr = null;
+  if (needBlend) {
+    const fullFrom = captureBlindStageOutputs(tmSec, true);
+    fromArr = wasFreeze
+      ? fullFrom
+      : fullFrom.map((st, idx) => (dirtyMask[idx] ? st : null));
+  }
+
+  // Catat 1 titik Undo bersih kondisi pra-Blind ke undoStack utama jika ada perubahan fader
+  if (dirtyCnt > 0 && Array.isArray(blindBaseFx) && blindBaseFx.length === state.fx.length && typeof pushUndo === "function") {
+    pushUndo(true, blindBaseFx);
+  }
+
+  let hlAutoCleared = false;
+  if (!blindPrevHighlight && typeof faderHighlight !== "undefined" && faderHighlight) {
+    faderHighlight = false;
+    hlAutoCleared = true;
+  }
+
+  faderBlind = false;
+  faderBlindView = "blind";
+  blindBaseFx = null;
+  blindHoldEff = null;
+  blindPrevHighlight = false;
+  blindEnteredAtMs = 0;
+  blindCueTarget = null;
+  blindCueBaseline = null;
+  clearBlindUndoHistory();
+
+  if (needBlend && fromArr) {
+    liveBuskBlend = {
+      t0Ms: nowMs,
+      durMs: Math.round(fadeSec * 1000),
+      fromArr
+    };
+  }
+
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+  if (typeof syncFaderProUI === "function") syncFaderProUI();
+  if (typeof syncFadersAndRig === "function") syncFadersAndRig();
+  if (typeof syncUndoButtons === "function") syncUndoButtons();
+  if (typeof markDmxDirty === "function") markDmxDirty();
+  if (typeof persist === "function") persist();
+  if (state.artnet && state.artnet.enabled) flushArtNetNow();
+  if (typeof renderIndikatorTab === "function" && activeTab === "indikator") renderIndikatorTab(true);
+
+  const hasUpperLayer = !!(liveOverride.look || (Array.isArray(cueSlots) && cueSlots.length > 0) || (aiDir && aiDir.active));
+  const fadeTxt = needBlend ? `Fade ${fadeSec.toFixed(fadeSec % 1 ? 1 : 0)}s` : "Instan";
+  const extraNotes = [];
+  if (hlAutoCleared) extraNotes.push("HL dimatikan otomatis");
+  if (dirtyCnt > 0 && hasUpperLayer && !wasFreeze) extraNotes.push("Look/Cue/AI masih aktif di lapisan atas");
+  const suffix = extraNotes.length ? ` (${extraNotes.join(" · ")})` : "";
+
+  if (dirtyCnt === 0 && !wasFreeze) {
+    pushSystemLog("🕶 Blind Edit dimatikan (tidak ada perubahan fader).");
+    showToast("🕶 Blind Edit OFF — kembali ke mode normal." + suffix, "ok");
+  } else {
+    pushSystemLog(`🕶 Blind Edit DITERAPKAN ke Live (${dirtyCnt} lampu diubah, ${fadeTxt}).`);
+    showToast(`🚀 Blind diterapkan (${dirtyCnt} lampu · ${fadeTxt})${suffix}.`, "ok");
+  }
+}
+
+function revertFaderBlind() {
+  if (!faderBlind) return;
+  const wasCueEdit = !!blindCueTarget;
+  const cueLabel = wasCueEdit ? `${blindCueTarget.btnName} S${blindCueTarget.stepIdx + 1}` : "";
+  const wasFreeze = faderBlindMode === "freeze";
+  const fromArr = wasFreeze && Array.isArray(blindHoldEff) ? blindHoldEff.map((e) => Object.assign({}, e)) : null;
+
+  _restoreStateFxFromBase(blindBaseFx);
+
+  let hlAutoCleared = false;
+  if (!blindPrevHighlight && typeof faderHighlight !== "undefined" && faderHighlight) {
+    faderHighlight = false;
+    hlAutoCleared = true;
+  }
+
+  faderBlind = false;
+  faderBlindView = "blind";
+  blindBaseFx = null;
+  blindHoldEff = null;
+  blindPrevHighlight = false;
+  blindEnteredAtMs = 0;
+  blindCueTarget = null;
+  blindCueBaseline = null;
+  clearBlindUndoHistory();
+
+  if (wasFreeze && fromArr) {
+    liveBuskBlend = {
+      t0Ms: activeNowMs || performance.now(),
+      durMs: 500,
+      fromArr
+    };
+  }
+
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+  if (typeof syncFaderProUI === "function") syncFaderProUI();
+  if (typeof syncFadersAndRig === "function") syncFadersAndRig();
+  if (typeof syncUndoButtons === "function") syncUndoButtons();
+  if (typeof markDmxDirty === "function") markDmxDirty();
+  if (wasCueEdit && typeof renderCueList === "function") renderCueList();
+  if (state.artnet && state.artnet.enabled) flushArtNetNow();
+  if (typeof renderIndikatorTab === "function" && activeTab === "indikator") renderIndikatorTab(true);
+
+  pushSystemLog(wasCueEdit ? `↩ BlindEdit Cue "${cueLabel}" DIBATALKAN.` : "↩ Blind Edit DIBATALKAN — fader dikembalikan ke kondisi sebelum Blind.");
+  showToast(
+    wasCueEdit
+      ? `↩ Edit Blind "${cueLabel}" dibatalkan — Cue & panggung tidak berubah${hlAutoCleared ? " (HL dimatikan)" : ""}.`
+      : `↩ Blind dibatalkan — fader dikembalikan tanpa mengubah panggung${hlAutoCleared ? " (HL dimatikan)" : ""}.`,
+    "info"
+  );
+}
+
 function toggleFaderBlind(forceState = null) {
   const next = forceState !== null ? !!forceState : !faderBlind;
   if (next === faderBlind) return;
@@ -35,22 +666,40 @@ function toggleFaderBlind(forceState = null) {
       showToast("Matikan Output Test Raw dulu sebelum memakai Blind Edit.", "warn");
       return;
     }
-    computeLiveDmxUniverse(activeNowSec || (performance.now() * 0.001));
+    if (typeof rigCalTest !== "undefined" && rigCalTest.active) {
+      rigCalTest.active = false;
+      if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+    }
+    const tmSec = activeNowSec || (performance.now() * 0.001);
+    blindBaseFx = state.fx.map(cloneBlindFx);
+    blindHoldEff = captureBlindStageOutputs(tmSec, true);
+    computeLiveDmxUniverse(tmSec);
     blindHoldUniverse.set(dmxUniverse);
+    blindPrevHighlight = !!(typeof faderHighlight !== "undefined" && faderHighlight);
+    blindEnteredAtMs = activeNowMs || performance.now();
+    clearBlindUndoHistory();
+    faderBlindView = "blind";
     faderBlind = true;
-    pushSystemLog("🕶 Blind Edit AKTIF — output Art-Net ditahan di frame terakhir.");
-    showToast("🕶 Blind Edit ON — edit bebas di 3D tanpa mengubah lampu panggung (Blackout tetap tembus).", "info");
+    if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+    const modeLabel = faderBlindMode === "freeze" ? "Panggung FREEZE" : "Panggung LIVE Tetap Jalan";
+    pushSystemLog(`🕶 Blind Edit AKTIF (${modeLabel}).`);
+    showToast(`🕶 Blind ON (${modeLabel}) — edit bebas di 3D lalu tekan Terapkan atau Batal.`, "info");
+    if (typeof syncFaderProUI === "function") syncFaderProUI();
+    if (typeof syncUndoButtons === "function") syncUndoButtons();
+    if (typeof renderIndikatorTab === "function" && activeTab === "indikator") renderIndikatorTab(true);
   } else {
-    faderBlind = false;
-    pushSystemLog("🕶 Blind Edit dimatikan — output Art-Net kembali LIVE.");
-    showToast("🕶 Blind Edit OFF — output Art-Net kembali LIVE.", "ok");
+    if (blindCueTarget && countBlindDirtyFixtures() === 0) {
+      revertFaderBlind();
+    } else {
+      commitFaderBlind();
+    }
   }
-  if (typeof syncFaderProUI === "function") syncFaderProUI();
-  if (typeof renderIndikatorTab === "function" && activeTab === "indikator") renderIndikatorTab(true);
 }
 const artNetPacket = new Uint8Array(530);
 let artNetSeq = 1;
 let artNetLastSendMs = 0;
+let artNetLastFlushMs = 0;
+let artNetFlushPending = false;
 let artNetSentCount = 0;
 let artNetPps = 0;
 let artNetInFlight = false;
@@ -91,6 +740,7 @@ function initArtNetHeader(isStopResmi = false, univOffset = 0) {
   artNetPacket[17] = 0x00;
 }
 
+// GUARD: Byte[13]=0xFF adalah Stop Resmi (kirim burst 3x jeda 18ms) agar ESP32 tidak salah menyalakan Failsafe.
 function buildStopResmiPayloadBase64() {
   const stopPkt = new Uint8Array(530);
   const id = [0x41, 0x72, 0x74, 0x2d, 0x4e, 0x65, 0x74, 0x00];
@@ -113,20 +763,26 @@ function buildStopResmiPayloadBase64() {
 function buildFailsafeConfigPayloadBase64() {
   const beams = getBeamIndicesSorted().slice(0, 16);
   const lim = state.ptLimit || { enabled: false, panMin: 20, panMax: 235, tiltMin: 25, tiltMax: 220 };
+  const logPMin = lim.enabled ? clamp(Math.round(lim.panMin), 0, 255) : 15;
+  const logPMax = lim.enabled ? clamp(Math.round(lim.panMax), 0, 255) : 240;
+  const logTMin = lim.enabled ? clamp(Math.round(lim.tiltMin), 0, 255) : 20;
+  const logTMax = lim.enabled ? clamp(Math.round(lim.tiltMax), 0, 255) : 235;
 
-  const buf = new Uint8Array(16 + beams.length * 14);
+  // Z3DFSCFG v2: 16B header + 19B per-Beam (termasuk batas DMX fisik pasca invert/trim & arah calFlags)
+  const REC_SIZE = 19;
+  const buf = new Uint8Array(16 + beams.length * REC_SIZE);
   const magic = [0x5a, 0x33, 0x44, 0x46, 0x53, 0x43, 0x46, 0x47]; // "Z3DFSCFG"
   buf.set(magic, 0);
-  buf[8] = 0x01; // version 1 (100% kompatibel firmware ESP32 tanpa flash ulang)
+  buf[8] = 0x02; // version 2 (per-beam physical limits + calFlags)
   const fsOn = state.artnet.failsafeEnabled !== false;
   const fsMode = [0, 1, 2].includes(Number(state.artnet.failsafeMode)) ? Number(state.artnet.failsafeMode) : 1;
   buf[9] = (fsOn ? 0x01 : 0x00) | (lim.enabled ? 0x02 : 0x00) | 0x04 | ((fsMode & 0x03) << 3);
   buf[10] = clamp(Math.round((state.artnet.failsafeTimeoutSec || 2.5) * 2), 1, 120);
   buf[11] = beams.length;
-  buf[12] = lim.enabled ? clamp(Math.round(lim.panMin), 0, 255) : 15;
-  buf[13] = lim.enabled ? clamp(Math.round(lim.panMax), 0, 255) : 240;
-  buf[14] = lim.enabled ? clamp(Math.round(lim.tiltMin), 0, 255) : 20;
-  buf[15] = lim.enabled ? clamp(Math.round(lim.tiltMax), 0, 255) : 235;
+  buf[12] = logPMin;
+  buf[13] = logPMax;
+  buf[14] = logTMin;
+  buf[15] = logTMax;
 
   const putU16 = (pos, val) => {
     const v = clamp(Math.round(val || 0), 0, 512);
@@ -139,7 +795,7 @@ function buildFailsafeConfigPayloadBase64() {
     const prof = getFixtureProfile(f);
     const offs = (prof && prof.offs) || {};
     const sh = (prof && prof.shutter) || { open: 255, closed: 0 };
-    const o = 16 + i * 14;
+    const o = 16 + i * REC_SIZE;
     const chOf = (k) => {
       const absCh = (offs[k] && offs[k] > 0) ? (f.addr + offs[k] - 1) : 0;
       return (absCh >= 1 && absCh <= 512) ? absCh : 0;
@@ -152,6 +808,19 @@ function buildFailsafeConfigPayloadBase64() {
     putU16(o + 10, chOf("strobe"));
     buf[o + 12] = clamp(Math.round(sh.open ?? 255), 0, 255);
     buf[o + 13] = clamp(Math.round(sh.closed ?? 0), 0, 255);
+
+    const ptA = computePhysicalDmxPanTilt(f, logPMin, logTMin);
+    const ptB = computePhysicalDmxPanTilt(f, logPMax, logTMax);
+    buf[o + 14] = clamp(Math.round(Math.min(ptA.panFloat, ptB.panFloat)), 0, 255);
+    buf[o + 15] = clamp(Math.round(Math.max(ptA.panFloat, ptB.panFloat)), 0, 255);
+    buf[o + 16] = clamp(Math.round(Math.min(ptA.tiltFloat, ptB.tiltFloat)), 0, 255);
+    buf[o + 17] = clamp(Math.round(Math.max(ptA.tiltFloat, ptB.tiltFloat)), 0, 255);
+
+    const isRight = f.x > 0.05;
+    const isStanding = f.mount === "standing";
+    const panDirNeg = (isRight ? 1 : 0) ^ (f.invertPan ? 1 : 0) ^ (isStanding ? 1 : 0);
+    const tiltDirNeg = (f.invertTilt ? 1 : 0) ^ (isStanding ? 1 : 0);
+    buf[o + 18] = 0x04 | (panDirNeg ? 0x01 : 0x00) | (tiltDirNeg ? 0x02 : 0x00);
   }
   return uint8ToBase64(buf);
 }
@@ -171,8 +840,13 @@ function sendFailsafeConfigToEsp32() {
 }
 
 function uint8ToBase64(bytes) {
+  if (bytes.length <= 4096) {
+    return btoa(String.fromCharCode.apply(null, bytes));
+  }
   let bin = "";
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  for (let i = 0; i < bytes.length; i += 4096) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + 4096, bytes.length)));
+  }
   return btoa(bin);
 }
 
@@ -187,6 +861,7 @@ function getNativeArtNetPlugin() {
  *  - Jika testRaw.active === true -> HANYA menulis nilai fader Raw 0-255 dari Tab Test!
  *  - Jika testRaw.active === false -> HANYA menjalankan Mesin Live (FX, Chase 4 Beam, Cue, Flash, Safe Cmd)!
  */
+// GUARD: DMX Park ditulis paling akhir langsung ke dmxUniverse[] agar Hazer/Worklight tidak mati saat Blackout/Blind.
 function applyDmxParkLayer() {
   if (!dmxPark || typeof dmxPark !== "object") return;
   const keys = Object.keys(dmxPark);
@@ -198,6 +873,54 @@ function applyDmxParkLayer() {
   }
 }
 
+function _applyBeamAntiResetNudge(i, f, prof, eff, tmSec, nowMs) {
+  let sendEff = eff;
+  if (f.type === "beam" && prof && prof.antiResetNudge === true) {
+    const actualDim = mapBeamDimmerDmx(eff.dim, prof);
+    let ns = beamNudgeState[i];
+    if (!ns) {
+      ns = { lastDim: actualDim, anchorDim: actualDim, lastShutter: -1, pendingAtMs: 0, maxWaitMs: 0, activeUntilMs: 0, cooldownUntilMs: 0 };
+      beamNudgeState[i] = ns;
+    }
+    const shProf = prof.shutter || {};
+    const usingSoftChop = (shProf.softStrobe === true && !shProf.rawMode && !eff.shutterOverride && (eff.strobe || 0) > 0);
+    const curShutter = usingSoftChop ? (shProf.open ?? 255) : mapShutterDmx(f, eff.strobe ?? 0, eff.shutterOverride, tmSec);
+    if (ns.lastShutter === -1) ns.lastShutter = curShutter;
+
+    const dimTurnedOnOr255 = (ns.lastDim < 255 && actualDim === 255) || (ns.lastDim >= 255 && actualDim < 255 && actualDim > 0);
+    const dimShiftedWhileSub255 = actualDim > 0 && actualDim < 255 && Math.abs(actualDim - ns.anchorDim) >= 5;
+    const shutterChanged = curShutter !== ns.lastShutter;
+
+    if (!(eff.isBlinder || eff.isStrobeFlash) && (dimTurnedOnOr255 || dimShiftedWhileSub255 || shutterChanged) && nowMs >= ns.cooldownUntilMs) {
+      if (ns.pendingAtMs === 0) ns.maxWaitMs = nowMs + 440;
+      ns.pendingAtMs = Math.min(ns.maxWaitMs, nowMs + 175);
+      ns.anchorDim = actualDim;
+    }
+    ns.lastDim = actualDim;
+    ns.lastShutter = curShutter;
+
+    if (ns.pendingAtMs > 0 && nowMs >= ns.pendingAtMs) {
+      ns.pendingAtMs = 0;
+      ns.maxWaitMs = 0;
+      ns.activeUntilMs = nowMs + 115;
+      ns.cooldownUntilMs = nowMs + 480;
+      lastBeamNudgeFireMs = nowMs;
+    }
+
+    if (nowMs < ns.activeUntilMs && actualDim > 0) {
+      const hasOpticalFx = (eff.col > 0) || (eff.gobo > 0) || (eff.prism > 0);
+      if (hasOpticalFx) {
+        sendEff = Object.assign({}, eff);
+        if (eff.col > 0)   sendEff.col   = eff.col <= 252 ? (eff.col + 3) : (eff.col - 3);
+        if (eff.gobo > 0)  sendEff.gobo  = eff.gobo <= 251 ? (eff.gobo + 4) : (eff.gobo - 4);
+        if (eff.prism > 0) sendEff.prism = eff.prism <= 251 ? (eff.prism + 4) : (eff.prism - 4);
+      }
+    }
+  }
+  return sendEff;
+}
+
+// GUARD: Single-Gate: Gate A testRaw blokir Live/Park (gugur jika liveLocked); Gate A2 Blind tetap ditembus Blackout & Park.
 function computeLiveDmxUniverse(tmSec) {
   dmxUniverse.fill(0);
   lastDmxComputeMs = activeNowMs || performance.now();
@@ -224,13 +947,44 @@ function computeLiveDmxUniverse(tmSec) {
     return activeChCount;
   }
 
-  // GATE A2: BLIND EDIT HOLD (Tahan output DMX fisik di frame terakhir; BLACKOUT darurat & DMX Park tetap tembus!)
+  // GATE A2: BLIND EDIT (Live-Through via blindBaseFx atau Freeze via blindHoldEff; BLACKOUT aman, FLASH & DMX PARK tetap tembus!)
   if (typeof faderBlind !== "undefined" && faderBlind) {
-    if (blackout) {
-      dmxUniverse.fill(0);
+    const fxTime = getFxTimeSec(tmSec);
+    const nowMs = activeNowMs || performance.now();
+
+    if (faderBlindMode === "freeze" && Array.isArray(blindHoldEff) && blindHoldEff.length === state.fx.length) {
+      for (let i = 0; i < state.fx.length; i++) {
+        const fBase = (Array.isArray(blindBaseFx) && blindBaseFx[i]) ? blindBaseFx[i] : state.fx[i];
+        const held = blindHoldEff[i];
+        if (!fBase || !held) continue;
+        const outEff = computeBlindFrozenFixtureEff(i, fBase, held);
+        const rows = getFixtureChannels(fBase, i, outEff, outEff.shutterOverride);
+        for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+          const r = rows[rIdx];
+          if (r.ch >= 1 && r.ch <= maxLimit) dmxUniverse[r.ch - 1] = r.v;
+        }
+      }
+    } else if (Array.isArray(blindBaseFx) && blindBaseFx.length === state.fx.length) {
+      for (let i = 0; i < blindBaseFx.length; i++) {
+        const fBase = blindBaseFx[i];
+        if (!fBase) continue;
+        const prof = getFixtureProfile(fBase);
+        const eff = computeEffectiveFixtureOutput(i, fBase, fxTime, false, false, false, "live_base");
+        const sendEff = _applyBeamAntiResetNudge(i, fBase, prof, eff, tmSec, nowMs);
+        const rows = getFixtureChannels(fBase, i, sendEff, sendEff.shutterOverride);
+        for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+          const r = rows[rIdx];
+          if (r.ch >= 1 && r.ch <= maxLimit) dmxUniverse[r.ch - 1] = r.v;
+        }
+      }
     } else {
-      dmxUniverse.set(blindHoldUniverse);
+      if (blackout) {
+        dmxUniverse.fill(0);
+      } else {
+        dmxUniverse.set(blindHoldUniverse);
+      }
     }
+
     applyDmxParkLayer();
     let cnt = 0;
     for (let k = 0; k < maxLimit; k++) {
@@ -248,50 +1002,7 @@ function computeLiveDmxUniverse(tmSec) {
     const f = state.fx[i];
     const prof = getFixtureProfile(f);
     const eff = computeEffectiveFixtureOutput(i, f, fxTime);
-    let sendEff = eff;
-
-    if (f.type === "beam" && prof && prof.antiResetNudge === true) {
-      const actualDim = mapBeamDimmerDmx(eff.dim, prof);
-      let ns = beamNudgeState[i];
-      if (!ns) {
-        ns = { lastDim: actualDim, anchorDim: actualDim, lastShutter: -1, pendingAtMs: 0, maxWaitMs: 0, activeUntilMs: 0, cooldownUntilMs: 0 };
-        beamNudgeState[i] = ns;
-      }
-      const shProf = prof.shutter || {};
-      const usingSoftChop = (shProf.softStrobe === true && !shProf.rawMode && !eff.shutterOverride && (eff.strobe || 0) > 0);
-      const curShutter = usingSoftChop ? (shProf.open ?? 255) : mapShutterDmx(f, eff.strobe ?? 0, eff.shutterOverride, tmSec);
-      if (ns.lastShutter === -1) ns.lastShutter = curShutter;
-
-      const dimTurnedOnOr255 = (ns.lastDim < 255 && actualDim === 255) || (ns.lastDim >= 255 && actualDim < 255 && actualDim > 0);
-      const dimShiftedWhileSub255 = actualDim > 0 && actualDim < 255 && Math.abs(actualDim - ns.anchorDim) >= 5;
-      const shutterChanged = curShutter !== ns.lastShutter;
-
-      if (!(eff.isBlinder || eff.isStrobeFlash) && (dimTurnedOnOr255 || dimShiftedWhileSub255 || shutterChanged) && nowMs >= ns.cooldownUntilMs) {
-        if (ns.pendingAtMs === 0) ns.maxWaitMs = nowMs + 440;
-        ns.pendingAtMs = Math.min(ns.maxWaitMs, nowMs + 175);
-        ns.anchorDim = actualDim;
-      }
-      ns.lastDim = actualDim;
-      ns.lastShutter = curShutter;
-
-      if (ns.pendingAtMs > 0 && nowMs >= ns.pendingAtMs) {
-        ns.pendingAtMs = 0;
-        ns.maxWaitMs = 0;
-        ns.activeUntilMs = nowMs + 115;
-        ns.cooldownUntilMs = nowMs + 480;
-        lastBeamNudgeFireMs = nowMs;
-      }
-
-      if (nowMs < ns.activeUntilMs && actualDim > 0) {
-        const hasOpticalFx = (eff.col > 0) || (eff.gobo > 0) || (eff.prism > 0);
-        if (hasOpticalFx) {
-          sendEff = Object.assign({}, eff);
-          if (eff.col > 0)   sendEff.col   = eff.col <= 252 ? (eff.col + 3) : (eff.col - 3);
-          if (eff.gobo > 0)  sendEff.gobo  = eff.gobo <= 251 ? (eff.gobo + 4) : (eff.gobo - 4);
-          if (eff.prism > 0) sendEff.prism = eff.prism <= 251 ? (eff.prism + 4) : (eff.prism - 4);
-        }
-      }
-    }
+    const sendEff = _applyBeamAntiResetNudge(i, f, prof, eff, tmSec, nowMs);
 
     const rows = getFixtureChannels(f, i, sendEff, sendEff.shutterOverride);
     for (let rIdx = 0; rIdx < rows.length; rIdx++) {
@@ -313,10 +1024,9 @@ function computeLiveDmxUniverse(tmSec) {
   return activeChCount;
 }
 
-function tickArtNetOutput(nowMs, computeFresh = false) {
-  if (!state.artnet.enabled) return;
-  const intervalMs = 1000 / clamp(state.artnet.hz || 35, 10, 44);
-  if (nowMs - artNetLastSendMs < intervalMs) return;
+function _dispatchArtNetFrame(nowMs, computeFresh = false) {
+  const plugin = getNativeArtNetPlugin();
+  if (plugin && artNetInFlight) return false;
   artNetLastSendMs = nowMs;
 
   if (computeFresh) computeLiveDmxUniverse(activeNowSec || (nowMs * 0.001));
@@ -324,9 +1034,6 @@ function tickArtNetOutput(nowMs, computeFresh = false) {
   if ((performance.now() - lastFsCfgSendMs) > 2500) sendFailsafeConfigToEsp32();
 
   const univCount = clamp(Math.ceil((Number(state.maxCh) || 256) / 512), 1, 4);
-  const plugin = getNativeArtNetPlugin();
-
-  if (plugin && artNetInFlight) return;
   const payloads = [];
   for (let uOff = 0; uOff < univCount; uOff++) {
     const startByte = uOff * 512;
@@ -367,15 +1074,60 @@ function tickArtNetOutput(nowMs, computeFresh = false) {
         }
         if (lastRes && typeof lastRes.wifiBound === "boolean") artNetWifiBound = lastRes.wifiBound;
         if (lastRes && typeof lastRes.backgroundRunning === "boolean") artNetBgRunning = lastRes.backgroundRunning;
+        if (artNetFlushPending) {
+          artNetFlushPending = false;
+          if (state.artnet && state.artnet.enabled) flushArtNetNow();
+        }
       }).catch((err) => {
         artNetInFlight = false;
         artNetFailCount++;
         artNetLastErr = (err && err.message) ? err.message : "Gagal kirim UDP";
+        if (artNetFlushPending) {
+          artNetFlushPending = false;
+          if (state.artnet && state.artnet.enabled) flushArtNetNow();
+        }
       });
   } else {
     artNetSentCount++;
     artNetLastOkMs = performance.now();
   }
+  return true;
+}
+
+function tickArtNetOutput(nowMs, computeFresh = false) {
+  if (!state.artnet.enabled) return;
+  const intervalMs = 1000 / clamp(state.artnet.hz || 35, 10, 44);
+  if (!artNetFlushPending && (nowMs - artNetLastSendMs < intervalMs)) return;
+  const sent = _dispatchArtNetFrame(nowMs, computeFresh);
+  if (sent && artNetFlushPending) {
+    artNetFlushPending = false;
+    artNetLastFlushMs = nowMs;
+  }
+}
+
+function flushArtNetNow() {
+  if (!state.artnet || !state.artnet.enabled) return;
+  const nowMs = performance.now();
+  const plugin = getNativeArtNetPlugin();
+  if (plugin && artNetInFlight) {
+    artNetFlushPending = true;
+    return;
+  }
+  const sinceFlush = nowMs - artNetLastFlushMs;
+  if (sinceFlush < 1) return;
+  if (sinceFlush < 8) {
+    artNetFlushPending = true;
+    return;
+  }
+  artNetFlushPending = false;
+  artNetLastFlushMs = nowMs;
+  activeNowMs = nowMs;
+  activeNowSec = nowMs * 0.001;
+  if (typeof tickPlayback === "function" && (cueSlots.length || cueReleaseTransitions.length)) {
+    tickPlayback(nowMs);
+  }
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+  _dispatchArtNetFrame(nowMs, true);
 }
 
 let artNetToggling = false;
@@ -417,6 +1169,7 @@ async function toggleArtNetEnabled() {
         "ok"
       );
     } else {
+      artNetFlushPending = false;
       stopBackgroundJsFallback();
       const stopPayload = buildStopResmiPayloadBase64();
       if (state.maxCh > 512 && plugin && typeof plugin.send === "function") {

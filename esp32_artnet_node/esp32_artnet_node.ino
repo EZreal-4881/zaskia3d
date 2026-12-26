@@ -50,6 +50,11 @@ struct BeamTrack {
   uint16_t strobeCh;
   uint8_t  shutterOpen;
   uint8_t  shutterClosed;
+  uint8_t  safePanMin;
+  uint8_t  safePanMax;
+  uint8_t  safeTiltMin;
+  uint8_t  safeTiltMax;
+  uint8_t  calFlags; // bit0=panDirNeg, bit1=tiltDirNeg, bit2=hasPerBeamCal (Z3DFSCFG v2)
 
   bool  hasSample;
   float lastPan;
@@ -196,10 +201,10 @@ void resetBeamTracker(BeamTrack& b) {
   b.fsTilt = 108.0f;
   b.fsDirPan = 1.0f;
   b.fsDirTilt = 1.0f;
-  b.fsMinPan = safePanMin;
-  b.fsMaxPan = safePanMax;
-  b.fsMinTilt = safeTiltMin;
-  b.fsMaxTilt = safeTiltMax;
+  b.fsMinPan = b.safePanMin;
+  b.fsMaxPan = b.safePanMax;
+  b.fsMinTilt = b.safeTiltMin;
+  b.fsMaxTilt = b.safeTiltMax;
   b.fsSpeedPan = 0.0f;
   b.fsSpeedTilt = 0.0f;
   b.blendFromPan = 127.5f;
@@ -222,6 +227,11 @@ void initDefaultBeams() {
     beams[i].strobeCh      = base + 1;
     beams[i].shutterOpen   = 255;
     beams[i].shutterClosed = 0;
+    beams[i].safePanMin    = safePanMin;
+    beams[i].safePanMax    = safePanMax;
+    beams[i].safeTiltMin   = safeTiltMin;
+    beams[i].safeTiltMax   = safeTiltMax;
+    beams[i].calFlags      = 0;
     resetBeamTracker(beams[i]);
   }
 }
@@ -623,7 +633,10 @@ void handleWifiConfigPacket(const uint8_t* buf, int len, IPAddress remoteIp, uin
 }
 
 void handleFailsafeConfigPacket(const uint8_t* buf, int len) {
-  if (len < 16 || buf[8] != 0x01) return;
+  if (len < 16) return;
+  uint8_t ver = buf[8];
+  if (ver != 0x01 && ver != 0x02) return;
+  int recSize = (ver == 0x02) ? 19 : 14;
 
   uint8_t flags = buf[9];
   failsafeEnabled = (flags & 0x01) != 0;
@@ -638,7 +651,7 @@ void handleFailsafeConfigPacket(const uint8_t* buf, int len) {
 
   uint8_t cnt = buf[11];
   if (cnt > MAX_BEAMS) cnt = MAX_BEAMS;
-  if (len < 16 + (int)cnt * 14) return;
+  if (len < 16 + (int)cnt * recSize) return;
 
   uint8_t pMin = buf[12], pMax = buf[13], tMin = buf[14], tMax = buf[15];
   if (pMax > pMin + 8) { safePanMin = pMin; safePanMax = pMax; }
@@ -646,7 +659,7 @@ void handleFailsafeConfigPacket(const uint8_t* buf, int len) {
 
   bool layoutChanged = (cnt != beamCount);
   for (int i = 0; i < cnt; i++) {
-    const uint8_t* rec = &buf[16 + i * 14];
+    const uint8_t* rec = &buf[16 + i * recSize];
     uint16_t pCh  = readU16LE(rec + 0);
     uint16_t pfCh = readU16LE(rec + 2);
     uint16_t tCh  = readU16LE(rec + 4);
@@ -665,6 +678,21 @@ void handleFailsafeConfigPacket(const uint8_t* buf, int len) {
     beams[i].strobeCh      = sCh;
     beams[i].shutterOpen   = sOp;
     beams[i].shutterClosed = sCl;
+
+    if (ver == 0x02) {
+      uint8_t bpMin = rec[14], bpMax = rec[15], btMin = rec[16], btMax = rec[17];
+      beams[i].safePanMin  = (bpMax >= bpMin) ? bpMin : safePanMin;
+      beams[i].safePanMax  = (bpMax >= bpMin) ? bpMax : safePanMax;
+      beams[i].safeTiltMin = (btMax >= btMin) ? btMin : safeTiltMin;
+      beams[i].safeTiltMax = (btMax >= btMin) ? btMax : safeTiltMax;
+      beams[i].calFlags    = rec[18];
+    } else {
+      beams[i].safePanMin  = safePanMin;
+      beams[i].safePanMax  = safePanMax;
+      beams[i].safeTiltMin = safeTiltMin;
+      beams[i].safeTiltMax = safeTiltMax;
+      beams[i].calFlags    = 0;
+    }
   }
   beamCount = cnt;
 
@@ -768,10 +796,12 @@ void enterFailsafeMotion(unsigned long now) {
     }
     b.fsPan = readDmx16(b.panCh, b.panFineCh);
     b.fsTilt = readDmx16(b.tiltCh, b.tiltFineCh);
-    b.fsMinPan = clampf(b.fsPan - 26.0f, (float)safePanMin, (float)safePanMax);
-    b.fsMaxPan = clampf(b.fsPan + 26.0f, (float)safePanMin, (float)safePanMax);
-    b.fsMinTilt = clampf(b.fsTilt - 18.0f, (float)safeTiltMin, (float)safeTiltMax);
-    b.fsMaxTilt = clampf(b.fsTilt + 18.0f, (float)safeTiltMin, (float)safeTiltMax);
+    float bPMin = (float)b.safePanMin, bPMax = (float)b.safePanMax;
+    float bTMin = (float)b.safeTiltMin, bTMax = (float)b.safeTiltMax;
+    b.fsMinPan = clampf(b.fsPan - 26.0f, bPMin, bPMax);
+    b.fsMaxPan = clampf(b.fsPan + 26.0f, bPMin, bPMax);
+    b.fsMinTilt = clampf(b.fsTilt - 18.0f, bTMin, bTMax);
+    b.fsMaxTilt = clampf(b.fsTilt + 18.0f, bTMin, bTMax);
     b.fsMovePan = (dimVal >= 15);
     b.fsMoveTilt = (dimVal >= 15);
   }
@@ -856,10 +886,15 @@ void tickFailsafeMotion(unsigned long now) {
     float ampP = 0.5f * (b.fsMaxPan - b.fsMinPan);
     float midT = 0.5f * (b.fsMinTilt + b.fsMaxTilt);
     float ampT = 0.5f * (b.fsMaxTilt - b.fsMinTilt);
-    // Simetris kiri-kanan untuk Beam sisi kanan
-    float dirSign = (beamCount > 1 && i >= (beamCount / 2)) ? -1.0f : 1.0f;
-    b.fsPan = clampf(midP + sPan * ampP * dirSign, (float)safePanMin, (float)safePanMax);
-    b.fsTilt = clampf(midT + sTilt * ampT, (float)safeTiltMin, (float)safeTiltMax);
+    // Arah gerak Pan & Tilt menghormati kalibrasi per-unit Z3DFSCFG v2 (invertPan/Tilt, posisi X, standing/hanging)
+    float dirSignPan = (b.calFlags & 0x04)
+      ? ((b.calFlags & 0x01) ? -1.0f : 1.0f)
+      : ((beamCount > 1 && i >= (beamCount / 2)) ? -1.0f : 1.0f);
+    float dirSignTilt = (b.calFlags & 0x04)
+      ? ((b.calFlags & 0x02) ? -1.0f : 1.0f)
+      : 1.0f;
+    b.fsPan = clampf(midP + sPan * ampP * dirSignPan, (float)b.safePanMin, (float)b.safePanMax);
+    b.fsTilt = clampf(midT + sTilt * ampT * dirSignTilt, (float)b.safeTiltMin, (float)b.safeTiltMax);
     writeDmx16(b.panCh, b.panFineCh, b.fsPan);
     writeDmx16(b.tiltCh, b.tiltFineCh, b.fsTilt);
   }
@@ -936,7 +971,8 @@ void setup() {
 
   startNetworkStack();
 
-  // UART2 standar DMX512: 250.000 bps, 8N2
+  // UART2 standar DMX512: 250.000 bps, 8N2 (TX buffer 1024B agar write 513B tidak memblokir loop ~17ms)
+  Serial2.setTxBufferSize(1024);
   Serial2.begin(250000, SERIAL_8N2, -1, DMX_TX_PIN);
   lastBucketRotateMs = millis();
 }
@@ -976,9 +1012,14 @@ void loop() {
     otaServer.handleClient();
   }
 
-  // 4. Baca paket UDP yang masuk di port 6454
-  int pktSize = udp.parsePacket();
-  if (pktSize >= 8 && pktSize <= (int)sizeof(udpBuf)) {
+  // 4. Baca paket UDP yang masuk di port 6454 (kuras hingga 12 paket/loop agar selalu ambil frame terbaru saat burst Wi-Fi)
+  int pktBudget = 12;
+  int pktSize = 0;
+  while (pktBudget-- > 0 && (pktSize = udp.parsePacket()) > 0) {
+    if (pktSize < 8 || pktSize > (int)sizeof(udpBuf)) {
+      udp.flush();
+      continue;
+    }
     IPAddress rIp = udp.remoteIP();
     uint16_t rPort = udp.remotePort();
     int len = udp.read(udpBuf, sizeof(udpBuf));

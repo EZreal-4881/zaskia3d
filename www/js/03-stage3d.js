@@ -1333,9 +1333,14 @@ function update3D(tmSec, dtSec) {
     const o = fixtureObjs[i];
     if (!o) continue;
 
-    const eff = testRaw.active
-      ? Object.assign(makeFixtureState(f), { isBlinder: false, isStrobeFlash: false, isBeamHit: false, isFlashingThis: false })
-      : computeEffectiveFixtureOutput(i, f, fxTime);
+    let eff;
+    if (testRaw.active) {
+      eff = Object.assign(makeFixtureState(f), { isBlinder: false, isStrobeFlash: false, isBeamHit: false, isFlashingThis: false });
+    } else if (typeof faderBlind !== "undefined" && faderBlind && typeof resolveStagePreviewFixtureOutput === "function") {
+      eff = resolveStagePreviewFixtureOutput(i, f, fxTime);
+    } else {
+      eff = computeEffectiveFixtureOutput(i, f, fxTime);
+    }
 
     const panRange = f.panRange || 540;
     const tiltRange = f.tiltRange || 270;
@@ -1373,8 +1378,10 @@ function update3D(tmSec, dtSec) {
     o.g.quaternion.copy(_qBase);
 
     // Animate Realistic Moving Head Yoke (Pan) & Head (Tilt)
-    // Base Sorotan Kepala (headYaw): hanya memutar yoke & sorot di 3D; kotak base tetap ikut baseYaw
-    const headYawRad = (f.type === "beam" ? (f.headYaw || 0) : 0) * DEG2RAD;
+    // Base Sorotan Kepala (headYaw): selalu searah baseYaw (+90° = Kanan) di mode Truss maupun Lantai
+    const headYawRad = typeof getBeamHeadYawRad === "function"
+      ? getBeamHeadYawRad(f)
+      : ((f.type === "beam" ? (f.headYaw || 0) : 0) * (f.mount === "standing" ? -1 : 1) * DEG2RAD);
     const pVis = p + headYawRad;
     if (o.yoke) o.yoke.rotation.y = pVis;
     if (o.headPivot) o.headPivot.rotation.x = t;
@@ -1863,18 +1870,36 @@ function handleStageTap(e) {
       stopPlayback(false);
 
       let aimedCount = 0;
+      const aimedBeams = [];
       sel.forEach((idx) => {
         const f = state.fx[idx];
         if (!f) return;
         if (f.type === "beam" || activeTab === "rig") {
           aimFixtureAtPoint(f, tx, targetY, tz);
           aimedCount++;
+          if (f.type === "beam") aimedBeams.push(idx);
         }
       });
 
       if (aimedCount === 0) {
         showToast("Par/Strobe dikunci di tab Kontrol. Pindah ke tab Rig untuk mengubah sudut bracket fisiknya.", "warn");
         return;
+      }
+
+      if (aimedBeams.length > 0) {
+        if (typeof rigCalTest !== "undefined" && rigCalTest.active) {
+          rigCalTest.active = false;
+          if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+        }
+        if (typeof liveOverride !== "undefined" && liveOverride.look && typeof clearLiveLookOverride === "function") {
+          clearLiveLookOverride(false, true);
+        }
+        if (Array.isArray(patTargets) && patTargets.some((bi) => aimedBeams.includes(bi)) && typeof requestFxStop === "function") {
+          requestFxStop("beam", true);
+        }
+        if (typeof aiDir !== "undefined" && aiDir.active && state.aiDirector && state.aiDirector.auth && state.aiDirector.auth.motion) {
+          showToast("⚠ Izin Gerak AI Director sedang aktif (menimpa posisi bidik). Matikan izin Gerak AI untuk melihat hasil bidik langsung.", "warn");
+        }
       }
 
       if (aimReticleGroup) {

@@ -20,8 +20,16 @@ function getActiveCustomPage() {
   return pg;
 }
 
+let customPickTargetDividerId = null;
+let customEditSelectedId = null;
+let customMoveSourceId = null;
+let customItemEditModalId = null;
+
 function setCustomPickMode(on) {
   customPickMode = !!on && !liveLocked;
+  if (customPickMode) {
+    resetCustomEditSelection();
+  }
   const banner = $("#pickModeBanner");
   if (banner) banner.classList.toggle("hidden", !customPickMode);
   const btn = $("#btnCustomPickMode");
@@ -33,6 +41,162 @@ function setCustomPickMode(on) {
   if (sc) sc.classList.toggle("pick-mode-active", customPickMode);
   const mb = $("#masterBarWrap");
   if (mb) mb.classList.toggle("pick-mode-active", customPickMode);
+  renderCustomPickTargetChips();
+}
+
+function getCustomColorHex(colorKey) {
+  const hit = CUSTOM_TILE_COLORS.find((c) => c.key === colorKey);
+  return (hit && colorKey !== "default") ? hit.hex : "#38bdf8";
+}
+
+function getCustomDividerDisplayLabel(item, divNumber = 1) {
+  const txt = (item && typeof item.label === "string") ? item.label.trim() : "";
+  return txt || ("Pemisah #" + divNumber);
+}
+
+function getCustomItemDisplayLabel(item) {
+  if (!item) return "";
+  if (isCustomDividerItem(item)) {
+    const txt = (item.label || "").trim();
+    return txt || "Pemisah Polos";
+  }
+  if (item.pinKey && item.pinKey.startsWith("cuebtn:") && !item.customLabel) {
+    const f = findCueButtonAnywhere(item.pinKey.slice(7));
+    if (f && f.btn) return f.btn.name;
+  }
+  return item.label || "Tombol";
+}
+
+function getDividerGroupInsertIndex(items, dividerId) {
+  if (!Array.isArray(items)) return 0;
+  if (!dividerId) return items.length;
+  const divIdx = items.findIndex((it) => it && it.id === dividerId && isCustomDividerItem(it));
+  if (divIdx < 0) return items.length;
+  for (let i = divIdx + 1; i < items.length; i++) {
+    if (isCustomDividerItem(items[i])) return i;
+  }
+  return items.length;
+}
+
+function renderCustomPickTargetChips() {
+  const row = $("#pickTargetGroupRow");
+  if (!row) return;
+  if (!customPickMode) {
+    row.classList.add("hidden");
+    return;
+  }
+  const pg = getActiveCustomPage();
+  const dividers = (pg.items || []).filter((it) => isCustomDividerItem(it));
+  if (!dividers.length) {
+    customPickTargetDividerId = null;
+    row.innerHTML = "";
+    row.classList.add("hidden");
+    return;
+  }
+  if (customPickTargetDividerId && !dividers.some((d) => d.id === customPickTargetDividerId)) {
+    customPickTargetDividerId = null;
+  }
+  row.classList.remove("hidden");
+  row.innerHTML = "";
+
+  const frag = document.createDocumentFragment();
+  const mkChip = (divId, label, hexColor, isPicked) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "pick-target-chip no-pin" + (isPicked ? " is-picked" : "");
+    btn.style.setProperty("--chip-col", hexColor);
+    btn.setAttribute("role", "radio");
+    btn.setAttribute("aria-checked", String(isPicked));
+    const dot = document.createElement("span");
+    dot.className = "pick-target-chip-dot";
+    const txt = document.createElement("span");
+    txt.textContent = label;
+    btn.append(dot, txt);
+    btn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      customPickTargetDividerId = divId;
+      renderCustomPickTargetChips();
+    };
+    return btn;
+  };
+
+  frag.appendChild(mkChip(null, "Bawah", "#38bdf8", customPickTargetDividerId === null));
+  dividers.forEach((d, idx) => {
+    const lbl = getCustomDividerDisplayLabel(d, idx + 1);
+    const hex = getCustomColorHex(d.color || "default");
+    frag.appendChild(mkChip(d.id, lbl, hex, customPickTargetDividerId === d.id));
+  });
+  row.appendChild(frag);
+}
+
+function showPinMapToast(itemId, itemLabel, targetName) {
+  const host = $("#toastHost");
+  if (!host) return;
+  const el = document.createElement("div");
+  el.className = "toast-msg t-ok";
+  const span = document.createElement("span");
+  span.className = "truncate";
+  span.textContent = `⭐ "${itemLabel}" → ${targetName}`;
+  el.appendChild(span);
+
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "btn btn-xs btn-cyan font-semibold shrink-0 no-pin";
+  btn.textContent = "⌨️ Map Key";
+  btn.onclick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (el.parentNode) el.remove();
+    startKbdLearn({ kind: "item", itemId, pageId: getActiveCustomPage().id });
+  };
+  el.appendChild(btn);
+
+  host.appendChild(el);
+  while (host.children.length > 3) host.firstChild.remove();
+  setTimeout(() => { if (el.parentNode) el.remove(); }, 4200);
+}
+
+function pinInfoToActiveCustomPage(info) {
+  if (!info) return;
+  const pg = getActiveCustomPage();
+  if ((pg.items || []).length >= 60) {
+    showToast("Halaman Custom penuh (maks 60 item).", "warn");
+    return;
+  }
+  if (pg.items.some((x) => x.pinKey === info.pinKey)) {
+    showToast(`"${info.label}" sudah ada di ${pg.name}.`, "warn");
+    return;
+  }
+  const newItem = {
+    id: "pin_" + Date.now() + "_" + Math.floor(Math.random() * 999),
+    pinKey: info.pinKey,
+    label: info.label,
+    sub: info.sub,
+    color: "default",
+    size: "2x1",
+    span2: false,
+    customLabel: false,
+    hotkeyCode: "",
+    hotkeyLabel: ""
+  };
+  const dividers = (pg.items || []).filter((it) => isCustomDividerItem(it));
+  const targetDivIdx = customPickTargetDividerId
+    ? dividers.findIndex((d) => d.id === customPickTargetDividerId)
+    : -1;
+  const insertIdx = targetDivIdx >= 0
+    ? getDividerGroupInsertIndex(pg.items, customPickTargetDividerId)
+    : pg.items.length;
+
+  pushUndo();
+  pg.items.splice(insertIdx, 0, newItem);
+  persist();
+  renderCustomBoard();
+
+  const targetName = targetDivIdx >= 0
+    ? getCustomDividerDisplayLabel(dividers[targetDivIdx], targetDivIdx + 1)
+    : (dividers.length ? "Bawah" : pg.name);
+  showPinMapToast(newItem.id, newItem.label, targetName);
 }
 
 function extractPinInfoFromButton(btnEl) {
@@ -87,6 +251,69 @@ function extractPinInfoFromButton(btnEl) {
   return null;
 }
 
+function bindFastLiveTap(el, handler, opts = {}) {
+  if (!el || typeof handler !== "function") return;
+  const mode = opts.mode === "down" ? "down" : "tap";
+  const flush = opts.flush !== false;
+  const inCustomBoard = !!opts.inCustomBoard;
+  const MOVE_LIMIT_PX = 10;
+  let lastPtrFireMs = 0;
+  let downId = null;
+  let downX = 0;
+  let downY = 0;
+  let moved = false;
+
+  const fire = () => {
+    handler();
+    if (flush && typeof flushArtNetNow === "function") flushArtNetNow();
+  };
+
+  const isBlockedByPick = () => customPickMode && !inCustomBoard && !el.closest("#customBoardGrid");
+
+  el.addEventListener("pointerdown", (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    if (isBlockedByPick()) return;
+    if (mode === "down") {
+      e.preventDefault();
+      lastPtrFireMs = performance.now();
+      fire();
+      return;
+    }
+    downId = e.pointerId;
+    downX = e.clientX;
+    downY = e.clientY;
+    moved = false;
+  });
+
+  if (mode === "tap") {
+    el.addEventListener("pointermove", (e) => {
+      if (downId === null || e.pointerId !== downId) return;
+      if (Math.abs(e.clientX - downX) > MOVE_LIMIT_PX || Math.abs(e.clientY - downY) > MOVE_LIMIT_PX) {
+        moved = true;
+      }
+    });
+    el.addEventListener("pointerup", (e) => {
+      if (downId === null || e.pointerId !== downId) return;
+      const wasMoved = moved;
+      downId = null;
+      if (wasMoved || isBlockedByPick()) return;
+      lastPtrFireMs = performance.now();
+      fire();
+    });
+    el.addEventListener("pointercancel", (e) => {
+      if (downId !== null && (e.pointerId === undefined || e.pointerId === downId)) {
+        downId = null;
+        moved = true;
+      }
+    });
+  }
+
+  el.onclick = () => {
+    if ((performance.now() - lastPtrFireMs) < 420) return;
+    fire();
+  };
+}
+
 function bindLiveImpactButtonEvents(el, impactKey) {
   if (!el || !impactKey) return;
   let pressed = false;
@@ -99,6 +326,7 @@ function bindLiveImpactButtonEvents(el, impactKey) {
     }
     el.classList.toggle("is-flashing", on);
     if (typeof syncMomentaryImpactBadge === "function") syncMomentaryImpactBadge();
+    if (typeof flushArtNetNow === "function") flushArtNetNow();
   };
   el.addEventListener("pointerdown", (e) => {
     if (customPickMode && !el.closest("#customBoardGrid")) return;
@@ -140,6 +368,7 @@ function bindFlashButtonEvents(el, flashKey) {
     flashHoldUntilMs[flashKey] = (activeNowMs || performance.now()) + 140;
     el.classList.toggle("is-flashing", true);
     syncFlashBadge();
+    if (typeof flushArtNetNow === "function") flushArtNetNow();
   });
   const release = () => {
     if (!pressed) return;
@@ -147,6 +376,7 @@ function bindFlashButtonEvents(el, flashKey) {
     flashState[flashKey] = false;
     el.classList.toggle("is-flashing", false);
     syncFlashBadge();
+    if (typeof flushArtNetNow === "function") flushArtNetNow();
     if (flashKey === "strobe" || flashKey === "blinder") {
       const remHold = Math.max(0, (flashHoldUntilMs[flashKey] || 0) - (activeNowMs || performance.now()));
       triggerBeamFxRefresh(null, Math.ceil(remHold) + 150);
@@ -393,7 +623,7 @@ function isCustomPinActive(pinKey) {
 }
 
 function syncCustomBoardActiveStates() {
-  if (activeTab !== "custom") return;
+  if (activeTab !== "custom" || (customEditMode && !liveLocked)) return;
   $$("#customBoardGrid .custom-tile").forEach((tile) => {
     const on = isCustomPinActive(tile.dataset.pinKey);
     tile.classList.toggle("is-active", on);
@@ -440,12 +670,320 @@ function syncCustomBarFoldUI() {
   }
 }
 
+function resetCustomEditSelection(keepModal = false) {
+  customEditSelectedId = null;
+  customMoveSourceId = null;
+  if (!keepModal) closeCustomItemEditModal(false);
+  syncCustomEditTileHighlights();
+  syncCustomEditFloatingBar();
+}
+
+function resetCustomPickTarget() {
+  customPickTargetDividerId = null;
+  if (customPickMode) renderCustomPickTargetChips();
+}
+
+function onLeaveCustomTab() {
+  customMoveSourceId = null;
+  closeCustomItemEditModal();
+  syncCustomEditFloatingBar();
+}
+
+function syncCustomEditTileHighlights() {
+  const grid = $("#customBoardGrid");
+  if (!grid) return;
+  const isEdit = customEditMode && !liveLocked;
+  grid.classList.toggle("is-move-active", isEdit && !!customMoveSourceId);
+  grid.querySelectorAll("[data-item-id]").forEach((el) => {
+    const id = el.dataset.itemId;
+    const isSel = isEdit && !customMoveSourceId && id === customEditSelectedId;
+    const isMov = isEdit && !!customMoveSourceId && id === customMoveSourceId;
+    el.classList.toggle("is-edit-selected", isSel);
+    el.classList.toggle("is-move-source", isMov);
+    if (isEdit) el.setAttribute("aria-selected", String(isSel || isMov));
+  });
+}
+
+function syncCustomEditFloatingBar() {
+  const bar = $("#customEditActionBar");
+  const selRow = $("#customEditActSelectRow");
+  const moveRow = $("#customEditActMoveRow");
+  const grid = $("#customBoardGrid");
+  const isActiveEdit = (activeTab === "custom") && customEditMode && !liveLocked;
+  const pg = getActiveCustomPage();
+
+  if (!isActiveEdit) {
+    if (bar) {
+      bar.classList.add("hidden");
+      bar.classList.remove("is-move-mode");
+    }
+    if (grid) {
+      grid.classList.remove("has-floating-bar", "is-move-active");
+    }
+    document.body.classList.remove("custom-float-bar-open");
+    return;
+  }
+
+  let moveItem = customMoveSourceId ? (pg.items || []).find((x) => x.id === customMoveSourceId) : null;
+  if (customMoveSourceId && !moveItem) customMoveSourceId = null;
+  let selItem = customEditSelectedId ? (pg.items || []).find((x) => x.id === customEditSelectedId) : null;
+  if (customEditSelectedId && !selItem) customEditSelectedId = null;
+
+  const showBar = !!(moveItem || selItem);
+  if (bar) {
+    bar.classList.toggle("hidden", !showBar);
+    bar.classList.toggle("is-move-mode", !!moveItem);
+  }
+  if (grid) {
+    grid.classList.toggle("has-floating-bar", showBar);
+    grid.classList.toggle("is-move-active", !!moveItem);
+  }
+  document.body.classList.toggle("custom-float-bar-open", showBar);
+  if (!showBar) return;
+
+  if (moveItem) {
+    if (selRow) selRow.classList.add("hidden");
+    if (moveRow) moveRow.classList.remove("hidden");
+    const srcNm = $("#customMoveSrcName");
+    if (srcNm) srcNm.textContent = getCustomItemDisplayLabel(moveItem);
+    const btnTop = $("#btnCustomMoveTop");
+    if (btnTop) {
+      const idx = pg.items.findIndex((x) => x.id === moveItem.id);
+      btnTop.disabled = idx <= 0;
+    }
+  } else if (selItem) {
+    if (moveRow) moveRow.classList.add("hidden");
+    if (selRow) selRow.classList.remove("hidden");
+    const isDiv = isCustomDividerItem(selItem);
+    const actNm = $("#customEditActName");
+    if (actNm) actNm.textContent = (isDiv ? "── " : "") + getCustomItemDisplayLabel(selItem);
+    const btnMap = $("#btnCustomActMap");
+    if (btnMap) btnMap.classList.toggle("hidden", isDiv);
+  }
+}
+
+function startCustomTwoTapMove() {
+  if (!customEditMode || liveLocked || !customEditSelectedId) return;
+  const pg = getActiveCustomPage();
+  const src = (pg.items || []).find((x) => x.id === customEditSelectedId);
+  if (!src) return;
+  customMoveSourceId = src.id;
+  syncCustomEditTileHighlights();
+  syncCustomEditFloatingBar();
+}
+
+function cancelCustomTwoTapMove() {
+  if (!customMoveSourceId) return;
+  customMoveSourceId = null;
+  syncCustomEditTileHighlights();
+  syncCustomEditFloatingBar();
+}
+
+function moveCustomSourceToTop() {
+  if (!customEditMode || liveLocked || !customMoveSourceId) return;
+  const pg = getActiveCustomPage();
+  const srcIdx = (pg.items || []).findIndex((x) => x.id === customMoveSourceId);
+  if (srcIdx <= 0) {
+    cancelCustomTwoTapMove();
+    return;
+  }
+  pushUndo();
+  const [moved] = pg.items.splice(srcIdx, 1);
+  pg.items.unshift(moved);
+  customMoveSourceId = null;
+  customEditSelectedId = moved.id;
+  persist();
+  renderCustomBoard();
+  const sc = $("#ctrlScroll");
+  if (sc) sc.scrollTop = 0;
+  showToast(`📦 "${getCustomItemDisplayLabel(moved)}" dipindah ke paling atas.`, "ok");
+}
+
+function executeCustomTwoTapMove(targetItemId) {
+  if (!customEditMode || liveLocked || !customMoveSourceId) return;
+  const pg = getActiveCustomPage();
+  const items = pg.items || [];
+  const srcIdx = items.findIndex((x) => x.id === customMoveSourceId);
+  const dstIdx = items.findIndex((x) => x.id === targetItemId);
+  if (srcIdx < 0 || dstIdx < 0) {
+    cancelCustomTwoTapMove();
+    return;
+  }
+  if (srcIdx === dstIdx) {
+    cancelCustomTwoTapMove();
+    showToast("Pindah dibatalkan.", "info");
+    return;
+  }
+  const srcItem = items[srcIdx];
+  const dstItem = items[dstIdx];
+  const srcName = getCustomItemDisplayLabel(srcItem);
+  const dstName = getCustomItemDisplayLabel(dstItem);
+
+  pushUndo();
+  if (!isCustomDividerItem(srcItem) && isCustomDividerItem(dstItem)) {
+    // Tombol dipindah ke garis pembatas -> masuk ke urutan terakhir grup divider tersebut
+    const [moved] = items.splice(srcIdx, 1);
+    const insIdx = getDividerGroupInsertIndex(items, dstItem.id);
+    items.splice(insIdx, 0, moved);
+    customMoveSourceId = null;
+    customEditSelectedId = moved.id;
+    persist();
+    renderCustomBoard();
+    showToast(`📦 "${srcName}" masuk ke akhir grup "${dstName}".`, "ok");
+    return;
+  }
+
+  // Tombol -> Tombol, atau Divider -> Divider / Tombol: sisip tepat di posisi indeks tujuan
+  const [moved] = items.splice(srcIdx, 1);
+  items.splice(dstIdx, 0, moved);
+  customMoveSourceId = null;
+  customEditSelectedId = moved.id;
+  persist();
+  renderCustomBoard();
+  showToast(`📦 "${srcName}" dipindah ke posisi "${dstName}".`, "ok");
+}
+
+function deleteSelectedCustomItem() {
+  if (!customEditMode || liveLocked || !customEditSelectedId) return;
+  const pg = getActiveCustomPage();
+  const idx = (pg.items || []).findIndex((x) => x.id === customEditSelectedId);
+  if (idx < 0) return;
+  const removed = pg.items[idx];
+  const lbl = getCustomItemDisplayLabel(removed);
+  pushUndo();
+  pg.items.splice(idx, 1);
+  customEditSelectedId = null;
+  customMoveSourceId = null;
+  closeCustomItemEditModal();
+  persist();
+  renderCustomBoard();
+  if (kbdRuntime.testerMounted) mountKeyboardTesterUI();
+  showToast(`🗑️ "${lbl}" dihapus dari ${pg.name}.`, "info", () => doUndo());
+}
+
+function openCustomItemEditModal(itemId) {
+  if (liveLocked || !itemId) return;
+  const pg = getActiveCustomPage();
+  const item = (pg.items || []).find((x) => x.id === itemId);
+  if (!item) return;
+  customItemEditModalId = item.id;
+
+  const modal = $("#customItemEditModal");
+  if (!modal) return;
+  const isDiv = isCustomDividerItem(item);
+  const titleEl = $("#customItemEditTitle");
+  const subEl = $("#customItemEditSub");
+  const nameInp = $("#customItemEditNameInp");
+  const colorsHost = $("#customItemEditColors");
+  const sizeWrap = $("#customItemEditSizeWrap");
+  const sizesHost = $("#customItemEditSizes");
+  const kbdWrap = $("#customItemEditKbdWrap");
+  const kbdLbl = $("#customItemEditKbdLbl");
+  const btnClrKey = $("#btnCustomItemEditClearKey");
+
+  if (titleEl) titleEl.textContent = isDiv ? "✏️ Edit Garis Pemisah" : "✏️ Edit Tombol Custom";
+  if (subEl) subEl.textContent = isDiv
+    ? "Ubah nama kelompok atau warna garis pembatas."
+    : "Ubah nama, warna aksen, ukuran grid, atau shortcut keyboard.";
+  if (nameInp) {
+    nameInp.value = isDiv ? (item.label || "") : getCustomItemDisplayLabel(item);
+    nameInp.placeholder = isDiv ? "Nama kelompok (kosong = garis polos)" : "Nama tombol";
+  }
+
+  const curCol = item.color || "default";
+  if (colorsHost) {
+    colorsHost.innerHTML = "";
+    CUSTOM_TILE_COLORS.forEach((cObj) => {
+      const dot = document.createElement("button");
+      dot.type = "button";
+      dot.className = "custom-color-dot no-pin" + (curCol === cObj.key ? " is-picked" : "");
+      dot.style.backgroundColor = cObj.hex;
+      dot.title = cObj.label;
+      dot.setAttribute("aria-label", "Warna " + cObj.label);
+      dot.onclick = () => {
+        saveCustomItemEditModalName();
+        pushUndo();
+        item.color = cObj.key;
+        persist();
+        renderCustomBoard();
+        openCustomItemEditModal(item.id);
+      };
+      colorsHost.appendChild(dot);
+    });
+  }
+
+  if (sizeWrap) sizeWrap.classList.toggle("hidden", isDiv);
+  if (!isDiv && sizesHost) {
+    const curSz = resolveCustomTileSize(item);
+    sizesHost.innerHTML = "";
+    CUSTOM_TILE_SIZES.forEach((sObj) => {
+      const sb = document.createElement("button");
+      sb.type = "button";
+      sb.className = "btn btn-xs no-pin" + (curSz === sObj.key ? " btn-cyan font-bold" : "");
+      sb.textContent = sObj.label;
+      sb.onclick = () => {
+        saveCustomItemEditModalName();
+        pushUndo();
+        item.size = sObj.key;
+        item.span2 = (sObj.key === "4x1" || sObj.key === "4x2");
+        persist();
+        renderCustomBoard();
+        openCustomItemEditModal(item.id);
+      };
+      sizesHost.appendChild(sb);
+    });
+  }
+
+  if (kbdWrap) kbdWrap.classList.toggle("hidden", isDiv);
+  if (!isDiv) {
+    if (kbdLbl) {
+      kbdLbl.textContent = item.hotkeyLabel ? `⌨️ Shortcut: [${item.hotkeyLabel}]` : "⌨️ Belum ada shortcut";
+    }
+    if (btnClrKey) btnClrKey.classList.toggle("hidden", !item.hotkeyCode);
+  }
+
+  modal.classList.remove("hidden");
+}
+
+function saveCustomItemEditModalName() {
+  if (!customItemEditModalId) return;
+  const pg = getActiveCustomPage();
+  const item = (pg.items || []).find((x) => x.id === customItemEditModalId);
+  const nameInp = $("#customItemEditNameInp");
+  if (!item || !nameInp) return;
+  const isDiv = isCustomDividerItem(item);
+  const clean = nameInp.value.trim().slice(0, 34);
+  const nextLabel = isDiv ? clean : (clean || item.label);
+  if (nextLabel !== item.label) {
+    pushUndo();
+    item.label = nextLabel;
+    item.customLabel = true;
+    persist();
+    renderCustomBoard();
+  }
+}
+
+function closeCustomItemEditModal(saveName = true) {
+  const modal = $("#customItemEditModal");
+  if (modal && !modal.classList.contains("hidden")) {
+    if (saveName) saveCustomItemEditModalName();
+    modal.classList.add("hidden");
+  }
+  customItemEditModalId = null;
+}
+
 function renderCustomBoard() {
   if (liveLocked && kbdRuntime.learnTarget) cancelKbdLearn();
+  if (kbdRuntime.learnTarget && kbdRuntime.learnTarget.kind === "item" && !getLearnTargetItem(kbdRuntime.learnTarget)) {
+    cancelKbdLearn();
+  }
   syncCustomBarFoldUI();
   syncCustomKbdStatusUI();
 
   const pg = getActiveCustomPage();
+  if (customItemEditModalId && !(pg.items || []).some((x) => x.id === customItemEditModalId)) {
+    closeCustomItemEditModal(false);
+  }
   const selEl = $("#customPageSelect");
   if (selEl) {
     selEl.innerHTML = "";
@@ -457,11 +995,19 @@ function renderCustomBoard() {
   }
 
   const isEdit = customEditMode && !liveLocked;
+  if (!isEdit) {
+    customEditSelectedId = null;
+    customMoveSourceId = null;
+    closeCustomItemEditModal();
+  }
   if ($("#btnCustomEditMode")) {
     $("#btnCustomEditMode").setAttribute("aria-pressed", String(isEdit));
     $("#btnCustomEditMode").textContent = isEdit ? "✓ Selesai Atur" : "✎ Atur Susunan";
   }
   $$(".custom-edit-ctrl").forEach((el) => el.classList.toggle("hidden", liveLocked));
+
+  const sc = $("#ctrlScroll");
+  const savedScrollTop = (activeTab === "custom" && sc) ? sc.scrollTop : null;
 
   const emptyEl = $("#customEmptyHint");
   const grid = $("#customBoardGrid");
@@ -481,138 +1027,101 @@ function renderCustomBoard() {
     return curSubGrid;
   };
 
-  pg.items.forEach((item, idx) => {
+  const handleEditItemClick = (itemId) => {
+    if (customMoveSourceId) {
+      executeCustomTwoTapMove(itemId);
+      return;
+    }
+    customEditSelectedId = (customEditSelectedId === itemId) ? null : itemId;
+    syncCustomEditTileHighlights();
+    syncCustomEditFloatingBar();
+  };
+
+  pg.items.forEach((item) => {
     const colKey = item.color || "default";
     const tintCls = colKey !== "default" ? (" tint-" + colKey) : "";
 
     if (isCustomDividerItem(item)) {
-      if (!isEdit) {
-        curSubGrid = null;
-        const divEl = document.createElement("div");
-        divEl.className = "custom-divider" + (colKey !== "default" ? (" div-tint-" + colKey) : "");
-        divEl.dataset.itemId = item.id;
-        const lineL = document.createElement("span");
-        lineL.className = "custom-divider-line";
-        const lblTxt = (item.label || "").trim();
-        if (lblTxt) {
-          const lblEl = document.createElement("span");
-          lblEl.className = "custom-divider-lbl";
-          lblEl.textContent = lblTxt;
-          const lineR = document.createElement("span");
-          lineR.className = "custom-divider-line";
-          divEl.append(lineL, lblEl, lineR);
-        } else {
-          divEl.append(lineL);
-        }
-        gridFrag.appendChild(divEl);
-        return;
+      curSubGrid = null;
+      const divEl = document.createElement("div");
+      const selCls = (isEdit && !customMoveSourceId && customEditSelectedId === item.id) ? " is-edit-selected" : "";
+      const moveCls = (isEdit && customMoveSourceId === item.id) ? " is-move-source" : "";
+      divEl.className = "custom-divider"
+        + (colKey !== "default" ? (" div-tint-" + colKey) : "")
+        + (isEdit ? (" is-edit-divider" + selCls + moveCls) : "");
+      divEl.dataset.itemId = item.id;
+      const lineL = document.createElement("span");
+      lineL.className = "custom-divider-line";
+      const lblTxt = (item.label || "").trim();
+      if (lblTxt) {
+        const lblEl = document.createElement("span");
+        lblEl.className = "custom-divider-lbl";
+        lblEl.textContent = lblTxt;
+        const lineR = document.createElement("span");
+        lineR.className = "custom-divider-line";
+        divEl.append(lineL, lblEl, lineR);
+      } else {
+        divEl.append(lineL);
       }
-
-      const card = document.createElement("div");
-      card.className = `custom-edit-card is-divider-card p-2 rounded-xl border t-panel-2 space-y-1.5${tintCls}`;
-
-      const top = document.createElement("div");
-      top.className = "flex items-center gap-1.5";
-      const badge = document.createElement("span");
-      badge.className = "text-[10px] font-bold t-mute shrink-0";
-      badge.textContent = "── Pemisah";
-
-      const nm = document.createElement("input");
-      nm.type = "text"; nm.maxLength = 34; nm.value = item.label || "";
-      nm.placeholder = "Nama kelompok (kosong = garis polos)";
-      nm.className = "inp inp-sm flex-1 min-w-0 font-semibold";
-      nm.onchange = (e) => { pushUndo(); item.label = e.target.value.trim().slice(0, 34); item.customLabel = true; persist(); };
-
-      const bUp = document.createElement("button");
-      bUp.className = "btn btn-xs no-pin"; bUp.textContent = "↑"; bUp.disabled = idx === 0;
-      bUp.onclick = () => { pushUndo(); const tmp = pg.items[idx - 1]; pg.items[idx - 1] = pg.items[idx]; pg.items[idx] = tmp; persist(); renderCustomBoard(); };
-      const bDn = document.createElement("button");
-      bDn.className = "btn btn-xs no-pin"; bDn.textContent = "↓"; bDn.disabled = idx === pg.items.length - 1;
-      bDn.onclick = () => { pushUndo(); const tmp = pg.items[idx + 1]; pg.items[idx + 1] = pg.items[idx]; pg.items[idx] = tmp; persist(); renderCustomBoard(); };
-      const bDel = document.createElement("button");
-      bDel.className = "btn btn-xs btn-danger no-pin";
-      bDel.textContent = "×";
-      bDel.title = "Hapus garis pemisah";
-      bDel.onclick = () => { pushUndo(); pg.items.splice(idx, 1); persist(); renderCustomBoard(); };
-
-      top.append(badge, nm, bUp, bDn, bDel);
-
-      const colRow = document.createElement("div");
-      colRow.className = "flex flex-wrap items-center gap-1.5";
-      const colLbl = document.createElement("span");
-      colLbl.className = "text-[10.5px] t-mute mr-0.5";
-      colLbl.textContent = "Warna:";
-      colRow.appendChild(colLbl);
-      CUSTOM_TILE_COLORS.forEach((cObj) => {
-        const dot = document.createElement("button");
-        dot.type = "button";
-        dot.className = "custom-color-dot no-pin" + (colKey === cObj.key ? " is-picked" : "");
-        dot.style.backgroundColor = cObj.hex;
-        dot.title = cObj.label;
-        dot.setAttribute("aria-label", "Warna " + cObj.label);
-        dot.onclick = () => {
-          item.color = cObj.key;
-          persist();
-          renderCustomBoard();
-        };
-        colRow.appendChild(dot);
-      });
-
-      card.append(top, colRow);
-      gridFrag.appendChild(card);
+      if (isEdit) {
+        divEl.setAttribute("role", "button");
+        divEl.onclick = () => handleEditItemClick(item.id);
+      }
+      gridFrag.appendChild(divEl);
       return;
     }
 
-    const active = isCustomPinActive(item.pinKey);
+    const active = !isEdit && isCustomPinActive(item.pinKey);
     const szKey = resolveCustomTileSize(item);
+    const displayLabel = getCustomItemDisplayLabel(item);
 
-    // Sinkronkan nama otomatis jika item adalah Tombol Cue yang baru diganti namanya
-    let displayLabel = item.label;
-    if (item.pinKey.startsWith("cuebtn:") && !item.customLabel) {
-      const f = findCueButtonAnywhere(item.pinKey.slice(7));
-      if (f && f.btn) displayLabel = f.btn.name;
+    const tile = document.createElement("button");
+    tile.type = "button";
+    const isToggle = isCustomPinToggleable(item.pinKey);
+    let isHeldNow = false;
+    if (!isEdit) {
+      kbdRuntime.activeHeldCodes.forEach((v) => { if (v && v.itemId === item.id) isHeldNow = true; });
+    }
+    const selCls = (isEdit && !customMoveSourceId && customEditSelectedId === item.id) ? " is-edit-selected" : "";
+    const moveCls = (isEdit && customMoveSourceId === item.id) ? " is-move-source" : "";
+    tile.className = `custom-tile sz-${szKey}${isToggle ? " is-toggle-tile" : ""}${tintCls}${active ? " is-active" : ""}${isHeldNow ? " is-key-held" : ""}${isEdit ? (" is-edit-tile" + selCls + moveCls) : ""}`;
+    tile.dataset.pinKey = item.pinKey;
+    tile.dataset.itemId = item.id;
+    tile.setAttribute("aria-pressed", String(isEdit ? false : active));
+    if (isEdit) {
+      tile.setAttribute("aria-selected", String(customEditSelectedId === item.id || customMoveSourceId === item.id));
+    }
+
+    if (isToggle) {
+      const led = document.createElement("span");
+      led.className = "led-dot";
+      led.setAttribute("aria-hidden", "true");
+      tile.appendChild(led);
+    }
+    const t1 = document.createElement("span");
+    t1.className = (szKey === "1x1" || szKey === "1x2")
+      ? "text-[11px] font-bold leading-tight line-clamp-2 break-words w-full"
+      : (szKey === "2x2" || szKey === "4x2"
+          ? "text-sm font-bold leading-tight line-clamp-2 break-words w-full"
+          : "text-xs font-bold leading-tight truncate w-full");
+    t1.textContent = displayLabel;
+    tile.appendChild(t1);
+
+    if (item.sub && szKey !== "1x1") {
+      const t2 = document.createElement("span");
+      t2.className = "text-[10px] t-mute font-normal truncate w-full";
+      t2.textContent = item.sub;
+      tile.appendChild(t2);
+    }
+
+    if (item.hotkeyLabel) {
+      const hk = document.createElement("span");
+      hk.className = "custom-hk-badge";
+      hk.textContent = `[${item.hotkeyLabel}]`;
+      tile.appendChild(hk);
     }
 
     if (!isEdit) {
-      const tile = document.createElement("button");
-      tile.type = "button";
-      const isToggle = isCustomPinToggleable(item.pinKey);
-      let isHeldNow = false;
-      kbdRuntime.activeHeldCodes.forEach((v) => { if (v && v.itemId === item.id) isHeldNow = true; });
-      tile.className = `custom-tile sz-${szKey}${isToggle ? " is-toggle-tile" : ""}${tintCls}${active ? " is-active" : ""}${isHeldNow ? " is-key-held" : ""}`;
-      tile.dataset.pinKey = item.pinKey;
-      tile.dataset.itemId = item.id;
-      tile.setAttribute("aria-pressed", String(active));
-
-      if (isToggle) {
-        const led = document.createElement("span");
-        led.className = "led-dot";
-        led.setAttribute("aria-hidden", "true");
-        tile.appendChild(led);
-      }
-      const t1 = document.createElement("span");
-      t1.className = (szKey === "1x1" || szKey === "1x2")
-        ? "text-[11px] font-bold leading-tight line-clamp-2 break-words w-full"
-        : (szKey === "2x2" || szKey === "4x2"
-            ? "text-sm font-bold leading-tight line-clamp-2 break-words w-full"
-            : "text-xs font-bold leading-tight truncate w-full");
-      t1.textContent = displayLabel;
-      tile.appendChild(t1);
-
-      if (item.sub && szKey !== "1x1") {
-        const t2 = document.createElement("span");
-        t2.className = "text-[10px] t-mute font-normal truncate w-full";
-        t2.textContent = item.sub;
-        tile.appendChild(t2);
-      }
-
-      if (item.hotkeyLabel) {
-        const hk = document.createElement("span");
-        hk.className = "custom-hk-badge";
-        hk.textContent = `[${item.hotkeyLabel}]`;
-        tile.appendChild(hk);
-      }
-
       const cueFlashFound = item.pinKey.startsWith("cuebtn:") ? findCueButtonAnywhere(item.pinKey.slice(7)) : null;
       if (item.pinKey.startsWith("impact:")) {
         tile.classList.add("is-impact-tile");
@@ -623,125 +1132,23 @@ function renderCustomBoard() {
       } else if (cueFlashFound && cueFlashFound.btn && cueFlashFound.btn.pressMode === "flash") {
         bindCueFlashButtonEvents(tile, cueFlashFound.btn.id);
       } else {
-        tile.onclick = () => {
+        bindFastLiveTap(tile, () => {
           executeCustomPin(item.pinKey);
           syncCustomBoardActiveStates();
-        };
+        }, { mode: "tap", inCustomBoard: true });
       }
-      ensureSubGrid().appendChild(tile);
     } else {
-      const card = document.createElement("div");
-      card.className = `custom-edit-card p-2.5 rounded-xl border t-panel-2 space-y-2${tintCls}`;
-
-      const top = document.createElement("div");
-      top.className = "flex items-center gap-1.5";
-      const nm = document.createElement("input");
-      nm.type = "text"; nm.maxLength = 34; nm.value = displayLabel;
-      nm.className = "inp inp-sm flex-1 min-w-0 font-semibold";
-      nm.onchange = (e) => { pushUndo(); item.label = e.target.value.trim().slice(0, 34) || item.label; item.customLabel = true; persist(); };
-
-      const bUp = document.createElement("button");
-      bUp.className = "btn btn-xs no-pin"; bUp.textContent = "↑"; bUp.disabled = idx === 0;
-      bUp.onclick = () => { pushUndo(); const tmp = pg.items[idx - 1]; pg.items[idx - 1] = pg.items[idx]; pg.items[idx] = tmp; persist(); renderCustomBoard(); };
-      const bDn = document.createElement("button");
-      bDn.className = "btn btn-xs no-pin"; bDn.textContent = "↓"; bDn.disabled = idx === pg.items.length - 1;
-      bDn.onclick = () => { pushUndo(); const tmp = pg.items[idx + 1]; pg.items[idx + 1] = pg.items[idx]; pg.items[idx] = tmp; persist(); renderCustomBoard(); };
-      const bDel = document.createElement("button");
-      bDel.className = "btn btn-xs btn-danger no-pin";
-      bDel.textContent = "×";
-      bDel.title = "Hapus tombol dari Custom";
-      bDel.onclick = () => { pushUndo(); pg.items.splice(idx, 1); persist(); renderCustomBoard(); };
-
-      top.append(nm, bUp, bDn, bDel);
-
-      // Baris Pilih Warna Langsung (8 Bulatan Warna)
-      const colRow = document.createElement("div");
-      colRow.className = "flex flex-wrap items-center gap-1.5";
-      const colLbl = document.createElement("span");
-      colLbl.className = "text-[10.5px] t-mute mr-0.5";
-      colLbl.textContent = "Warna:";
-      colRow.appendChild(colLbl);
-      CUSTOM_TILE_COLORS.forEach((cObj) => {
-        const dot = document.createElement("button");
-        dot.type = "button";
-        dot.className = "custom-color-dot no-pin" + (colKey === cObj.key ? " is-picked" : "");
-        dot.style.backgroundColor = cObj.hex;
-        dot.title = cObj.label;
-        dot.setAttribute("aria-label", "Warna " + cObj.label);
-        dot.onclick = () => {
-          item.color = cObj.key;
-          persist();
-          renderCustomBoard();
-        };
-        colRow.appendChild(dot);
-      });
-
-      // Baris Pilih Ukuran & Bentuk (6 Pilihan di Grid 4 Kolom)
-      const szRow = document.createElement("div");
-      szRow.className = "flex flex-wrap items-center gap-1";
-      const szLbl = document.createElement("span");
-      szLbl.className = "text-[10.5px] t-mute mr-0.5";
-      szLbl.textContent = "Ukuran:";
-      szRow.appendChild(szLbl);
-      CUSTOM_TILE_SIZES.forEach((sObj) => {
-        const sb = document.createElement("button");
-        sb.type = "button";
-        sb.className = "btn btn-xs no-pin" + (szKey === sObj.key ? " btn-cyan" : "");
-        sb.textContent = sObj.label;
-        sb.onclick = () => {
-          item.size = sObj.key;
-          item.span2 = (sObj.key === "4x1" || sObj.key === "4x2");
-          persist();
-          renderCustomBoard();
-        };
-        szRow.appendChild(sb);
-      });
-
-      // Baris Mapping Tuts Keyboard Fisik per Tombol Custom
-      const hkRow = document.createElement("div");
-      hkRow.className = "flex flex-wrap items-center gap-1.5 pt-1 border-t t-line";
-      const hkLbl = document.createElement("span");
-      hkLbl.className = "text-[10.5px] t-mute mr-0.5";
-      hkLbl.textContent = "Keyboard:";
-      const isLearningThis = !!(kbdRuntime.learnTarget && kbdRuntime.learnTarget.kind === "item" && kbdRuntime.learnTarget.itemId === item.id);
-      const bSetHk = document.createElement("button");
-      bSetHk.type = "button";
-      bSetHk.className = "btn btn-xs no-pin" + (isLearningThis ? " btn-acc font-bold" : (item.hotkeyCode ? " btn-cyan font-semibold" : ""));
-      bSetHk.textContent = isLearningThis
-        ? "⌨ Tekan tuts..."
-        : (item.hotkeyLabel ? `⌨ [${item.hotkeyLabel}]` : "⌨ Set Tuts");
-      bSetHk.disabled = !isPhysicalKeyboardConnected();
-      bSetHk.title = isPhysicalKeyboardConnected()
-        ? "Rekam 1 tuts keyboard fisik untuk tombol ini"
-        : "Hubungkan keyboard Bluetooth / USB OTG dulu untuk mapping tuts";
-      bSetHk.onclick = () => startKbdLearn({ kind: "item", itemId: item.id });
-      hkRow.append(hkLbl, bSetHk);
-
-      if (item.hotkeyCode) {
-        const bClrHk = document.createElement("button");
-        bClrHk.type = "button";
-        bClrHk.className = "btn btn-xs btn-danger no-pin";
-        bClrHk.textContent = "×";
-        bClrHk.title = "Hapus mapping keyboard tombol ini";
-        bClrHk.onclick = () => {
-          pushUndo();
-          item.hotkeyCode = "";
-          item.hotkeyLabel = "";
-          if (kbdRuntime.learnTarget && kbdRuntime.learnTarget.kind === "item" && kbdRuntime.learnTarget.itemId === item.id) {
-            kbdRuntime.learnTarget = null;
-          }
-          persist();
-          renderCustomBoard();
-          if (kbdRuntime.testerMounted) mountKeyboardTesterUI();
-        };
-        hkRow.appendChild(bClrHk);
-      }
-
-      card.append(top, colRow, szRow, hkRow);
-      gridFrag.appendChild(card);
+      tile.onclick = () => handleEditItemClick(item.id);
     }
+    ensureSubGrid().appendChild(tile);
   });
   grid.appendChild(gridFrag);
+
+  if (savedScrollTop !== null && sc) {
+    sc.scrollTop = savedScrollTop;
+  }
+  syncCustomEditFloatingBar();
+  if (customPickMode) renderCustomPickTargetChips();
 }
 
 /* ============================================================================
@@ -754,6 +1161,7 @@ const kbdRuntime = {
   deviceName: "",
   lastKeyActivityMs: 0,
   learnTarget: null,
+  pendingConflict: null,
   activeHeldCodes: new Map(),
   testerMounted: false,
   testerSafeBypass: true,
@@ -850,10 +1258,12 @@ function applyNativeKeyboardState(st) {
   } else if (!wasConnected && nowConnected) {
     kbdRuntime.lastKeyActivityMs = performance.now();
     syncCustomKbdStatusUI();
+    if (kbdRuntime.learnTarget) syncCustomKbdMapModalUI();
     if (customEditMode) renderCustomBoard();
     if (kbdRuntime.testerMounted) updateKeyboardTesterConnStatus();
   } else {
     syncCustomKbdStatusUI();
+    if (kbdRuntime.learnTarget) syncCustomKbdMapModalUI();
     if (kbdRuntime.testerMounted) updateKeyboardTesterConnStatus();
   }
 }
@@ -929,7 +1339,7 @@ function syncCustomKbdStatusUI() {
 
   const btnWake = $("#btnCustomWakeKey");
   if (btnWake) {
-    btnWake.disabled = !connected || !!liveLocked;
+    btnWake.disabled = !!liveLocked;
     const learningWake = !!(kbdRuntime.learnTarget && kbdRuntime.learnTarget.kind === "wake");
     btnWake.textContent = learningWake
       ? "⚡ Tekan tuts..."
@@ -947,7 +1357,8 @@ function syncCustomKbdStatusUI() {
   const banner = $("#customKbdLearnBanner");
   const bannerTxt = $("#customKbdLearnTxt");
   if (banner) {
-    const activeLearn = !!kbdRuntime.learnTarget;
+    const useModal = !!$("#customKbdMapModal");
+    const activeLearn = !!kbdRuntime.learnTarget && !useModal;
     banner.classList.toggle("hidden", !activeLearn);
     if (activeLearn && bannerTxt) {
       if (kbdRuntime.learnTarget.kind === "wake") {
@@ -962,90 +1373,312 @@ function syncCustomKbdStatusUI() {
   }
 }
 
+const GLOBAL_SYSTEM_SHORTCUTS = {
+  ShiftLeft: "Shortcut Global / Modifier Sistem (Shift · Blackout / Redo)",
+  ShiftRight: "Shortcut Global / Modifier Sistem (Shift · Blackout / Redo)",
+  ControlLeft: "Modifier Sistem (Ctrl · Undo / Redo)",
+  ControlRight: "Modifier Sistem (Ctrl · Undo / Redo)",
+  AltLeft: "Modifier Sistem (Alt · Sistem)",
+  AltRight: "Modifier Sistem (Alt · Sistem)",
+  MetaLeft: "Tombol Sistem OS (Win / Cmd)",
+  MetaRight: "Tombol Sistem OS (Win / Cmd)",
+  OSLeft: "Tombol Sistem OS (Win / Cmd)",
+  OSRight: "Tombol Sistem OS (Win / Cmd)",
+  Tab: "Navigasi Fokus Sistem (Tab)",
+  F5: "Shortcut Browser/Sistem (F5 · Reload)",
+  F11: "Shortcut Browser/Sistem (F11 · Fullscreen)",
+  F12: "Shortcut Browser/Sistem (F12 · DevTools)"
+};
+
+function getGlobalSystemShortcutConflict(code, ev = null) {
+  if (!code) return null;
+  if (GLOBAL_SYSTEM_SHORTCUTS[code]) return GLOBAL_SYSTEM_SHORTCUTS[code];
+  if (ev && (ev.ctrlKey || ev.metaKey || ev.altKey)) {
+    if ((ev.ctrlKey || ev.metaKey) && code === "KeyZ") {
+      return ev.shiftKey ? "Shortcut Global Aplikasi (Ctrl+Shift+Z · Redo)" : "Shortcut Global Aplikasi (Ctrl+Z · Undo)";
+    }
+    if ((ev.ctrlKey || ev.metaKey) && code === "KeyY") {
+      return "Shortcut Global Aplikasi (Ctrl+Y · Redo)";
+    }
+    return "Kombinasi Modifier Sistem (Ctrl / Alt / Meta)";
+  }
+  return null;
+}
+
+function getLearnTargetItem(tgt) {
+  if (!tgt || tgt.kind !== "item") return null;
+  const pg = (state.customPages || []).find((p) => p.id === tgt.pageId) || getActiveCustomPage();
+  const item = (pg.items || []).find((it) => it.id === tgt.itemId) || null;
+  return item ? { pg, item } : null;
+}
+
+function findCustomKeyConflict(code, tgt) {
+  if (!code || !tgt) return null;
+  const cfg = ensureCustomKbdState();
+  if (tgt.kind !== "wake" && cfg.wakeKeyCode && cfg.wakeKeyCode === code) {
+    return {
+      type: "wake",
+      label: "⚡ Wake Key",
+      pageId: null,
+      pageName: "Global",
+      itemId: null,
+      isSamePage: true
+    };
+  }
+  const activePg = (tgt.pageId && (state.customPages || []).find((p) => p.id === tgt.pageId)) || getActiveCustomPage();
+  const orderedPages = [activePg].concat((state.customPages || []).filter((p) => p && p.id !== activePg.id));
+  for (let pIdx = 0; pIdx < orderedPages.length; pIdx++) {
+    const pg = orderedPages[pIdx];
+    if (!pg || !Array.isArray(pg.items)) continue;
+    for (let i = 0; i < pg.items.length; i++) {
+      const it = pg.items[i];
+      if (!it || isCustomDividerItem(it) || it.hotkeyCode !== code) continue;
+      if (tgt.kind === "item" && it.id === tgt.itemId && pg.id === activePg.id) continue;
+      return {
+        type: "item",
+        pageId: pg.id,
+        pageName: pg.name,
+        itemId: it.id,
+        label: getCustomItemDisplayLabel(it),
+        isSamePage: pg.id === activePg.id
+      };
+    }
+  }
+  return null;
+}
+
+function syncCustomKbdMapModalUI() {
+  const modal = $("#customKbdMapModal");
+  if (!modal) return;
+  const tgt = kbdRuntime.learnTarget;
+  if (!tgt) {
+    modal.classList.add("hidden");
+    return;
+  }
+
+  const cfg = ensureCustomKbdState();
+  const titleEl = $("#customKbdMapTitle");
+  const targetEl = $("#customKbdMapTarget");
+  const connHint = $("#customKbdMapConnHint");
+  const confBox = $("#customKbdConflictBox");
+  const confMsg = $("#customKbdConflictMsg");
+  const btnTakeover = $("#btnCustomKbdTakeover");
+  const curRow = $("#customKbdMapCurrentRow");
+  const curTxt = $("#customKbdMapCurrentTxt");
+
+  let curCode = "";
+  let curLabel = "";
+  if (tgt.kind === "wake") {
+    if (titleEl) titleEl.textContent = "⚡ Atur Wake Key";
+    if (targetEl) targetEl.textContent = "Tuts khusus bangunkan keyboard Bluetooth (tanpa memicu lampu)";
+    curCode = cfg.wakeKeyCode || "";
+    curLabel = cfg.wakeKeyLabel || "";
+  } else {
+    const found = getLearnTargetItem(tgt);
+    const lbl = found ? getCustomItemDisplayLabel(found.item) : "Tombol Custom";
+    if (titleEl) titleEl.textContent = "⌨️ Mapping Keyboard";
+    if (targetEl) targetEl.textContent = `Target: "${lbl}"`;
+    curCode = found && found.item.hotkeyCode ? found.item.hotkeyCode : "";
+    curLabel = found && found.item.hotkeyLabel ? found.item.hotkeyLabel : "";
+  }
+
+  if (connHint) connHint.classList.toggle("hidden", isPhysicalKeyboardConnected());
+
+  if (curRow) {
+    curRow.classList.toggle("hidden", !curCode);
+    if (curCode && curTxt) curTxt.textContent = `Key saat ini: [${curLabel || curCode}]`;
+  }
+
+  const conf = kbdRuntime.pendingConflict;
+  if (confBox) {
+    confBox.classList.toggle("hidden", !conf);
+    confBox.classList.toggle("is-system", !!(conf && conf.type === "system"));
+  }
+  if (conf && confMsg) {
+    if (conf.type === "system") {
+      confMsg.textContent = `⚠️ [${conf.shortLabel}] bentrok dengan ${conf.reason}. Pilih tuts lain agar tidak double-trigger.`;
+    } else if (conf.type === "wake") {
+      confMsg.textContent = `⚠️ [${conf.shortLabel}] sudah dipakai sebagai ⚡ Wake Key global.`;
+    } else if (conf.isSamePage) {
+      confMsg.textContent = `⚠️ [${conf.shortLabel}] sudah dipakai oleh "${conf.label}".`;
+    } else {
+      confMsg.textContent = `⚠️ [${conf.shortLabel}] sudah dipakai oleh "${conf.label}" di "${conf.pageName}".`;
+    }
+  }
+  if (btnTakeover) {
+    btnTakeover.classList.toggle("hidden", !(conf && conf.type !== "system"));
+  }
+
+  modal.classList.remove("hidden");
+}
+
 function startKbdLearn(targetObj) {
   if (liveLocked) {
     showToast("🔒 Live Lock aktif — tidak bisa mengubah mapping keyboard.", "warn");
     return;
   }
-  if (!isPhysicalKeyboardConnected()) {
-    showToast("Hubungkan keyboard fisik (Bluetooth / USB OTG) terlebih dahulu.", "warn");
-    return;
+  if (!targetObj) return;
+  const normalizedTarget = Object.assign({}, targetObj);
+  if (normalizedTarget.kind === "item" && !normalizedTarget.pageId) {
+    normalizedTarget.pageId = getActiveCustomPage().id;
   }
-  kbdRuntime.learnTarget = targetObj;
+  kbdRuntime.learnTarget = normalizedTarget;
+  kbdRuntime.pendingConflict = null;
   syncCustomKbdStatusUI();
-  if (customEditMode) renderCustomBoard();
+  syncCustomKbdMapModalUI();
 }
 
 function cancelKbdLearn() {
-  if (!kbdRuntime.learnTarget) return;
+  const hadLearn = !!kbdRuntime.learnTarget || !!kbdRuntime.pendingConflict;
   kbdRuntime.learnTarget = null;
+  kbdRuntime.pendingConflict = null;
+  syncCustomKbdMapModalUI();
+  if (!hadLearn) return;
   syncCustomKbdStatusUI();
-  if (customEditMode) renderCustomBoard();
 }
 
-function handleKbdLearnKey(code, shortLabel) {
-  if (!kbdRuntime.learnTarget || !code) return;
-  if (code === "Escape") {
-    cancelKbdLearn();
-    showToast("Mode rekam tuts dibatalkan.", "info");
+function clearCurrentLearnTargetKey() {
+  const tgt = kbdRuntime.learnTarget;
+  if (!tgt || liveLocked) return;
+  const cfg = ensureCustomKbdState();
+  if (tgt.kind === "wake") {
+    if (!cfg.wakeKeyCode) return;
+    pushUndo();
+    cfg.wakeKeyCode = "";
+    cfg.wakeKeyLabel = "";
+    kbdRuntime.learnTarget = null;
+    kbdRuntime.pendingConflict = null;
+    persist();
+    syncCustomKbdMapModalUI();
+    syncCustomKbdStatusUI();
+    if (kbdRuntime.testerMounted) mountKeyboardTesterUI();
+    showToast("Wake Key dihapus.", "info");
     return;
   }
-  if (["MetaLeft", "MetaRight", "OSLeft", "OSRight"].includes(code)) return;
+  const found = getLearnTargetItem(tgt);
+  if (!found || !found.item.hotkeyCode) return;
+  const lbl = getCustomItemDisplayLabel(found.item);
+  pushUndo();
+  found.item.hotkeyCode = "";
+  found.item.hotkeyLabel = "";
+  kbdRuntime.learnTarget = null;
+  kbdRuntime.pendingConflict = null;
+  persist();
+  renderCustomBoard();
+  syncCustomKbdMapModalUI();
+  syncCustomKbdStatusUI();
+  if (kbdRuntime.testerMounted) mountKeyboardTesterUI();
+  showToast(`Shortcut keyboard "${lbl}" dihapus.`, "info");
+}
 
-  const cfg = ensureCustomKbdState();
+function commitKbdLearnKey(code, shortLabel, takeoverConflict = null) {
   const tgt = kbdRuntime.learnTarget;
+  if (!tgt || !code) return;
+  const cfg = ensureCustomKbdState();
+
+  const clearConflictSource = () => {
+    if (!takeoverConflict) return;
+    if (takeoverConflict.type === "wake") {
+      cfg.wakeKeyCode = "";
+      cfg.wakeKeyLabel = "";
+    } else if (takeoverConflict.type === "item") {
+      const cPg = (state.customPages || []).find((p) => p.id === takeoverConflict.pageId);
+      if (cPg && Array.isArray(cPg.items)) {
+        cPg.items.forEach((other) => {
+          if (other && other.id === takeoverConflict.itemId && other.hotkeyCode === code) {
+            other.hotkeyCode = "";
+            other.hotkeyLabel = "";
+          }
+        });
+      }
+    }
+  };
 
   if (tgt.kind === "wake") {
-    let conflict = null;
-    (state.customPages || []).forEach((pg) => {
-      (pg.items || []).forEach((it) => {
-        if (!conflict && it.hotkeyCode === code) conflict = { page: pg.name, label: it.label };
-      });
-    });
-    if (conflict) {
-      showToast(`⚠ Tuts [${shortLabel}] bentrok dengan "${conflict.label}" di ${conflict.page}. Pilih tuts lain.`, "warn");
-      return;
-    }
     pushUndo();
+    clearConflictSource();
     cfg.wakeKeyCode = code;
     cfg.wakeKeyLabel = shortLabel;
     kbdRuntime.learnTarget = null;
-    kbdRuntime.lastKeyActivityMs = performance.now();
-    persist();
-    syncCustomKbdStatusUI();
-    if (kbdRuntime.testerMounted) mountKeyboardTesterUI();
-    showToast(`⚡ Wake Key disimpan ke [${shortLabel}].`, "ok");
-    return;
-  }
-
-  if (tgt.kind === "item") {
-    if (cfg.wakeKeyCode && code === cfg.wakeKeyCode) {
-      showToast(`⚠ Tuts [${shortLabel}] sudah dipakai sebagai Wake Key. Pilih tuts lain.`, "warn");
-      return;
-    }
-    const pg = getActiveCustomPage();
-    const item = (pg.items || []).find((it) => it.id === tgt.itemId);
-    if (!item) {
-      cancelKbdLearn();
-      return;
-    }
-    pushUndo();
-    (pg.items || []).forEach((other) => {
-      if (other.id !== item.id && other.hotkeyCode === code) {
-        other.hotkeyCode = "";
-        other.hotkeyLabel = "";
-      }
-    });
-    item.hotkeyCode = code;
-    item.hotkeyLabel = shortLabel;
-    kbdRuntime.learnTarget = null;
+    kbdRuntime.pendingConflict = null;
     kbdRuntime.lastKeyActivityMs = performance.now();
     persist();
     renderCustomBoard();
+    syncCustomKbdMapModalUI();
     syncCustomKbdStatusUI();
     if (kbdRuntime.testerMounted) mountKeyboardTesterUI();
-    showToast(`⌨ Tuts [${shortLabel}] dipasang ke "${item.label}".`, "ok");
+    showToast(
+      takeoverConflict
+        ? `🔄 [${shortLabel}] diambil alih dari "${takeoverConflict.label}" menjadi Wake Key.`
+        : `⚡ Wake Key disimpan ke [${shortLabel}].`,
+      "ok"
+    );
+    return;
   }
+
+  const found = getLearnTargetItem(tgt);
+  if (!found) {
+    cancelKbdLearn();
+    return;
+  }
+  const targetLabel = getCustomItemDisplayLabel(found.item);
+  pushUndo();
+  clearConflictSource();
+  found.item.hotkeyCode = code;
+  found.item.hotkeyLabel = shortLabel;
+  kbdRuntime.learnTarget = null;
+  kbdRuntime.pendingConflict = null;
+  kbdRuntime.lastKeyActivityMs = performance.now();
+  persist();
+  renderCustomBoard();
+  syncCustomKbdMapModalUI();
+  syncCustomKbdStatusUI();
+  if (kbdRuntime.testerMounted) mountKeyboardTesterUI();
+  showToast(
+    takeoverConflict
+      ? `🔄 [${shortLabel}] diambil alih dari "${takeoverConflict.label}" ke "${targetLabel}".`
+      : `⌨️ [${shortLabel}] dipasang ke "${targetLabel}".`,
+    "ok"
+  );
+}
+
+function confirmKbdConflictTakeover() {
+  const conf = kbdRuntime.pendingConflict;
+  if (!kbdRuntime.learnTarget || !conf || conf.type === "system") return;
+  commitKbdLearnKey(conf.code, conf.shortLabel, conf);
+}
+
+function handleKbdLearnKey(code, shortLabel, ev = null) {
+  if (!kbdRuntime.learnTarget || !code) return;
+  if (code === "Escape") {
+    cancelKbdLearn();
+    showToast("Mapping keyboard dibatalkan.", "info");
+    return;
+  }
+
+  // 1. Cek bentrok shortcut global bawaan aplikasi / tombol sistem
+  const sysReason = getGlobalSystemShortcutConflict(code, ev);
+  if (sysReason) {
+    kbdRuntime.pendingConflict = {
+      type: "system",
+      code,
+      shortLabel,
+      reason: sysReason
+    };
+    syncCustomKbdMapModalUI();
+    return;
+  }
+
+  // 2. Cek bentrok dengan seluruh pin lain di Tab Custom & Wake Key
+  const conflict = findCustomKeyConflict(code, kbdRuntime.learnTarget);
+  if (conflict) {
+    kbdRuntime.pendingConflict = Object.assign({ code, shortLabel }, conflict);
+    syncCustomKbdMapModalUI();
+    return;
+  }
+
+  // 3. Key kosong & aman -> langsung terima & simpan
+  commitKbdLearnKey(code, shortLabel, null);
 }
 
 function triggerCustomWakeKeyFeedback() {
@@ -1088,6 +1721,7 @@ function executeCustomPinKeyDown(code) {
     if (typeof syncMomentaryImpactBadge === "function") syncMomentaryImpactBadge();
     kbdRuntime.activeHeldCodes.set(code, { kind: "impact", impactKey, itemId: item.id });
     setCustomTileHeldVisual(item.id, true);
+    if (typeof flushArtNetNow === "function") flushArtNetNow();
     return true;
   }
 
@@ -1099,6 +1733,7 @@ function executeCustomPinKeyDown(code) {
     if (typeof syncFlashBadge === "function") syncFlashBadge();
     kbdRuntime.activeHeldCodes.set(code, { kind: "flash", flashKey, itemId: item.id });
     setCustomTileHeldVisual(item.id, true);
+    if (typeof flushArtNetNow === "function") flushArtNetNow();
     return true;
   }
 
@@ -1108,6 +1743,7 @@ function executeCustomPinKeyDown(code) {
     kbdRuntime.activeHeldCodes.set(code, { kind: "cueflash", cueId: cueFlashFound.btn.id, itemId: item.id });
     setCustomTileHeldVisual(item.id, true);
     syncCustomBoardActiveStates();
+    if (typeof flushArtNetNow === "function") flushArtNetNow();
     return true;
   }
 
@@ -1115,6 +1751,7 @@ function executeCustomPinKeyDown(code) {
   syncCustomBoardActiveStates();
   kbdRuntime.activeHeldCodes.set(code, { kind: "normal", itemId: item.id });
   setCustomTileHeldVisual(item.id, true);
+  if (typeof flushArtNetNow === "function") flushArtNetNow();
   return true;
 }
 
@@ -1130,6 +1767,7 @@ function executeCustomPinKeyUp(code) {
       const remHold = Math.max(0, (liveImpactHoldUntilMs[entry.impactKey] || 0) - (activeNowMs || performance.now()));
       triggerBeamFxRefresh(null, Math.ceil(remHold) + 150);
     }
+    if (typeof flushArtNetNow === "function") flushArtNetNow();
     setTimeout(() => { if (typeof syncMomentaryImpactBadge === "function") syncMomentaryImpactBadge(); }, 150);
   } else if (entry.kind === "flash") {
     flashState[entry.flashKey] = false;
@@ -1138,10 +1776,12 @@ function executeCustomPinKeyUp(code) {
       const remHold = Math.max(0, (flashHoldUntilMs[entry.flashKey] || 0) - (activeNowMs || performance.now()));
       triggerBeamFxRefresh(null, Math.ceil(remHold) + 150);
     }
+    if (typeof flushArtNetNow === "function") flushArtNetNow();
     setTimeout(() => { if (typeof syncFlashBadge === "function") syncFlashBadge(); }, 150);
   } else if (entry.kind === "cueflash") {
     stopCueSlotByBtnId(entry.cueId, false, true);
     syncCustomBoardActiveStates();
+    if (typeof flushArtNetNow === "function") flushArtNetNow();
   }
 }
 

@@ -413,6 +413,7 @@ function acquireMicOwner(nextOwner) {
   }
 }
 
+// GUARD: Matikan AEC/NS/AGC dan pertahankan silentGain->destination agar audio musik tidak dibungkam/dibekukan Android WebView.
 async function openWebViewMicAudio(deviceId = "") {
   const plugin = getNativeArtNetPlugin();
   if (plugin && typeof plugin.requestMicPermission === "function") {

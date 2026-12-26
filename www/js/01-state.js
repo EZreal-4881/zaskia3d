@@ -432,6 +432,7 @@ function getSoftStrobeHz(logicalVal) {
   return 1.5 + ((v - 1) / 254) * 10.0;
 }
 
+// GUARD: Soft-strobe memotong shutter via software (1.5-11.5Hz, 45/55) agar stepper shutter fisik Beam tidak aus/macet.
 function evalSoftStrobeOpen(logicalVal, nowSec = activeNowSec) {
   const hz = getSoftStrobeHz(logicalVal);
   if (hz <= 0) return true;
@@ -475,6 +476,38 @@ function applyPanTiltLimiter(f, panVal, tiltVal) {
     pan: clamp(panVal, Math.min(lim.panMin, lim.panMax), Math.max(lim.panMin, lim.panMax)),
     tilt: clamp(tiltVal, Math.min(lim.tiltMin, lim.tiltMax), Math.max(lim.tiltMin, lim.tiltMax))
   };
+}
+
+function getBeamHeadYawRad(f) {
+  if (!f || f.type !== "beam") return 0;
+  const deg = Number(f.headYaw) || 0;
+  return (f.mount === "standing" ? -deg : deg) * DEG2RAD;
+}
+
+function applyTiltRaiseDelta(f, tiltVal, deltaDmx) {
+  const cur = clamp(Number(tiltVal) || 0, 0, 255);
+  const d = Math.max(0, Number(deltaDmx) || 0);
+  if (!f || f.mount !== "standing") {
+    return cur <= 127.5 ? clamp(cur - d, 0, 255) : clamp(cur + d, 0, 255);
+  }
+  return cur <= 127.5 ? Math.min(127.5, cur + d) : Math.max(127.5, cur - d);
+}
+
+function sanitizePtLimitObj(rawLim) {
+  const src = (rawLim && typeof rawLim === "object") ? rawLim : {};
+  let pMin = Math.round(safeNum(src.panMin, 0, 245, 20));
+  let pMax = Math.round(safeNum(src.panMax, 10, 255, 235));
+  if (pMax < pMin + 10) {
+    if (pMin <= 245) pMax = pMin + 10;
+    else { pMax = 255; pMin = 245; }
+  }
+  let tMin = Math.round(safeNum(src.tiltMin, 0, 245, 25));
+  let tMax = Math.round(safeNum(src.tiltMax, 10, 255, 220));
+  if (tMax < tMin + 10) {
+    if (tMin <= 245) tMax = tMin + 10;
+    else { tMax = 255; tMin = 245; }
+  }
+  return { enabled: !!src.enabled, panMin: pMin, panMax: pMax, tiltMin: tMin, tiltMax: tMax };
 }
 
 function copyToClipboard(text) {
@@ -1091,6 +1124,7 @@ let chaseRunning = false;
 let fxSoftEnv = { beam: 0, par: 0, strobe: 0, chase: 0 };
 let fxStopping = { beam: false, par: false, strobe: false, chase: false };
 let fxOneShot = { beam: null, par: null, strobe: null };
+let fxKindOriginSec = { par: 0, strobe: 0, chase: 0 };
 let activeComboFx = null; // { id, prevSnap } | null
 let activeSingleFx = { beam: null, par: null, strobe: null, chase: null }; // per-tipe: { id, prevSnap } | null
 let fxOverlayCueSlots = { beam: null, par: null, strobe: null, chase: null }; // per-jenis: WeakSet<CueSlot> | null
@@ -1123,6 +1157,9 @@ let fxLastAppliedBpmSync = false;
 // Tab Fader Pro (v7.7.0) runtime state (non-persisted)
 let faderHighlight = false;
 let faderBlind = false;
+let faderBlindMode = "live";      // "live" | "freeze"
+let faderBlindView = "blind";     // "blind" | "live"
+let faderBlindFadeSec = 1.0;      // Crossfade duration (sec) on Blind Commit
 let faderRelMode = false;
 let faderFanMode = "off";      // "off" | "out" | "in" | "ramp" | "arch"
 let faderViewMode = "rows";    // "rows" | "console" | "dimbank"
@@ -1132,6 +1169,7 @@ let faderColorSub = "swatch";  // "swatch" | "hsi"
 let faderXyFine = false;
 let faderDragSnap = null;
 let faderPrecTarget = null;    // { mode: "channel"|"dimbank", key?: string, fxIdx?: number, label: string }
+let rigCalTest = { active: false, mode: "front" }; // Non-destructive 3D<->Fisik calibration test (Layer 4.95)
 
 // Test Raw 16CH isolated state (Single-Gate Switch: NEVER mixes with Live Engine!)
 let testRaw = {
@@ -1366,6 +1404,12 @@ function isLiveImpactActive(key) {
   return !!liveImpact[key] || activeNowMs < (liveImpactHoldUntilMs[key] || 0);
 }
 
+function getFxRelativeTimeSec(fxTime, originSec) {
+  const t = Number(fxTime) || 0;
+  const o = Number.isFinite(originSec) ? originSec : 0;
+  return Math.max(0, t - o);
+}
+
 function resetFxPhaseToBeat1(nowSec = activeNowSec) {
   const cur = Number.isFinite(nowSec) ? nowSec : 0;
   fxAccumSec = 0;
@@ -1374,10 +1418,28 @@ function resetFxPhaseToBeat1(nowSec = activeNowSec) {
   fxFrozenAtSec = cur;
   fxLastAppliedBpm = clamp(Number(state.bpm) || 120, 40, 240);
   fxLastAppliedBpmSync = !!state.bpmSync;
+  fxKindOriginSec.par = 0;
+  fxKindOriginSec.strobe = 0;
+  fxKindOriginSec.chase = 0;
+  if (Array.isArray(cueSlots)) {
+    for (let i = 0; i < cueSlots.length; i++) {
+      if (cueSlots[i]) cueSlots[i].fxOriginSec = 0;
+    }
+  }
 }
 
 function nudgeFxPhaseSec(deltaFxSec) {
   fxAccumSec = Math.max(0, fxAccumSec + (Number(deltaFxSec) || 0));
+  if (fxKindOriginSec.par > fxAccumSec) fxKindOriginSec.par = fxAccumSec;
+  if (fxKindOriginSec.strobe > fxAccumSec) fxKindOriginSec.strobe = fxAccumSec;
+  if (fxKindOriginSec.chase > fxAccumSec) fxKindOriginSec.chase = fxAccumSec;
+  if (Array.isArray(cueSlots)) {
+    for (let i = 0; i < cueSlots.length; i++) {
+      if (cueSlots[i] && Number.isFinite(cueSlots[i].fxOriginSec) && cueSlots[i].fxOriginSec > fxAccumSec) {
+        cueSlots[i].fxOriginSec = fxAccumSec;
+      }
+    }
+  }
 }
 
 function getFxTimeSec(tmSec) {
@@ -1400,7 +1462,18 @@ function getFxTimeSec(tmSec) {
   }
   // Jaga fase FX & Chase tetap mulus tanpa lompat saat BPM berubah ketika Sync BPM aktif
   if (curSync && fxLastAppliedBpmSync && curBpm !== fxLastAppliedBpm && fxLastAppliedBpm > 0) {
-    fxAccumSec = fxAccumSec * (fxLastAppliedBpm / curBpm);
+    const ratio = fxLastAppliedBpm / curBpm;
+    fxAccumSec = fxAccumSec * ratio;
+    fxKindOriginSec.par *= ratio;
+    fxKindOriginSec.strobe *= ratio;
+    fxKindOriginSec.chase *= ratio;
+    if (Array.isArray(cueSlots)) {
+      for (let i = 0; i < cueSlots.length; i++) {
+        if (cueSlots[i] && Number.isFinite(cueSlots[i].fxOriginSec)) {
+          cueSlots[i].fxOriginSec *= ratio;
+        }
+      }
+    }
   }
   fxLastAppliedBpm = curBpm;
   fxLastAppliedBpmSync = curSync;
@@ -1493,11 +1566,11 @@ function snapAll(includeFx = false, sampleSec = activeNowSec, overrideBeamTarget
 /* ============================================================================
    UNDO / REDO ENGINE
    ============================================================================ */
-function captureUndoSnapshot() {
+function captureUndoSnapshot(fxOverride = null) {
   return JSON.stringify({
     stage: state.stage,
     stagePresets: state.stagePresets,
-    fx: state.fx,
+    fx: Array.isArray(fxOverride) ? fxOverride : state.fx,
     cues: state.cues,
     profileBank: state.profileBank,
     customGroups: state.customGroups,
@@ -1528,8 +1601,12 @@ function captureUndoSnapshot() {
   });
 }
 
-function pushUndo() {
-  const snap = captureUndoSnapshot();
+function pushUndo(forceMain = false, fxOverride = null) {
+  if (!forceMain && typeof faderBlind !== "undefined" && faderBlind && typeof pushBlindUndo === "function") {
+    pushBlindUndo();
+    return;
+  }
+  const snap = captureUndoSnapshot(fxOverride);
   if (undoStack.length && undoStack[undoStack.length - 1] === snap) return;
   undoStack.push(snap);
   if (undoStack.length > MAX_UNDO) undoStack.shift();
@@ -1544,6 +1621,7 @@ function restoreUndoSnapshot(jsonStr) {
 
   stopPlayback(false, false);
   smoothTrans = null;
+  if (typeof rigCalTest !== "undefined") rigCalTest.active = false;
   activeComboFx = null;
   activeSingleFx = { beam: null, par: null, strobe: null, chase: null };
   fxOverlayCueSlots = { beam: null, par: null, strobe: null, chase: null };
@@ -1596,13 +1674,19 @@ function restoreUndoSnapshot(jsonStr) {
   if (typeof syncCustomKbdStatusUI === "function") syncCustomKbdStatusUI();
   syncLiveOverrideUI();
   renderTestRawUI();
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
   if (typeof markDmxDirty === "function") markDmxDirty();
   renderDMX(true);
+  if (typeof sendFailsafeConfigToEsp32 === "function") sendFailsafeConfigToEsp32();
   persist(true);
   syncUndoButtons();
 }
 
 function doUndo() {
+  if (typeof faderBlind !== "undefined" && faderBlind && typeof doBlindUndo === "function") {
+    doBlindUndo();
+    return;
+  }
   if (!undoStack.length) return;
   redoStack.push(captureUndoSnapshot());
   restoreUndoSnapshot(undoStack.pop());
@@ -1610,6 +1694,10 @@ function doUndo() {
 }
 
 function doRedo() {
+  if (typeof faderBlind !== "undefined" && faderBlind && typeof doBlindRedo === "function") {
+    doBlindRedo();
+    return;
+  }
   if (!redoStack.length) return;
   undoStack.push(captureUndoSnapshot());
   restoreUndoSnapshot(redoStack.pop());
@@ -1619,8 +1707,9 @@ function doRedo() {
 function syncUndoButtons() {
   const bu = $("#btnUndo");
   const br = $("#btnRedo");
-  if (bu) bu.disabled = undoStack.length === 0;
-  if (br) br.disabled = redoStack.length === 0;
+  const useBlind = !!(typeof faderBlind !== "undefined" && faderBlind && typeof blindUndoStack !== "undefined" && typeof blindRedoStack !== "undefined");
+  if (bu) bu.disabled = (useBlind ? blindUndoStack.length : undoStack.length) === 0;
+  if (br) br.disabled = (useBlind ? blindRedoStack.length : redoStack.length) === 0;
 }
 
 function sanitizeFixture(raw, i, maxCh, stage) {
@@ -1652,8 +1741,8 @@ function sanitizeFixture(raw, i, maxCh, stage) {
     invertTilt: !!f.invertTilt,
     panRange: safeNum(f.panRange, 180, 630, 540),
     tiltRange: safeNum(f.tiltRange, 90, 270, 270),
-    panTrim: safeNum(f.panTrim, -30, 30, 0),
-    tiltTrim: safeNum(f.tiltTrim, -30, 30, 0),
+    panTrim: safeNum(f.panTrim, -45, 45, 0),
+    tiltTrim: safeNum(f.tiltTrim, -45, 45, 0),
     beamAngle: safeNum(f.beamAngle, 1, 120, TYPE_META[type].defaultAngle),
     dim: safeNum(f.dim, 0, 255, def.dim),
     pan: safeNum(f.pan, 0, 255, 127.5),
@@ -2058,14 +2147,7 @@ function sanitizeProjectData(d) {
     }))
   };
 
-  const rawLim = (d.ptLimit && typeof d.ptLimit === "object") ? d.ptLimit : {};
-  const ptLimit = {
-    enabled: !!rawLim.enabled,
-    panMin: Math.round(safeNum(rawLim.panMin, 0, 127, 20)),
-    panMax: Math.round(safeNum(rawLim.panMax, 128, 255, 235)),
-    tiltMin: Math.round(safeNum(rawLim.tiltMin, 0, 127, 25)),
-    tiltMax: Math.round(safeNum(rawLim.tiltMax, 128, 255, 220))
-  };
+  const ptLimit = sanitizePtLimitObj(d.ptLimit);
 
   const customPresets = Array.isArray(d.customPresets)
     ? d.customPresets.filter((p) => p && typeof p === "object" && TYPE_META[p.type] && p.offs).slice(0, 40)
@@ -2448,13 +2530,7 @@ function sanitizeProjectData(d) {
         name: (typeof t.name === "string" && t.name.trim()) ? t.name.trim().slice(0, 32) : ("Rig " + (tIdx + 1)),
         savedAt: typeof t.savedAt === "string" ? t.savedAt.slice(0, 30) : "",
         maxCh: [256, 512, 1024, 2048].includes(Number(t.maxCh)) ? Number(t.maxCh) : maxCh,
-        ptLimit: (t.ptLimit && typeof t.ptLimit === "object") ? {
-          enabled: !!t.ptLimit.enabled,
-          panMin: Math.round(safeNum(t.ptLimit.panMin, 0, 127, 20)),
-          panMax: Math.round(safeNum(t.ptLimit.panMax, 128, 255, 235)),
-          tiltMin: Math.round(safeNum(t.ptLimit.tiltMin, 0, 127, 25)),
-          tiltMax: Math.round(safeNum(t.ptLimit.tiltMax, 128, 255, 220))
-        } : null,
+        ptLimit: (t.ptLimit && typeof t.ptLimit === "object") ? sanitizePtLimitObj(t.ptLimit) : null,
         fx: t.fx.slice(0, MAX_FIXTURES).map((fItem, fi) => sanitizeFixture(fItem, fi, Math.max(maxCh, Number(t.maxCh) || 256), stage))
       })),
     customKbd: (d.customKbd && typeof d.customKbd === "object") ? {
@@ -2492,12 +2568,18 @@ function flushPersistNow() {
   persistTimer = null;
   persistPending = false;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+    const useSafeBaseFx = !!(
+      typeof faderBlind !== "undefined" && faderBlind &&
+      typeof blindBaseFx !== "undefined" && Array.isArray(blindBaseFx) &&
+      blindBaseFx.length === state.fx.length
+    );
+    const payload = Object.assign({
       app: "previs3d",
       brand: "Zaskia3D by Ipnu",
-      v: 7,
-      ...state
-    }));
+      v: 7
+    }, state);
+    if (useSafeBaseFx) payload.fx = blindBaseFx;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
   } catch (err) {}
 }
 function persist(immediate = false) {
