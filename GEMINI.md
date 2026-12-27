@@ -4,7 +4,7 @@ Dokumen ini adalah panduan permanen untuk setiap sesi ngoding AI di proyek **Zas
 
 ## 1. Alur Kerja AI Wajib (Hemat Token & Anti-Halusinasi)
 1. **Baca kontrak dulu:** Selalu baca `ZASKIA3D_CONTRACTS.md` (terutama Bagian 0 `// GUARD:` dan Bagian 1 `state`) sebelum membuka file kode mana pun.
-2. **Jangan baca file raksasa secara utuh:** Untuk file > 1.000 baris (`01`, `02`, `03`, `05`, `08`, `10`, `11`, `12`, `14`, `15`, `www/index.html`), ambil potongan spesifik saja lewat CLI:
+2. **Jangan baca file raksasa secara utuh:** Untuk file > 1.000 baris (`02`, `03`, `04`, `05`, `06`, `07`, `08`, `09`, `10`, `11`, `12b`, `13`, `14`, `17`, `18`, `www/index.html`), ambil potongan spesifik saja lewat CLI:
    - Tarik 1 fungsi: `node scripts/gen-contracts.js --fn <namaFungsi>`
    - Cek ID DOM per panel: `node scripts/gen-contracts.js --dom <panelId atau keyword>`
    - Intip 1 modul: `node scripts/gen-contracts.js --list <namaFile>`
@@ -15,10 +15,10 @@ Dokumen ini adalah panduan permanen untuk setiap sesi ngoding AI di proyek **Zas
    ```
 
 ## 2. Arsitektur Global & Konvensi Kode
-- **Classic Non-Module Scripts:** Seluruh `www/js/01..16.js` + `ency/01..14.js` dimuat berurutan via `<script>` biasa di `www/index.html` dan berbagi **global scope**.
+- **Classic Non-Module Scripts:** Seluruh `www/js/01..18.js` (termasuk pecahan state `01a..01d`, UI `12a..12g`, dan events/boot `15a..15e`) + `ency/01..14.js` dimuat berurutan via `<script>` biasa di `www/index.html` dan berbagi **global scope**.
   - **Dilarang** memakai `import`/`export` ES Module.
   - **Tanpa namespace `window.Z3D`:** String `Z3D` hanya dipakai sebagai *magic header* paket UDP ESP32 (`Z3DFSCFG`, `Z3DPING!`, `Z3DWIFIC`, `Z3DSTAT1`).
-- **Entry Point (`window.onload`):** Dipegang oleh `15-events-boot.js`. **Dilarang** menulis `window.onload = ...` di file lain. Untuk modul baru, gunakan IIFE `(function(){ ... })();` + `window.addEventListener("load", ...)` agar tidak menimpa boot utama atau bentrok variabel global.
+- **Entry Point (`window.onload`):** Dipegang oleh `15e-events-system-boot.js`. **Dilarang** menulis `window.onload = ...` di file lain. Untuk modul baru, gunakan IIFE `(function(){ ... })();` + `window.addEventListener("load", ...)` agar tidak menimpa boot utama atau bentrok variabel global.
 - **UI Baru & RAM WebView:** Pertahankan pola *lazy-mount / zero-RAM unmount* untuk overlay berat (seperti Studio Edit 3D, Ensiklopedia, Keyboard Tester) dan *zero-allocation loop* di `03-stage3d.js`.
 
 ## 3. Aturan Inti Engine DMX, Audio & Hardware (Dilarang Dilanggar)
@@ -39,5 +39,5 @@ Dokumen ini adalah panduan permanen untuk setiap sesi ngoding AI di proyek **Zas
 
 ## 4. Proteksi Data & Safety Guards
 - **Komentar `// GUARD:`:** Dilarang menghapus atau mengubah logika pengaman hardware yang ditandai `// GUARD:` (terindeks otomatis di Bagian 0 `ZASKIA3D_CONTRACTS.md`) tanpa persetujuan eksplisit user.
-- **Migrasi & Storage:** Setiap field baru pada `state` wajib ditangani aman di `sanitizeProjectData()` (`01-state.js`) agar proyek versi lama tetap bisa dibuka. Setiap key `localStorage` baru wajib ikut dibersihkan di `performUniversalFactoryReset()` (`14-indikator.js`).
+- **Migrasi & Storage:** Setiap field baru pada `state` wajib ditangani aman di `sanitizeProjectData()` (`01d-state-sanitizer.js`) agar proyek versi lama tetap bisa dibuka. Setiap key `localStorage` baru wajib ikut dibersihkan di `performUniversalFactoryReset()` (`14-indikator.js`).
 - **Build & Pipeline:** Jika menambah file JS baru, wajib daftarkan urutan `<script>`-nya di `www/index.html` dan pastikan `scripts/make-offline.js` ikut menyertakannya.

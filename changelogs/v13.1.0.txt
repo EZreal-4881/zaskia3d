@@ -1,0 +1,35 @@
+ZASKIA3D — CHANGELOG v13.1.0 (Core Modularization & Architecture Refactor)
+============================================================
+Versi UI       : v13.1.0
+Android Build  : 13.1.0 (130100)
+Tanggal        : 2026-12-27
+
+1. MODULARISASI 3 FILE RAKSASA (ZERO BEHAVIOR CHANGE)
+- Pemecahan 3 modul monolitik (~11.812 baris) menjadi 16 modul ramping
+  (< 1.110 baris per file) tanpa mengubah perilaku runtime:
+  • 01-state.js (3.146 baris) -> 01a..01d (profiles, defaults, runtime,
+    sanitizer) dengan urutan inisialisasi monotonik anti-TDZ.
+  • 12-ui-core.js (5.165 baris) -> 12a..12g (shell, fader, fader-pro,
+    rig-profile, fx-chase, cue, stage3d) dengan shared UI state di 12a.
+  • 15-events-boot.js (3.501 baris) -> 15a..15e (shell-live,
+    custom-fader-fx, cue-test-rig, dmx-net-io, system-boot) dengan
+    12 sub-binder berurutan & urutan boot window.onload identik.
+
+2. SINKRONISASI KONTRAK, AUDIT PARITAS SHA-256 & COLD BOOT VM
+- Pembaruan urutan 45 tag <script> sinkron di www/index.html, GEMINI.md,
+  dan dukungan deteksi modul 01a..01d di scripts/gen-contracts.js.
+- Audit paritas 100% SHA-256 pada seluruh fungsi/simbol (80/80 di 12*,
+  282/282 di 01*, serta rekonstruksi penuh bindEvents di 15*), paritas
+  "use strict", 0 pelanggaran call-graph top-level (sanitizeShutter
+  diamankan di 01a), 10/10 // GUARD: hardware utuh, dan 0 duplikat ID
+  HTML (32 file JS, 890 fungsi, 1.078 ID).
+- Lolos simulasi Cold Boot VM 45 skrip (termasuk muat proyek v13 &
+  migrasi legacy v1); modul 02–11, 13–14, 16–18, CSS, dan firmware
+  ESP32 tidak berubah.
+
+3. KOMPATIBILITAS UPDATE LANGSUNG (TIMPA VERSI LAMA)
+- Menggunakan appId (com.previslampu.pro), keystore stabil
+  (zaskia3d-stable.jks), dan skema localStorage yang sama.
+- Android versionCode naik ke 130100 sehingga Zaskia3D-v13.1.0.apk
+  langsung menimpa versi lama (v13.0.0 / v12.7.0) tanpa menghapus
+  proyek, Cue, maupun setelan.

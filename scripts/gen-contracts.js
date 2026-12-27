@@ -674,7 +674,7 @@ function analyzeFile(filePath) {
   const factorySchemas = {};
   let stateSchema = null;
 
-  const isStateFile = path.basename(filePath).startsWith("01-");
+  const isStateFile = /^01[a-z]?-/i.test(path.basename(filePath));
   let bDepth = 0, pDepth = 0, kDepth = 0;
 
   for (let i = 0; i < sig.length; i++) {
@@ -967,7 +967,7 @@ function buildContractsMarkdown(results, domInfo, javaInfo, espInfo) {
   const totalFns = results.reduce((s, r) => s + r.functions.length, 0);
   const stateMod = results.find((r) => r.stateSchema);
   const stateSchema = stateMod?.stateSchema;
-  const factorySchemas = stateMod?.factorySchemas || {};
+  const factorySchemas = Object.assign({}, ...results.map((r) => r.factorySchemas || {}));
   const allGuards = results.flatMap((r) =>
     r.guards.map((g) => ({ file: r.fileName, line: g.line, text: g.text }))
   );
@@ -1026,7 +1026,7 @@ function buildContractsMarkdown(results, domInfo, javaInfo, espInfo) {
 
     if (orderedFactories.length) {
       out.push("");
-      out.push("### Sub-Skema Factory (`01-state.js`)");
+      out.push(`### Sub-Skema Factory (\`${stateMod ? stateMod.fileName : "01-state.js"}\`)`);
       out.push("");
       out.push("```text");
       for (const fname of orderedFactories) {
@@ -1037,7 +1037,7 @@ function buildContractsMarkdown(results, domInfo, javaInfo, espInfo) {
       out.push("```");
     }
   } else {
-    out.push("_Skema objek `state` literal tidak terdeteksi otomatis di `01-state.js`._");
+    out.push("_Skema objek `state` literal tidak terdeteksi otomatis di modul `01*`._");
   }
   out.push("");
 

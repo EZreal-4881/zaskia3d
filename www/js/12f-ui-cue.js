@@ -1,0 +1,929 @@
+"use strict";
+/* ============================================================================
+   Zaskia3D — 12f-ui-cue.js: Cue Builder, Playback Executor, MIB UI & Cue List Renderer
+   ============================================================================ */
+function syncCueBuilderTargetOptions() {
+  const selEl = $("#cbTarget");
+  if (!selEl) return;
+  const prev = selEl.value || "all";
+  selEl.innerHTML = "";
+  [
+    ["all", "Semua Lampu"],
+    ["beam", "Beam Saja"],
+    ["par", "Par LED Saja"],
+    ["strobe", "Strobe Saja"],
+    ["par_strobe", "Par + Strobe"],
+    ["selected", "Lampu Terpilih Sekarang"]
+  ].forEach(([v, t]) => selEl.add(new Option(t, v)));
+  (state.customGroups || []).forEach((g) => selEl.add(new Option(`★ Grup: ${g.name} (${g.indices.length})`, "grp:" + g.id)));
+  selEl.value = Array.from(selEl.options).some((o) => o.value === prev) ? prev : "all";
+}
+
+function syncCueBuilderTriggerFields() {
+  const tr = ($("#cbTrigger") && $("#cbTrigger").value) || "timer";
+  if ($("#cbHoldWrap"))  $("#cbHoldWrap").classList.toggle("hidden", tr !== "timer");
+  if ($("#cbBeatsWrap")) $("#cbBeatsWrap").classList.toggle("hidden", tr !== "beat");
+}
+
+function renderCueDraftUI() {
+  const cnt = $("#cbDraftCount");
+  if (cnt) cnt.textContent = String(cueDraftSteps.length);
+  const clr = $("#btnCbClearDraft");
+  if (clr) clr.classList.toggle("hidden", cueDraftSteps.length === 0);
+  const host = $("#cbDraftPreview");
+  if (!host) return;
+  host.classList.toggle("hidden", cueDraftSteps.length === 0);
+  host.innerHTML = "";
+  cueDraftSteps.forEach((st, idx) => {
+    const chip = document.createElement("span");
+    chip.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-mono t-bg border t-line";
+    chip.textContent = `Step ${idx + 1} (${st.time}s)`;
+    const x = document.createElement("button");
+    x.className = "text-red-400 font-bold ml-0.5 no-pin";
+    x.textContent = "×";
+    x.onclick = () => { cueDraftSteps.splice(idx, 1); renderCueDraftUI(); };
+    chip.appendChild(x);
+    host.appendChild(chip);
+  });
+}
+
+const cueEditSelectedStepMap = {}; // { [btnId]: stepIdx }
+
+function bindCueFlashButtonEvents(el, btnId) {
+  el.classList.add("is-flash-pad");
+  let activePid = null;
+  let holdT0 = 0;
+  let relTimer = null;
+  const forceReleaseNow = () => {
+    if (relTimer) { clearTimeout(relTimer); relTimer = null; }
+    if (activePid === null) return;
+    activePid = null;
+    if (typeof _momentaryTouchReleaseSet !== "undefined") _momentaryTouchReleaseSet.delete(forceReleaseNow);
+    stopCueSlotByBtnId(btnId, false, true);
+    if (typeof flushArtNetNow === "function") flushArtNetNow();
+  };
+  const startHold = (e) => {
+    if (customPickMode) return;
+    if (e.button && e.button !== 0) return;
+    e.preventDefault();
+    if (relTimer) { clearTimeout(relTimer); relTimer = null; }
+    activePid = e.pointerId;
+    holdT0 = performance.now();
+    if (typeof _momentaryTouchReleaseSet !== "undefined") _momentaryTouchReleaseSet.add(forceReleaseNow);
+    try { el.setPointerCapture(e.pointerId); } catch (err) {}
+    notifyAiOperatorOverride("cuebtn:" + btnId);
+    startCueButton(btnId, "button", 0, 0, null, true);
+    if (typeof flushArtNetNow === "function") flushArtNetNow();
+  };
+  const endHold = (e) => {
+    if (activePid === null) return;
+    if (e && e.pointerId !== undefined && e.pointerId !== activePid) return;
+    activePid = null;
+    if (typeof _momentaryTouchReleaseSet !== "undefined") _momentaryTouchReleaseSet.delete(forceReleaseNow);
+    const remMs = (e && (e.type === "pointercancel" || e.type === "lostpointercapture")) ? 0 : Math.max(0, 120 - (performance.now() - holdT0));
+    if (remMs > 12) {
+      relTimer = setTimeout(() => {
+        relTimer = null;
+        if (activePid === null) {
+          stopCueSlotByBtnId(btnId, false, true);
+          if (typeof flushArtNetNow === "function") flushArtNetNow();
+        }
+      }, remMs);
+    } else {
+      stopCueSlotByBtnId(btnId, false, true);
+      if (typeof flushArtNetNow === "function") flushArtNetNow();
+    }
+  };
+  el.addEventListener("pointerdown", startHold);
+  el.addEventListener("pointerup", endHold);
+  el.addEventListener("pointercancel", endHold);
+  el.addEventListener("lostpointercapture", endHold);
+}
+
+function bindCueSwopButtonEvents(el, btnId) {
+  el.classList.add("is-swop-pad");
+  let activePid = null;
+  let holdT0 = 0;
+  let relTimer = null;
+  const forceReleaseNow = () => {
+    if (relTimer) { clearTimeout(relTimer); relTimer = null; }
+    if (activePid === null) return;
+    activePid = null;
+    if (typeof _momentaryTouchReleaseSet !== "undefined") _momentaryTouchReleaseSet.delete(forceReleaseNow);
+    stopCueSlotByBtnId(btnId, false, true);
+    if (typeof flushArtNetNow === "function") flushArtNetNow();
+  };
+  const startHold = (e) => {
+    if (customPickMode) return;
+    if (e.button && e.button !== 0) return;
+    e.preventDefault();
+    if (relTimer) { clearTimeout(relTimer); relTimer = null; }
+    activePid = e.pointerId;
+    holdT0 = performance.now();
+    if (typeof _momentaryTouchReleaseSet !== "undefined") _momentaryTouchReleaseSet.add(forceReleaseNow);
+    try { el.setPointerCapture(e.pointerId); } catch (err) {}
+    notifyAiOperatorOverride("cuebtn:" + btnId);
+    startCueButton(btnId, "button", 0, 0, null, { isSwop: true });
+    if (typeof flushArtNetNow === "function") flushArtNetNow();
+  };
+  const endHold = (e) => {
+    if (activePid === null) return;
+    if (e && e.pointerId !== undefined && e.pointerId !== activePid) return;
+    activePid = null;
+    if (typeof _momentaryTouchReleaseSet !== "undefined") _momentaryTouchReleaseSet.delete(forceReleaseNow);
+    const remMs = (e && (e.type === "pointercancel" || e.type === "lostpointercapture")) ? 0 : Math.max(0, 120 - (performance.now() - holdT0));
+    if (remMs > 12) {
+      relTimer = setTimeout(() => {
+        relTimer = null;
+        if (activePid === null) {
+          stopCueSlotByBtnId(btnId, false, true);
+          if (typeof flushArtNetNow === "function") flushArtNetNow();
+        }
+      }, remMs);
+    } else {
+      stopCueSlotByBtnId(btnId, false, true);
+      if (typeof flushArtNetNow === "function") flushArtNetNow();
+    }
+  };
+  el.addEventListener("pointerdown", startHold);
+  el.addEventListener("pointerup", endHold);
+  el.addEventListener("pointercancel", endHold);
+  el.addEventListener("lostpointercapture", endHold);
+}
+
+function syncCueTempFaderUI(btnId) {
+  if (!btnId) return;
+  const pct = clamp(Math.round((cueTempValues && cueTempValues[btnId]) || 0), 0, 100);
+  const isOn = pct > 0;
+  document.querySelectorAll(`.cue-temp-track[data-temp-btn="${btnId}"]`).forEach((trk) => {
+    setHorizontalTrackVisual(trk, pct, 100);
+  });
+  document.querySelectorAll(`.cue-temp-pct[data-temp-btn="${btnId}"]`).forEach((outEl) => {
+    outEl.textContent = pct + "%";
+  });
+  document.querySelectorAll(`.cue-temp-card[data-cuebtn-id="${btnId}"]`).forEach((card) => {
+    card.classList.toggle("is-running", isOn);
+  });
+  document.querySelectorAll(`.custom-tile.is-temp-tile[data-temp-btn="${btnId}"]`).forEach((tile) => {
+    tile.classList.toggle("is-active", isOn);
+    tile.setAttribute("aria-pressed", String(isOn));
+  });
+}
+
+function syncPlaybackExecUI() {
+  const fBits = (typeof playbackAttrFilterBits === "number") ? (playbackAttrFilterBits & ATTR_BIT_ALL) : ATTR_BIT_ALL;
+  const sBits = (typeof playbackStompBits === "number") ? (playbackStompBits & STOMP_BIT_ALL) : 0;
+  const filterNarrowed = fBits !== ATTR_BIT_ALL;
+  const stompOn = sBits !== 0;
+
+  const btn = $("#btnCueExecTools");
+  const pane = $("#cueExecToolsPane");
+  if (pane) pane.classList.toggle("hidden", !cueExecToolsOpen);
+  if (btn) {
+    btn.setAttribute("aria-expanded", String(!!cueExecToolsOpen));
+    btn.setAttribute("aria-pressed", String(filterNarrowed || stompOn));
+    btn.classList.toggle("btn-danger", stompOn);
+    btn.classList.toggle("btn-cyan", !stompOn && filterNarrowed);
+    if (stompOn && filterNarrowed) btn.textContent = `🎛 ${formatAttrBitsShort(fBits)} · 🛑${formatStompBitsShort(sBits)}`;
+    else if (stompOn) btn.textContent = `🛑 Stomp: ${formatStompBitsShort(sBits)}`;
+    else if (filterNarrowed) btn.textContent = `🎛 Filter: ${formatAttrBitsShort(fBits)}`;
+    else btn.textContent = "🎛 Filter/Stomp";
+  }
+
+  const bitMap = { dim: ATTR_BIT_DIM, pos: ATTR_BIT_POS, col: ATTR_BIT_COL, gobo: ATTR_BIT_BEAM, fx: ATTR_BIT_FX };
+  $$("#cueExecToolsPane .cue-pfilt-btn").forEach((b) => {
+    const bit = bitMap[b.dataset.pfilt] || 0;
+    b.setAttribute("aria-pressed", String(!!(fBits & bit)));
+  });
+  if ($("#btnPlayAttrFilterReset")) $("#btnPlayAttrFilterReset").classList.toggle("hidden", !filterNarrowed);
+
+  $$("#cueExecToolsPane .cue-stomp-btn").forEach((b) => {
+    const sb = stompModeToBits(b.dataset.stomp);
+    const on = sb === STOMP_BIT_ALL ? (sBits === STOMP_BIT_ALL) : ((sBits & sb) === sb && sb > 0);
+    b.setAttribute("aria-pressed", String(on));
+  });
+  if ($("#btnPlayStompClear")) $("#btnPlayStompClear").classList.toggle("hidden", !stompOn);
+
+  if (typeof syncCustomBoardActiveStates === "function") syncCustomBoardActiveStates();
+  if (typeof syncCustomLayerBadgeAndDrawer === "function") syncCustomLayerBadgeAndDrawer(false);
+}
+
+function syncCueListRunningStates() {
+  const host = $("#cueList");
+  if (!host) return;
+  // Mode Live: update .is-running & progress bar in-place (NEVER destroys held Flash/Swop/Temp!)
+  host.querySelectorAll(".cue-pad-card[data-cuebtn-id]").forEach((card) => {
+    const bid = card.dataset.cuebtnId;
+    const slot = getCueSlotByBtnId(bid);
+    const isRun = !!slot;
+    card.classList.toggle("is-running", isRun);
+    const prog = card.querySelector(".cue-pad-prog");
+    if (prog) prog.style.width = isRun ? Math.round((slot.progress || 0) * 100) + "%" : "0%";
+  });
+  host.querySelectorAll(".cue-temp-card[data-cuebtn-id]").forEach((card) => {
+    syncCueTempFaderUI(card.dataset.cuebtnId);
+  });
+  // Mode Edit: update .is-playing & Test button label in-place (NEVER breaks active text inputs!)
+  host.querySelectorAll(".cue-item[data-cuebtn-id]").forEach((box) => {
+    const bid = box.dataset.cuebtnId;
+    const isRun = isCueBtnRunning(bid);
+    box.classList.toggle("is-playing", isRun);
+    const bTest = box.querySelector(".cue-edit-test-btn");
+    if (bTest) {
+      const stepsCnt = bTest.dataset.stepsCnt || "1";
+      bTest.textContent = isRun ? "■ Stop" : `▶ Tes (${stepsCnt}S)`;
+    }
+  });
+}
+
+function syncCueMibUI(forcePopulate = false) {
+  const cfg = (state && state.mibCfg) || makeDefaultMibCfg();
+  $$(".cue-sub-tab").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.ctab || "main") === cueSubTab)));
+  if ($("#cueMainPane")) $("#cueMainPane").classList.toggle("hidden", cueSubTab !== "main");
+  if ($("#cueMibPane")) $("#cueMibPane").classList.toggle("hidden", cueSubTab !== "mib");
+  if ($("#cueDotMib")) $("#cueDotMib").classList.toggle("hidden", !cfg.enabled);
+  if ($("#mibSettingDirtyBadge")) $("#mibSettingDirtyBadge").classList.toggle("hidden", !mibSettingsDirty);
+  if (forcePopulate || !mibSettingsDirty) {
+    if ($("#mibScopeSel")) $("#mibScopeSel").value = cfg.scope || "all";
+    if ($("#mibModeSel")) $("#mibModeSel").value = cfg.mode || "in_park";
+    if ($("#mibTimeModeSel")) $("#mibTimeModeSel").value = cfg.timeMode || "auto";
+    if ($("#mibFixedSec")) $("#mibFixedSec").value = String(cfg.fixedSec ?? 1.2);
+    if ($("#mibShutterPadMs")) $("#mibShutterPadMs").value = String(cfg.shutterPadMs ?? 180);
+    if ($("#chkMibOptics")) $("#chkMibOptics").checked = cfg.includeOptics !== false;
+    if ($("#mibFixedSecOut")) $("#mibFixedSecOut").textContent = Number(cfg.fixedSec ?? 1.2).toFixed(1) + "s";
+    if ($("#mibShutterPadOut")) $("#mibShutterPadOut").textContent = Math.round(cfg.shutterPadMs ?? 180) + "ms";
+    if ($("#mibFixedSecWrap")) $("#mibFixedSecWrap").classList.toggle("hidden", (cfg.timeMode || "auto") !== "fixed");
+    if (typeof updateFaderTrackFill === "function") {
+      if ($("#mibFixedSec")) updateFaderTrackFill($("#mibFixedSec"));
+      if ($("#mibShutterPadMs")) updateFaderTrackFill($("#mibShutterPadMs"));
+    }
+  }
+}
+
+function renderCueList() {
+  const bk = getActiveCueBank();
+  const btns = bk.buttons;
+
+  if (typeof lastCueBarSig !== "undefined") lastCueBarSig = "";
+
+  // Sync DMX Table Viewer source dropdown (selalu sinkron meski tidak sedang di Tab Cue)
+  const dsrc = $("#dmxSource");
+  if (dsrc) {
+    const prevVal = dsrc.value;
+    dsrc.innerHTML = "";
+    dsrc.add(new Option("Sekarang (Live)", "live"));
+    btns.forEach((b, i) => dsrc.add(new Option(`${i + 1}. ${b.name}`, "cb:" + b.id)));
+    const hasPrev = Array.from(dsrc.options).some((o) => o.value === prevVal);
+    dsrc.value = hasPrev ? prevVal : "live";
+  }
+
+  if (activeTab !== "cue") {
+    markDmxDirty();
+    syncCustomBoardActiveStates();
+    return;
+  }
+
+  syncCueMibUI(false);
+
+  if ($("#cueCountBadge")) $("#cueCountBadge").textContent = `(${btns.length})`;
+  syncCueBuilderTargetOptions();
+  syncCueBuilderTriggerFields();
+
+  // Bank selector
+  const bkSel = $("#cueBankSelect");
+  if (bkSel) {
+    bkSel.innerHTML = "";
+    state.cueBanks.forEach((b) => bkSel.add(new Option(`${b.name} (${b.buttons.length})`, b.id)));
+    bkSel.value = bk.id;
+  }
+
+  // Edit mode toggle & Live Lock hiding
+  const isEdit = cueViewEditMode && !liveLocked;
+  if ($("#btnCueViewMode")) {
+    $("#btnCueViewMode").textContent = isEdit ? "✓ Mode Live" : "✎ Edit";
+    $("#btnCueViewMode").setAttribute("aria-pressed", String(isEdit));
+    $("#btnCueViewMode").classList.toggle("hidden", liveLocked);
+  }
+  $$(".cue-edit-ctrl").forEach((el) => el.classList.toggle("hidden", liveLocked));
+
+  const host = $("#cueList");
+  if (!host) return;
+  host.innerHTML = "";
+
+  if (!btns.length) {
+    host.className = "space-y-2";
+    host.innerHTML = '<div class="text-xs t-mute text-center py-5 rounded-xl border border-dashed t-line">Belum ada Tombol Cue di bank ini. Pakai <strong>⚡ Template</strong>, <strong>📥 Impor Cue</strong>, atau tekan <strong>💾 Simpan Jadi Tombol Cue</strong>.</div>';
+    markDmxDirty();
+    syncCustomBoardActiveStates();
+    return;
+  }
+
+  const cueFrag = document.createDocumentFragment();
+  if (!isEdit) {
+    // MODE LIVE: Grid 2 kolom tombol Cue siap pencet (Toggle · Flash · Swop · Temp Fader!)
+    host.className = "grid grid-cols-2 gap-2";
+    btns.forEach((btn) => {
+      const slot = getCueSlotByBtnId(btn.id);
+      const isRun = !!slot;
+      const pMode = normalizeCuePressMode(btn.pressMode);
+      const prio = normalizeCuePriority(btn.priority);
+      const mkBits = attrMaskObjToBits(btn.mask);
+      const stompBits = stompModeToBits(btn.stomp);
+      const tgtLbl = getCueTargetShortLabel(btn.target);
+
+      const appendMetaBadges = (rowEl) => {
+        if (prio !== "ltp") {
+          const pp = document.createElement("span");
+          pp.className = `cue-meta-pill is-${prio}`;
+          pp.textContent = prio.toUpperCase();
+          rowEl.appendChild(pp);
+        }
+        if (mkBits !== ATTR_BIT_ALL) {
+          const fp = document.createElement("span");
+          fp.className = "cue-meta-pill is-filt";
+          fp.textContent = formatAttrBitsShort(mkBits);
+          rowEl.appendChild(fp);
+        }
+        if (stompBits) {
+          const sp = document.createElement("span");
+          sp.className = "cue-meta-pill is-stomp";
+          sp.textContent = "🛑" + formatStompBitsShort(stompBits);
+          rowEl.appendChild(sp);
+        }
+        const hasStepRec = Array.isArray(btn.steps) && btn.steps.some((st) => st && st.recipeCol && st.recipeCol !== "none");
+        if (btn.recipeCol || hasStepRec) {
+          const rp = document.createElement("span");
+          rp.className = "cue-meta-pill is-recipe";
+          rp.textContent = "🎨" + (btn.recipeCol || "A/B");
+          rowEl.appendChild(rp);
+        }
+      };
+
+      if (pMode === "temp") {
+        // Temp Fader Card (0% -> 100% multi-atribut proporsional · Pinnable ke Tab Custom!)
+        const curPct = clamp(Math.round((cueTempValues && cueTempValues[btn.id]) || 0), 0, 100);
+        const card = document.createElement("div");
+        card.className = `cue-temp-card tag-${btn.color || "amber"}${curPct > 0 ? " is-running" : ""}`;
+        card.dataset.cuebtnId = btn.id;
+        card.dataset.pinKey = "cuebtn:" + btn.id;
+        card.dataset.pinLabel = btn.name;
+
+        const topRow = document.createElement("div");
+        topRow.className = "flex items-center justify-between gap-1 w-full";
+        const nameSpan = document.createElement("span");
+        nameSpan.className = "text-[11.5px] font-bold truncate flex-1";
+        nameSpan.textContent = "🎚 " + btn.name;
+        const pctBtn = document.createElement("button");
+        pctBtn.type = "button";
+        pctBtn.className = "cue-temp-pct no-pin shrink-0";
+        pctBtn.dataset.tempBtn = btn.id;
+        pctBtn.textContent = curPct + "%";
+        pctBtn.title = "Ketuk untuk snap 0% ↔ 100%";
+        pctBtn.onclick = (e) => {
+          if (customPickMode) return;
+          e.stopPropagation();
+          const nowP = (cueTempValues && cueTempValues[btn.id]) || 0;
+          setCueTempFader(btn.id, nowP > 0 ? 0 : 100);
+          if (typeof flushArtNetNow === "function") flushArtNetNow();
+        };
+        topRow.append(nameSpan, pctBtn);
+
+        const metaRow = document.createElement("div");
+        metaRow.className = "flex items-center gap-1 flex-wrap";
+        const tgtPill = document.createElement("span");
+        tgtPill.className = "cue-tgt-pill";
+        tgtPill.textContent = tgtLbl;
+        metaRow.appendChild(tgtPill);
+        appendMetaBadges(metaRow);
+
+        const track = document.createElement("div");
+        track.className = "hfader-track hcol-cyan cue-temp-track no-pin";
+        track.dataset.tempBtn = btn.id;
+        track.dataset.val = String(curPct);
+        track.innerHTML = '<div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div>';
+        setHorizontalTrackVisual(track, curPct, 100);
+        if (typeof bindHorizontalFaderTrack === "function") {
+          bindHorizontalFaderTrack(track, 100, 0, null, (v) => {
+            if (customPickMode) return;
+            setCueTempFader(btn.id, v);
+            if (typeof flushArtNetNow === "function") flushArtNetNow();
+          }, null, { noTapJump: true });
+        }
+
+        card.append(topRow, metaRow, track);
+        cueFrag.appendChild(card);
+        return;
+      }
+
+      const isFlash = pMode === "flash";
+      const isSwop = pMode === "swop";
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = `cue-pad-card tag-${btn.color || "amber"}${isRun ? " is-running" : ""}`;
+      card.dataset.cuebtnId = btn.id;
+      card.dataset.pinKey = "cuebtn:" + btn.id;
+      card.dataset.pinLabel = btn.name;
+
+      const trigIcon = isSwop ? "☀Solo" : (isFlash ? "⚡Tahan" : (btn.trigger === "go" ? "👆GO" : (btn.trigger === "beat" ? `🎵${btn.beats}B` : `⏱${btn.steps[0].time}s`)));
+      const loopIcon = btn.steps.length > 1 ? (btn.loop ? "🔁" : "1×") : "";
+      const dfx = btn.dynamicFx;
+      const fxTag = (btn.mask && btn.mask.fx && dfx && (dfx.patActive || dfx.parPatActive || dfx.strobePatActive || dfx.chaseActive || dfx.phaserActive))
+        ? (dfx.phaserActive ? " · PHASER" : " · FX")
+        : "";
+      const stepTag = btn.steps.length > 1 ? `${btn.steps.length} Step` : "1 Look";
+
+      const topRow = document.createElement("div");
+      topRow.className = "flex items-center justify-between gap-1 w-full";
+      const led = document.createElement("span");
+      led.className = "led-dot";
+      led.style.marginBottom = "0";
+      led.setAttribute("aria-hidden", "true");
+      const rightPills = document.createElement("div");
+      rightPills.className = "flex items-center gap-0.5 flex-wrap justify-end min-w-0";
+      appendMetaBadges(rightPills);
+      const tgtPill = document.createElement("span");
+      tgtPill.className = "cue-tgt-pill";
+      tgtPill.textContent = tgtLbl;
+      rightPills.appendChild(tgtPill);
+      topRow.append(led, rightPills);
+
+      const titleDiv = document.createElement("div");
+      titleDiv.className = "text-xs font-bold truncate leading-tight w-full mt-1";
+      titleDiv.textContent = (isSwop ? "☀ " : (isFlash ? "⚡ " : "")) + btn.name;
+
+      const subDiv = document.createElement("div");
+      subDiv.className = "text-[10.5px] t-mute truncate mt-0.5 font-mono w-full";
+      subDiv.textContent = `${loopIcon ? loopIcon + " " : ""}${stepTag} · ${trigIcon}${fxTag}`;
+
+      const prog = document.createElement("div");
+      prog.className = "cue-pad-prog";
+      prog.style.width = isRun ? Math.round((slot.progress || 0) * 100) + "%" : "0%";
+
+      card.append(topRow, titleDiv, subDiv, prog);
+      if (isSwop) {
+        bindCueSwopButtonEvents(card, btn.id);
+      } else if (isFlash) {
+        bindCueFlashButtonEvents(card, btn.id);
+      } else if (typeof bindFastLiveTap === "function") {
+        bindFastLiveTap(card, () => toggleCueButton(btn.id), { mode: "tap" });
+      } else {
+        card.onclick = () => toggleCueButton(btn.id);
+      }
+      cueFrag.appendChild(card);
+    });
+    host.appendChild(cueFrag);
+  } else {
+    // MODE EDIT: Pengaturan lengkap + Editor Per-Step (S1/S2/S3...) + Target + Flash + Panduan Mixer
+    host.className = "space-y-2.5";
+    btns.forEach((btn, i) => {
+      const isRun = isCueBtnRunning(btn.id);
+      const selStepIdx = clamp(cueEditSelectedStepMap[btn.id] || 0, 0, Math.max(0, btn.steps.length - 1));
+      cueEditSelectedStepMap[btn.id] = selStepIdx;
+
+      const box = document.createElement("div");
+      box.className = `cue-item tag-${btn.color || "amber"} space-y-2` + (isRun ? " is-playing" : "");
+      box.dataset.cuebtnId = btn.id;
+      box.style.borderLeftWidth = "4px";
+
+      // Row 1: Order, Name, Color, Up/Down
+      const r1 = document.createElement("div");
+      r1.className = "flex items-center gap-1.5";
+      const num = document.createElement("span");
+      num.className = "text-[11px] font-mono font-bold px-1.5 py-0.5 rounded t-bg border t-line shrink-0";
+      num.textContent = "#" + (i + 1);
+
+      const nmInp = document.createElement("input");
+      nmInp.type = "text"; nmInp.maxLength = 36; nmInp.value = btn.name;
+      nmInp.className = "inp inp-sm flex-1 min-w-0 font-semibold";
+      nmInp.onchange = (e) => {
+        btn.name = e.target.value.trim().slice(0, 36) || ("Tombol Cue " + (i + 1));
+        e.target.value = btn.name;
+        persist(); renderCustomBoard();
+      };
+
+      const colSel = document.createElement("select");
+      colSel.className = "inp inp-sm w-14 text-center";
+      [["amber","🟠"],["cyan","🔵"],["emerald","🟢"],["rose","🔴"],["violet","🟣"],["slate","⚪"]].forEach(([v,t]) => colSel.add(new Option(t, v)));
+      colSel.value = btn.color || "amber";
+      colSel.onchange = (e) => { btn.color = e.target.value; persist(); renderCueList(); };
+
+      const bUp = document.createElement("button");
+      bUp.className = "btn btn-xs no-pin"; bUp.textContent = "↑"; bUp.disabled = i === 0;
+      bUp.onclick = () => moveCue(i, -1);
+      const bDn = document.createElement("button");
+      bDn.className = "btn btn-xs no-pin"; bDn.textContent = "↓"; bDn.disabled = i === btns.length - 1;
+      bDn.onclick = () => moveCue(i, 1);
+      r1.append(num, nmInp, colSel, bUp, bDn);
+
+      // Row 2: Target Lampu, Mode Toggle/Flash, Loop, Trigger
+      const r2 = document.createElement("div");
+      r2.className = "flex flex-wrap items-center gap-1.5 text-[11px]";
+
+      const tgtSel = document.createElement("select");
+      tgtSel.className = "inp inp-sm font-semibold";
+      [["all","🎯 Semua"],["beam","💡 Beam"],["par","🌈 Par"],["strobe","⚡ Strobe"],["par_strobe","🌈+⚡ Par+Str"]].forEach(([v,t]) => tgtSel.add(new Option(t, v)));
+      (state.customGroups || []).forEach((g) => tgtSel.add(new Option("★ " + g.name, "grp:" + g.id)));
+      if ((btn.target || "").startsWith("sel:")) tgtSel.add(new Option("🎯 " + getCueTargetShortLabel(btn.target), btn.target));
+      tgtSel.value = Array.from(tgtSel.options).some((o) => o.value === (btn.target || "all")) ? (btn.target || "all") : "all";
+      tgtSel.onchange = (e) => {
+        btn.target = e.target.value;
+        const sl = getCueSlotByBtnId(btn.id);
+        if (sl) {
+          sl.targetIndices = resolveCueTargetIndices(btn.target || "all");
+          sl.targetSet = new Set(sl.targetIndices);
+          if (!sl.targetIndices.length) stopCueSlotByBtnId(btn.id, false, true);
+        }
+        persist(); renderCueList();
+      };
+
+      const modeSel = document.createElement("select");
+      modeSel.className = "inp inp-sm";
+      [["toggle","Toggle"],["flash","⚡ Flash"],["swop","☀ Swop"],["temp","🎚 Temp"]].forEach(([v,t]) => modeSel.add(new Option(t, v)));
+      modeSel.value = normalizeCuePressMode(btn.pressMode);
+      modeSel.onchange = (e) => {
+        btn.pressMode = normalizeCuePressMode(e.target.value);
+        if (isCueBtnRunning(btn.id)) stopCueSlotByBtnId(btn.id, false, false);
+        persist(); renderCueList(); renderCustomBoard();
+      };
+
+      const lpBtn = document.createElement("button");
+      lpBtn.className = "btn btn-xs no-pin" + (btn.loop ? " btn-acc" : "");
+      lpBtn.textContent = btn.loop ? "🔁 Loop" : "1×";
+      lpBtn.onclick = () => { btn.loop = !btn.loop; persist(); renderCueList(); };
+
+      const trSel = document.createElement("select");
+      trSel.className = "inp inp-sm";
+      [["timer","⏱ Timer"],["beat","🎵 Beat"],["go","👆 GO"]].forEach(([v,t]) => trSel.add(new Option(t, v)));
+      trSel.value = btn.trigger || "timer";
+      trSel.onchange = (e) => { btn.trigger = e.target.value; persist(); renderCueList(); };
+
+      const aiSel = document.createElement("select");
+      aiSel.className = "inp inp-sm";
+      [["","🤖 Off"],["intro","🤖 Intro"],["build","🤖 Build"],["drop","🤖 Drop"],["break","🤖 Break"],["mc","🤖 MC"]].forEach(([v,t]) => aiSel.add(new Option(t, v)));
+      aiSel.value = btn.aiTag || "";
+      aiSel.onchange = (e) => { btn.aiTag = e.target.value; persist(); };
+
+      const recSel = document.createElement("select");
+      recSel.className = "inp inp-sm";
+      recSel.title = "Ikat warna Cue ini secara dinamis ke palet Recipe A/B";
+      [["","🎨 Statis"],["A","🎨 Rec A"],["B","🎨 Rec B"],["AB","🎨 Split A/B"],["BA","🎨 Split B/A"]].forEach(([v,t]) => recSel.add(new Option(t, v)));
+      recSel.value = typeof normalizeRecipeColSlot === "function" ? normalizeRecipeColSlot(btn.recipeCol) : "";
+      recSel.onchange = (e) => {
+        btn.recipeCol = typeof normalizeRecipeColSlot === "function" ? normalizeRecipeColSlot(e.target.value) : "";
+        if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+        if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
+        persist(); renderCueList();
+      };
+
+      r2.append(tgtSel, modeSel, lpBtn, trSel, aiSel, recSel);
+
+      // Row 3: Editor Per-Step (Chip S1, S2, S3... untuk Pratinjau, Timpa Step & Hapus Step!)
+      const rStep = document.createElement("div");
+      rStep.className = "p-1.5 rounded-lg t-bg border t-line space-y-1.5";
+      const chipBar = document.createElement("div");
+      chipBar.className = "flex flex-wrap items-center gap-1";
+      btn.steps.forEach((stItem, sIdx) => {
+        const sc = document.createElement("button");
+        sc.type = "button";
+        sc.className = "btn btn-xs cue-step-chip no-pin" + (sIdx === selStepIdx ? " is-sel" : "");
+        sc.textContent = `S${sIdx + 1}`;
+        sc.title = `Pilih Step ${sIdx + 1} (Fade ${stItem.time}s · Tahan ${stItem.hold ?? 0}s)`;
+        sc.onclick = () => {
+          cueEditSelectedStepMap[btn.id] = sIdx;
+          renderCueList();
+        };
+        chipBar.appendChild(sc);
+      });
+      const bAddSt = document.createElement("button");
+      bAddSt.type = "button";
+      bAddSt.className = "btn btn-xs btn-cyan cue-step-chip no-pin";
+      bAddSt.textContent = "+ Step";
+      bAddSt.onclick = () => {
+        pushUndo();
+        const ref = btn.steps[btn.steps.length - 1] || { time: 1.0, hold: 0.3 };
+        btn.steps.push({ time: ref.time, hold: ref.hold, state: snapAll(false) });
+        cueEditSelectedStepMap[btn.id] = btn.steps.length - 1;
+        persist(); renderCueList();
+        showToast(`Step S${btn.steps.length} ditambahkan ke "${btn.name}".`, "ok");
+      };
+      chipBar.appendChild(bAddSt);
+
+      const curStepObj = btn.steps[selStepIdx] || btn.steps[0];
+      const stepActRow = document.createElement("div");
+      stepActRow.className = "flex flex-wrap items-center gap-1.5 text-[11px] t-mute";
+      const mkNum = (lbl, val, maxV, stepV, onV) => {
+        const w = document.createElement("label");
+        w.className = "inline-flex items-center gap-1";
+        const ni = document.createElement("input");
+        ni.type = "number"; ni.min = "0"; ni.max = String(maxV); ni.step = String(stepV);
+        ni.value = val === null ? "" : String(val);
+        ni.className = "inp inp-sm w-14 font-mono text-center";
+        ni.style.minHeight = "24px";
+        ni.onchange = (e) => { onV(e.target.value); persist(); };
+        w.append(document.createTextNode(lbl), ni);
+        return w;
+      };
+      stepActRow.append(
+        mkNum(`S${selStepIdx + 1} Fade`, curStepObj.time, 60, 0.1, (v) => { curStepObj.time = safeNum(v, 0, 60, 1.0); }),
+        mkNum("Tahan", curStepObj.hold ?? 0.3, 30, 0.1, (v) => { curStepObj.hold = safeNum(v, 0, 30, 0.3); })
+      );
+      const stRecSel = document.createElement("select");
+      stRecSel.className = "inp inp-sm";
+      stRecSel.style.minHeight = "24px";
+      stRecSel.title = `Warna Recipe khusus Step S${selStepIdx + 1}`;
+      [["","🎨 Ikut Cue"],["none","Statis"],["A","Rec A"],["B","Rec B"],["AB","Split A/B"],["BA","Split B/A"]].forEach(([v,t]) => stRecSel.add(new Option(t, v)));
+      stRecSel.value = typeof normalizeStepRecipeColSlot === "function" ? normalizeStepRecipeColSlot(curStepObj.recipeCol) : "";
+      stRecSel.onchange = (e) => {
+        curStepObj.recipeCol = typeof normalizeStepRecipeColSlot === "function" ? normalizeStepRecipeColSlot(e.target.value) : "";
+        if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+        if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
+        persist();
+      };
+      stepActRow.append(stRecSel);
+      if (btn.trigger === "beat") {
+        const bSel = document.createElement("select");
+        bSel.className = "inp inp-sm font-mono";
+        bSel.style.minHeight = "24px";
+        [1, 2, 4, 8].forEach((n) => bSel.add(new Option(n + "B", String(n))));
+        bSel.value = String(btn.beats || 2);
+        bSel.onchange = (e) => { btn.beats = Number(e.target.value) || 2; persist(); };
+        stepActRow.append(bSel);
+      }
+
+      const isPrevOn = (typeof editStepPreviewKey !== "undefined") && editStepPreviewKey === `${btn.id}:${selStepIdx}`;
+      const bEye = document.createElement("button");
+      bEye.type = "button";
+      bEye.className = "btn btn-xs no-pin ml-auto" + (isPrevOn ? " btn-cyan" : "");
+      bEye.textContent = isPrevOn ? `👁 S${selStepIdx + 1} ON` : `👁 Intip`;
+      bEye.title = `Lihat wujud Step S${selStepIdx + 1} di layar 3D`;
+      bEye.onclick = () => toggleEditStepPreview(btn.id, selStepIdx);
+
+      const isBlindEditingThis = !!(typeof faderBlind !== "undefined" && faderBlind && typeof blindCueTarget !== "undefined" && blindCueTarget && blindCueTarget.btnId === btn.id && blindCueTarget.stepIdx === selStepIdx);
+      const bBlindEd = document.createElement("button");
+      bBlindEd.type = "button";
+      bBlindEd.className = "btn btn-xs no-pin" + (isBlindEditingThis ? " btn-acc" : "");
+      bBlindEd.textContent = isBlindEditingThis ? "🕶 Editing..." : "🕶 Edit Blind";
+      bBlindEd.title = `Edit Step S${selStepIdx + 1} di layar 3D secara Blind (panggung tetap Live Jalan, tidak terganggu!) lalu klik Update Cue`;
+      bBlindEd.onclick = () => {
+        if (typeof startBlindEditCueStep === "function") startBlindEditCueStep(btn.id, selStepIdx);
+      };
+
+      const bPull = document.createElement("button");
+      bPull.type = "button";
+      bPull.className = "btn btn-xs no-pin";
+      bPull.textContent = "✎ Ke Fader";
+      bPull.title = `Muat nilai Step S${selStepIdx + 1} ke Tab Fader secara langsung (Live)`;
+      bPull.onclick = () => {
+        pushUndo();
+        if (typeof clearEditStepPreview === "function") clearEditStepPreview();
+        if (typeof clearLiveLookOverride === "function") clearLiveLookOverride(false);
+        if (isCueBtnRunning(btn.id)) stopCueSlotByBtnId(btn.id, false, false);
+        const tIdxs = resolveCueTargetIndices(btn.target || "all");
+        tIdxs.forEach((fi) => {
+          if (state.fx[fi] && curStepObj.state && curStepObj.state[fi]) {
+            const prevRaw = Array.isArray(state.fx[fi].rawCh) ? state.fx[fi].rawCh : new Array(16).fill(0);
+            Object.assign(state.fx[fi], curStepObj.state[fi]);
+            state.fx[fi].rawCh = Array.isArray(curStepObj.state[fi].rawCh) ? curStepObj.state[fi].rawCh.slice(0, 32) : prevRaw;
+            state.fx[fi].reset = 0;
+            state.fx[fi].lamp = 0;
+          }
+        });
+        syncFadersAndRig(); markDmxDirty(); persist(); renderCueList();
+        showToast(`Step S${selStepIdx + 1} dimuat ke Fader — atur lalu tekan "Timpa S${selStepIdx + 1}".`, "ok");
+      };
+
+      const bUpdSt = document.createElement("button");
+      bUpdSt.type = "button";
+      bUpdSt.className = "btn btn-xs btn-acc no-pin";
+      bUpdSt.textContent = `Timpa S${selStepIdx + 1}`;
+      bUpdSt.title = `Simpan posisi lampu sekarang menimpa Step S${selStepIdx + 1}`;
+      bUpdSt.onclick = () => {
+        pushUndo();
+        btn.steps[selStepIdx].state = snapAll(false);
+        if (selStepIdx === 0 && btn.mask && btn.mask.fx) {
+          const capFx = captureCurrentDynamicFxRecipe(btn.target || "all");
+          if (capFx) btn.dynamicFx = capFx;
+        }
+        clearEditStepPreview();
+        persist(); renderCueList();
+        showToast(`Step S${selStepIdx + 1} di "${btn.name}" diperbarui.`, "ok");
+      };
+      stepActRow.append(bEye, bBlindEd, bPull, bUpdSt);
+
+      if (btn.steps.length > 1) {
+        const bDelSt = document.createElement("button");
+        bDelSt.type = "button";
+        bDelSt.className = "btn btn-xs btn-danger no-pin";
+        bDelSt.textContent = `× S${selStepIdx + 1}`;
+        bDelSt.onclick = () => {
+          pushUndo();
+          clearEditStepPreview();
+          btn.steps.splice(selStepIdx, 1);
+          const runSl = getCueSlotByBtnId(btn.id);
+          if (runSl) runSl.stepIdx = clamp(runSl.stepIdx, 0, Math.max(0, btn.steps.length - 1));
+          cueEditSelectedStepMap[btn.id] = Math.max(0, selStepIdx - 1);
+          persist(); renderCueList();
+          showToast(`Step S${selStepIdx + 1} dihapus.`, "info");
+        };
+        stepActRow.append(bDelSt);
+      }
+
+      // Lipatan Lanjutan Per Kartu: Priority · OoO · Stomp · Filter Atribut · Kurva · MIB · Timecode
+      const advDet = document.createElement("details");
+      advDet.className = "ai-tuning-box";
+      const advSum = document.createElement("summary");
+      advSum.className = "ai-tuning-summary";
+      advSum.style.cssText = "padding:4px 8px;font-size:10.5px";
+      const curPrio = normalizeCuePriority(btn.priority);
+      const curMkBits = attrMaskObjToBits(btn.mask);
+      const curStomp = normalizeCueStompMode(btn.stomp);
+      const advTags = [
+        curPrio.toUpperCase(),
+        btn.offOnOverwrite === false ? "OoO:Off" : "",
+        curStomp ? ("🛑" + formatStompBitsShort(stompModeToBits(curStomp))) : "",
+        curMkBits !== ATTR_BIT_ALL ? formatAttrBitsShort(curMkBits) : "",
+        btn.curve && btn.curve !== "smooth" ? btn.curve : "",
+        btn.mib ? "MIB" : "",
+        btn.timecodeSec !== null ? ("@" + btn.timecodeSec + "s") : ""
+      ].filter(Boolean).join(" · ");
+      advSum.textContent = `⚙ Lanjutan (${advTags || "LTP"})`;
+      const advBody = document.createElement("div");
+      advBody.className = "p-1.5 space-y-1.5 border-t t-line text-[11px] t-mute";
+
+      const execRow = document.createElement("div");
+      execRow.className = "flex flex-wrap items-center gap-1.5";
+      const prioSel = document.createElement("select");
+      prioSel.className = "inp inp-sm font-semibold"; prioSel.style.minHeight = "24px";
+      [["ltp","Prio: LTP"],["htp","Prio: HTP"],["high","Prio: High"],["super","Prio: Super"]].forEach(([v,t]) => prioSel.add(new Option(t, v)));
+      prioSel.value = curPrio;
+      prioSel.onchange = (e) => { btn.priority = normalizeCuePriority(e.target.value); persist(); renderCueList(); };
+
+      const stompSel = document.createElement("select");
+      stompSel.className = "inp inp-sm"; stompSel.style.minHeight = "24px";
+      [["","Stomp: Off"],["all","🛑 Semua FX"],["motion","🛑 Gerak PT"],["coldim","🛑 Col+Dim FX"],["color","🛑 Warna FX"],["dim","🛑 Dimmer FX"]].forEach(([v,t]) => stompSel.add(new Option(t, v)));
+      stompSel.value = curStomp;
+      stompSel.onchange = (e) => { btn.stomp = normalizeCueStompMode(e.target.value); if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache(); persist(); renderCueList(); };
+
+      const oooLbl = document.createElement("label");
+      oooLbl.className = "inline-flex items-center gap-1 cursor-pointer t-ink";
+      oooLbl.title = "Off-on-Overwritten: otomatis matikan Cue ini jika tertimpa penuh oleh Cue toggle lain";
+      const oooChk = document.createElement("input");
+      oooChk.type = "checkbox"; oooChk.checked = btn.offOnOverwrite !== false; oooChk.className = "accent-amber-400";
+      oooChk.onchange = (e) => { btn.offOnOverwrite = e.target.checked; persist(); renderCueList(); };
+      oooLbl.append(oooChk, document.createTextNode("OoO"));
+      execRow.append(prioSel, stompSel, oooLbl);
+
+      const filtRow = document.createElement("div");
+      filtRow.className = "flex flex-wrap items-center gap-x-2 gap-y-1 pt-1 border-t t-line";
+      const filtTitle = document.createElement("span");
+      filtTitle.className = "font-semibold t-ink";
+      filtTitle.textContent = "Filter:";
+      filtRow.appendChild(filtTitle);
+      if (!btn.mask || typeof btn.mask !== "object") btn.mask = { pos: true, col: true, dim: true, gobo: true, fx: true };
+      [["dim","DIM"],["pos","PT"],["col","COL"],["gobo","OPT"],["fx","FX"]].forEach(([mkKey, mkLbl]) => {
+        const ml = document.createElement("label");
+        ml.className = "inline-flex items-center gap-0.5 cursor-pointer select-none font-mono text-[10.5px]";
+        const mc = document.createElement("input");
+        mc.type = "checkbox"; mc.checked = btn.mask[mkKey] !== false; mc.className = "accent-amber-400";
+        mc.onchange = (e) => {
+          btn.mask[mkKey] = e.target.checked;
+          if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+          persist(); renderCueList();
+        };
+        ml.append(mc, document.createTextNode(mkLbl));
+        filtRow.appendChild(ml);
+      });
+
+      const timingRow = document.createElement("div");
+      timingRow.className = "flex flex-wrap items-center gap-1.5 pt-1 border-t t-line";
+      const crvSel = document.createElement("select");
+      crvSel.className = "inp inp-sm"; crvSel.style.minHeight = "24px";
+      [["smooth","Kurva: Smooth"],["linear","Kurva: Linear"],["snap","Kurva: Snap"]].forEach(([v,t]) => crvSel.add(new Option(t, v)));
+      crvSel.value = btn.curve || "smooth";
+      crvSel.onchange = (e) => { btn.curve = e.target.value; persist(); renderCueList(); };
+
+      const snSel = document.createElement("select");
+      snSel.className = "inp inp-sm font-mono"; snSel.style.minHeight = "24px";
+      [["0","Col/Gb 0%"],["0.5","Col/Gb 50%"],["1","Col/Gb 100%"]].forEach(([v,t]) => snSel.add(new Option(t, v)));
+      snSel.value = String(Number.isFinite(Number(btn.snapAt)) ? Number(btn.snapAt) : 0.5);
+      snSel.onchange = (e) => { btn.snapAt = Number(e.target.value); persist(); };
+
+      const mibLbl = document.createElement("label");
+      mibLbl.className = "inline-flex items-center gap-1 cursor-pointer";
+      const mibChk = document.createElement("input");
+      mibChk.type = "checkbox"; mibChk.checked = !!btn.mib; mibChk.className = "accent-amber-400";
+      mibChk.onchange = (e) => { btn.mib = e.target.checked; persist(); renderCueList(); };
+      mibLbl.append(mibChk, document.createTextNode("MIB"));
+
+      const tcWrap = mkNum("TC(s)", btn.timecodeSec, 3600, 0.5, (v) => { btn.timecodeSec = v === "" ? null : Math.max(0, Number(v) || 0); });
+      timingRow.append(crvSel, snSel, mibLbl, tcWrap);
+
+      advBody.append(execRow, filtRow, timingRow);
+      advDet.append(advSum, advBody);
+
+      rStep.append(chipBar, stepActRow, advDet);
+
+      // Row 4: Actions (Tes, Panduan Mixer, Ekspor Satuan, Duplikat, Hapus)
+      const r4 = document.createElement("div");
+      r4.className = "flex flex-wrap items-center gap-1 pt-1 border-t t-line";
+
+      const bTest = document.createElement("button");
+      bTest.className = "btn btn-xs btn-cyan cue-edit-test-btn";
+      bTest.dataset.stepsCnt = String(btn.steps.length);
+      bTest.dataset.pinKey = "cuebtn:" + btn.id;
+      bTest.dataset.pinLabel = btn.name;
+      bTest.textContent = isRun ? "■ Stop" : `▶ Tes (${btn.steps.length}S)`;
+      bTest.onclick = () => toggleCueButton(btn.id);
+
+      const bMix = document.createElement("button");
+      bMix.className = "btn btn-xs no-pin";
+      bMix.textContent = "📋 Mixer";
+      bMix.title = "Buka Panduan Input Manual ke Mixer untuk Cue ini";
+      bMix.onclick = () => openMixerGuideModal(btn.id);
+
+      const bExp1 = document.createElement("button");
+      bExp1.className = "btn btn-xs no-pin";
+      bExp1.textContent = "📤";
+      bExp1.title = "Ekspor tombol Cue ini saja (.json)";
+      bExp1.onclick = () => exportCueJson("single", btn.id);
+
+      const bDup = document.createElement("button");
+      bDup.className = "btn btn-xs no-pin";
+      bDup.textContent = "Duplikat";
+      bDup.onclick = () => {
+        pushUndo();
+        const copy = JSON.parse(JSON.stringify(btn));
+        copy.id = "cb_" + Date.now() + "_" + Math.floor(Math.random() * 999);
+        copy.name = (btn.name + " (Copy)").slice(0, 36);
+        btns.splice(i + 1, 0, copy);
+        persist(); renderCueList();
+        showToast(`"${btn.name}" diduplikat.`, "ok");
+      };
+
+      const bDel = document.createElement("button");
+      bDel.className = "btn btn-xs btn-danger ml-auto no-pin";
+      bDel.textContent = "Hapus";
+      bDel.onclick = () => deleteCue(i);
+
+      r4.append(bTest, bMix, bExp1, bDup, bDel);
+      box.append(r1, r2, rStep, r4);
+      cueFrag.appendChild(box);
+    });
+    host.appendChild(cueFrag);
+  }
+  markDmxDirty();
+  syncCustomBoardActiveStates();
+}
+
+function captureCurrentDynamicFxRecipe(targetStr = "all") {
+  const tgtIdxs = resolveCueTargetIndices(targetStr);
+  const tgtSet = new Set(tgtIdxs);
+  const hasBeamUnit = tgtIdxs.some((i) => state.fx[i] && state.fx[i].type === "beam");
+  const hasParUnit = tgtIdxs.some((i) => state.fx[i] && state.fx[i].type === "par");
+  const hasStrUnit = tgtIdxs.some((i) => state.fx[i] && state.fx[i].type === "strobe");
+  const chaseTargets = chaseRunning ? getChaseTargetIndices() : [];
+  const chaseOverlaps = chaseTargets.some((i) => tgtSet.has(i));
+  const phActiveNow = !!(typeof phaserRunning !== "undefined" && phaserRunning && state.phaser);
+  const phTargets = phActiveNow && typeof resolvePhaserTargetIndices === "function" ? resolvePhaserTargetIndices(state.phaser, false) : [];
+  const phOverlaps = phActiveNow && phTargets.some((i) => tgtSet.has(i));
+
+  const hasBeam = hasBeamUnit && !!(patTargets && patTargets.length);
+  const hasPar = hasParUnit && !!parPatActive;
+  const hasStr = hasStrUnit && !!strobePatActive;
+  const hasCh = chaseRunning && chaseOverlaps;
+  const hasPh = phActiveNow && phOverlaps;
+  if (!hasBeam && !hasPar && !hasStr && !hasCh && !hasPh) return null;
+  return {
+    patActive: hasBeam,
+    pp: hasBeam ? Object.assign({}, state.pp) : null,
+    parPatActive: hasPar,
+    ppPar: hasPar ? Object.assign({}, state.ppPar) : null,
+    strobePatActive: hasStr,
+    ppStrobe: hasStr ? Object.assign({}, state.ppStrobe) : null,
+    chaseActive: hasCh,
+    chase: hasCh ? Object.assign({}, state.chase) : null,
+    phaserActive: hasPh,
+    phaser: hasPh && typeof clonePhaserObj === "function" ? clonePhaserObj(state.phaser) : null
+  };
+}
+
+function moveCue(idx, delta) {
+  const bk = getActiveCueBank();
+  const target = idx + delta;
+  if (target < 0 || target >= bk.buttons.length) return;
+  pushUndo();
+  const tmp = bk.buttons[idx]; bk.buttons[idx] = bk.buttons[target]; bk.buttons[target] = tmp;
+  persist(); renderCueList();
+}
+
+function deleteCue(idx) {
+  const bk = getActiveCueBank();
+  const btn = bk.buttons[idx];
+  if (!btn) return;
+  pushUndo();
+  if (typeof clearEditStepPreview === "function") clearEditStepPreview();
+  if (typeof mixerGuide !== "undefined" && mixerGuide.open && typeof closeMixerGuideModal === "function") closeMixerGuideModal();
+  if (isCueBtnRunning(btn.id)) stopCueSlotByBtnId(btn.id, false, false);
+  bk.buttons.splice(idx, 1);
+  persist(); renderCueList(); renderCustomBoard();
+}
