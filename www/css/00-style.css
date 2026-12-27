@@ -2041,6 +2041,54 @@ body.custom-float-bar-open #toastHost {
   transform: rotate(180deg);
 }
 
+/* Split 50/50 Accordion: Submaster Grup | Master Speed & Cross */
+.sub-speed-tabs {
+  background: var(--bg);
+}
+.sub-speed-tab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.sub-speed-tab + .sub-speed-tab {
+  border-left: 1px solid var(--line);
+}
+.sub-speed-tab[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--acc) 12%, var(--panel));
+}
+.sub-speed-tab[data-drawer="speed"][aria-expanded="true"] {
+  background: color-mix(in srgb, var(--cyan) 12%, var(--panel));
+}
+.sub-speed-chev {
+  color: var(--acc);
+  font-size: 11px;
+  flex-shrink: 0;
+  transition: transform 0.16s ease;
+}
+.sub-speed-tab[data-drawer="speed"] .sub-speed-chev {
+  color: var(--cyan);
+}
+.sub-speed-tab[aria-expanded="true"] .sub-speed-chev {
+  transform: rotate(180deg);
+}
+.hfader-track.is-auto .hfader-fill {
+  opacity: 0.25;
+}
+.hfader-track.is-auto .hfader-cap {
+  opacity: 0.55;
+}
+
 .ind-eq-canvas {
   display: block;
   width: 100%;

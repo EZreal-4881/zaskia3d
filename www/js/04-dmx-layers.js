@@ -260,6 +260,110 @@ function autoPatchDmx(mode = "block16") {
 let _effFrameMs = -1;
 let _effFrameFxTime = -1;
 let _effFrameCache = [];
+const _fxCrossBuf = [];
+const _fxLayerMeta = { hit: false, refPeriod: 2 };
+const _kindMaskScratch = { beam: true, par: true, strobe: true, chase: true };
+
+function resetFxCrossSmoother(fxIdx = -1) {
+  if (fxIdx >= 0) {
+    if (_fxCrossBuf[fxIdx]) {
+      _fxCrossBuf[fxIdx].active = false;
+      _fxCrossBuf[fxIdx].lastFrameMs = -1;
+    }
+    return;
+  }
+  for (let k = 0; k < _fxCrossBuf.length; k++) {
+    if (_fxCrossBuf[k]) {
+      _fxCrossBuf[k].active = false;
+      _fxCrossBuf[k].lastFrameMs = -1;
+    }
+  }
+}
+
+function _resolveTypeFxTime(fxTime, typeKey) {
+  if (typeof fxTypeAccumSec !== "undefined" && fxTypeAccumSec && Math.abs(fxTime - fxTypeAccumSec.all) < 1e-4) {
+    if (typeKey === "beam") return Math.max(0, fxTypeAccumSec.beam);
+    if (typeKey === "par") return Math.max(0, fxTypeAccumSec.par);
+    if (typeKey === "strobe") return Math.max(0, fxTypeAccumSec.strobe);
+  }
+  return fxTime;
+}
+
+function applyFxCrossSmootherForFixture(i, f, out, dimMul, refPeriodSec, allowSmooth) {
+  const mCross = (allowSmooth && typeof getMasterCrossForType === "function") ? getMasterCrossForType(f.type) : null;
+  if (!allowSmooth || mCross === null || mCross <= 0.5) {
+    if (_fxCrossBuf[i]) _fxCrossBuf[i].active = false;
+    return dimMul;
+  }
+  let buf = _fxCrossBuf[i];
+  if (!buf) {
+    buf = { active: false, lastFrameMs: -1, dim: 0, dimMul: 1, r: 0, g: 0, b: 0, w: 0 };
+    _fxCrossBuf[i] = buf;
+  }
+  const curMs = activeNowMs > 0 ? activeNowMs : 0;
+  if (f.type === "beam") {
+    // Beam: hanya haluskan dimMul (JANGAN sentuh Pan/Tilt maupun channel mekanis gobo/col/prism/shutter!)
+    const tgtDm = clamp(dimMul, 0, 1);
+    if (!buf.active) {
+      buf.dimMul = tgtDm;
+      buf.active = true;
+      buf.lastFrameMs = curMs;
+    } else if (curMs !== buf.lastFrameMs) {
+      const dtSec = buf.lastFrameMs > 0 ? clamp((curMs - buf.lastFrameMs) * 0.001, 0.001, 0.1) : 0.016;
+      buf.lastFrameMs = curMs;
+      const effSpd = typeof getMasterSpeedForType === "function" ? getMasterSpeedForType("beam") : 1;
+      const effPeriod = Math.max(0.15, (refPeriodSec || 2) / Math.max(0.25, effSpd));
+      const stepSec = clamp(effPeriod * 0.25, 0.06, 1.8);
+      const cNorm = clamp(mCross / 100, 0, 1);
+      const tau = stepSec * (0.04 + 0.62 * Math.pow(cNorm, 1.35));
+      const alpha = 1 - Math.exp(-dtSec / Math.max(0.005, tau));
+      buf.dimMul += (tgtDm - buf.dimMul) * alpha;
+      if (tgtDm <= 0.001 && buf.dimMul < 0.004) buf.dimMul = 0;
+    }
+    return clamp(buf.dimMul, 0, 1);
+  }
+  // Par LED & Strobe: haluskan dim & RGBW secara adaptif; JANGAN haluskan strobe/macro!
+  const tgtDim = clamp(out.dim * dimMul, 0, 255);
+  const tgtR = clamp(out.r || 0, 0, 255);
+  const tgtG = clamp(out.g || 0, 0, 255);
+  const tgtB = clamp(out.b || 0, 0, 255);
+  const tgtW = clamp(out.w || 0, 0, 255);
+  if (!buf.active) {
+    buf.dim = tgtDim;
+    buf.r = tgtR;
+    buf.g = tgtG;
+    buf.b = tgtB;
+    buf.w = tgtW;
+    buf.active = true;
+    buf.lastFrameMs = curMs;
+  } else if (curMs !== buf.lastFrameMs) {
+    const dtSec = buf.lastFrameMs > 0 ? clamp((curMs - buf.lastFrameMs) * 0.001, 0.001, 0.1) : 0.016;
+    buf.lastFrameMs = curMs;
+    const effSpd = typeof getMasterSpeedForType === "function" ? getMasterSpeedForType(f.type) : 1;
+    const effPeriod = Math.max(0.15, (refPeriodSec || 2) / Math.max(0.25, effSpd));
+    const stepSec = clamp(effPeriod * 0.25, 0.06, 1.8);
+    const cNorm = clamp(mCross / 100, 0, 1);
+    const tau = stepSec * (0.04 + 0.62 * Math.pow(cNorm, 1.35));
+    const alpha = 1 - Math.exp(-dtSec / Math.max(0.005, tau));
+    buf.dim += (tgtDim - buf.dim) * alpha;
+    buf.r   += (tgtR   - buf.r)   * alpha;
+    buf.g   += (tgtG   - buf.g)   * alpha;
+    buf.b   += (tgtB   - buf.b)   * alpha;
+    buf.w   += (tgtW   - buf.w)   * alpha;
+    if (tgtDim <= 0.1 && buf.dim < 0.5) buf.dim = 0;
+    if (tgtR <= 0.1 && buf.r < 0.5) buf.r = 0;
+    if (tgtG <= 0.1 && buf.g < 0.5) buf.g = 0;
+    if (tgtB <= 0.1 && buf.b < 0.5) buf.b = 0;
+    if (tgtW <= 0.1 && buf.w < 0.5) buf.w = 0;
+  }
+  out.dim = buf.dim;
+  out.r = buf.r;
+  out.g = buf.g;
+  out.b = buf.b;
+  out.w = buf.w;
+  return 1;
+}
+
 function invalidateEffFrameCache() {
   _effFrameMs = -1;
   _effFrameCache.length = 0;
@@ -616,10 +720,15 @@ function applyBaseFxAndChaseLayer(i, f, fxTime, out, dimMul, aiHasMotion, aiCont
       const envB = (state.fxMaster && state.fxMaster.softSec > 0.02) ? clamp(fxSoftEnv.beam, 0, 1) : 1;
       const ampB = fxSizeMaster * envB;
       if (ampB > 0.002) {
-        const ev = evalBeamFxForFixture(i, rank, patTargets.length, fxTime);
+        const tBeam = _resolveTypeFxTime(fxTime, "beam");
+        const ev = evalBeamFxForFixture(i, rank, patTargets.length, tBeam);
         out.pan = clamp(out.pan + ev.panOff * ampB, 0, 255);
         out.tilt = clamp(out.tilt + ev.tiltOff * ampB, 0, 255);
         dimMul *= (1 - ampB) + ampB * ev.dimMul;
+        if (ev.dimMul < 0.999) {
+          _fxLayerMeta.hit = true;
+          _fxLayerMeta.refPeriod = typeof getEffectivePeriodSec === "function" ? getEffectivePeriodSec() : 4;
+        }
       }
     }
   }
@@ -629,7 +738,8 @@ function applyBaseFxAndChaseLayer(i, f, fxTime, out, dimMul, aiHasMotion, aiCont
     if (rank >= 0) {
       const envP = (state.fxMaster && state.fxMaster.softSec > 0.02) ? clamp(fxSoftEnv.par, 0, 1) : 1;
       const ampP = clamp(envP * fxSizeMaster, 0, 1);
-      const ep = evalParPatternForFixture(i, rank, pars.length, getFxRelativeTimeSec(fxTime, fxKindOriginSec.par), state.ppPar);
+      const tPar = _resolveTypeFxTime(fxTime, "par");
+      const ep = evalParPatternForFixture(i, rank, pars.length, getFxRelativeTimeSec(tPar, fxKindOriginSec.par), state.ppPar);
       if (ep && ampP > 0.002) {
         const targetDim = Math.max(out.dim, 235) * ep.dimMul;
         out.dim = out.dim + (targetDim - out.dim) * ampP;
@@ -639,6 +749,8 @@ function applyBaseFxAndChaseLayer(i, f, fxTime, out, dimMul, aiHasMotion, aiCont
         out.w = out.w + (ep.w - out.w) * ampP;
         fxModulatedDim = true;
         dimMul = dimMul + (1 - dimMul) * ampP;
+        _fxLayerMeta.hit = true;
+        _fxLayerMeta.refPeriod = typeof getParEffectivePeriodSec === "function" ? getParEffectivePeriodSec(state.ppPar) : 4;
       }
     }
   }
@@ -648,7 +760,8 @@ function applyBaseFxAndChaseLayer(i, f, fxTime, out, dimMul, aiHasMotion, aiCont
     if (rank >= 0) {
       const envS = (state.fxMaster && state.fxMaster.softSec > 0.02) ? clamp(fxSoftEnv.strobe, 0, 1) : 1;
       const ampS = clamp(envS * fxSizeMaster, 0, 1);
-      const es = evalStrobePatternForFixture(i, rank, strs.length, getFxRelativeTimeSec(fxTime, fxKindOriginSec.strobe), state.ppStrobe);
+      const tStr = _resolveTypeFxTime(fxTime, "strobe");
+      const es = evalStrobePatternForFixture(i, rank, strs.length, getFxRelativeTimeSec(tStr, fxKindOriginSec.strobe), state.ppStrobe);
       if (es && ampS > 0.002) {
         const targetDim = Math.max(out.dim, 245) * es.dimMul;
         out.dim = out.dim + (targetDim - out.dim) * ampS;
@@ -660,11 +773,15 @@ function applyBaseFxAndChaseLayer(i, f, fxTime, out, dimMul, aiHasMotion, aiCont
         out.macro = 0;
         fxModulatedDim = true;
         dimMul = dimMul + (1 - dimMul) * ampS;
+        _fxLayerMeta.hit = true;
+        _fxLayerMeta.refPeriod = typeof getStrobeEffectivePeriodSec === "function" ? getStrobeEffectivePeriodSec(state.ppStrobe) : 2;
       }
     }
   }
   if (kindMask.chase && chaseRunning && !aiHasDim) {
-    const ch = evalChaseForFixture(i, getFxRelativeTimeSec(fxTime, fxKindOriginSec.chase), false);
+    const tCh = _resolveTypeFxTime(fxTime, f.type);
+    const chOrig = (fxKindOriginSec.chaseByType && Number.isFinite(fxKindOriginSec.chaseByType[f.type])) ? fxKindOriginSec.chaseByType[f.type] : fxKindOriginSec.chase;
+    const ch = evalChaseForFixture(i, getFxRelativeTimeSec(tCh, chOrig), false);
     if (ch) {
       const envC = (state.fxMaster && state.fxMaster.softSec > 0.02) ? clamp(fxSoftEnv.chase, 0, 1) : 1;
       const effAmp = clamp(envC * fxSizeMaster, 0, 1);
@@ -691,6 +808,10 @@ function applyBaseFxAndChaseLayer(i, f, fxTime, out, dimMul, aiHasMotion, aiCont
           out.b = Math.round(255 * effAmp);
           out.w = Math.round((f.type === "par" ? 180 : 255) * effAmp);
           if (f.type === "strobe") out.macro = 0;
+        }
+        if (chaseHasAction) {
+          _fxLayerMeta.hit = true;
+          _fxLayerMeta.refPeriod = typeof getChasePeriodSec === "function" ? getChasePeriodSec() : 2;
         }
       }
     }
@@ -754,15 +875,20 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
   const ovStrobe = isKindOverlayingCue("strobe");
   const ovChase = isKindOverlayingCue("chase");
 
+  _fxLayerMeta.hit = false;
+  _fxLayerMeta.refPeriod = 2;
+
   if (!isBlindIsolateBase && !lookBlocksThisFx && !cueReplacesFx) {
-    dimMul = applyBaseFxAndChaseLayer(i, f, fxTime, out, dimMul, aiHasMotion, aiControlsParStr, aiHasDim, {
-      beam: !ovBeam, par: !ovPar, strobe: !ovStrobe, chase: !ovChase
-    });
+    _kindMaskScratch.beam = !ovBeam;
+    _kindMaskScratch.par = !ovPar;
+    _kindMaskScratch.strobe = !ovStrobe;
+    _kindMaskScratch.chase = !ovChase;
+    dimMul = applyBaseFxAndChaseLayer(i, f, fxTime, out, dimMul, aiHasMotion, aiControlsParStr, aiHasDim, _kindMaskScratch);
   }
 
   // Apply AI Auto-Director Layer (underneath User Cue / Look Instan / Color Override / Flash!)
   if (aiAppliesHere) {
-    const aiOut = evalAiDirectorForFixture(i, f, fxTime);
+    const aiOut = evalAiDirectorForFixture(i, f, _resolveTypeFxTime(fxTime, f.type));
     if (aiOut) {
       const auth = state.aiDirector.auth;
       if (auth.motion && f.type === "beam") {
@@ -826,11 +952,12 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
       // Dynamic FX recipe embedded inside this Cue slot (Beam, Par LED, Strobe & Chase)!
       if (mk.fx && slBtn && slBtn.dynamicFx) {
         const dfx = slBtn.dynamicFx;
+        const tType = _resolveTypeFxTime(fxTime, f.type);
         if (dfx.patActive && dfx.pp && f.type === "beam" && !(ovBeam && patTargets && patTargets.includes(i))) {
           const beams = getBeamIndicesSorted().filter((idx) => !sl.targetSet || sl.targetSet.has(idx));
           const rank = beams.indexOf(i);
           if (rank >= 0) {
-            const ev = evalCustomPatternForFixture(i, rank, beams.length, fxTime, dfx.pp);
+            const ev = evalCustomPatternForFixture(i, rank, beams.length, tType, dfx.pp);
             const ptScale = (sl.mibPtEase && sl.mibPtEase[i] !== undefined) ? clamp(sl.mibPtEase[i], 0, 1) : 1;
             out.pan = clamp(out.pan + ev.panOff * ptScale, 0, 255);
             out.tilt = clamp(out.tilt + ev.tiltOff * ptScale, 0, 255);
@@ -838,10 +965,15 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
               out.dim = 0; dimMul = 0; out.ringDim = 0;
             } else {
               dimMul *= ev.dimMul;
+              if (ev.dimMul < 0.999) {
+                _fxLayerMeta.hit = true;
+                _fxLayerMeta.refPeriod = state.bpmSync ? Math.max(0.25, (dfx.pp.beats || 4) * (60 / clamp(state.bpm, 40, 240))) : Math.max(0.5, dfx.pp.period || 4);
+              }
             }
           }
         }
-        const slotFxTime = getFxRelativeTimeSec(fxTime, sl.fxOriginSec);
+        const slotOrigType = (sl.fxOriginByType && Number.isFinite(sl.fxOriginByType[f.type])) ? sl.fxOriginByType[f.type] : sl.fxOriginSec;
+        const slotFxTime = getFxRelativeTimeSec(tType, slotOrigType);
         if (!sl.mibGateActive && dfx.parPatActive && dfx.ppPar && f.type === "par" && typeof evalParPatternForFixture === "function" && !(ovPar && parPatActive && ((parPatTargets && parPatTargets.includes(i)) || (!parPatTargets && f.type === "par")))) {
           const pars = getParIndicesSorted().filter((idx) => (!sl.targetSet || sl.targetSet.has(idx)) && !(getFixtureProfile(state.fx[idx]) && getFixtureProfile(state.fx[idx]).isRawDirect));
           const rank = pars.indexOf(i);
@@ -851,6 +983,8 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
               out.dim = Math.max(out.dim, 235);
               dimMul *= ep.dimMul;
               out.r = ep.r; out.g = ep.g; out.b = ep.b; out.w = ep.w;
+              _fxLayerMeta.hit = true;
+              _fxLayerMeta.refPeriod = typeof getParEffectivePeriodSec === "function" ? getParEffectivePeriodSec(dfx.ppPar) : 4;
             }
           }
         }
@@ -865,10 +999,12 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
               out.r = es.r; out.g = es.g; out.b = es.b; out.w = es.w;
               out.strobe = es.strobe;
               out.macro = 0;
+              _fxLayerMeta.hit = true;
+              _fxLayerMeta.refPeriod = typeof getStrobeEffectivePeriodSec === "function" ? getStrobeEffectivePeriodSec(dfx.ppStrobe) : 2;
             }
           }
         }
-        if (!sl.mibGateActive && dfx.chaseActive && dfx.chase && !(ovChase && chaseRunning && evalChaseForFixture(i, fxTime, false))) {
+        if (!sl.mibGateActive && dfx.chaseActive && dfx.chase && !(ovChase && chaseRunning && evalChaseForFixture(i, tType, false))) {
           const ch = evalCustomChaseForFixture(i, slotFxTime, dfx.chase);
           if (ch) {
             dimMul *= ch.dimMul;
@@ -877,6 +1013,10 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
               out.r = ch.rgbw[0]; out.g = ch.rgbw[1]; out.b = ch.rgbw[2];
               if (f.type === "par") out.w = ch.rgbw[3];
               else if (f.type === "strobe") out.w = 0;
+            }
+            if (dfx.chase.dimMode !== "none" || dfx.chase.colMode !== "none") {
+              _fxLayerMeta.hit = true;
+              _fxLayerMeta.refPeriod = state.bpmSync ? Math.max(0.125, (dfx.chase.beats || 2) * (60 / clamp(state.bpm, 40, 240))) : Math.max(0.2, dfx.chase.period || 2);
             }
           }
         }
@@ -916,9 +1056,11 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
 
   // LTP Overlay: FX / Chase / Kombo yang ditekan saat Cue berjalan tampil di atas Cue tsb (Flash tetap menang)
   if (!lookBlocksThisFx && (ovBeam || ovPar || ovStrobe || ovChase)) {
-    dimMul = applyBaseFxAndChaseLayer(i, f, fxTime, out, dimMul, aiHasMotion, aiControlsParStr, aiHasDim, {
-      beam: ovBeam, par: ovPar, strobe: ovStrobe, chase: ovChase
-    });
+    _kindMaskScratch.beam = ovBeam;
+    _kindMaskScratch.par = ovPar;
+    _kindMaskScratch.strobe = ovStrobe;
+    _kindMaskScratch.chase = ovChase;
+    dimMul = applyBaseFxAndChaseLayer(i, f, fxTime, out, dimMul, aiHasMotion, aiControlsParStr, aiHasDim, _kindMaskScratch);
   }
   if (isMibDark) {
     out.dim = 0;
@@ -926,9 +1068,14 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
     out.ringDim = 0;
   }
 
+  // Master Cross Temporal Smoother (hanya Live, terisolasi 100% dari Blind/Preview, 0-alloc, anti-bocor saat stop)
+  if (!isBlindPreview && !isLiveBase && !ignoreTempLayers && !skipBuskBlend) {
+    dimMul = applyFxCrossSmootherForFixture(i, f, out, dimMul, _fxLayerMeta.refPeriod, _fxLayerMeta.hit && !isMibDark && !lookBlocksThisFx);
+  }
+
   // LAYER 3: Look Instan Non-Destructive Override (Beam + Par + Strobe; Safe Park tetap khusus Beam)
   if (!isBlindIsolateBase && liveOverride.look) {
-    const lk = evalLookOverrideForFixture(i, f, liveOverride.look, fxTime);
+    const lk = evalLookOverrideForFixture(i, f, liveOverride.look, _resolveTypeFxTime(fxTime, f.type));
     if (lk) {
       if (f.type === "beam") {
         out.pan = lk.pan; out.tilt = lk.tilt; out.dim = lk.dim; out.col = lk.col;
@@ -1020,7 +1167,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
       if (f.type === "beam") {
         out.pan = a.pan + (out.pan - a.pan) * easeB;
         out.tilt = a.tilt + (out.tilt - a.tilt) * easeB;
-        out.zoom = (a.zoom || 0) + ((a.zoom || 0) - (a.zoom || 0)) * easeB;
+        out.zoom = (a.zoom || 0) + ((out.zoom || 0) - (a.zoom || 0)) * easeB;
         if (pB < 0.45) { out.col = a.col; out.gobo = a.gobo; out.prism = a.prism; out.prot = a.prot; }
       } else {
         out.r = a.r + (out.r - a.r) * easeB;

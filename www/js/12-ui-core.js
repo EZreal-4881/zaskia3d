@@ -879,7 +879,7 @@ function buildContextFaders(fxType) {
       rfRow.className = "flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t t-line";
       const rfHint = document.createElement("span");
       rfHint.className = "text-[10.5px] t-mute";
-      rfHint.textContent = "v12.5.0 · Overhaul Pan/Tilt, ESP32 v2, Blind Pro & Custom";
+      rfHint.textContent = "v12.7.0 · Master Speed & Cross Pro, Split UI & Cleanup";
       const rfBtn = document.createElement("button");
       rfBtn.type = "button";
       rfBtn.id = "btnBeamFxRefresh";
@@ -1727,7 +1727,6 @@ function syncFadersAndRig() {
     $("#staticBracketBox").classList.toggle("hidden", isBeam);
 
     if (isBeam) {
-      if ($("#fxHeadYaw")) $("#fxHeadYaw").value = String(f.headYaw || 0);
       $("#btnInvPan").setAttribute("aria-pressed", String(!!f.invertPan));
       $("#btnInvTilt").setAttribute("aria-pressed", String(!!f.invertTilt));
       $("#fxPanRange").value = String(f.panRange || 540);
@@ -1735,7 +1734,7 @@ function syncFadersAndRig() {
       $("#fxPanTrim").value = String(f.panTrim || 0);
       $("#fxTiltTrim").value = String(f.tiltTrim || 0);
 
-      // Sinkron status Tes Cepat, Kompas 4-arah, & Readout DMX Fisik transparan
+      // Sinkron status Tes Cepat, Kompas 4-arah (hanya tampil saat Tes ① Depan), & Readout DMX Fisik
       const calActive = !!(typeof rigCalTest !== "undefined" && rigCalTest.active);
       const calMode = (typeof rigCalTest !== "undefined" && rigCalTest.mode) || "front";
       $$(".cal-test-btn").forEach((b) => b.setAttribute("aria-pressed", String(calActive && b.dataset.caltest === calMode)));
@@ -1745,6 +1744,7 @@ function syncFadersAndRig() {
         stEl.textContent = calActive ? (mNames[calMode] || "TES AKTIF") : "Mati (Fader Normal)";
         stEl.style.color = calActive ? "var(--cyan)" : "";
       }
+      if ($("#rigCalDirBox")) $("#rigCalDirBox").classList.toggle("hidden", !(calActive && calMode === "front"));
       const effDir = (((Number(f.baseYaw) || 0) + (Number(f.headYaw) || 0)) % 360 + 360) % 360;
       $$(".cal-dir-btn").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.caldir) === effDir)));
 
@@ -1783,7 +1783,9 @@ function syncFadersAndRig() {
 }
 
 function syncSpeedMulUI() {
-  $$(".spd-mul-btn").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.mul) === fxSpeedMul)));
+  const curSpd = typeof getMasterSpeedMul === "function" ? getMasterSpeedMul() : fxSpeedMul;
+  $$(".spd-mul-btn").forEach((b) => b.setAttribute("aria-pressed", String(Math.abs(Number(b.dataset.mul) - curSpd) < 0.03)));
+  if (typeof syncMasterSpeedCrossUI === "function") syncMasterSpeedCrossUI();
   syncCustomBoardActiveStates();
 }
 
@@ -1824,7 +1826,7 @@ function syncMasterBarUI() {
   $("#stageWrap").classList.toggle("is-paused", pause3D);
   if ($("#pausedFixtureStrip")) $("#pausedFixtureStrip").classList.toggle("hidden", !pause3D);
 
-  $("#transFadeSec").value = String(state.transFadeSec || 0);
+  if ($("#transFadeSec")) $("#transFadeSec").value = String(state.buskFadeSec || 0);
   syncSpeedMulUI();
 
   $("#btnAimMode").setAttribute("aria-pressed", String(aimMode));

@@ -177,6 +177,9 @@ function rearmCueSlotMibFromPark(sl, nowMs, parkSnap) {
   sl.fromSnap = cloneSnapStateArr(parkSnap);
   sl.curOutput = cloneSnapStateArr(parkSnap);
   sl.stepT0Ms = nowMs;
+  sl.lastTickMs = nowMs;
+  sl.stepScaledElapsedMs = 0;
+  sl.beatScaledElapsedMs = 0;
   sl.lastBeatTickMs = nowMs;
   sl.waitGo = false;
   sl.uiDoneAtOne = false;
@@ -192,7 +195,7 @@ function rearmCueSlotMibFromPark(sl, nowMs, parkSnap) {
 
 function queueSmoothReleaseForSlot(slot) {
   if (!slot || !slot.curOutput) return;
-  const durMs = Math.round((state.transFadeSec || 0) * 1000);
+  const durMs = Math.round((state.buskFadeSec || 0) * 1000);
   if (durMs <= 20) return;
   const fxTime = getFxTimeSec(activeNowSec);
   const fromByFx = {};
@@ -347,7 +350,15 @@ function startCueButton(btnId, mode = "button", bankBtnIdx = 0, carryMs = 0, ref
     targetSet,
     stepIdx: 0,
     stepT0Ms: baseNow - clamp(carryMs, 0, 50),
+    lastTickMs: baseNow,
+    stepScaledElapsedMs: clamp(carryMs, 0, 50),
+    beatScaledElapsedMs: clamp(carryMs, 0, 50),
     fxOriginSec: getFxTimeSec(Number.isFinite(refNowMs) ? (refNowMs * 0.001) : (performance.now() * 0.001)),
+    fxOriginByType: {
+      beam: getFxTimeSecForType(Number.isFinite(refNowMs) ? (refNowMs * 0.001) : (performance.now() * 0.001), "beam"),
+      par: getFxTimeSecForType(Number.isFinite(refNowMs) ? (refNowMs * 0.001) : (performance.now() * 0.001), "par"),
+      strobe: getFxTimeSecForType(Number.isFinite(refNowMs) ? (refNowMs * 0.001) : (performance.now() * 0.001), "strobe")
+    },
     paused: false,
     pauseStartMs: 0,
     pausedByLook: false,
@@ -454,6 +465,9 @@ function advanceCueSlotStep(slot, nowMs, carryMs = 0, forceEntryMib = false) {
     slot.fromSnap = cloneSnapStateArr(slot.curOutput);
     slot.stepIdx = nextStep;
     slot.stepT0Ms = nowMs - clamp(carryMs, 0, 50);
+    slot.lastTickMs = nowMs;
+    slot.stepScaledElapsedMs = clamp(carryMs, 0, 50);
+    slot.beatScaledElapsedMs = clamp(carryMs, 0, 50);
     slot.waitGo = false;
     slot.uiDoneAtOne = false;
     slot.beatAccum = 0;
@@ -468,6 +482,9 @@ function advanceCueSlotStep(slot, nowMs, carryMs = 0, forceEntryMib = false) {
       slot.fromSnap = cloneSnapStateArr(slot.curOutput);
       slot.stepIdx = 0;
       slot.stepT0Ms = nowMs - clamp(carryMs, 0, 50);
+      slot.lastTickMs = nowMs;
+      slot.stepScaledElapsedMs = clamp(carryMs, 0, 50);
+      slot.beatScaledElapsedMs = clamp(carryMs, 0, 50);
       slot.waitGo = false;
       slot.uiDoneAtOne = false;
       slot.beatAccum = 0;
@@ -612,6 +629,9 @@ function cueGoBack() {
     }
     sl.stepIdx -= 1;
     sl.stepT0Ms = nowMs;
+    sl.lastTickMs = nowMs;
+    sl.stepScaledElapsedMs = 0;
+    sl.beatScaledElapsedMs = 0;
     sl.waitGo = false;
     sl.uiDoneAtOne = false;
     sl.beatAccum = 0;
@@ -646,6 +666,7 @@ function toggleCuePause() {
       const dt = Math.max(0, nowMs - sl.pauseStartMs);
       sl.stepT0Ms += dt;
       sl.lastBeatTickMs += dt;
+      sl.lastTickMs = nowMs;
       sl.paused = false;
     }
   });
@@ -668,12 +689,27 @@ function onCueExternalBeatHit(nowMs) {
 }
 
 function tickSingleCueSlot(sl, nowMs) {
-  if (!sl || !sl.curBtn || sl.paused || sl.pausedByLook) return;
+  if (!sl || !sl.curBtn) return;
+  if (sl.paused || sl.pausedByLook) {
+    sl.lastTickMs = nowMs;
+    return;
+  }
   const btn = sl.curBtn;
   const step = btn.steps[sl.stepIdx];
   if (!step) { stopCueSlotByBtnId(btn.id, false, false); return; }
 
+  const rawDtMs = (sl.lastTickMs && sl.lastTickMs > 0) ? clamp(nowMs - sl.lastTickMs, 0, 120) : 0;
+  sl.lastTickMs = nowMs;
+  const slotSpeed = typeof getMasterSpeedForTargetIndices === "function" ? getMasterSpeedForTargetIndices(sl.targetIndices) : 1;
+
   const rawDurMs = btn.curve === "snap" ? 0 : Math.max(0, step.time) * 1000;
+  const holdMs = Math.max(0, step.hold ?? 0.3) * 1000;
+  const totalStepMs = ((btn.steps.length > 1 || sl.mode === "bank") && (rawDurMs + holdMs) < 80) ? 80 : (rawDurMs + holdMs);
+  const beatCycleMs = (60000 / clamp(state.bpm, 40, 240)) * (btn.beats || 2);
+  const crossBudgetMs = btn.trigger === "beat"
+    ? beatCycleMs
+    : (btn.trigger === "go" ? Math.max(rawDurMs, 1500) : (totalStepMs > 0 ? totalStepMs : 1000));
+
   const mibCfg = (state && state.mibCfg) || makeDefaultMibCfg();
   const mibActive = !sl.isFlash && isCueSlotMibEnabled(btn);
   if (!mibActive && (sl.mibGateActive || sl.mibGateMs > 0)) {
@@ -685,24 +721,74 @@ function tickSingleCueSlot(sl, nowMs) {
     sl.mibPtEase = {};
     sl.stepT0Ms = nowMs;
     sl.lastBeatTickMs = nowMs;
-    if (wasGate) sl.fxOriginSec = getFxTimeSec(nowMs * 0.001);
+    sl.stepScaledElapsedMs = 0;
+    sl.beatScaledElapsedMs = 0;
+    if (wasGate) {
+      const nowS = nowMs * 0.001;
+      sl.fxOriginSec = getFxTimeSec(nowS);
+      if (sl.fxOriginByType) {
+        sl.fxOriginByType.beam = getFxTimeSecForType(nowS, "beam");
+        sl.fxOriginByType.par = getFxTimeSecForType(nowS, "par");
+        sl.fxOriginByType.strobe = getFxTimeSecForType(nowS, "strobe");
+      }
+    }
   }
   const effGateMs = mibActive ? (sl.mibGateMs || 0) : 0;
   const elapsed = Math.max(0, nowMs - sl.stepT0Ms);
   const inMibGate = effGateMs > 0 && elapsed < effGateMs;
   const wasInMibGate = !!sl.mibGateActive;
   sl.mibGateActive = inMibGate;
-  if (wasInMibGate && !inMibGate) sl.fxOriginSec = getFxTimeSec(nowMs * 0.001);
-  if (inMibGate) sl.lastBeatTickMs = nowMs;
-  const effElapsed = Math.max(0, elapsed - effGateMs);
-  const p = inMibGate ? 0 : (rawDurMs > 0 ? clamp(effElapsed / rawDurMs, 0, 1) : 1);
-  const ease = inMibGate ? 0 : (btn.curve === "linear" ? p : (btn.curve === "snap" ? 1 : (p * p * (3 - 2 * p))));
+  if (wasInMibGate && !inMibGate) {
+    const nowS = nowMs * 0.001;
+    sl.fxOriginSec = getFxTimeSec(nowS);
+    if (sl.fxOriginByType) {
+      sl.fxOriginByType.beam = getFxTimeSecForType(nowS, "beam");
+      sl.fxOriginByType.par = getFxTimeSecForType(nowS, "par");
+      sl.fxOriginByType.strobe = getFxTimeSecForType(nowS, "strobe");
+    }
+    sl.stepScaledElapsedMs = 0;
+    sl.beatScaledElapsedMs = 0;
+  }
+  if (inMibGate) {
+    sl.lastBeatTickMs = nowMs;
+  } else {
+    sl.stepScaledElapsedMs = (sl.stepScaledElapsedMs || 0) + rawDtMs * slotSpeed;
+    sl.beatScaledElapsedMs = (sl.beatScaledElapsedMs || 0) + rawDtMs * slotSpeed;
+  }
+  const effElapsed = inMibGate ? 0 : (sl.stepScaledElapsedMs || 0);
+  const pOrig = inMibGate ? 0 : (rawDurMs > 0 ? clamp(effElapsed / rawDurMs, 0, 1) : 1);
+  const easeOrig = inMibGate ? 0 : (btn.curve === "linear" ? pOrig : (btn.curve === "snap" ? 1 : (pOrig * pOrig * (3 - 2 * pOrig))));
   const snapAt = Number.isFinite(Number(btn.snapAt)) ? Number(btn.snapAt) : 0.5;
-  const snapped = snapAt <= 0 ? true : (snapAt >= 1 ? p >= 1 : p >= snapAt);
+  const snappedOrig = snapAt <= 0 ? true : (snapAt >= 1 ? pOrig >= 1 : pOrig >= snapAt);
 
+  const gCross = typeof getMasterCrossPct === "function" ? getMasterCrossPct() : null;
+  let pCrossGlobal = pOrig;
+  let easeCrossGlobal = easeOrig;
+  let snappedCrossGlobal = snappedOrig;
+  if (!inMibGate && gCross !== null) {
+    if (gCross <= 0.5) {
+      pCrossGlobal = 1;
+      easeCrossGlobal = 1;
+      snappedCrossGlobal = true;
+    } else {
+      const crossFadeMs = Math.max(1, crossBudgetMs * (gCross / 100));
+      pCrossGlobal = clamp(effElapsed / crossFadeMs, 0, 1);
+      easeCrossGlobal = pCrossGlobal * pCrossGlobal * (3 - 2 * pCrossGlobal);
+      const mechSnapThresh = Math.min(snapAt, 0.25);
+      snappedCrossGlobal = mechSnapThresh <= 0 ? true : (pCrossGlobal >= mechSnapThresh);
+    }
+  }
+
+  let slotAnyCrossed = false;
   for (let i = 0; i < state.fx.length; i++) {
     if (sl.targetSet && !sl.targetSet.has(i)) continue;
     const f = state.fx[i];
+    const useCrossHere = (gCross !== null && typeof isMasterTargetTypeEnabled === "function" && isMasterTargetTypeEnabled(f.type));
+    if (useCrossHere) slotAnyCrossed = true;
+    const p = useCrossHere ? pCrossGlobal : pOrig;
+    const ease = useCrossHere ? easeCrossGlobal : easeOrig;
+    const snapped = useCrossHere ? snappedCrossGlobal : snappedOrig;
+    const effFadeZero = useCrossHere ? (gCross <= 0.5) : (rawDurMs <= 0);
     const a = sl.fromSnap[i] || makeFixtureState(f);
     const b = step.state[i] || a;
     const out = sl.curOutput[i] || (sl.curOutput[i] = makeFixtureState(f));
@@ -753,7 +839,7 @@ function tickSingleCueSlot(sl, nowMs) {
         out.tilt = b.tilt;
         out.dim = b.dim * ease;
         out.ringDim = (b.ringDim ?? 0) * ease;
-        out.strobe = (p > 0 || rawDurMs <= 0) ? (b.strobe ?? 0) : 0;
+        out.strobe = (p > 0 || effFadeZero) ? (b.strobe ?? 0) : 0;
         if (mibCfg.includeOptics) {
           out.col = b.col;
           out.gobo = b.gobo ?? 0;
@@ -840,35 +926,32 @@ function tickSingleCueSlot(sl, nowMs) {
     return;
   }
 
-  sl.progress = p;
-  if ((p < 1 && nowMs - lastUiTick >= 95) || (p >= 1 && !sl.uiDoneAtOne)) {
-    if (p >= 1) sl.uiDoneAtOne = true;
+  const pProg = slotAnyCrossed ? pCrossGlobal : pOrig;
+  sl.progress = pProg;
+  if ((pProg < 1 && nowMs - lastUiTick >= 95) || (pProg >= 1 && !sl.uiDoneAtOne)) {
+    if (pProg >= 1) sl.uiDoneAtOne = true;
     if (activeTab === "cue") {
       const cardProg = document.querySelector(`.cue-pad-card[data-cuebtn-id="${btn.id}"] .cue-pad-prog`);
-      if (cardProg) cardProg.style.width = Math.round(p * 100) + "%";
+      if (cardProg) cardProg.style.width = Math.round(pProg * 100) + "%";
     }
   }
 
   if (btn.trigger === "go") {
-    if (p >= 1) sl.waitGo = true;
+    if (pProg >= 1) sl.waitGo = true;
     return;
   }
 
   if (btn.trigger === "beat") {
     if (btn.steps.length === 1 && sl.mode === "button") return;
     if (!micBeat.active) {
-      const beatMs = (60000 / clamp(state.bpm, 40, 240)) / Math.max(0.25, fxSpeedMul);
-      const targetMs = beatMs * (btn.beats || 2);
-      if (nowMs - sl.lastBeatTickMs >= targetMs) {
-        const carry = (nowMs - sl.lastBeatTickMs) - targetMs;
+      if ((sl.beatScaledElapsedMs || 0) >= beatCycleMs) {
+        const carry = (sl.beatScaledElapsedMs || 0) - beatCycleMs;
         advanceCueSlotStep(sl, nowMs, carry);
       }
     }
     return;
   }
 
-  const holdMs = Math.max(0, step.hold ?? 0.3) * 1000;
-  const totalStepMs = ((btn.steps.length > 1 || sl.mode === "bank") && (rawDurMs + holdMs) < 80) ? 80 : (rawDurMs + holdMs);
   if (effElapsed >= totalStepMs) {
     const carryMs = effElapsed - totalStepMs;
     if (btn.steps.length === 1 && sl.mode === "button") return;
@@ -924,7 +1007,7 @@ function tickCueTimecode() {
 }
 
 function transitionFixturesTo(targetsMap) {
-  const durMs = Math.round((state.transFadeSec || 0) * 1000);
+  const durMs = Math.round((state.buskFadeSec || 0) * 1000);
   if (durMs <= 20) {
     smoothTrans = null;
     targetsMap.forEach((vals, idx) => {

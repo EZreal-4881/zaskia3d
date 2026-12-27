@@ -503,8 +503,11 @@ function executeCustomPin(pinKey) {
   if (kind === "spdmul") {
     const v = Number(arg);
     if (Number.isFinite(v) && v > 0) {
-      fxSpeedMul = v;
-      if (typeof syncSpeedMulUI === "function") syncSpeedMulUI();
+      if (typeof setMasterSpeedMul === "function") setMasterSpeedMul(v);
+      else {
+        fxSpeedMul = v;
+        if (typeof syncSpeedMulUI === "function") syncSpeedMulUI();
+      }
     }
     return;
   }
@@ -588,7 +591,10 @@ function isCustomPinActive(pinKey) {
     const p = (state.patterns || []).find((x) => x && x.id === arg) || (/^\d+$/.test(arg) ? (state.patterns || [])[Number(arg)] : null);
     return !!(p && typeof isSavedFxPresetActive === "function" && isSavedFxPresetActive(p.id));
   }
-  if (kind === "spdmul") return Number(arg) === fxSpeedMul;
+  if (kind === "spdmul") {
+    const curSpd = typeof getMasterSpeedMul === "function" ? getMasterSpeedMul() : fxSpeedMul;
+    return Math.abs(curSpd - Number(arg)) < 0.03;
+  }
   if (kind === "id") {
     if (arg === "btnLiveChaseQuick" || arg === "btnChaseToggle") return !!(chaseRunning && !fxStopping.chase);
     if (arg === "btnLiveMirrorQuick") return !!state.pp.mirror;

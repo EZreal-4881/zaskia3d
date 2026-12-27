@@ -175,7 +175,10 @@ function bindEvents() {
   $("#bpmInput").onchange = (e) => { state.bpm = Math.round(safeNum(e.target.value, 40, 240, 120)); syncMasterBarUI(); syncPatternUI(); syncChaseUI(); persist(); };
   $("#btnBpmSync").onclick = () => { state.bpmSync = !state.bpmSync; syncMasterBarUI(); syncPatternUI(); syncChaseUI(); persist(); };
   $$(".spd-mul-btn").forEach((b) => {
-    b.onclick = () => { fxSpeedMul = Number(b.dataset.mul) || 1; syncSpeedMulUI(); };
+    b.onclick = () => {
+      if (typeof setMasterSpeedMul === "function") setMasterSpeedMul(Number(b.dataset.mul) || 1);
+      else { fxSpeedMul = Number(b.dataset.mul) || 1; syncSpeedMulUI(); }
+    };
   });
   $("#btnFreeze").onclick = () => {
     fxFrozen = !fxFrozen;
@@ -198,7 +201,7 @@ function bindEvents() {
     resetFxPhaseToBeat1(activeNowSec || (performance.now() * 0.001));
     showToast("↻ Fase FX & Chase di-reset ke Ketukan ke-1.");
   };
-  $("#transFadeSec").onchange = (e) => { state.transFadeSec = Number(e.target.value) || 0; persist(); };
+  if ($("#transFadeSec")) $("#transFadeSec").onchange = (e) => { state.buskFadeSec = Number(e.target.value) || 0; persist(); };
   $("#btnSimMotor").onclick = () => { state.simMotor = !state.simMotor; syncMasterBarUI(); persist(); };
 
   // Camera & Aim
@@ -254,6 +257,34 @@ function bindEvents() {
   });
   if ($("#btnSubmasterReset")) $("#btnSubmasterReset").onclick = () => resetGroupSubDims(true);
   if ($("#btnCustomSubmasterReset")) $("#btnCustomSubmasterReset").onclick = () => resetGroupSubDims(true);
+
+  // Split 50/50 Accordion: Submaster Grup <-> Master Speed & Cross (Sinkron Tab Live & Custom)
+  $$(".sub-speed-tab").forEach((b) => {
+    b.onclick = () => {
+      if (typeof toggleSubSpeedDrawer === "function") toggleSubSpeedDrawer(b.dataset.drawer);
+    };
+  });
+  $$(".msc-tgt-btn").forEach((b) => {
+    b.onclick = () => {
+      if (typeof toggleMasterSpeedCrossTarget === "function") toggleMasterSpeedCrossTarget(b.dataset.msctgt);
+    };
+  });
+  ["live", "custom"].forEach((scope) => {
+    const sTr = $("#masterSpeedTrack_" + scope);
+    if (sTr && typeof bindHorizontalFaderTrack === "function") {
+      bindHorizontalFaderTrack(sTr, 100, false, null, (v) => setMasterSpeedFromSlider(v), null);
+    }
+    const cTr = $("#masterCrossTrack_" + scope);
+    if (cTr && typeof bindHorizontalFaderTrack === "function") {
+      bindHorizontalFaderTrack(cTr, 100, false, null, (v) => setMasterCrossPct(v), null);
+    }
+    const bSpdR = $("#btnMasterSpeedReset_" + scope);
+    if (bSpdR) bSpdR.onclick = () => setMasterSpeedMul(1);
+    const bCrR = $("#btnMasterCrossReset_" + scope);
+    if (bCrR) bCrR.onclick = () => setMasterCrossPct(null);
+    const bAllR = $("#btnMasterSpeedCrossReset_" + scope);
+    if (bAllR) bAllR.onclick = () => resetMasterSpeedCross(true);
+  });
 
   // Kartu 2: Deck Busking 3-in-1 (Warna / Optik / Gerak)
   $$(".live-deck-tab").forEach((b) => {
@@ -2225,16 +2256,6 @@ function bindEvents() {
     targets.forEach((i) => { state.fx[i].tiltTrim = tv; });
     finishCalEdit();
   };
-  if ($("#fxHeadYaw")) $("#fxHeadYaw").onchange = (e) => {
-    if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
-    const targets = getCalTargets(true);
-    if (!targets.length) return;
-    pushUndo();
-    const hv = Number(e.target.value);
-    const val = [0, 90, 180, 270].includes(hv) ? hv : 0;
-    targets.forEach((i) => { state.fx[i].headYaw = val; });
-    finishCalEdit();
-  };
   $$(".cal-test-btn").forEach((b) => {
     b.onclick = () => {
       if (guardLiveLocked("Tes Kalibrasi Rig")) return;
@@ -2259,6 +2280,7 @@ function bindEvents() {
   $$(".cal-dir-btn").forEach((b) => {
     b.onclick = () => {
       if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
+      if (!(typeof rigCalTest !== "undefined" && rigCalTest.active && rigCalTest.mode === "front")) return;
       const targets = getCalTargets(true);
       if (!targets.length) return;
       const physDir = Number(b.dataset.caldir) || 0;
@@ -3200,7 +3222,7 @@ window.onload = function () {
   if (typeof initCustomKeyboardBridge === "function") initCustomKeyboardBridge();
   if (typeof syncCustomKbdStatusUI === "function") syncCustomKbdStatusUI();
   if (typeof syncIndLogErrBadge === "function") syncIndLogErrBadge();
-  pushSystemLog("Zaskia3D v12.5.0 (Overhaul Pan/Tilt, ESP32 v2, Blind Pro & Custom) siap digunakan.");
+  pushSystemLog("Zaskia3D v12.7.0 (Master Speed & Cross Pro, Split UI & Cleanup) siap digunakan.");
   if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {
     setTimeout(() => {
       if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {

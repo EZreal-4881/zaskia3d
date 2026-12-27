@@ -1,0 +1,77 @@
+ZASKIA3D — CHANGELOG v12.7.0 (Master Speed & Cross Pro, Split UI & Cleanup)
+============================================================
+Versi UI       : v12.7.0
+Android Build  : 12.7.0 (120700)
+Tanggal        : 2026-12-27
+
+1. MASTER SPEED & MASTER CROSS PRO (UI SPLIT 50/50 & FILTER TARGET)
+- Rombak area Submaster Grup di Tab Live & Tab Custom (sinkron 2-arah via
+  syncLiveDeckProUI()) menjadi Accordion Split 50/50 sejajar:
+  • Bar lipat 1 baris hemat ruang layar 6 inci: [Submaster] | [Speed & Cross],
+    dengan mekanisme mutual-exclusion (buka satu, satunya otomatis terlipat)
+    dan ekspansi panel isi penuh 100% agar track fader tetap lega.
+  • Submaster Grup (Beam · Par · Strobe) tetap utuh tanpa penghapusan.
+- Penambahan Filter Target Jenis Lampu pada panel Speed & Cross:
+  • Mendukung pilihan [Semua], [Beam], [Par], dan [Strobe] secara bebas
+    termasuk kombinasi selektif (mis. Par + Strobe saja agar ayunan Beam
+    tetap halus saat speed tinggi dan cross rendah).
+- Penambahan 2 fader gaya mixer DMX fisik (runtime persisten non-destruktif):
+  • Master Speed (0.25x – 4.0x, default 1.0x): memakai kurva eksponensial
+    oktaf simetris 2^((p-50)/25) dengan titik normal 1.0x pas di tengah
+    (50%), lengkap dengan reset cepat 1-ketuk per-slider & reset blok.
+  • Master Cross (default AUTO / 0% Patah <-> 100% Halus): saat AUTO
+    mempertahankan 100% perilaku asli; begitu digeser langsung mengendalikan
+    ketajaman/kehalusan transisi secara real-time.
+  • Tetap menempel lintas pergantian Pola/Cue selama sesi manggung tanpa
+    memutasi preset/Cue tersimpan dan tanpa mengotori localStorage.
+
+2. MESIN UNIVERSAL 3 JALUR, ANTI-LOMPAT FASE & KEAMANAN CROSS
+- Cakupan universal pada seluruh 3 jalur pola + Auto-Busk:
+  • Berlaku serempak di Tombol Combo, "Jadikan Cue" (Cue Multi-Step mode
+    Timer/Beat/GO maupun Cue dynamicFx), Sub-Tab FX & Color Chase Pro
+    (90 pola Par/Strobe, Beam, Dimmer & Color Chase swap2/3/4), serta
+    tickAutoBusk().
+- Akumulator waktu anti-lompat fase & zero-allocation:
+  • Penambahan 4 jam akumulator kontinu per-tipe (fxTypeAccumSec.{beam,
+    par, strobe, all}) serta delta accumulator pada Cue Multi-Step
+    (tickSingleCueSlot) dan Auto-Busk — menggeser Speed atau toggle chip
+    Filter Target di tengah lagu bebas lompat fase dan tidak mundur.
+- Evaluasi Master Cross sadar karakteristik lampu & jalur darurat:
+  • Cue Multi-Step: mengatur rasio fade vs hold tiap step per-fixture
+    sesuai Filter Target sambil menjaga channel mekanis Beam (color, gobo,
+    prism, shutter) tetap snap tegas.
+  • Par LED, Strobe & Color Chase Pro: adaptive temporal cross-smoother
+    zero-allocation & frame-stamped sehingga stabil walau fungsi DMX
+    dipanggil berulang dalam 1 frame (3D + DMX + Telemetri), terisolasi
+    penuh dari Mode Blind (isBlindPreview), dan 0 warna bocor saat FX/Cue
+    dihentikan.
+  • Pan/Tilt Beam: memakai phase-shaping 4 titik di Cross rendah agar
+    amplitudo ayunan tetap 100% utuh tanpa menyusut.
+  • Keamanan panggung terjaga: MIB (shutterPadMs) tetap memakai wall-clock
+    murni meski Speed 4x, sedangkan Blackout, BO Hold, Momentary Flash, AI
+    Drop Hit, dan DMX Park tetap tembus instan 0ms delay.
+
+3. PEMBERSIHAN MASTER BAR & PERBAIKAN BUG LINTAS MODUL
+- Penyederhanaan kontrol Master Bar:
+  • Menghapus tombol duplikat Speed (1/2x, 1x, 2x) dan dropdown
+    #transFadeSec (Snap 0s) yang tumpang tindih; transisi Pos Palette
+    (applyPosPalette) dan Cue Release (queueSmoothReleaseForSlot) kini
+    disatukan memakai state.buskFadeSec (Tab Live).
+  • Backward-compatibility penuh untuk pin Tab Custom lama (spdmul:*) agar
+    tetap jalan tanpa broken pin atau null error.
+- Perbaikan bug & 5 edge-case mesin Cue/Live:
+  • Fix bug liveBuskBlend (04-dmx-layers.js: a.zoom - a.zoom -> b.zoom -
+    a.zoom) sehingga transisi zoom Live Busking kembali aktif.
+  • Perbaikan edge-case pada cueGoBack, rearmCueSlotMibFromPark,
+    crossBudgetMs saat Cue snap, unpause pausedByLook, serta sinkronisasi
+    jam per-tipe pada mini-preview dan AI Director.
+
+4. INTEGRITAS KONTRAK, VERIFIKASI & KOMPATIBILITAS UPDATE
+- Pembaruan kontrak ZASKIA3D_CONTRACTS.md dengan verifikasi node --check
+  0 error, 961 ID HTML 0 duplikat, seluruh 10 // GUARD: hardware utuh,
+  serta 7/7 skenario uji otomatis Node.js PASS 100%.
+- Tidak ada perubahan firmware ESP32 maupun skema localStorage.
+- Menggunakan appId (com.previslampu.pro) dan keystore stabil
+  (zaskia3d-stable.jks) dengan Android versionCode 120700 (v12.7.0)
+  sehingga APK dapat langsung diinstal menimpa v12.5.0 / v12.0.0 tanpa
+  uninstall dan tanpa menghapus proyek, Cue, maupun setelan.

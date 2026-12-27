@@ -1377,7 +1377,7 @@ function buildRigTemplatePayload(name) {
   const embeddedCustomProfiles = (state.profileBank || []).filter((p) => !p.builtin && usedProfIds.has(p.id));
   return {
     app: "zaskia3d_rig_template",
-    version: "12.5.0",
+    version: "12.7.0",
     id: "rtpl_" + Date.now(),
     name: String(name || "Rig Pribadi").trim().slice(0, 32) || "Rig Pribadi",
     savedAt: new Date().toISOString().slice(0, 16).replace("T", " "),
@@ -1729,7 +1729,7 @@ function importProjectJson(rawText) {
   renderedFaderMode = "";
   rebuildStageEnvironment(); rebuild3D(); renderColorSwatches(); renderPresetLibraryUI(); renderProfileEditor();
   syncMasterBarUI(); syncSelectionUI(); syncFadersAndRig(); syncPatternUI(); syncChaseUI();
-  liveOverride.look = null; liveOverride.color = null; liveOverride.optics = { gobo: null, prism: null, spin: false, frost: null, strobe: null }; liveBuskBlend = null; lookRecMode = false; faderHighlight = false; if (typeof resetBlindRuntimeState === "function") resetBlindRuntimeState(); else { faderBlind = false; if (typeof blindHoldUniverse !== "undefined") blindHoldUniverse.fill(0); } if (typeof resetGroupSubDims === 'function') resetGroupSubDims(false);
+  liveOverride.look = null; liveOverride.color = null; liveOverride.optics = { gobo: null, prism: null, spin: false, frost: null, strobe: null }; liveBuskBlend = null; lookRecMode = false; faderHighlight = false; if (typeof resetBlindRuntimeState === "function") resetBlindRuntimeState(); else { faderBlind = false; if (typeof blindHoldUniverse !== "undefined") blindHoldUniverse.fill(0); } if (typeof resetGroupSubDims === 'function') resetGroupSubDims(false); if (typeof resetMasterSpeedCross === 'function') resetMasterSpeedCross(false);
   loadMicConfigIntoRuntime(); syncMicBeatUI(); syncLiveOverrideUI();
   if (typeof syncAllActiveEq16Filters === "function") syncAllActiveEq16Filters(); if (typeof syncEq16ControlsUI === "function") syncEq16ControlsUI(); syncAiDirectorUI(); syncAiGenUI();
   testRaw.active = false; testRaw.mappedSampleSig = "";

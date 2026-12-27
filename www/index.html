@@ -41,7 +41,7 @@ tailwind.config = {
       </button>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub ml-0.5">v12.5.0 · by Ipnu</span>
+          Zaskia3D <span class="brand-sub ml-0.5">v12.7.0 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
@@ -164,26 +164,18 @@ tailwind.config = {
           </div>
         </div>
 
-        <!-- Row 2: Live Tempo, Speed Multiplier, Freeze, Sync Beat & Transition -->
+        <!-- Row 2: Live Tempo, Freeze, MIB, Sync Beat & Camera -->
         <div class="flex flex-wrap items-center justify-between gap-1 pt-1 border-t t-line">
           <div class="flex items-center gap-1 flex-wrap">
             <button id="btnTapBpm" class="btn btn-xs" title="Ketuk berulang sesuai irama lagu">Tap</button>
             <input id="bpmInput" type="number" min="40" max="240" value="120" class="inp inp-sm w-12 text-center font-mono" style="min-height:27px;padding:2px 4px" aria-label="BPM Tempo">
             <button id="btnBpmSync" class="btn btn-xs btn-led" aria-pressed="false" title="Sinkronkan pola &amp; chase ke BPM">Sync</button>
-            <button class="btn btn-xs spd-mul-btn" data-mul="0.5" aria-pressed="false" title="Kecepatan 0.5x (Pelan)">½×</button>
-            <button class="btn btn-xs spd-mul-btn" data-mul="1" aria-pressed="true" title="Kecepatan Normal 1x">1×</button>
-            <button class="btn btn-xs spd-mul-btn" data-mul="2" aria-pressed="false" title="Kecepatan 2x (Hype)">2×</button>
             <button id="btnFreeze" class="btn btn-xs btn-led" aria-pressed="false" title="Tahan semua gerakan Beam di pose sekarang">❄ Freeze</button>
             <button id="btnMasterMib" class="btn btn-xs btn-led" aria-pressed="false" data-pin-key="id:btnMasterMib" data-pin-label="🌑 MIB" title="Move-In-Black (1 klik ON · 1 klik OFF)">🌑 MIB</button>
             <button id="btnSyncBeat1" class="btn btn-xs" title="Reset fase FX &amp; Chase ke ketukan ke-1">↻ Beat 1</button>
           </div>
 
           <div class="flex items-center gap-1 flex-wrap">
-            <select id="transFadeSec" class="inp inp-sm font-mono" style="min-height:27px;padding:2px 5px;font-size:11px" title="Mode perpindahan Palette &amp; Look">
-              <option value="0" selected>Snap 0s</option>
-              <option value="0.8">Smooth 0.8s</option>
-              <option value="1.8">Smooth 1.8s</option>
-            </select>
             <button class="btn btn-xs cam-preset" data-cam="foh">FOH</button>
             <button class="btn btn-xs cam-preset" data-cam="top">Atas</button>
             <button class="btn btn-xs cam-preset" data-cam="side">Smp</button>
@@ -296,11 +288,18 @@ tailwind.config = {
             </div>
           </div>
 
-          <details id="customSubmasterDetails" class="ai-tuning-box">
-            <summary class="ai-tuning-summary" style="padding:5px 8px;font-size:10.5px">
-              <span id="customSubmasterSummary">🎚 Submaster · B:100% · P:100% · S:100%</span>
-            </summary>
-            <div class="p-2 space-y-2 border-t t-line">
+          <div id="customSubSpeedWrap" class="ai-tuning-box sub-speed-split">
+            <div class="grid grid-cols-2 sub-speed-tabs">
+              <button id="btnCustomSubDrawer" type="button" class="sub-speed-tab no-pin" data-drawer="sub" aria-expanded="false">
+                <span id="customSubmasterSummary" class="truncate">🎚 Submaster</span>
+                <span class="sub-speed-chev" aria-hidden="true">▾</span>
+              </button>
+              <button id="btnCustomSpeedDrawer" type="button" class="sub-speed-tab no-pin" data-drawer="speed" aria-expanded="false">
+                <span id="customSpeedCrossSummary" class="truncate">⚡ Speed &amp; Cross</span>
+                <span class="sub-speed-chev" aria-hidden="true">▾</span>
+              </button>
+            </div>
+            <div id="customSubmasterPane" class="hidden p-2 space-y-2 border-t t-line">
               <div class="grid grid-cols-[68px_1fr_42px] items-center gap-2">
                 <span class="text-[11px] font-semibold">💡 Beam</span>
                 <div id="customSubDimTrack_beam" class="hfader-track" data-val="100"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
@@ -321,7 +320,32 @@ tailwind.config = {
                 <button id="btnCustomSubmasterReset" type="button" class="btn btn-xs no-pin">↺ Reset 100%</button>
               </div>
             </div>
-          </details>
+            <div id="customSpeedCrossPane" class="hidden p-2 space-y-2 border-t t-line">
+              <div class="flex items-center gap-1 flex-wrap">
+                <span class="text-[10px] font-semibold t-mute mr-0.5">Target:</span>
+                <button type="button" class="btn btn-xs msc-tgt-btn no-pin" data-msctgt="all" aria-pressed="true">Semua</button>
+                <button type="button" class="btn btn-xs msc-tgt-btn no-pin" data-msctgt="beam" aria-pressed="true">💡 Beam</button>
+                <button type="button" class="btn btn-xs msc-tgt-btn no-pin" data-msctgt="par" aria-pressed="true">🌈 Par</button>
+                <button type="button" class="btn btn-xs msc-tgt-btn no-pin" data-msctgt="strobe" aria-pressed="true">⚡ Strobe</button>
+              </div>
+              <div class="grid grid-cols-[56px_1fr_40px_38px] items-center gap-1.5">
+                <span class="text-[11px] font-semibold">⚡ Speed</span>
+                <div id="masterSpeedTrack_custom" class="hfader-track" data-val="50"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
+                <output id="masterSpeedOut_custom" class="text-[11px] font-mono text-right font-semibold">1.0×</output>
+                <button id="btnMasterSpeedReset_custom" type="button" class="btn btn-xs no-pin font-mono px-1" aria-pressed="true" title="Reset Speed ke 1.0×">1×</button>
+              </div>
+              <div class="grid grid-cols-[56px_1fr_40px_38px] items-center gap-1.5">
+                <span class="text-[11px] font-semibold">〰 Cross</span>
+                <div id="masterCrossTrack_custom" class="hfader-track hcol-cyan is-auto" data-val="0"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
+                <output id="masterCrossOut_custom" class="text-[11px] font-mono text-right font-semibold">AUTO</output>
+                <button id="btnMasterCrossReset_custom" type="button" class="btn btn-xs no-pin font-mono px-1" aria-pressed="true" title="Kembalikan Cross ke AUTO">AUTO</button>
+              </div>
+              <div class="flex items-center justify-between gap-2 pt-1 border-t t-line">
+                <span id="customSpeedCrossHint" class="text-[10px] t-mute truncate">Target: Semua · 1.0× · Cross AUTO (asli)</span>
+                <button id="btnMasterSpeedCrossReset_custom" type="button" class="btn btn-xs no-pin shrink-0">↺ Reset</button>
+              </div>
+            </div>
+          </div>
 
           <div id="customEmptyHint" class="p-4 rounded-xl border border-dashed t-line text-center space-y-2">
             <p class="text-xs font-semibold">Tab Custom masih kosong</p>
@@ -690,7 +714,7 @@ tailwind.config = {
             <div class="flex flex-wrap items-center gap-1.5">
               <label class="inline-flex items-center gap-1 text-[10.5px] t-mute shrink-0">
                 <span>Fade:</span>
-                <select id="liveBuskFadeSel" class="inp inp-sm font-mono no-pin" style="min-height:25px;padding:1px 5px;font-size:10.5px" title="Kecepatan transisi Look Instan &amp; Warna Live">
+                <select id="liveBuskFadeSel" class="inp inp-sm font-mono no-pin" style="min-height:25px;padding:1px 5px;font-size:10.5px" title="Kecepatan transisi Look Instan, Warna Live, Palette Posisi &amp; Cue Release">
                   <option value="0" selected>0s Snap</option>
                   <option value="0.5">0.5s</option>
                   <option value="1.5">1.5s</option>
@@ -728,12 +752,19 @@ tailwind.config = {
               <button type="button" class="pad-btn quick-look" data-look="park"><span class="led-dot" aria-hidden="true"></span><span>🅿 Safe Park</span><span class="text-[10px] t-mute font-normal look-sub">Beam Dim 0</span></button>
             </div>
 
-            <!-- Lipatan Group Master / Submaster Dimmer (Non-Destruktif per Tipe) -->
-            <details id="liveSubmasterDetails" class="ai-tuning-box">
-              <summary class="ai-tuning-summary" style="padding:5px 8px;font-size:10.5px">
-                <span id="liveSubmasterSummary">🎚 Submaster Grup (Beam 100% · Par 100% · Strobe 100%)</span>
-              </summary>
-              <div class="p-2 space-y-2 border-t t-line">
+            <!-- Split 50/50 Accordion: Submaster Grup (Kiri) | Master Speed & Cross (Kanan) -->
+            <div id="liveSubSpeedWrap" class="ai-tuning-box sub-speed-split">
+              <div class="grid grid-cols-2 sub-speed-tabs">
+                <button id="btnLiveSubDrawer" type="button" class="sub-speed-tab no-pin" data-drawer="sub" aria-expanded="false">
+                  <span id="liveSubmasterSummary" class="truncate">🎚 Submaster</span>
+                  <span class="sub-speed-chev" aria-hidden="true">▾</span>
+                </button>
+                <button id="btnLiveSpeedDrawer" type="button" class="sub-speed-tab no-pin" data-drawer="speed" aria-expanded="false">
+                  <span id="liveSpeedCrossSummary" class="truncate">⚡ Speed &amp; Cross</span>
+                  <span class="sub-speed-chev" aria-hidden="true">▾</span>
+                </button>
+              </div>
+              <div id="liveSubmasterPane" class="hidden p-2 space-y-2 border-t t-line">
                 <div class="grid grid-cols-[68px_1fr_42px] items-center gap-2">
                   <span class="text-[11px] font-semibold">💡 Beam</span>
                   <div id="subDimTrack_beam" class="hfader-track" data-val="100"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
@@ -754,7 +785,32 @@ tailwind.config = {
                   <button id="btnSubmasterReset" type="button" class="btn btn-xs no-pin">↺ Reset 100%</button>
                 </div>
               </div>
-            </details>
+              <div id="liveSpeedCrossPane" class="hidden p-2 space-y-2 border-t t-line">
+                <div class="flex items-center gap-1 flex-wrap">
+                  <span class="text-[10px] font-semibold t-mute mr-0.5">Target:</span>
+                  <button type="button" class="btn btn-xs msc-tgt-btn no-pin" data-msctgt="all" aria-pressed="true">Semua</button>
+                  <button type="button" class="btn btn-xs msc-tgt-btn no-pin" data-msctgt="beam" aria-pressed="true">💡 Beam</button>
+                  <button type="button" class="btn btn-xs msc-tgt-btn no-pin" data-msctgt="par" aria-pressed="true">🌈 Par</button>
+                  <button type="button" class="btn btn-xs msc-tgt-btn no-pin" data-msctgt="strobe" aria-pressed="true">⚡ Strobe</button>
+                </div>
+                <div class="grid grid-cols-[56px_1fr_40px_38px] items-center gap-1.5">
+                  <span class="text-[11px] font-semibold">⚡ Speed</span>
+                  <div id="masterSpeedTrack_live" class="hfader-track" data-val="50"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
+                  <output id="masterSpeedOut_live" class="text-[11px] font-mono text-right font-semibold">1.0×</output>
+                  <button id="btnMasterSpeedReset_live" type="button" class="btn btn-xs no-pin font-mono px-1" aria-pressed="true" title="Reset Speed ke 1.0×">1×</button>
+                </div>
+                <div class="grid grid-cols-[56px_1fr_40px_38px] items-center gap-1.5">
+                  <span class="text-[11px] font-semibold">〰 Cross</span>
+                  <div id="masterCrossTrack_live" class="hfader-track hcol-cyan is-auto" data-val="0"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
+                  <output id="masterCrossOut_live" class="text-[11px] font-mono text-right font-semibold">AUTO</output>
+                  <button id="btnMasterCrossReset_live" type="button" class="btn btn-xs no-pin font-mono px-1" aria-pressed="true" title="Kembalikan Cross ke AUTO">AUTO</button>
+                </div>
+                <div class="flex items-center justify-between gap-2 pt-1 border-t t-line">
+                  <span id="liveSpeedCrossHint" class="text-[10px] t-mute truncate">Target: Semua · 1.0× · Cross AUTO (asli)</span>
+                  <button id="btnMasterSpeedCrossReset_live" type="button" class="btn btn-xs no-pin shrink-0">↺ Reset</button>
+                </div>
+              </div>
+            </div>
           </div>
 
           <!-- KARTU 2: DECK BUSKING 3-IN-1 (🎨 WARNA ⇄ 💎 OPTIK ⇄ 🌀 GERAK) -->
@@ -2335,8 +2391,8 @@ tailwind.config = {
                     <button type="button" class="btn btn-xs cal-test-btn font-semibold no-pin" data-caltest="right" aria-pressed="false">② 👉 Kanan</button>
                     <button type="button" class="btn btn-xs cal-test-btn font-semibold no-pin" data-caltest="up" aria-pressed="false">③ ☝ Atas</button>
                   </div>
-                  <div class="space-y-1 pt-1 border-t t-line">
-                    <div class="text-[10px] t-mute">Saat Tes ①, sinar fisik menghadap ke mana? (Ketuk agar 3D sejajar):</div>
+                  <div id="rigCalDirBox" class="hidden space-y-1 pt-1 border-t t-line">
+                    <div class="text-[10px] t-mute">Sinar fisik menghadap ke mana? (Ketuk agar 3D sejajar):</div>
                     <div class="grid grid-cols-4 gap-1">
                       <button type="button" class="btn btn-xs cal-dir-btn no-pin" data-caldir="0" aria-pressed="true">⬆ Depan</button>
                       <button type="button" class="btn btn-xs cal-dir-btn no-pin" data-caldir="90" aria-pressed="false">➡ Kanan</button>
@@ -2371,21 +2427,10 @@ tailwind.config = {
 
                 <!-- LIPATAN LANJUTAN: HEMAT LAYAR HP 6" -->
                 <details class="rounded-lg border t-line t-bg px-2 py-1.5">
-                  <summary class="text-[10.5px] font-semibold t-mute cursor-pointer select-none">⚙ Lanjutan: Sudut Yoke &amp; Rentang Derajat Motor</summary>
-                  <div class="pt-2 space-y-1.5">
-                    <label class="flex flex-col gap-0.5 text-[11px] t-mute">
-                      <span>Base Sorotan Kepala (Arah Yoke 3D)</span>
-                      <select id="fxHeadYaw" class="inp inp-sm w-full">
-                        <option value="0">0° (Ikut Arah Base)</option>
-                        <option value="90">90° (Putar Kanan)</option>
-                        <option value="180">180° (Berlawanan)</option>
-                        <option value="270">270° (Putar Kiri)</option>
-                      </select>
-                    </label>
-                    <div class="grid grid-cols-2 gap-1.5">
-                      <label class="flex flex-col gap-0.5 text-[11px] t-mute"><span>Rentang Pan (°)</span><input id="fxPanRange" type="number" min="180" max="630" step="10" value="540" class="inp inp-sm font-mono w-full"></label>
-                      <label class="flex flex-col gap-0.5 text-[11px] t-mute"><span>Rentang Tilt (°)</span><input id="fxTiltRange" type="number" min="90" max="270" step="10" value="270" class="inp inp-sm font-mono w-full"></label>
-                    </div>
+                  <summary class="text-[10.5px] font-semibold t-mute cursor-pointer select-none">⚙ Lanjutan: Rentang Derajat Motor (Pan/Tilt)</summary>
+                  <div class="pt-2 grid grid-cols-2 gap-1.5">
+                    <label class="flex flex-col gap-0.5 text-[11px] t-mute"><span>Rentang Pan (°)</span><input id="fxPanRange" type="number" min="180" max="630" step="10" value="540" class="inp inp-sm font-mono w-full"></label>
+                    <label class="flex flex-col gap-0.5 text-[11px] t-mute"><span>Rentang Tilt (°)</span><input id="fxTiltRange" type="number" min="90" max="270" step="10" value="270" class="inp inp-sm font-mono w-full"></label>
                   </div>
                 </details>
               </div>

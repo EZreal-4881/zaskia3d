@@ -1124,7 +1124,7 @@ let chaseRunning = false;
 let fxSoftEnv = { beam: 0, par: 0, strobe: 0, chase: 0 };
 let fxStopping = { beam: false, par: false, strobe: false, chase: false };
 let fxOneShot = { beam: null, par: null, strobe: null };
-let fxKindOriginSec = { par: 0, strobe: 0, chase: 0 };
+let fxKindOriginSec = { par: 0, strobe: 0, chase: 0, chaseByType: { beam: 0, par: 0, strobe: 0 } };
 let activeComboFx = null; // { id, prevSnap } | null
 let activeSingleFx = { beam: null, par: null, strobe: null, chase: null }; // per-tipe: { id, prevSnap } | null
 let fxOverlayCueSlots = { beam: null, par: null, strobe: null, chase: null }; // per-jenis: WeakSet<CueSlot> | null
@@ -1146,10 +1146,17 @@ let edit3dWorklight = true;
 let edit3dSnap = true;
 let edit3dBackupSnapshot = null;
 let fxSpeedMul = 1;
+let masterSpeedCross = {
+  speedMul: 1,
+  crossPct: null, // null = AUTO (asli 100%), 0..100 = Mixer Cross (0% patah/snap <-> 100% halus)
+  targets: { beam: true, par: true, strobe: true }
+};
+let subSpeedDrawerTab = null; // null | "sub" | "speed" (sinkron Tab Live & Custom)
 let fxFrozen = false;
 let fxPhaseBaseSec = 0;
 let fxFrozenAtSec = 0;
 let fxAccumSec = 0;
+let fxTypeAccumSec = { beam: 0, par: 0, strobe: 0, all: 0 };
 let fxClockLastSec = -1;
 let fxLastAppliedBpm = 120;
 let fxLastAppliedBpmSync = false;
@@ -1404,6 +1411,56 @@ function isLiveImpactActive(key) {
   return !!liveImpact[key] || activeNowMs < (liveImpactHoldUntilMs[key] || 0);
 }
 
+function isMasterTargetTypeEnabled(typeKey) {
+  if (!masterSpeedCross || !masterSpeedCross.targets) return true;
+  if (typeKey === "beam" || typeKey === "par" || typeKey === "strobe") {
+    return !!masterSpeedCross.targets[typeKey];
+  }
+  return !!(masterSpeedCross.targets.beam || masterSpeedCross.targets.par || masterSpeedCross.targets.strobe);
+}
+
+function isMasterTargetAllEnabled() {
+  const t = masterSpeedCross && masterSpeedCross.targets;
+  return !!(t && t.beam && t.par && t.strobe);
+}
+
+function getMasterSpeedMul() {
+  return clamp(Number((masterSpeedCross && masterSpeedCross.speedMul) ?? fxSpeedMul) || 1, 0.25, 4);
+}
+
+function getMasterSpeedForType(typeKey) {
+  return isMasterTargetTypeEnabled(typeKey) ? getMasterSpeedMul() : 1;
+}
+
+function getMasterCrossPct() {
+  if (!masterSpeedCross || masterSpeedCross.crossPct === null || masterSpeedCross.crossPct === undefined) return null;
+  return clamp(Math.round(Number(masterSpeedCross.crossPct) || 0), 0, 100);
+}
+
+function getMasterCrossForType(typeKey) {
+  return isMasterTargetTypeEnabled(typeKey) ? getMasterCrossPct() : null;
+}
+
+function speedMulToSliderPos(mul) {
+  const m = clamp(Number(mul) || 1, 0.25, 4);
+  return Math.round(clamp(50 + 25 * Math.log2(m), 0, 100));
+}
+
+function sliderPosToSpeedMul(pos) {
+  const p = clamp(Number(pos) || 50, 0, 100);
+  if (Math.abs(p - 50) <= 1) return 1;
+  return Math.round(Math.pow(2, (p - 50) / 25) * 100) / 100;
+}
+
+function getMasterSpeedForTargetIndices(indices) {
+  if (!Array.isArray(indices) || !indices.length) return getMasterSpeedForType("all");
+  for (let k = 0; k < indices.length; k++) {
+    const f = state.fx[indices[k]];
+    if (f && isMasterTargetTypeEnabled(f.type)) return getMasterSpeedMul();
+  }
+  return 1;
+}
+
 function getFxRelativeTimeSec(fxTime, originSec) {
   const t = Number(fxTime) || 0;
   const o = Number.isFinite(originSec) ? originSec : 0;
@@ -1413,6 +1470,10 @@ function getFxRelativeTimeSec(fxTime, originSec) {
 function resetFxPhaseToBeat1(nowSec = activeNowSec) {
   const cur = Number.isFinite(nowSec) ? nowSec : 0;
   fxAccumSec = 0;
+  fxTypeAccumSec.beam = 0;
+  fxTypeAccumSec.par = 0;
+  fxTypeAccumSec.strobe = 0;
+  fxTypeAccumSec.all = 0;
   fxClockLastSec = cur;
   fxPhaseBaseSec = cur;
   fxFrozenAtSec = cur;
@@ -1421,22 +1482,49 @@ function resetFxPhaseToBeat1(nowSec = activeNowSec) {
   fxKindOriginSec.par = 0;
   fxKindOriginSec.strobe = 0;
   fxKindOriginSec.chase = 0;
+  if (fxKindOriginSec.chaseByType) {
+    fxKindOriginSec.chaseByType.beam = 0;
+    fxKindOriginSec.chaseByType.par = 0;
+    fxKindOriginSec.chaseByType.strobe = 0;
+  }
   if (Array.isArray(cueSlots)) {
     for (let i = 0; i < cueSlots.length; i++) {
-      if (cueSlots[i]) cueSlots[i].fxOriginSec = 0;
+      if (cueSlots[i]) {
+        cueSlots[i].fxOriginSec = 0;
+        if (cueSlots[i].fxOriginByType) {
+          cueSlots[i].fxOriginByType.beam = 0;
+          cueSlots[i].fxOriginByType.par = 0;
+          cueSlots[i].fxOriginByType.strobe = 0;
+        }
+      }
     }
   }
 }
 
 function nudgeFxPhaseSec(deltaFxSec) {
-  fxAccumSec = Math.max(0, fxAccumSec + (Number(deltaFxSec) || 0));
-  if (fxKindOriginSec.par > fxAccumSec) fxKindOriginSec.par = fxAccumSec;
-  if (fxKindOriginSec.strobe > fxAccumSec) fxKindOriginSec.strobe = fxAccumSec;
+  const d = Number(deltaFxSec) || 0;
+  fxTypeAccumSec.beam = Math.max(0, fxTypeAccumSec.beam + d);
+  fxTypeAccumSec.par = Math.max(0, fxTypeAccumSec.par + d);
+  fxTypeAccumSec.strobe = Math.max(0, fxTypeAccumSec.strobe + d);
+  fxTypeAccumSec.all = Math.max(0, fxTypeAccumSec.all + d);
+  fxAccumSec = fxTypeAccumSec.all;
+  if (fxKindOriginSec.par > fxTypeAccumSec.par) fxKindOriginSec.par = fxTypeAccumSec.par;
+  if (fxKindOriginSec.strobe > fxTypeAccumSec.strobe) fxKindOriginSec.strobe = fxTypeAccumSec.strobe;
   if (fxKindOriginSec.chase > fxAccumSec) fxKindOriginSec.chase = fxAccumSec;
+  if (fxKindOriginSec.chaseByType) {
+    if (fxKindOriginSec.chaseByType.beam > fxTypeAccumSec.beam) fxKindOriginSec.chaseByType.beam = fxTypeAccumSec.beam;
+    if (fxKindOriginSec.chaseByType.par > fxTypeAccumSec.par) fxKindOriginSec.chaseByType.par = fxTypeAccumSec.par;
+    if (fxKindOriginSec.chaseByType.strobe > fxTypeAccumSec.strobe) fxKindOriginSec.chaseByType.strobe = fxTypeAccumSec.strobe;
+  }
   if (Array.isArray(cueSlots)) {
     for (let i = 0; i < cueSlots.length; i++) {
-      if (cueSlots[i] && Number.isFinite(cueSlots[i].fxOriginSec) && cueSlots[i].fxOriginSec > fxAccumSec) {
-        cueSlots[i].fxOriginSec = fxAccumSec;
+      const sl = cueSlots[i];
+      if (!sl) continue;
+      if (Number.isFinite(sl.fxOriginSec) && sl.fxOriginSec > fxAccumSec) sl.fxOriginSec = fxAccumSec;
+      if (sl.fxOriginByType) {
+        if (sl.fxOriginByType.beam > fxTypeAccumSec.beam) sl.fxOriginByType.beam = fxTypeAccumSec.beam;
+        if (sl.fxOriginByType.par > fxTypeAccumSec.par) sl.fxOriginByType.par = fxTypeAccumSec.par;
+        if (sl.fxOriginByType.strobe > fxTypeAccumSec.strobe) sl.fxOriginByType.strobe = fxTypeAccumSec.strobe;
       }
     }
   }
@@ -1454,7 +1542,13 @@ function getFxTimeSec(tmSec) {
   const dt = curSec - fxClockLastSec;
   if (dt > 0) {
     if (!fxFrozen && dt < 5) {
-      fxAccumSec += dt * Math.max(0.1, fxSpeedMul);
+      const m = getMasterSpeedMul();
+      const t = masterSpeedCross && masterSpeedCross.targets;
+      fxTypeAccumSec.beam   += dt * ((!t || t.beam)   ? m : 1);
+      fxTypeAccumSec.par    += dt * ((!t || t.par)    ? m : 1);
+      fxTypeAccumSec.strobe += dt * ((!t || t.strobe) ? m : 1);
+      fxTypeAccumSec.all    += dt * ((!t || t.beam || t.par || t.strobe) ? m : 1);
+      fxAccumSec = fxTypeAccumSec.all;
     }
     fxClockLastSec = curSec;
   } else if (dt < -1) {
@@ -1463,14 +1557,28 @@ function getFxTimeSec(tmSec) {
   // Jaga fase FX & Chase tetap mulus tanpa lompat saat BPM berubah ketika Sync BPM aktif
   if (curSync && fxLastAppliedBpmSync && curBpm !== fxLastAppliedBpm && fxLastAppliedBpm > 0) {
     const ratio = fxLastAppliedBpm / curBpm;
-    fxAccumSec = fxAccumSec * ratio;
+    fxTypeAccumSec.beam *= ratio;
+    fxTypeAccumSec.par *= ratio;
+    fxTypeAccumSec.strobe *= ratio;
+    fxTypeAccumSec.all *= ratio;
+    fxAccumSec = fxTypeAccumSec.all;
     fxKindOriginSec.par *= ratio;
     fxKindOriginSec.strobe *= ratio;
     fxKindOriginSec.chase *= ratio;
+    if (fxKindOriginSec.chaseByType) {
+      fxKindOriginSec.chaseByType.beam *= ratio;
+      fxKindOriginSec.chaseByType.par *= ratio;
+      fxKindOriginSec.chaseByType.strobe *= ratio;
+    }
     if (Array.isArray(cueSlots)) {
       for (let i = 0; i < cueSlots.length; i++) {
-        if (cueSlots[i] && Number.isFinite(cueSlots[i].fxOriginSec)) {
-          cueSlots[i].fxOriginSec *= ratio;
+        const sl = cueSlots[i];
+        if (!sl) continue;
+        if (Number.isFinite(sl.fxOriginSec)) sl.fxOriginSec *= ratio;
+        if (sl.fxOriginByType) {
+          sl.fxOriginByType.beam *= ratio;
+          sl.fxOriginByType.par *= ratio;
+          sl.fxOriginByType.strobe *= ratio;
         }
       }
     }
@@ -1478,6 +1586,14 @@ function getFxTimeSec(tmSec) {
   fxLastAppliedBpm = curBpm;
   fxLastAppliedBpmSync = curSync;
   return Math.max(0, fxAccumSec);
+}
+
+function getFxTimeSecForType(tmSec, typeKey) {
+  getFxTimeSec(tmSec);
+  if (typeKey === "beam") return Math.max(0, fxTypeAccumSec.beam);
+  if (typeKey === "par") return Math.max(0, fxTypeAccumSec.par);
+  if (typeKey === "strobe") return Math.max(0, fxTypeAccumSec.strobe);
+  return Math.max(0, fxTypeAccumSec.all);
 }
 
 function getActiveIdx() {

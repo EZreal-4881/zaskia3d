@@ -214,8 +214,10 @@ function computeDirectedCyclePos(rawCycles, dirMode, revFallback = false) {
   return rawCycles;
 }
 
-function applyColorPatternWaveMod(dimMul, cyc, spreadOff, cfg) {
-  const wf = (cfg && ["snap", "smooth", "meteor", "ramp"].includes(cfg.waveform)) ? cfg.waveform : "off";
+function applyColorPatternWaveMod(dimMul, cyc, spreadOff, cfg, typeKey = null) {
+  let wf = (cfg && ["snap", "smooth", "meteor", "ramp"].includes(cfg.waveform)) ? cfg.waveform : "off";
+  const mCross = (typeKey && typeof getMasterCrossForType === "function") ? getMasterCrossForType(typeKey) : null;
+  if (mCross !== null && mCross <= 1 && wf !== "off") wf = "snap";
   const flRaw = clamp(((cfg && cfg.floor) ?? 0) / 100, 0, 0.6);
   let out = clamp(dimMul, 0, 1);
   if (wf !== "off") {
@@ -237,13 +239,21 @@ function evalParPatternForFixture(fxIdx, rank, totalCount, tmSec, cfg = null) {
   const period = getParEffectivePeriodSec(c);
   const cyc = computeDirectedCyclePos(tmSec / period, c.dirMode, !!c.rev);
   const spreadOff = ((c.spread || 0) / 100) * (effRank / n);
-  const u = phase01(2 * Math.PI * (cyc + spreadOff));
-  const uSync = phase01(2 * Math.PI * cyc);
+  let u = phase01(2 * Math.PI * (cyc + spreadOff));
+  let uSync = phase01(2 * Math.PI * cyc);
   rank = effRank;
   const intScale = clamp((c.intensity ?? 100) / 100, 0.1, 1);
   const cA = hexToRgb(c.colA || "#ff7a14");
   const cB = hexToRgb(c.colB || "#00e5ff");
   const tp = c.type || "warm_breath";
+  const mCross = typeof getMasterCrossForType === "function" ? getMasterCrossForType("par") : null;
+  if (mCross !== null && mCross <= 1) {
+    const defPar = PAR_PATTERNS_DEF[tp];
+    if (defPar && (defPar.cat === "wash" || tp === "rainbow_flow" || tp === "knight_scan")) {
+      u = Math.floor(u * 4) / 4;
+      uSync = Math.floor(uSync * 4) / 4;
+    }
+  }
 
   let r = cA[0], g = cA[1], b = cA[2], w = 0, dimMul = 1;
   const isWhiteA = (cA[0] > 235 && cA[1] > 235 && cA[2] > 235);
@@ -495,7 +505,7 @@ function evalParPatternForFixture(fxIdx, rank, totalCount, tmSec, cfg = null) {
     dimMul = 0.55 + 0.40 * k;
   }
 
-  dimMul = applyColorPatternWaveMod(dimMul, cyc, spreadOff, c);
+  dimMul = applyColorPatternWaveMod(dimMul, cyc, spreadOff, c, "par");
   return { dimMul: clamp(dimMul * intScale, 0, 1), r, g, b, w };
 }
 
@@ -842,7 +852,7 @@ function evalStrobePatternForFixture(fxIdx, rank, totalCount, tmSec, cfg = null)
     }
   }
 
-  dimMul = applyColorPatternWaveMod(dimMul, cyc, spreadOff, c);
+  dimMul = applyColorPatternWaveMod(dimMul, cyc, spreadOff, c, "strobe");
   // SELALU macro: 0 agar Strobe tidak pernah terkunci simbol/huruf acak!
   return { dimMul: clamp(dimMul * intScale, 0, 1), r, g, b, w, strobe, macro: 0 };
 }
@@ -1124,7 +1134,17 @@ function evalCustomPatternForFixture(fxIdx, rank, totalCount, tmSec, ppCfg) {
   const f = state.fx[fxIdx];
   const mirrorOn = !!ppCfg.mirror && totalCount > 1;
   const mt = computeMatricksRank(rank, totalCount, ppCfg);
-  const cyc = computeDirectedCyclePos(tmSec / period, ppCfg.dirMode, !!ppCfg.rev);
+  let cyc = computeDirectedCyclePos(tmSec / period, ppCfg.dirMode, !!ppCfg.rev);
+  // Master Cross untuk Beam Pan/Tilt: bentuk fase (tanpa low-pass) sehingga amplitudo gerak 100% utuh!
+  const mCrossBeam = typeof getMasterCrossForType === "function" ? getMasterCrossForType("beam") : null;
+  if (mCrossBeam !== null && mCrossBeam < 25) {
+    const s4 = cyc * 4;
+    const k4 = Math.floor(s4);
+    const f4 = s4 - k4;
+    const w4 = clamp(mCrossBeam / 25, 0, 1);
+    const shaped = w4 <= 0.02 ? 0 : (f4 >= w4 ? 1 : ((f4 / w4) * (f4 / w4) * (3 - 2 * (f4 / w4))));
+    cyc = (k4 + shaped) * 0.25;
+  }
   let phase = 2 * Math.PI * (cyc + ((ppCfg.spread || 0) / 100) * (mt.phaseRank / mt.phaseDenom));
   if ((ppCfg.type === "cancan" || ppCfg.type === "helix") && mt.phaseRank % 2 === 1) phase += Math.PI;
   const res = def[1](phase);
@@ -1193,7 +1213,9 @@ function evalCustomChaseForFixture(fxIdx, tmSec, chCfg, allowMicStep = false) {
   }
 
   // 1. Dimmer Chase Pro (Waveform: snap/smooth/meteor/ramp + Width + Floor)
-  const wf = ["snap", "smooth", "meteor", "ramp"].includes(chCfg.waveform) ? chCfg.waveform : "snap";
+  const mCrossCh = typeof getMasterCrossForType === "function" ? getMasterCrossForType(f.type) : null;
+  let wf = ["snap", "smooth", "meteor", "ramp"].includes(chCfg.waveform) ? chCfg.waveform : "snap";
+  if (mCrossCh !== null && mCrossCh <= 1) wf = "snap";
   const wNorm = clamp((chCfg.width ?? 35) / 100, 0.15, 0.85);
   const flRaw = clamp((chCfg.floor ?? 0) / 100, 0, 0.6);
   const flEff = flRaw > 0 ? flRaw : (wf === "snap" ? 0.03 : 0);
@@ -1253,7 +1275,9 @@ function evalCustomChaseForFixture(fxIdx, tmSec, chCfg, allowMicStep = false) {
     rgbw = [r, g, b, 0];
     if (f.type === "beam") beamCol = rgbToNearestBeamWheelDmx(r, g, b, f);
   } else if (cm === "rainbow") {
-    const [r, g, b] = hslToRgb255((u + rank / Math.max(1, n)) % 1, 1, 0.5);
+    let hue = (u + rank / Math.max(1, n)) % 1;
+    if (mCrossCh !== null && mCrossCh <= 1) hue = Math.floor(hue * 6) / 6;
+    const [r, g, b] = hslToRgb255(hue, 1, 0.5);
     rgbw = [r, g, b, 0];
     if (f.type === "beam") beamCol = rgbToNearestBeamWheelDmx(r, g, b, f);
   }
@@ -1366,7 +1390,8 @@ function restoreFullFxSnapshot(snap, skipKinds = null) {
   const prevInTrans = _inSavedFxTransition;
   _inSavedFxTransition = true;
   try {
-    const sharedOrigin = getFxTimeSec(performance.now() * 0.001);
+    const nowSec = performance.now() * 0.001;
+    getFxTimeSec(nowSec);
     const items = [
       ["beam", !!snap.beamOn, snap.pp],
       ["par", !!snap.parOn, snap.ppPar],
@@ -1377,7 +1402,7 @@ function restoreFullFxSnapshot(snap, skipKinds = null) {
       if (skipKinds && skipKinds[k]) continue;
       applyOrDeferCfgRestore(k, cfgObj, willRun);
       if (willRun) {
-        if (requestFxStart(k, false, sharedOrigin)) {
+        if (requestFxStart(k, false, null)) {
           fxOverlayCueSlots[k] = (snap.prevOverlay && snap.prevOverlay[k]) || null;
         } else {
           fxOverlayCueSlots[k] = null;
@@ -1416,7 +1441,8 @@ function toggleSavedFxPreset(p, autoStart = true) {
     let startedAny = false;
     _inSavedFxTransition = true;
     try {
-      const sharedOrigin = getFxTimeSec(performance.now() * 0.001);
+      const nowSec = performance.now() * 0.001;
+      getFxTimeSec(nowSec);
       const pairs = [
         ["beam", !!p.beamOn, p.pp],
         ["par", !!p.parOn, p.ppPar],
@@ -1433,7 +1459,7 @@ function toggleSavedFxPreset(p, autoStart = true) {
               Object.assign(state[FX_STATE_KEY_MAP[k]], cfgObj);
             }
           }
-          if (requestFxStart(k, false, sharedOrigin)) {
+          if (requestFxStart(k, false, null)) {
             startedAny = true;
             captureCueOverlayForKind(k);
           }
@@ -1580,7 +1606,7 @@ function requestFxStart(kind, isOneShot = false, originSecOverride = null) {
     parPatTargets = tg;
     parPatActive = true;
     fxStopping.par = false;
-    fxKindOriginSec.par = Number.isFinite(originSecOverride) ? originSecOverride : getFxTimeSec(performance.now() * 0.001);
+    fxKindOriginSec.par = Number.isFinite(originSecOverride) ? originSecOverride : getFxTimeSecForType(performance.now() * 0.001, "par");
     if (softSec <= 0.02) fxSoftEnv.par = 1;
     fxOneShot.par = isOneShot ? { elapsedSec: 0, periodSec: getParEffectivePeriodSec() } : null;
   } else if (kind === "strobe") {
@@ -1589,14 +1615,19 @@ function requestFxStart(kind, isOneShot = false, originSecOverride = null) {
     strobePatTargets = tg;
     strobePatActive = true;
     fxStopping.strobe = false;
-    fxKindOriginSec.strobe = Number.isFinite(originSecOverride) ? originSecOverride : getFxTimeSec(performance.now() * 0.001);
+    fxKindOriginSec.strobe = Number.isFinite(originSecOverride) ? originSecOverride : getFxTimeSecForType(performance.now() * 0.001, "strobe");
     if (softSec <= 0.02) fxSoftEnv.strobe = 1;
     fxOneShot.strobe = isOneShot ? { elapsedSec: 0, periodSec: getStrobeEffectivePeriodSec() } : null;
   } else if (kind === "chase") {
     if (!getChaseTargetIndices().length) { showToast("Tidak ada lampu yang cocok dengan target Chase.", "warn"); return false; }
     chaseRunning = true;
     fxStopping.chase = false;
-    fxKindOriginSec.chase = Number.isFinite(originSecOverride) ? originSecOverride : getFxTimeSec(performance.now() * 0.001);
+    const nowS = performance.now() * 0.001;
+    fxKindOriginSec.chase = Number.isFinite(originSecOverride) ? originSecOverride : getFxTimeSec(nowS);
+    if (!fxKindOriginSec.chaseByType) fxKindOriginSec.chaseByType = { beam: 0, par: 0, strobe: 0 };
+    fxKindOriginSec.chaseByType.beam = Number.isFinite(originSecOverride) ? originSecOverride : getFxTimeSecForType(nowS, "beam");
+    fxKindOriginSec.chaseByType.par = Number.isFinite(originSecOverride) ? originSecOverride : getFxTimeSecForType(nowS, "par");
+    fxKindOriginSec.chaseByType.strobe = Number.isFinite(originSecOverride) ? originSecOverride : getFxTimeSecForType(nowS, "strobe");
     if (softSec <= 0.02) fxSoftEnv.chase = 1;
   } else {
     return false;
@@ -1676,7 +1707,8 @@ function tickFxEnvelopesAndOneShot(tmSec, dtSec) {
   ["beam", "par", "strobe"].forEach((k) => {
     const os = fxOneShot[k];
     if (os) {
-      if (!fxFrozen) os.elapsedSec += dtSec * fxSpeedMul;
+      const spdK = typeof getMasterSpeedForType === "function" ? getMasterSpeedForType(k) : fxSpeedMul;
+      if (!fxFrozen) os.elapsedSec += dtSec * spdK;
       if (os.elapsedSec >= os.periodSec) {
         fxOneShot[k] = null;
         requestFxStop(k, false);
@@ -1752,7 +1784,7 @@ function drawFxMiniPath2D(tmSec) {
   ctx.fillStyle = "#0e0b16";
   ctx.fillRect(0, 0, W, H);
 
-  const fxT = getFxTimeSec(tmSec);
+  const fxT = typeof getFxTimeSecForType === "function" ? getFxTimeSecForType(tmSec, tp) : getFxTimeSec(tmSec);
 
   if (tp === "beam") {
     // Center crosshair

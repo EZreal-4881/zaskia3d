@@ -158,12 +158,17 @@ function syncLiveDeckProUI() {
     if (cTr && typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(cTr, val, 100);
     if ($("#customSubDimOut_" + t)) $("#customSubDimOut_" + t).textContent = val + "%";
   });
-  if ($("#liveSubmasterSummary")) {
-    $("#liveSubmasterSummary").textContent = `🎚 Submaster Grup (Beam ${sub.b}% · Par ${sub.p}% · Strobe ${sub.s}%)`;
+  const subTxt = sub.anyReduced
+    ? `🎚 Sub · B${sub.b} P${sub.p} S${sub.s}`
+    : "🎚 Submaster";
+  const lSubSum = $("#liveSubmasterSummary");
+  if (lSubSum) {
+    lSubSum.textContent = subTxt;
+    lSubSum.style.color = sub.anyReduced ? "var(--acc)" : "";
   }
   const cSubSum = $("#customSubmasterSummary");
   if (cSubSum) {
-    cSubSum.textContent = `🎚 Submaster · B:${sub.b}% · P:${sub.p}% · S:${sub.s}%`;
+    cSubSum.textContent = subTxt;
     cSubSum.style.color = sub.anyReduced ? "var(--acc)" : "";
   }
   const subBadge = $("#subDimBadge");
@@ -171,6 +176,8 @@ function syncLiveDeckProUI() {
     subBadge.classList.toggle("hidden", !sub.anyReduced);
     if (sub.anyReduced) subBadge.textContent = `SUB B:${sub.b}% P:${sub.p}% S:${sub.s}%`;
   }
+  syncMasterSpeedCrossUI();
+  syncSubSpeedDrawerUI();
 
   // Auto-Busk 4 Filter Checkboxes
   const abf = state.autoBuskFilter || { pat: true, col: true, opt: true, chase: true };
@@ -267,6 +274,7 @@ function clearLiveLookOverride(showMsg = false, skipBuskCapture = false, skipPar
           const pauseDur = Math.max(0, nowMs - sl.lookPauseMs);
           sl.stepT0Ms += pauseDur;
           sl.lastBeatTickMs += pauseDur;
+          sl.lastTickMs = nowMs;
         }
         sl.pausedByLook = false;
       }
@@ -353,6 +361,7 @@ function applyQuickLook(lookKey) {
             const pauseDur = Math.max(0, nowMs - sl.lookPauseMs);
             sl.stepT0Ms += pauseDur;
             sl.lastBeatTickMs += pauseDur;
+            sl.lastTickMs = nowMs;
           }
           sl.pausedByLook = false;
         }
@@ -564,6 +573,177 @@ function resetGroupSubDims(showMsg = true) {
   if (showMsg) showToast("↺ Submaster Grup (Beam · Par · Strobe) dikembalikan ke 100%.", "ok");
 }
 
+// Master Speed & Master Cross (Gaya Mixer DMX Fisik · Runtime Persisten Non-Destruktif)
+function formatMasterSpeedLabel(mul) {
+  const m = clamp(Number(mul) || 1, 0.25, 4);
+  const rounded1 = Math.round(m * 10) / 10;
+  return (Math.abs(m - rounded1) < 0.015 ? rounded1.toFixed(1) : m.toFixed(2)) + "×";
+}
+
+function getMasterSpeedCrossSummary() {
+  const spd = typeof getMasterSpeedMul === "function" ? getMasterSpeedMul() : 1;
+  const cross = typeof getMasterCrossPct === "function" ? getMasterCrossPct() : null;
+  const t = (masterSpeedCross && masterSpeedCross.targets) || { beam: true, par: true, strobe: true };
+  const allOn = !!(t.beam && t.par && t.strobe);
+  const parts = [];
+  if (t.beam) parts.push("B");
+  if (t.par) parts.push("P");
+  if (t.strobe) parts.push("S");
+  const tgtShort = allOn ? "Semua" : parts.join("+");
+  const isCustomSpd = Math.abs(spd - 1) >= 0.02;
+  const isCustomCross = cross !== null;
+  return {
+    spd,
+    spdLabel: formatMasterSpeedLabel(spd),
+    cross,
+    crossLabel: cross === null ? "AUTO" : (cross === 0 ? "0%" : (cross + "%")),
+    allOn,
+    tgtShort,
+    isCustomSpd,
+    isCustomCross,
+    anyActive: isCustomSpd || isCustomCross || !allOn
+  };
+}
+
+function syncSubSpeedDrawerUI() {
+  const openTab = typeof subSpeedDrawerTab !== "undefined" ? subSpeedDrawerTab : null;
+  const isSub = openTab === "sub";
+  const isSpd = openTab === "speed";
+  [["Live", "live"], ["Custom", "custom"]].forEach(([Cap, low]) => {
+    const bSub = $("#btn" + Cap + "SubDrawer");
+    const bSpd = $("#btn" + Cap + "SpeedDrawer");
+    const pSub = $("#" + low + "SubmasterPane");
+    const pSpd = $("#" + low + "SpeedCrossPane");
+    if (bSub) bSub.setAttribute("aria-expanded", String(isSub));
+    if (bSpd) bSpd.setAttribute("aria-expanded", String(isSpd));
+    if (pSub) pSub.classList.toggle("hidden", !isSub);
+    if (pSpd) pSpd.classList.toggle("hidden", !isSpd);
+  });
+}
+
+function toggleSubSpeedDrawer(tabKey) {
+  if (tabKey !== "sub" && tabKey !== "speed") return;
+  subSpeedDrawerTab = (subSpeedDrawerTab === tabKey) ? null : tabKey;
+  syncSubSpeedDrawerUI();
+  if (subSpeedDrawerTab === "sub") {
+    ["beam", "par", "strobe"].forEach((t) => {
+      const val = Math.round(groupSubDim[t] ?? 100);
+      if ($("#subDimTrack_" + t)) setHorizontalTrackVisual($("#subDimTrack_" + t), val, 100);
+      if ($("#customSubDimTrack_" + t)) setHorizontalTrackVisual($("#customSubDimTrack_" + t), val, 100);
+    });
+  } else if (subSpeedDrawerTab === "speed") {
+    syncMasterSpeedCrossUI();
+  }
+}
+
+function syncMasterSpeedCrossUI() {
+  const info = getMasterSpeedCrossSummary();
+  const spdPos = typeof speedMulToSliderPos === "function" ? speedMulToSliderPos(info.spd) : 50;
+  const crossPos = info.cross === null ? 0 : info.cross;
+  const isCrossAuto = info.cross === null;
+  const t = (masterSpeedCross && masterSpeedCross.targets) || { beam: true, par: true, strobe: true };
+
+  ["live", "custom"].forEach((scope) => {
+    const sTr = $("#masterSpeedTrack_" + scope);
+    if (sTr && typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(sTr, spdPos, 100);
+    const sOut = $("#masterSpeedOut_" + scope);
+    if (sOut) {
+      sOut.textContent = info.spdLabel;
+      sOut.style.color = info.isCustomSpd ? "var(--acc)" : "";
+    }
+    const bSpdR = $("#btnMasterSpeedReset_" + scope);
+    if (bSpdR) bSpdR.setAttribute("aria-pressed", String(!info.isCustomSpd));
+
+    const cTr = $("#masterCrossTrack_" + scope);
+    if (cTr) {
+      cTr.classList.toggle("is-auto", isCrossAuto);
+      if (typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(cTr, crossPos, 100);
+    }
+    const cOut = $("#masterCrossOut_" + scope);
+    if (cOut) {
+      cOut.textContent = info.crossLabel;
+      cOut.style.color = info.isCustomCross ? "var(--cyan)" : "";
+    }
+    const bCrR = $("#btnMasterCrossReset_" + scope);
+    if (bCrR) bCrR.setAttribute("aria-pressed", String(isCrossAuto));
+
+    const hintEl = $("#" + scope + "SpeedCrossHint");
+    if (hintEl) {
+      const modeDesc = info.cross === null ? "Cross AUTO (asli)" : (info.cross === 0 ? "Cross 0% (Patah/Snap)" : `Cross ${info.cross}% (Halus)`);
+      hintEl.textContent = `Target: ${info.tgtShort} · ${info.spdLabel} · ${modeDesc}`;
+    }
+  });
+
+  $$(".msc-tgt-btn").forEach((b) => {
+    const k = b.dataset.msctgt;
+    const on = k === "all" ? info.allOn : !!t[k];
+    b.setAttribute("aria-pressed", String(on));
+  });
+
+  const sumTxt = info.anyActive
+    ? `⚡ ${info.spdLabel} · X:${info.crossLabel}${info.allOn ? "" : " (" + info.tgtShort + ")"}`
+    : "⚡ Speed & Cross";
+  ["#liveSpeedCrossSummary", "#customSpeedCrossSummary"].forEach((selId) => {
+    const el = $(selId);
+    if (el) {
+      el.textContent = sumTxt;
+      el.style.color = info.anyActive ? "var(--cyan)" : "";
+    }
+  });
+}
+
+function setMasterSpeedMul(mul) {
+  const m = clamp(Number(mul) || 1, 0.25, 4);
+  masterSpeedCross.speedMul = m;
+  fxSpeedMul = m;
+  if (typeof syncSpeedMulUI === "function") syncSpeedMulUI();
+  syncMasterSpeedCrossUI();
+}
+
+function setMasterSpeedFromSlider(pos) {
+  const m = typeof sliderPosToSpeedMul === "function" ? sliderPosToSpeedMul(pos) : 1;
+  setMasterSpeedMul(m);
+}
+
+function setMasterCrossPct(pct) {
+  if (pct === null || pct === undefined) {
+    masterSpeedCross.crossPct = null;
+    if (typeof resetFxCrossSmoother === "function") resetFxCrossSmoother();
+  } else {
+    const v = clamp(Math.round(Number(pct) || 0), 0, 100);
+    masterSpeedCross.crossPct = v;
+    if (v <= 0 && typeof resetFxCrossSmoother === "function") resetFxCrossSmoother();
+  }
+  syncMasterSpeedCrossUI();
+}
+
+function toggleMasterSpeedCrossTarget(tgtKey) {
+  if (!masterSpeedCross || !masterSpeedCross.targets) return;
+  const t = masterSpeedCross.targets;
+  if (tgtKey === "all") {
+    t.beam = true;
+    t.par = true;
+    t.strobe = true;
+  } else if (tgtKey === "beam" || tgtKey === "par" || tgtKey === "strobe") {
+    t[tgtKey] = !t[tgtKey];
+    if (!t.beam && !t.par && !t.strobe) t[tgtKey] = true;
+  }
+  syncMasterSpeedCrossUI();
+}
+
+function resetMasterSpeedCross(showMsg = true) {
+  masterSpeedCross.speedMul = 1;
+  fxSpeedMul = 1;
+  masterSpeedCross.crossPct = null;
+  masterSpeedCross.targets.beam = true;
+  masterSpeedCross.targets.par = true;
+  masterSpeedCross.targets.strobe = true;
+  if (typeof resetFxCrossSmoother === "function") resetFxCrossSmoother();
+  if (typeof syncSpeedMulUI === "function") syncSpeedMulUI();
+  syncMasterSpeedCrossUI();
+  if (showMsg) showToast("↺ Master Speed (1.0×), Cross (AUTO) & Target (Semua) di-reset.", "ok");
+}
+
 function renderSplitColorSelects() {
   const sA = $("#splitColA"), sB = $("#splitColB");
   if (sA && sB) {
@@ -610,10 +790,22 @@ function triggerAutoBuskNextNow() {
 }
 
 function tickAutoBusk(nowMs, forceNow = false) {
-  if ((!autoBusk.active && !forceNow) || testRaw.active) return;
+  if ((!autoBusk.active && !forceNow) || testRaw.active) {
+    autoBusk.lastTickMs = nowMs;
+    return;
+  }
   const beatMs = 60000 / clamp(state.bpm, 40, 240);
   const stepMs = beatMs * (autoBusk.beats || 16);
-  if (!forceNow && (nowMs - autoBusk.lastStepMs) < stepMs) return;
+  const abDtMs = (autoBusk.lastTickMs && autoBusk.lastTickMs > 0) ? clamp(nowMs - autoBusk.lastTickMs, 0, 120) : 0;
+  autoBusk.lastTickMs = nowMs;
+  const abSpd = typeof getMasterSpeedForType === "function" ? getMasterSpeedForType("all") : 1;
+  if (!forceNow) {
+    autoBusk.elapsedMs = (autoBusk.elapsedMs || 0) + abDtMs * abSpd;
+    if (autoBusk.elapsedMs < stepMs) return;
+    autoBusk.elapsedMs = Math.max(0, autoBusk.elapsedMs - stepMs);
+  } else {
+    autoBusk.elapsedMs = 0;
+  }
   autoBusk.lastStepMs = nowMs;
 
   const beams = getBeamIndicesSorted();

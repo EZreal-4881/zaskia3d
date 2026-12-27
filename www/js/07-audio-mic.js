@@ -1124,8 +1124,8 @@ function renderAutoShowTimeline() {
 
 function applyAutoShowSegment(seg) {
   const beams = getBeamIndicesSorted();
-  fxSpeedMul = seg.speed || 1;
-  syncSpeedMulUI();
+  if (typeof setMasterSpeedMul === "function") setMasterSpeedMul(seg.speed || 1);
+  else { fxSpeedMul = seg.speed || 1; syncSpeedMulUI(); }
   if (seg.pat && seg.pat !== "none" && PATTERNS_DEF[seg.pat] && beams.length) {
     state.pp.type = seg.pat;
     state.pp.mirror = true;
