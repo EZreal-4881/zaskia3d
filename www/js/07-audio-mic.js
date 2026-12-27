@@ -1129,6 +1129,7 @@ function applyAutoShowSegment(seg) {
   if (seg.pat && seg.pat !== "none" && PATTERNS_DEF[seg.pat] && beams.length) {
     state.pp.type = seg.pat;
     state.pp.mirror = true;
+    state.pp.wings = 2;
     patTargets = beams;
     fxStopping.beam = false;
     if (!state.fxMaster || state.fxMaster.softSec <= 0.02) fxSoftEnv.beam = 1;

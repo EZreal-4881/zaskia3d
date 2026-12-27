@@ -533,7 +533,7 @@ function getActiveParDarkColorBias() {
   return false;
 }
 
-function evalAiDirectorForFixture(i, f, fxTime) {
+function evalAiDirectorForFixture(i, f, fxTime, mScale = 1, cScale = 1, dScale = 1) {
   const prof = getFixtureProfile(f);
   if (prof && prof.followLookAi === false) return null;
 
@@ -633,11 +633,12 @@ function evalAiDirectorForFixture(i, f, fxTime) {
     }
     out.strobe = 0; out.prism = 0; out.prot = 0; out.gobo = 0;
   } else if (phase === "standby") {
-    const breath = 0.28 + 0.34 * (0.5 + 0.5 * Math.sin(fxTime * 0.9 + i * 0.35));
+    const rawBreath = 0.28 + 0.34 * (0.5 + 0.5 * Math.sin(fxTime * 0.9 + i * 0.35));
+    const breath = (1 - dScale) * 0.72 + dScale * rawBreath;
     if (f.type === "beam") {
       const pt = calcAim(norm * halfW * 0.6, state.aimY + 0.5, halfD * 0.35);
-      out.pan = pt.pan + Math.sin(fxTime * 0.35 + i) * 5;
-      out.tilt = pt.tilt + Math.cos(fxTime * 0.35) * 4;
+      out.pan = pt.pan + Math.sin(fxTime * 0.35 + i) * 5 * mScale;
+      out.tilt = pt.tilt + Math.cos(fxTime * 0.35) * 4 * mScale;
       out.col = r % 2 === 0 ? getAiWheelDmxByName("Biru", 75, prof) : getAiWheelDmxByName("Warm", 85, prof);
     }
     if (f.type === "strobe") {
@@ -678,16 +679,19 @@ function evalAiDirectorForFixture(i, f, fxTime) {
           if (dfx && fCue.btn.mask && fCue.btn.mask.fx !== false) {
             if (dfx.patActive && dfx.pp && f.type === "beam" && r >= 0) {
               const evC = evalCustomPatternForFixture(i, r, beams.length, fxTime, dfx.pp);
-              out.pan = clamp(out.pan + evC.panOff, 0, 255);
-              out.tilt = clamp(out.tilt + evC.tiltOff, 0, 255);
-              out.dimMul *= evC.dimMul;
+              out.pan = clamp(out.pan + evC.panOff * mScale, 0, 255);
+              out.tilt = clamp(out.tilt + evC.tiltOff * mScale, 0, 255);
+              out.dimMul *= (1 - dScale) + dScale * evC.dimMul;
             }
             if (dfx.parPatActive && dfx.ppPar && f.type === "par" && typeof evalParPatternForFixture === "function") {
               const pars = getParIndicesSorted();
               const pRank = pars.indexOf(i);
               if (pRank >= 0) {
                 const ep = evalParPatternForFixture(i, pRank, pars.length, fxTime, dfx.ppPar);
-                if (ep) { out.dim = Math.max(out.dim, 235); out.dimMul *= ep.dimMul; out.r = ep.r; out.g = ep.g; out.b = ep.b; out.w = ep.w; }
+                if (ep) {
+                  if (dScale > 0.002) { out.dim = Math.max(out.dim, 235); out.dimMul *= (1 - dScale) + dScale * ep.dimMul; }
+                  if (cScale > 0.002) { out.r = out.r + (ep.r - out.r) * cScale; out.g = out.g + (ep.g - out.g) * cScale; out.b = out.b + (ep.b - out.b) * cScale; out.w = out.w + (ep.w - out.w) * cScale; }
+                }
               }
             }
             if (dfx.strobePatActive && dfx.ppStrobe && f.type === "strobe" && typeof evalStrobePatternForFixture === "function") {
@@ -695,18 +699,23 @@ function evalAiDirectorForFixture(i, f, fxTime) {
               const sRank = strs.indexOf(i);
               if (sRank >= 0) {
                 const es = evalStrobePatternForFixture(i, sRank, strs.length, fxTime, dfx.ppStrobe);
-                if (es) { out.dim = Math.max(out.dim, 245); out.dimMul *= es.dimMul; out.r = es.r; out.g = es.g; out.b = es.b; out.w = es.w; out.strobe = es.strobe; out.macro = 0; }
+                if (es) {
+                  if (dScale > 0.002) { out.dim = Math.max(out.dim, 245); out.dimMul *= (1 - dScale) + dScale * es.dimMul; out.strobe = dScale > 0.25 ? es.strobe : 0; out.macro = 0; }
+                  if (cScale > 0.002) { out.r = out.r + (es.r - out.r) * cScale; out.g = out.g + (es.g - out.g) * cScale; out.b = out.b + (es.b - out.b) * cScale; out.w = out.w + (es.w - out.w) * cScale; }
+                }
               }
             }
             if (dfx.chaseActive && dfx.chase) {
               const chC = evalCustomChaseForFixture(i, fxTime, dfx.chase);
               if (chC) {
-                out.dimMul *= chC.dimMul;
-                if (f.type === "beam" && chC.beamCol !== null) out.col = chC.beamCol;
-                else if (f.type !== "beam" && chC.rgbw) {
-                  out.r = chC.rgbw[0]; out.g = chC.rgbw[1]; out.b = chC.rgbw[2];
-                  if (f.type === "par") out.w = chC.rgbw[3];
-                  else if (f.type === "strobe") out.w = 0;
+                out.dimMul *= (1 - dScale) + dScale * chC.dimMul;
+                if (cScale > 0.2) {
+                  if (f.type === "beam" && chC.beamCol !== null) out.col = chC.beamCol;
+                  else if (f.type !== "beam" && chC.rgbw) {
+                    out.r = chC.rgbw[0]; out.g = chC.rgbw[1]; out.b = chC.rgbw[2];
+                    if (f.type === "par") out.w = chC.rgbw[3];
+                    else if (f.type === "strobe") out.w = 0;
+                  }
                 }
               }
             }
@@ -746,13 +755,13 @@ function evalAiDirectorForFixture(i, f, fxTime) {
         mirror: true
       });
 
-      out.pan = clamp(basePt.pan + ev.panOff, 0, 255);
-      out.tilt = clamp(basePt.tilt + ev.tiltOff, 0, 255);
-      out.dimMul = ev.dimMul;
+      out.pan = clamp(basePt.pan + ev.panOff * mScale, 0, 255);
+      out.tilt = clamp(basePt.tilt + ev.tiltOff * mScale, 0, 255);
+      out.dimMul = (1 - dScale) + dScale * ev.dimMul;
 
       if (phase === "build" && !slowOverride) {
         const buildProg = clamp((activeNowMs - aiDir.phaseEnteredMs) / 5000, 0, 1);
-        out.tilt = typeof applyTiltRaiseDelta === "function" ? applyTiltRaiseDelta(f, out.tilt, buildProg * 28) : clamp(out.tilt - buildProg * 28, 0, 255);
+        out.tilt = typeof applyTiltRaiseDelta === "function" ? applyTiltRaiseDelta(f, out.tilt, buildProg * 28 * mScale) : clamp(out.tilt - buildProg * 28 * mScale, 0, 255);
         out.dim = Math.round(195 + buildProg * 60);
       } else if (phase === "drop" && !slowOverride) {
         out.dim = 255;
@@ -772,20 +781,22 @@ function evalAiDirectorForFixture(i, f, fxTime) {
           out.gobo = bar >= 13 ? 130 : 40;
         }
 
-        if (bar >= 13 && bar <= 15) {
+        if (bar >= 13 && bar <= 15 && dScale > 0.002) {
           const ch = evalCustomChaseForFixture(i, fxTime, { target: "beam", dimMode: "wings_out", colMode: "none", period: 1.2, beats: 2 });
-          if (ch) out.dimMul *= ch.dimMul;
+          if (ch) out.dimMul *= (1 - dScale) + dScale * ch.dimMul;
         }
-        if ((bar === 8 || bar === 16) && beat === 4) {
-          out.tilt = typeof applyTiltRaiseDelta === "function" ? applyTiltRaiseDelta(f, out.tilt, 20) : clamp(out.tilt - 20, 0, 255);
+        if ((bar === 8 || bar === 16) && beat === 4 && mScale > 0.002) {
+          out.tilt = typeof applyTiltRaiseDelta === "function" ? applyTiltRaiseDelta(f, out.tilt, 20 * mScale) : clamp(out.tilt - 20 * mScale, 0, 255);
         }
         out.strobe = 0;
         aiDir.currentGoboKey = `gobo:${out.gobo > 0 ? 1 : 0}_pr:${out.prism > 0 ? 1 : 0}`;
       } else if (phase === "build" && !slowOverride) {
         out.prism = bar >= 5 ? 125 : 0;
         out.prot = out.prism ? 85 : 0;
-        const ch = evalCustomChaseForFixture(i, fxTime, { target: "beam", dimMode: "chase_lr", colMode: "none", period: 1.0, beats: 1 });
-        if (ch) out.dimMul *= (0.35 + 0.65 * ch.dimMul);
+        if (dScale > 0.002) {
+          const ch = evalCustomChaseForFixture(i, fxTime, { target: "beam", dimMode: "chase_lr", colMode: "none", period: 1.0, beats: 1 });
+          if (ch) out.dimMul *= (1 - dScale) + dScale * (0.35 + 0.65 * ch.dimMul);
+        }
         out.strobe = 0;
       } else {
         out.gobo = bar >= 5 ? 85 : 0;
@@ -804,13 +815,17 @@ function evalAiDirectorForFixture(i, f, fxTime) {
     } else if (!usedTaggedCue && f.type === "par") {
       if (phase === "drop" && !slowOverride) {
         out.dim = 255;
-        const ch = evalCustomChaseForFixture(i, fxTime, { target: "par", dimMode: bar >= 9 ? "odd_even" : "none", colMode: "none", period: 1.0, beats: 1 });
-        if (ch) out.dimMul *= (0.45 + 0.55 * ch.dimMul);
+        if (dScale > 0.002) {
+          const ch = evalCustomChaseForFixture(i, fxTime, { target: "par", dimMode: bar >= 9 ? "odd_even" : "none", colMode: "none", period: 1.0, beats: 1 });
+          if (ch) out.dimMul *= (1 - dScale) + dScale * (0.45 + 0.55 * ch.dimMul);
+        }
       } else if (phase === "build" && !slowOverride) {
         const buildProg = clamp((activeNowMs - aiDir.phaseEnteredMs) / 5000, 0, 1);
         out.dim = Math.round(170 + buildProg * 85);
-        const ch = evalCustomChaseForFixture(i, fxTime, { target: "par", dimMode: "chase_lr", colMode: "none", period: 1.0, beats: 1 });
-        if (ch) out.dimMul *= (0.4 + 0.6 * ch.dimMul);
+        if (dScale > 0.002) {
+          const ch = evalCustomChaseForFixture(i, fxTime, { target: "par", dimMode: "chase_lr", colMode: "none", period: 1.0, beats: 1 });
+          if (ch) out.dimMul *= (1 - dScale) + dScale * (0.4 + 0.6 * ch.dimMul);
+        }
       } else {
         out.dim = 185;
       }
@@ -818,14 +833,14 @@ function evalAiDirectorForFixture(i, f, fxTime) {
     } else if (!usedTaggedCue && f.type === "strobe") {
       out.macro = 0;
       if (phase === "drop" && !slowOverride) {
-        const ch = evalCustomChaseForFixture(i, fxTime, { target: "strobe", dimMode: "sparkle", colMode: "none", period: 0.9, beats: 1 });
+        const ch = dScale > 0.002 ? evalCustomChaseForFixture(i, fxTime, { target: "strobe", dimMode: "sparkle", colMode: "none", period: 0.9, beats: 1 }) : null;
         out.dim = (allowFatigueRest && aiDir.fatigueScore > 0.75) ? 140 : 240;
-        out.dimMul = ch ? (0.25 + 0.75 * ch.dimMul) : 1;
-        out.strobe = (dna.allowStrobe && bar >= 9) ? 165 : (bar === 1 || bar === 9 ? 130 : 0);
+        out.dimMul = ch ? ((1 - dScale) + dScale * (0.25 + 0.75 * ch.dimMul)) : 1;
+        out.strobe = dScale > 0.25 ? ((dna.allowStrobe && bar >= 9) ? 165 : (bar === 1 || bar === 9 ? 130 : 0)) : 0;
       } else if (phase === "build" && !slowOverride && bar >= 5) {
-        const ch = evalCustomChaseForFixture(i, fxTime, { target: "strobe", dimMode: "chase_lr", colMode: "none", period: 0.8, beats: 1 });
+        const ch = dScale > 0.002 ? evalCustomChaseForFixture(i, fxTime, { target: "strobe", dimMode: "chase_lr", colMode: "none", period: 0.8, beats: 1 }) : null;
         out.dim = 170;
-        out.dimMul = ch ? ch.dimMul : 0.4;
+        out.dimMul = ch ? ((1 - dScale) + dScale * ch.dimMul) : 1;
         out.strobe = 0;
       } else {
         out.dim = 0; out.strobe = 0;

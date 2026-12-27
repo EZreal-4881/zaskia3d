@@ -36,6 +36,17 @@ const BLIND_FADER_KEYS = [
 ];
 let blindBaseFx = null;
 let blindHoldEff = null;
+let blindBaseRecipes = null;
+let blindBaseLayoutOrder = null;
+let blindBaseLayoutManualPos = null;
+let blindBasePhaser = null;
+let blindBaseCustomPhasers = null;
+let blindBasePhaserRunning = false;
+let blindBasePhaserTargets = null;
+let blindBasePhaserOrigin = 0;
+let blindBasePhaserOriginByType = null;
+let blindBasePhaserSoftEnv = 1;
+let blindBasePhaserOverlay = null;
 let blindPrevHighlight = false;
 let blindEnteredAtMs = 0;
 let blindCueTarget = null;        // { btnId, stepIdx, btnName, target } saat mode BlindEdit Cue (gaya grandMA3)
@@ -50,7 +61,18 @@ function clearBlindUndoHistory() {
 }
 
 function captureBlindFxSnapshot() {
-  return JSON.stringify(state.fx.map(cloneBlindFx));
+  return JSON.stringify({
+    fx: state.fx.map(cloneBlindFx),
+    colorRecipes: state.colorRecipes ? Object.assign({}, state.colorRecipes) : makeDefaultColorRecipes(),
+    layout2d: state.layout2d ? {
+      proj: state.layout2d.proj || "front",
+      order: Array.isArray(state.layout2d.order) ? state.layout2d.order.slice() : [],
+      manualPos: state.layout2d.manualPos ? JSON.parse(JSON.stringify(state.layout2d.manualPos)) : {}
+    } : makeDefaultLayout2d(),
+    phaser: (state.phaser && typeof clonePhaserObj === "function") ? clonePhaserObj(state.phaser) : null,
+    customPhasers: Array.isArray(state.customPhasers) ? JSON.parse(JSON.stringify(state.customPhasers)) : [],
+    phaserRunning: !!(typeof phaserRunning !== "undefined" && phaserRunning)
+  });
 }
 
 function pushBlindUndo() {
@@ -65,13 +87,42 @@ function pushBlindUndo() {
 }
 
 function _applyBlindUndoSnapshot(jsonStr, label) {
-  let arr = null;
-  try { arr = JSON.parse(jsonStr); } catch (_) { return false; }
-  if (!Array.isArray(arr) || arr.length !== state.fx.length) return false;
+  let parsed = null;
+  try { parsed = JSON.parse(jsonStr); } catch (_) { return false; }
+  const arr = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.fx) ? parsed.fx : null);
+  if (!arr || arr.length !== state.fx.length) return false;
   _restoreStateFxFromBase(arr);
+  if (parsed && !Array.isArray(parsed)) {
+    if (parsed.colorRecipes && typeof parsed.colorRecipes === "object") {
+      state.colorRecipes = Object.assign(makeDefaultColorRecipes(), parsed.colorRecipes);
+      if (typeof invalidateRecipeCaches === "function") invalidateRecipeCaches();
+    }
+    if (parsed.layout2d && typeof parsed.layout2d === "object") {
+      state.layout2d = Object.assign(makeDefaultLayout2d(), parsed.layout2d);
+      if (typeof invalidateLayout2dCache === "function") invalidateLayout2dCache();
+    }
+    if (parsed.phaser && typeof sanitizePhaserObj === "function") {
+      state.phaser = sanitizePhaserObj(parsed.phaser);
+    }
+    if (Array.isArray(parsed.customPhasers) && typeof sanitizePhaserObj === "function") {
+      state.customPhasers = parsed.customPhasers.map((p) => sanitizePhaserObj(p));
+    }
+    if (parsed.phaserRunning !== undefined && typeof phaserRunning !== "undefined") {
+      phaserRunning = !!parsed.phaserRunning;
+      if (phaserRunning && typeof resolvePhaserTargetIndices === "function") {
+        phaserTargets = resolvePhaserTargetIndices(state.phaser, false);
+      } else if (!phaserRunning) {
+        phaserTargets = null;
+      }
+    }
+    if (typeof invalidatePhaserTargetCaches === "function") invalidatePhaserTargetCaches();
+  }
   if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
   if (typeof syncFadersAndRig === "function") syncFadersAndRig();
   if (typeof syncFaderProUI === "function") syncFaderProUI();
+  if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
+  if (typeof syncLayout2dUI === "function") syncLayout2dUI();
+  if (typeof syncPhaserUI === "function") syncPhaserUI();
   if (typeof markDmxDirty === "function") markDmxDirty();
   if (typeof syncUndoButtons === "function") syncUndoButtons();
   showToast(label, "info");
@@ -103,6 +154,17 @@ function resetBlindRuntimeState() {
   faderBlindView = "blind";
   blindBaseFx = null;
   blindHoldEff = null;
+  blindBaseRecipes = null;
+  blindBaseLayoutOrder = null;
+  blindBaseLayoutManualPos = null;
+  blindBasePhaser = null;
+  blindBaseCustomPhasers = null;
+  blindBasePhaserRunning = false;
+  blindBasePhaserTargets = null;
+  blindBasePhaserOrigin = 0;
+  blindBasePhaserOriginByType = null;
+  blindBasePhaserSoftEnv = 1;
+  blindBasePhaserOverlay = null;
   blindPrevHighlight = false;
   blindEnteredAtMs = 0;
   blindCueTarget = null;
@@ -351,6 +413,19 @@ function startBlindEditCueStep(btnId, stepIdx = 0) {
   // Jika belum Blind, tangkap snapshot panggung asli (blindBaseFx) dan aktifkan Blind Live-Through!
   if (!faderBlind) {
     blindBaseFx = state.fx.map(cloneBlindFx);
+    blindBaseRecipes = state.colorRecipes ? Object.assign({}, state.colorRecipes) : makeDefaultColorRecipes();
+    blindBaseLayoutOrder = (state.layout2d && Array.isArray(state.layout2d.order)) ? state.layout2d.order.slice() : [];
+    blindBaseLayoutManualPos = (state.layout2d && state.layout2d.manualPos) ? JSON.parse(JSON.stringify(state.layout2d.manualPos)) : {};
+    blindBasePhaser = (state.phaser && typeof clonePhaserObj === "function") ? clonePhaserObj(state.phaser) : null;
+    blindBaseCustomPhasers = Array.isArray(state.customPhasers) ? JSON.parse(JSON.stringify(state.customPhasers)) : [];
+    blindBasePhaserRunning = !!(typeof phaserRunning !== "undefined" && phaserRunning);
+    blindBasePhaserTargets = Array.isArray(phaserTargets) ? phaserTargets.slice() : null;
+    blindBasePhaserOrigin = (typeof fxKindOriginSec !== "undefined" && fxKindOriginSec && Number.isFinite(fxKindOriginSec.phaser)) ? fxKindOriginSec.phaser : 0;
+    blindBasePhaserOriginByType = (typeof fxKindOriginSec !== "undefined" && fxKindOriginSec && fxKindOriginSec.phaserByType)
+      ? Object.assign({}, fxKindOriginSec.phaserByType)
+      : { beam: 0, par: 0, strobe: 0 };
+    blindBasePhaserSoftEnv = (typeof fxSoftEnv !== "undefined" && fxSoftEnv && Number.isFinite(fxSoftEnv.phaser)) ? fxSoftEnv.phaser : 1;
+    blindBasePhaserOverlay = (typeof fxOverlayCueSlots !== "undefined" && fxOverlayCueSlots) ? fxOverlayCueSlots.phaser : null;
     blindHoldEff = captureBlindStageOutputs(tmSec, true);
     computeLiveDmxUniverse(tmSec);
     blindHoldUniverse.set(dmxUniverse);
@@ -479,10 +554,37 @@ function commitFaderBlind(fadeSecOverride = null) {
       return st;
     });
 
-    // Kembalikan state.fx ke blindBaseFx agar panggung Live TIDAK berubah/berkedip!
+    // Kembalikan state.fx, colorRecipes & layout2d ke baseline pra-Blind agar panggung Live TIDAK berubah/berkedip!
     const wasFreeze = faderBlindMode === "freeze";
     const fromFreezeArr = (wasFreeze && Array.isArray(blindHoldEff)) ? blindHoldEff.map((e) => Object.assign({}, e)) : null;
     _restoreStateFxFromBase(blindBaseFx);
+    if (blindBaseRecipes && typeof blindBaseRecipes === "object") {
+      state.colorRecipes = Object.assign(makeDefaultColorRecipes(), blindBaseRecipes);
+    }
+    if (Array.isArray(blindBaseLayoutOrder)) {
+      if (!state.layout2d || typeof state.layout2d !== "object") state.layout2d = makeDefaultLayout2d();
+      state.layout2d.order = blindBaseLayoutOrder.slice();
+      if (blindBaseLayoutManualPos && typeof blindBaseLayoutManualPos === "object") {
+        state.layout2d.manualPos = JSON.parse(JSON.stringify(blindBaseLayoutManualPos));
+      }
+    }
+    if (blindBasePhaser && typeof clonePhaserObj === "function") {
+      state.phaser = clonePhaserObj(blindBasePhaser);
+    }
+    if (Array.isArray(blindBaseCustomPhasers)) {
+      state.customPhasers = JSON.parse(JSON.stringify(blindBaseCustomPhasers));
+    }
+    if (typeof phaserRunning !== "undefined") {
+      phaserRunning = !!blindBasePhaserRunning;
+      phaserTargets = Array.isArray(blindBasePhaserTargets) ? blindBasePhaserTargets.slice() : null;
+      if (typeof fxKindOriginSec !== "undefined" && fxKindOriginSec) {
+        fxKindOriginSec.phaser = blindBasePhaserOrigin;
+        if (blindBasePhaserOriginByType) fxKindOriginSec.phaserByType = Object.assign({}, blindBasePhaserOriginByType);
+      }
+      if (typeof fxSoftEnv !== "undefined" && fxSoftEnv) fxSoftEnv.phaser = blindBasePhaserSoftEnv;
+      if (typeof fxStopping !== "undefined" && fxStopping) fxStopping.phaser = false;
+      if (typeof fxOverlayCueSlots !== "undefined" && fxOverlayCueSlots) fxOverlayCueSlots.phaser = blindBasePhaserOverlay;
+    }
 
     // Simpan ke Cue Step (catat ke undoStack utama karena perubahan Cue bersifat permanen)
     if (typeof pushUndo === "function") pushUndo(true);
@@ -509,6 +611,17 @@ function commitFaderBlind(fadeSecOverride = null) {
     faderBlindView = "blind";
     blindBaseFx = null;
     blindHoldEff = null;
+    blindBaseRecipes = null;
+    blindBaseLayoutOrder = null;
+    blindBaseLayoutManualPos = null;
+    blindBasePhaser = null;
+    blindBaseCustomPhasers = null;
+    blindBasePhaserRunning = false;
+    blindBasePhaserTargets = null;
+    blindBasePhaserOrigin = 0;
+    blindBasePhaserOriginByType = null;
+    blindBasePhaserSoftEnv = 1;
+    blindBasePhaserOverlay = null;
     blindPrevHighlight = false;
     blindEnteredAtMs = 0;
     blindCueTarget = null;
@@ -519,9 +632,14 @@ function commitFaderBlind(fadeSecOverride = null) {
       liveBuskBlend = { t0Ms: activeNowMs || performance.now(), durMs: 500, fromArr: fromFreezeArr };
     }
 
+    if (typeof invalidateRecipeCaches === "function") invalidateRecipeCaches();
+    if (typeof invalidateLayout2dCache === "function") invalidateLayout2dCache();
     if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
     if (typeof syncFaderProUI === "function") syncFaderProUI();
     if (typeof syncFadersAndRig === "function") syncFadersAndRig();
+    if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
+    if (typeof syncLayout2dUI === "function") syncLayout2dUI();
+    if (typeof syncLiveMatricksUI === "function") syncLiveMatricksUI();
     if (typeof syncUndoButtons === "function") syncUndoButtons();
     if (typeof markDmxDirty === "function") markDmxDirty();
     if (typeof persist === "function") persist();
@@ -539,23 +657,39 @@ function commitFaderBlind(fadeSecOverride = null) {
   const nowMs = activeNowMs || performance.now();
   const dirtyMask = getBlindDirtyFixtureMask();
   const dirtyCnt = dirtyMask.reduce((acc, v) => acc + (v ? 1 : 0), 0);
+  const recipeDirty = !!(blindBaseRecipes && state.colorRecipes && (blindBaseRecipes.colA !== state.colorRecipes.colA || blindBaseRecipes.colB !== state.colorRecipes.colB));
+  const layoutOrderDirty = !!(Array.isArray(blindBaseLayoutOrder) && state.layout2d && blindBaseLayoutOrder.join(",") !== (state.layout2d.order || []).join(","));
+  const phaserDirty = !!(
+    (blindBasePhaser && state.phaser && JSON.stringify(blindBasePhaser) !== JSON.stringify(state.phaser)) ||
+    (Array.isArray(blindBaseCustomPhasers) && JSON.stringify(blindBaseCustomPhasers) !== JSON.stringify(state.customPhasers || [])) ||
+    (typeof phaserRunning !== "undefined" && blindBasePhaserRunning !== !!phaserRunning)
+  );
   const wasFreeze = faderBlindMode === "freeze";
   const fadeSec = fadeSecOverride !== null ? clamp(Number(fadeSecOverride) || 0, 0, 10) : clamp(Number(faderBlindFadeSec) || 0, 0, 10);
-  const needBlend = fadeSec > 0.02 && (dirtyCnt > 0 || wasFreeze);
+  const needBlend = fadeSec > 0.02 && (dirtyCnt > 0 || recipeDirty || layoutOrderDirty || phaserDirty || wasFreeze);
 
   // Selective Fade (gaya grandMA3): saat mode Live-Through, hanya fixture yang disentuh (dirtyMask[i] === true)
-  // yang ikut crossfade; fixture yang tidak disentuh diisi null agar animasi live-nya tidak terganggu!
+  // yang ikut crossfade; jika Recipe A/B atau Phaser diubah saat Blind, seluruh fixture ikut fade mulus!
   let fromArr = null;
   if (needBlend) {
     const fullFrom = captureBlindStageOutputs(tmSec, true);
-    fromArr = wasFreeze
+    fromArr = (wasFreeze || recipeDirty || phaserDirty)
       ? fullFrom
       : fullFrom.map((st, idx) => (dirtyMask[idx] ? st : null));
   }
 
-  // Catat 1 titik Undo bersih kondisi pra-Blind ke undoStack utama jika ada perubahan fader
-  if (dirtyCnt > 0 && Array.isArray(blindBaseFx) && blindBaseFx.length === state.fx.length && typeof pushUndo === "function") {
-    pushUndo(true, blindBaseFx);
+  // Catat 1 titik Undo bersih kondisi pra-Blind ke undoStack utama jika ada perubahan fader / Recipe / Layout 2D / Phaser
+  if ((dirtyCnt > 0 || recipeDirty || layoutOrderDirty || phaserDirty) && Array.isArray(blindBaseFx) && blindBaseFx.length === state.fx.length && typeof pushUndo === "function") {
+    pushUndo(true, blindBaseFx, {
+      colorRecipes: blindBaseRecipes ? Object.assign({}, blindBaseRecipes) : undefined,
+      phaser: (blindBasePhaser && typeof clonePhaserObj === "function") ? clonePhaserObj(blindBasePhaser) : undefined,
+      customPhasers: Array.isArray(blindBaseCustomPhasers) ? JSON.parse(JSON.stringify(blindBaseCustomPhasers)) : undefined,
+      layout2d: Array.isArray(blindBaseLayoutOrder) ? {
+        proj: (state.layout2d && state.layout2d.proj) || "front",
+        order: blindBaseLayoutOrder.slice(),
+        manualPos: blindBaseLayoutManualPos ? JSON.parse(JSON.stringify(blindBaseLayoutManualPos)) : {}
+      } : undefined
+    });
   }
 
   let hlAutoCleared = false;
@@ -568,23 +702,57 @@ function commitFaderBlind(fadeSecOverride = null) {
   faderBlindView = "blind";
   blindBaseFx = null;
   blindHoldEff = null;
+  blindBaseRecipes = null;
+  blindBaseLayoutOrder = null;
+  blindBaseLayoutManualPos = null;
+  blindBasePhaser = null;
+  blindBaseCustomPhasers = null;
+  blindBasePhaserRunning = false;
+  blindBasePhaserTargets = null;
+  blindBasePhaserOrigin = 0;
+  blindBasePhaserOriginByType = null;
+  blindBasePhaserSoftEnv = 1;
+  blindBasePhaserOverlay = null;
   blindPrevHighlight = false;
   blindEnteredAtMs = 0;
   blindCueTarget = null;
   blindCueBaseline = null;
   clearBlindUndoHistory();
 
+  if (typeof invalidateRecipeCaches === "function") invalidateRecipeCaches();
+  if (typeof invalidateLayout2dCache === "function") invalidateLayout2dCache();
+  if (typeof invalidatePhaserTargetCaches === "function") invalidatePhaserTargetCaches();
+  if (typeof refreshRunningFxTargetsForLayoutOrder === "function") refreshRunningFxTargetsForLayoutOrder();
+
   if (needBlend && fromArr) {
+    let delaysByFx = null, maxDelayMs = 0;
+    const sweepSec = typeof getActiveDelaySweepSec === "function" ? getActiveDelaySweepSec() : 0;
+    if (sweepSec > 0.02 && typeof fillMatricksDelaysByFixture === "function") {
+      const cfg = typeof getActiveSweepMatricksCfg === "function" ? getActiveSweepMatricksCfg(true) : null;
+      const hasCustomOrd = typeof hasActiveLayoutOrder === "function" && hasActiveLayoutOrder(false);
+      const ordAll = typeof getOrderedAllFixtureIndices === "function" ? getOrderedAllFixtureIndices(false) : null;
+      const sw = fillMatricksDelaysByFixture(ordAll, cfg, null, { preserveOrder: hasCustomOrd });
+      if (sw.maxDelayMs > 0) { delaysByFx = sw.delaysByFx; maxDelayMs = sw.maxDelayMs; }
+    }
     liveBuskBlend = {
       t0Ms: nowMs,
       durMs: Math.round(fadeSec * 1000),
-      fromArr
+      maxDelayMs,
+      delaysByFx,
+      fromArr,
+      colorOnly: (dirtyCnt === 0 && recipeDirty && !wasFreeze)
     };
   }
 
   if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
   if (typeof syncFaderProUI === "function") syncFaderProUI();
   if (typeof syncFadersAndRig === "function") syncFadersAndRig();
+  if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
+  if (typeof syncLayout2dUI === "function") syncLayout2dUI();
+  if (typeof syncLiveMatricksUI === "function") syncLiveMatricksUI();
+  if (typeof syncPatternUI === "function") syncPatternUI();
+  if (typeof syncChaseUI === "function") syncChaseUI();
+  if (typeof syncPhaserUI === "function") syncPhaserUI();
   if (typeof syncUndoButtons === "function") syncUndoButtons();
   if (typeof markDmxDirty === "function") markDmxDirty();
   if (typeof persist === "function") persist();
@@ -598,12 +766,18 @@ function commitFaderBlind(fadeSecOverride = null) {
   if (dirtyCnt > 0 && hasUpperLayer && !wasFreeze) extraNotes.push("Look/Cue/AI masih aktif di lapisan atas");
   const suffix = extraNotes.length ? ` (${extraNotes.join(" · ")})` : "";
 
-  if (dirtyCnt === 0 && !wasFreeze) {
-    pushSystemLog("🕶 Blind Edit dimatikan (tidak ada perubahan fader).");
+  const hasAnyBlindChange = dirtyCnt > 0 || recipeDirty || layoutOrderDirty || wasFreeze;
+  if (!hasAnyBlindChange) {
+    pushSystemLog("🕶 Blind Edit dimatikan (tidak ada perubahan).");
     showToast("🕶 Blind Edit OFF — kembali ke mode normal." + suffix, "ok");
   } else {
-    pushSystemLog(`🕶 Blind Edit DITERAPKAN ke Live (${dirtyCnt} lampu diubah, ${fadeTxt}).`);
-    showToast(`🚀 Blind diterapkan (${dirtyCnt} lampu · ${fadeTxt})${suffix}.`, "ok");
+    const chParts = [];
+    if (dirtyCnt > 0) chParts.push(`${dirtyCnt} lampu`);
+    if (recipeDirty) chParts.push("Recipe A/B");
+    if (layoutOrderDirty) chParts.push("Urutan 2D");
+    if (!chParts.length && wasFreeze) chParts.push("Freeze");
+    pushSystemLog(`🕶 Blind Edit DITERAPKAN ke Live (${chParts.join(" + ")}, ${fadeTxt}).`);
+    showToast(`🚀 Blind diterapkan (${chParts.join(" + ")} · ${fadeTxt})${suffix}.`, "ok");
   }
 }
 
@@ -615,6 +789,26 @@ function revertFaderBlind() {
   const fromArr = wasFreeze && Array.isArray(blindHoldEff) ? blindHoldEff.map((e) => Object.assign({}, e)) : null;
 
   _restoreStateFxFromBase(blindBaseFx);
+  if (blindBaseRecipes && typeof blindBaseRecipes === "object") {
+    state.colorRecipes = Object.assign(makeDefaultColorRecipes(), blindBaseRecipes);
+  }
+  if (Array.isArray(blindBaseLayoutOrder)) {
+    if (!state.layout2d || typeof state.layout2d !== "object") state.layout2d = makeDefaultLayout2d();
+    state.layout2d.order = blindBaseLayoutOrder.slice();
+    if (blindBaseLayoutManualPos && typeof blindBaseLayoutManualPos === "object") {
+      state.layout2d.manualPos = JSON.parse(JSON.stringify(blindBaseLayoutManualPos));
+    }
+  }
+  if (blindBasePhaser && typeof clonePhaserObj === "function") {
+    state.phaser = clonePhaserObj(blindBasePhaser);
+  }
+  if (Array.isArray(blindBaseCustomPhasers)) {
+    state.customPhasers = JSON.parse(JSON.stringify(blindBaseCustomPhasers));
+  }
+  if (typeof phaserRunning !== "undefined") {
+    phaserRunning = !!blindBasePhaserRunning;
+    phaserTargets = Array.isArray(blindBasePhaserTargets) ? blindBasePhaserTargets.slice() : null;
+  }
 
   let hlAutoCleared = false;
   if (!blindPrevHighlight && typeof faderHighlight !== "undefined" && faderHighlight) {
@@ -626,11 +820,31 @@ function revertFaderBlind() {
   faderBlindView = "blind";
   blindBaseFx = null;
   blindHoldEff = null;
+  blindBaseRecipes = null;
+  blindBaseLayoutOrder = null;
+  blindBaseLayoutManualPos = null;
+  blindBasePhaser = null;
+  blindBaseCustomPhasers = null;
+  blindBasePhaserRunning = false;
+  blindBasePhaserTargets = null;
+  blindBasePhaserOrigin = 0;
+  blindBasePhaserOriginByType = null;
+  blindBasePhaserSoftEnv = 1;
+  blindBasePhaserOverlay = null;
   blindPrevHighlight = false;
   blindEnteredAtMs = 0;
   blindCueTarget = null;
   blindCueBaseline = null;
   clearBlindUndoHistory();
+  if (typeof invalidateRecipeCaches === "function") invalidateRecipeCaches();
+  if (typeof invalidateLayout2dCache === "function") invalidateLayout2dCache();
+  if (typeof invalidatePhaserTargetCaches === "function") invalidatePhaserTargetCaches();
+  if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
+  if (typeof syncLayout2dUI === "function") syncLayout2dUI();
+  if (typeof syncLiveMatricksUI === "function") syncLiveMatricksUI();
+  if (typeof syncPatternUI === "function") syncPatternUI();
+  if (typeof syncChaseUI === "function") syncChaseUI();
+  if (typeof syncPhaserUI === "function") syncPhaserUI();
 
   if (wasFreeze && fromArr) {
     liveBuskBlend = {
@@ -672,6 +886,19 @@ function toggleFaderBlind(forceState = null) {
     }
     const tmSec = activeNowSec || (performance.now() * 0.001);
     blindBaseFx = state.fx.map(cloneBlindFx);
+    blindBaseRecipes = state.colorRecipes ? Object.assign({}, state.colorRecipes) : makeDefaultColorRecipes();
+    blindBaseLayoutOrder = (state.layout2d && Array.isArray(state.layout2d.order)) ? state.layout2d.order.slice() : [];
+    blindBaseLayoutManualPos = (state.layout2d && state.layout2d.manualPos) ? JSON.parse(JSON.stringify(state.layout2d.manualPos)) : {};
+    blindBasePhaser = (state.phaser && typeof clonePhaserObj === "function") ? clonePhaserObj(state.phaser) : null;
+    blindBaseCustomPhasers = Array.isArray(state.customPhasers) ? JSON.parse(JSON.stringify(state.customPhasers)) : [];
+    blindBasePhaserRunning = !!(typeof phaserRunning !== "undefined" && phaserRunning);
+    blindBasePhaserTargets = Array.isArray(phaserTargets) ? phaserTargets.slice() : null;
+    blindBasePhaserOrigin = (typeof fxKindOriginSec !== "undefined" && fxKindOriginSec && Number.isFinite(fxKindOriginSec.phaser)) ? fxKindOriginSec.phaser : 0;
+    blindBasePhaserOriginByType = (typeof fxKindOriginSec !== "undefined" && fxKindOriginSec && fxKindOriginSec.phaserByType)
+      ? Object.assign({}, fxKindOriginSec.phaserByType)
+      : { beam: 0, par: 0, strobe: 0 };
+    blindBasePhaserSoftEnv = (typeof fxSoftEnv !== "undefined" && fxSoftEnv && Number.isFinite(fxSoftEnv.phaser)) ? fxSoftEnv.phaser : 1;
+    blindBasePhaserOverlay = (typeof fxOverlayCueSlots !== "undefined" && fxOverlayCueSlots) ? fxOverlayCueSlots.phaser : null;
     blindHoldEff = captureBlindStageOutputs(tmSec, true);
     computeLiveDmxUniverse(tmSec);
     blindHoldUniverse.set(dmxUniverse);

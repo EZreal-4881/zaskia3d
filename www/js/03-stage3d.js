@@ -1667,6 +1667,10 @@ function updateCamera() {
 }
 
 function fitCanvas() {
+  if (typeof layout2dActive !== "undefined" && layout2dActive && typeof fitLayout2dCanvas === "function") {
+    fitLayout2dCanvas();
+    if (typeof drawLayout2D === "function") drawLayout2D(activeNowSec, performance.now(), true);
+  }
   if (!hasWebGL || !renderer || !camera) return;
   const canvas = $("#stageCanvas");
   const w = canvas.clientWidth;

@@ -3515,3 +3515,318 @@ input[type="range"].fader.eq16-band-slider::-moz-range-track {
   border: 1px solid currentColor;
   flex-shrink: 0;
 }
+
+/* ============================================================================
+   FASE 2 grandMA3: PLAYBACK EXECUTOR (Priority · Swop · Temp Fader · Stomp)
+   ============================================================================ */
+.cue-pad-card.is-swop-pad,
+.custom-tile.is-swop-pad {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  border-style: dashed;
+}
+.cue-pad-card.is-swop-pad.is-running,
+.custom-tile.is-swop-pad.is-active {
+  background: linear-gradient(135deg, #fde047, #f59e0b) !important;
+  color: #111827 !important;
+  border-color: #fef08a !important;
+  border-style: solid;
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.72), inset 0 0 8px rgba(255, 255, 255, 0.4);
+}
+.cue-temp-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 7px 8px;
+  border-radius: 12px;
+  border: 1.5px solid var(--line);
+  background: var(--panel-2, rgba(30, 41, 59, 0.65));
+  text-align: left;
+  min-height: 74px;
+  touch-action: pan-y;
+}
+.cue-temp-card.is-running {
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35), inset 0 0 12px rgba(56, 189, 248, 0.14);
+}
+.cue-temp-pct {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  font-size: 10px;
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--ink);
+  cursor: pointer;
+}
+.cue-temp-card.is-running .cue-temp-pct,
+.custom-tile.is-temp-tile.is-active .cue-temp-pct {
+  border-color: var(--cyan);
+  background: rgba(56, 189, 248, 0.22);
+  color: var(--cyan);
+}
+.custom-tile.is-temp-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: stretch;
+  gap: 4px;
+  padding: 6px 8px;
+  touch-action: pan-y;
+  cursor: default;
+}
+.custom-tile.is-temp-tile:active { transform: none; }
+.custom-tile.is-temp-tile.is-active {
+  background: var(--panel-2, rgba(30, 41, 59, 0.85)) !important;
+  color: var(--ink) !important;
+  border-color: var(--cyan) !important;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.45), inset 0 0 14px rgba(56, 189, 248, 0.16);
+}
+.custom-tile.is-temp-tile .hfader-track,
+.cue-temp-card .hfader-track {
+  height: 22px;
+  touch-action: pan-y;
+}
+.cue-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 8.5px;
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.02em;
+  line-height: 1.45;
+  flex-shrink: 0;
+}
+.cue-meta-pill.is-htp   { background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.45); }
+.cue-meta-pill.is-high  { background: rgba(245, 158, 11, 0.22); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.5); }
+.cue-meta-pill.is-super { background: rgba(244, 63, 94, 0.22); color: #fb7185; border: 1px solid rgba(244, 63, 94, 0.55); }
+.cue-meta-pill.is-stomp { background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.5); }
+.cue-meta-pill.is-filt  { background: rgba(168, 85, 247, 0.2); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.45); }
+.cue-pfilt-btn[aria-pressed="false"] {
+  opacity: 0.42;
+  text-decoration: line-through;
+}
+.cue-pfilt-btn[aria-pressed="true"] {
+  border-color: rgba(56, 189, 248, 0.55);
+  color: var(--cyan);
+}
+.cue-stomp-btn[aria-pressed="true"] {
+  border-color: rgba(244, 63, 94, 0.85) !important;
+  background: rgba(244, 63, 94, 0.22) !important;
+  color: #fda4af !important;
+}
+
+/* ============================================================================
+   FASE 3 grandMA3: DYNAMIC COLOR RECIPES A/B & 2D LAYOUT VIEW (SWIPE-TO-ORDER)
+   ============================================================================ */
+.recipe-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  flex-shrink: 0;
+}
+.recipe-pair-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: 4px;
+  flex-shrink: 0;
+}
+.recipe-swatch-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  flex-shrink: 0;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.1s ease, border-color 0.1s ease;
+}
+.recipe-swatch-btn:active { transform: scale(0.9); }
+.recipe-swatch-btn.is-active {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px var(--cyan);
+}
+.recipe-preset-btn {
+  justify-content: flex-start !important;
+  padding-left: 6px !important;
+  padding-right: 6px !important;
+  min-width: 0;
+}
+.cue-meta-pill.is-recipe {
+  background: rgba(34, 211, 238, 0.18);
+  color: #67e8f9;
+  border: 1px solid rgba(34, 211, 238, 0.48);
+}
+
+.stage-hud-btn.is-active {
+  border-color: var(--cyan);
+  background: rgba(6, 182, 212, 0.28);
+  color: #ecfeff;
+}
+.layout2d-host {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  background: #0b0e18;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.layout2d-host.hidden { display: none; }
+.layout2d-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none !important;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: crosshair;
+}
+.layout2d-bar {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 5px;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 9px;
+  background: rgba(11, 14, 24, 0.86);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  backdrop-filter: blur(6px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.layout2d-bar::-webkit-scrollbar { display: none; }
+.l2d-btn {
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #e2e8f0;
+  background: rgba(30, 41, 59, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.l2d-btn:active { transform: scale(0.94); }
+.l2d-btn.is-toggle-cyan {
+  border-color: var(--cyan);
+  background: rgba(6, 182, 212, 0.25);
+  color: #a5f3fc;
+}
+.l2d-btn.is-danger {
+  border-color: rgba(244, 63, 94, 0.55);
+  background: rgba(244, 63, 94, 0.18);
+  color: #fda4af;
+}
+.l2d-sep {
+  width: 1px;
+  height: 14px;
+  background: rgba(148, 163, 184, 0.25);
+  flex-shrink: 0;
+}
+.l2d-badge {
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #94a3b8;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.l2d-badge.is-custom {
+  color: #67e8f9;
+  border-color: rgba(34, 211, 238, 0.55);
+  background: rgba(6, 182, 212, 0.18);
+}
+
+/* ============================================================================
+   FASE 4 grandMA3: PHASERS PRO (6-INCH PHONE ERGONOMIC UI & SCROLL-SAFE SLIDERS)
+   ============================================================================ */
+.ph-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  max-height: 118px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.ph-preset-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px 6px !important;
+  font-size: 10.5px !important;
+  text-align: left;
+}
+.ph-preset-chip.is-selected {
+  border-color: var(--cyan);
+  background: color-mix(in srgb, var(--cyan) 14%, var(--panel));
+}
+.ph-preset-chip.is-running {
+  border-color: var(--acc);
+  background: color-mix(in srgb, var(--acc) 22%, var(--panel));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--acc) 45%, transparent);
+}
+.ph-tag {
+  font-size: 9px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--mute);
+  flex-shrink: 0;
+  opacity: 0.9;
+}
+.ph-curve-wrap {
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #090d16;
+  padding: 3px;
+}
+.ph-curve-canvas {
+  display: block;
+  width: 100%;
+  height: 70px;
+  border-radius: 6px;
+}
+.ph-slider-row {
+  display: grid;
+  grid-template-columns: 56px 1fr 48px;
+  align-items: center;
+  gap: 7px;
+}
+.hfader-track.ph-slider {
+  height: 26px;
+  touch-action: pan-y;
+}
+.hfader-track.ph-slider .hfader-cap {
+  top: 2px;
+  height: 20px;
+}
+.ph-step-tab[aria-pressed="true"] {
+  border-color: var(--cyan);
+  background: color-mix(in srgb, var(--cyan) 22%, var(--panel));
+  color: #ecfeff;
+  font-weight: 800;
+}

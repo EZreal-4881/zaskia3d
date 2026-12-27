@@ -38,19 +38,186 @@ function getActiveSubDimSummary() {
   return { b, p, s, anyReduced: (b < 100 || p < 100 || s < 100) };
 }
 
-function captureBuskFadeFrom() {
+function captureBuskFadeFrom(targetIndices = null, opts = null) {
   const fadeSec = Number((state && state.buskFadeSec) || 0);
-  if (fadeSec <= 0.02 || typeof computeEffectiveFixtureOutput !== "function") {
+  const sweepSec = typeof getActiveDelaySweepSec === "function" ? getActiveDelaySweepSec() : 0;
+  if ((fadeSec <= 0.02 && sweepSec <= 0.02) || typeof computeEffectiveFixtureOutput !== "function" || (typeof faderBlind !== "undefined" && faderBlind)) {
     liveBuskBlend = null;
     return;
   }
+  const nowMs = activeNowMs || performance.now();
+  const prevActiveFull = !!(liveBuskBlend && !liveBuskBlend.colorOnly && nowMs < (liveBuskBlend.t0Ms + (liveBuskBlend.durMs || 0) + (liveBuskBlend.maxDelayMs || 0)));
+  const colorOnly = !!(opts && opts.colorOnly && !prevActiveFull);
+
   const fxTime = getFxTimeSec(activeNowSec);
   const fromArr = state.fx.map((f, i) => Object.assign({}, computeEffectiveFixtureOutput(i, f, fxTime, true, false)));
+  let delaysByFx = null;
+  let maxDelayMs = 0;
+  if (sweepSec > 0.02 && typeof fillMatricksDelaysByFixture === "function") {
+    const cfg = typeof getActiveSweepMatricksCfg === "function" ? getActiveSweepMatricksCfg(true) : null;
+    const hasCustomOrd = typeof hasActiveLayoutOrder === "function" && hasActiveLayoutOrder(false);
+    let orderedTargets = targetIndices;
+    if (hasCustomOrd && typeof orderFixtureIndicesByLayout === "function") {
+      orderedTargets = Array.isArray(targetIndices) && targetIndices.length
+        ? orderFixtureIndicesByLayout(targetIndices, false)
+        : (typeof getOrderedAllFixtureIndices === "function" ? getOrderedAllFixtureIndices(false) : targetIndices);
+    }
+    const sw = fillMatricksDelaysByFixture(orderedTargets, cfg, null, { preserveOrder: hasCustomOrd });
+    if (sw.maxDelayMs > 0) {
+      delaysByFx = sw.delaysByFx;
+      maxDelayMs = sw.maxDelayMs;
+    }
+  }
+  if (fadeSec <= 0.02 && maxDelayMs <= 0) {
+    liveBuskBlend = null;
+    return;
+  }
   liveBuskBlend = {
-    t0Ms: activeNowMs || performance.now(),
+    t0Ms: nowMs,
     durMs: Math.round(fadeSec * 1000),
-    fromArr
+    maxDelayMs,
+    delaysByFx,
+    fromArr,
+    colorOnly
   };
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+}
+
+function setLiveDelaySweepSec(sec, showFeedback = false) {
+  if (!state.matricks || typeof state.matricks !== "object") state.matricks = makeDefaultMatricks();
+  const next = Number(clamp(Number(sec) || 0, 0, 4).toFixed(2));
+  state.matricks.delaySweepSec = next;
+  syncLiveMatricksUI();
+  syncCustomBoardActiveStates();
+  persist();
+  if (showFeedback) {
+    showToast(next > 0.02 ? `🌊 Delay Sweep: 0s → ${next}s` : "🌊 Delay Sweep: OFF (serempak)");
+  }
+}
+
+function setLiveMatricksWings(wingsVal, showFeedback = false) {
+  if (!state.matricks || typeof state.matricks !== "object") state.matricks = makeDefaultMatricks();
+  const w = [0, 2, 4].includes(Number(wingsVal)) ? Number(wingsVal) : 0;
+  state.matricks.wings = w;
+  syncLiveMatricksUI();
+  syncCustomBoardActiveStates();
+  persist();
+  if (showFeedback) {
+    showToast(w >= 2 ? `⇄ Sweep Wings: ${w} (simetris)` : "⇄ Sweep Wings: OFF");
+  }
+}
+
+function toggleLiveMatricksShuffle() {
+  if (!state.matricks || typeof state.matricks !== "object") state.matricks = makeDefaultMatricks();
+  state.matricks.shuffle = !state.matricks.shuffle;
+  if (state.matricks.shuffle && !state.matricks.shuffleSeed) state.matricks.shuffleSeed = 1;
+  syncLiveMatricksUI();
+  syncCustomBoardActiveStates();
+  persist();
+}
+
+function reshuffleLiveMatricks() {
+  if (!state.matricks || typeof state.matricks !== "object") state.matricks = makeDefaultMatricks();
+  state.matricks.shuffleSeed = (Math.max(1, Number(state.matricks.shuffleSeed) || 1) % 9999) + 1;
+  syncLiveMatricksUI();
+  persist();
+  showToast(`🎲 Urutan acak Sweep baru (#${state.matricks.shuffleSeed}).`);
+}
+
+function cycleLiveMatricksDir() {
+  if (!state.matricks || typeof state.matricks !== "object") state.matricks = makeDefaultMatricks();
+  const cur = state.matricks.dirMode || "fwd";
+  state.matricks.dirMode = cur === "fwd" ? "rev" : (cur === "rev" ? "bounce" : "fwd");
+  syncLiveMatricksUI();
+  syncCustomBoardActiveStates();
+  persist();
+}
+
+function resetLiveMatricks(showMsg = true) {
+  state.matricks = makeDefaultMatricks();
+  matricksBounceFlip = false;
+  syncLiveMatricksUI();
+  syncCustomBoardActiveStates();
+  persist();
+  if (showMsg) showToast("↺ MAtricks Delay Sweep direset ke Normal (0s).", "ok");
+}
+
+function toggleLiveMatricksPane(forceOpen = null) {
+  liveMatricksPaneOpen = forceOpen === null ? !liveMatricksPaneOpen : !!forceOpen;
+  syncLiveMatricksUI();
+}
+
+function syncLiveMatricksUI() {
+  const mt = (state && state.matricks && typeof state.matricks === "object") ? state.matricks : makeDefaultMatricks();
+  const dly = Number(mt.delaySweepSec) || 0;
+  const wg = typeof resolveMatricksWings === "function" ? resolveMatricksWings(mt) : (Number(mt.wings) || 0);
+  const shuf = !!mt.shuffle;
+  const dir = mt.dirMode || "fwd";
+  const anyActive = dly > 0.02 || wg >= 2 || shuf || dir !== "fwd";
+
+  const tog = $("#btnLiveMatricksToggle");
+  if (tog) {
+    tog.setAttribute("aria-expanded", String(!!liveMatricksPaneOpen));
+    tog.setAttribute("aria-pressed", String(anyActive));
+    tog.classList.toggle("is-toggle-cyan", anyActive);
+    const parts = [];
+    if (dly > 0.02) parts.push(`${dly % 1 === 0 ? dly.toFixed(0) : dly}s`);
+    if (wg >= 2) parts.push(`W${wg}`);
+    if (shuf) parts.push("🎲");
+    if (dir === "rev") parts.push("←");
+    else if (dir === "bounce") parts.push("⇄");
+    tog.textContent = parts.length ? `🌊 ${parts.join("·")}` : "🌊 Sweep";
+  }
+
+  const pane = $("#liveMatricksPane");
+  if (pane) pane.classList.toggle("hidden", !liveMatricksPaneOpen);
+
+  $$(".live-sweep-chip").forEach((b) => {
+    const v = Number(b.dataset.sweep);
+    const on = Math.abs(v - dly) < 0.02;
+    b.setAttribute("aria-pressed", String(on));
+    b.classList.toggle("is-toggle-cyan", on && v > 0.02);
+  });
+  $$(".live-mwings-chip").forEach((b) => {
+    const v = Number(b.dataset.mwings);
+    const on = v === wg;
+    b.setAttribute("aria-pressed", String(on));
+    b.classList.toggle("is-toggle-cyan", on && v >= 2);
+  });
+  const bShuf = $("#btnLiveMatricksShuffle");
+  if (bShuf) {
+    bShuf.setAttribute("aria-pressed", String(shuf));
+    bShuf.classList.toggle("is-toggle-cyan", shuf);
+  }
+  const bReshuf = $("#btnLiveMatricksReshuffle");
+  if (bReshuf) bReshuf.classList.toggle("hidden", !shuf);
+
+  const bDir = $("#btnLiveMatricksDir");
+  if (bDir) {
+    bDir.textContent = dir === "rev" ? (wg >= 2 ? "← Luar→Tengah" : "← R→L") : (dir === "bounce" ? "⇄ Bounce" : (wg >= 2 ? "→ Tengah→Luar" : "→ L→R"));
+    bDir.setAttribute("aria-pressed", String(dir !== "fwd"));
+  }
+
+  const bRst = $("#btnLiveMatricksReset");
+  if (bRst) bRst.classList.toggle("hidden", !anyActive);
+
+  const hint = $("#liveMatricksHint");
+  if (hint) {
+    const ordTag = (typeof hasActiveLayoutOrder === "function" && hasActiveLayoutOrder(false))
+      ? ` · 🔀 2D Order (${state.layout2d.order.length})`
+      : "";
+    if (dly <= 0.02) {
+      hint.textContent = "Normal (0s serempak) · Pilih Delay Sweep untuk ombak grandMA3" + ordTag;
+    } else {
+      const shape = shuf
+        ? `Acak #${mt.shuffleSeed || 1}`
+        : (wg >= 2
+            ? (dir === "rev" ? `Luar → Tengah (W${wg})` : (dir === "bounce" ? `Tengah ⇄ Luar (W${wg})` : `Tengah → Luar (W${wg})`))
+            : (dir === "rev" ? "Kanan → Kiri" : (dir === "bounce" ? "Kiri ⇄ Kanan" : "Kiri → Kanan")));
+      const fadeTxt = (state.buskFadeSec || 0) > 0.02 ? ` + Fade ${state.buskFadeSec}s` : " (Snap)";
+      hint.textContent = `🌊 0s→${dly}s · ${shape}${fadeTxt}${ordTag}`;
+    }
+  }
 }
 
 function syncMomentaryImpactBadge() {
@@ -178,6 +345,7 @@ function syncLiveDeckProUI() {
   }
   syncMasterSpeedCrossUI();
   syncSubSpeedDrawerUI();
+  syncLiveMatricksUI();
 
   // Auto-Busk 4 Filter Checkboxes
   const abf = state.autoBuskFilter || { pat: true, col: true, opt: true, chase: true };
@@ -240,9 +408,13 @@ function syncLiveOverrideUI() {
   });
   if ($("#btnLiveClearCol")) $("#btnLiveClearCol").classList.toggle("hidden", !co);
   const colSt = $("#colorOverrideStatus");
-  if (colSt) colSt.textContent = co ? `Warna aktif: ${co.key} (klik ulang / ✕ = balik)` : "Pilih warna non-destruktif (klik ulang = balik warna asli)";
+  if (colSt) {
+    const colLabel = co ? (co.kind === "recipe" ? `Recipe ${co.key}` : co.key) : "";
+    colSt.textContent = co ? `Warna aktif: ${colLabel} (klik ulang / ✕ = balik)` : "Pilih warna non-destruktif (klik ulang = balik warna asli)";
+  }
 
   syncLiveDeckProUI();
+  if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
   syncCustomBoardActiveStates();
 }
 
@@ -348,12 +520,13 @@ function applyQuickLook(lookKey) {
     parkMibState.active = false;
     captureBuskFadeFrom();
   }
-  // KLIK 1 (ON) atau pindah antar-Look -> Pause Cue sementara tanpa mereset Fader/FX/Cue!
+  // KLIK 1 (ON) atau pindah antar-Look -> Pause Cue non-Super/non-Swop sementara tanpa mereset Fader/FX/Cue!
   const slotTouchesBeam = (sl) => !!(sl && Array.isArray(sl.targetIndices) && sl.targetIndices.some((idx) => state.fx[idx] && state.fx[idx].type === "beam"));
+  const slotIsSuperOrSwop = (sl) => !!(sl && (sl.isSwop || (sl.curBtn && typeof getCuePriorityRank === "function" && getCuePriorityRank(sl.curBtn.priority) >= 4)));
   if (cueSlots.length) {
     if (lookKey === "park") {
       cueSlots.forEach((sl) => {
-        if (!sl) return;
+        if (!sl || slotIsSuperOrSwop(sl)) return;
         if (slotTouchesBeam(sl)) {
           if (!sl.pausedByLook) { sl.pausedByLook = true; sl.lookPauseMs = nowMs; }
         } else if (sl.pausedByLook) {
@@ -368,7 +541,7 @@ function applyQuickLook(lookKey) {
       });
     } else {
       cueSlots.forEach((sl) => {
-        if (sl && !sl.pausedByLook) {
+        if (sl && !slotIsSuperOrSwop(sl) && !sl.pausedByLook) {
           sl.pausedByLook = true;
           sl.lookPauseMs = nowMs;
         }
@@ -418,12 +591,12 @@ function applyLiveSingleColor(colorName) {
   const targets = getSplitTargetIndices();
   if (!targets.length) { showToast("Tidak ada lampu di target Warna Live.", "warn"); return; }
   if (liveOverride.color && liveOverride.color.kind === "grid" && liveOverride.color.key === colorName && liveOverride.color.targetMode === targetMode) {
-    captureBuskFadeFrom();
+    captureBuskFadeFrom(targets);
     liveOverride.color = null;
     syncLiveOverrideUI();
     return;
   }
-  captureBuskFadeFrom();
+  captureBuskFadeFrom(targets);
   const rgbw = mapColorNameToRgbw(colorName);
   const cols = {};
   targets.forEach((idx) => {
@@ -438,12 +611,12 @@ function applyContrastPair(pairKey) {
   const beams = getBeamIndicesSorted();
   if (!beams.length) return;
   if (liveOverride.color && liveOverride.color.kind === "pair" && liveOverride.color.key === pairKey) {
-    captureBuskFadeFrom();
+    captureBuskFadeFrom(beams);
     liveOverride.color = null;
     syncLiveOverrideUI();
     return;
   }
-  captureBuskFadeFrom();
+  captureBuskFadeFrom(beams);
   let nameA = "putih", nameB = "kuning";
   if (pairKey === "par_blue") { nameA = "putih"; nameB = "kuning"; }
   else if (pairKey === "par_red") { nameA = "cyan"; nameB = "putih"; }
@@ -467,14 +640,20 @@ function applyContrastPair(pairKey) {
 function getSplitTargetIndices() {
   const selEl = $("#splitTargetSel");
   const mode = selEl ? selEl.value : "beam";
+  let list;
   if (mode && mode.startsWith("grp:")) {
     const grp = (state.customGroups || []).find((g) => g.id === mode.slice(4));
-    if (grp) return grp.indices.filter((i) => state.fx[i]).sort((a, b) => state.fx[a].x - state.fx[b].x || a - b);
+    list = grp ? grp.indices.filter((i) => state.fx[i]).sort((a, b) => state.fx[a].x - state.fx[b].x || a - b) : [];
+  } else if (mode === "all") {
+    list = state.fx.map((f, i) => ({ f, i })).sort((a, b) => a.f.x - b.f.x || a.i - b.i).map((o) => o.i);
+  } else if (mode === "par") {
+    list = state.fx.map((f, i) => ({ f, i })).filter(({ f }) => f.type === "par").sort((a, b) => a.f.x - b.f.x || a.i - b.i).map((o) => o.i);
+  } else if (mode === "strobe") {
+    list = state.fx.map((f, i) => ({ f, i })).filter(({ f }) => f.type === "strobe").sort((a, b) => a.f.x - b.f.x || a.i - b.i).map((o) => o.i);
+  } else {
+    list = getBeamIndicesSorted();
   }
-  if (mode === "all") return state.fx.map((f, i) => ({ f, i })).sort((a, b) => a.f.x - b.f.x || a.i - b.i).map((o) => o.i);
-  if (mode === "par") return state.fx.map((f, i) => ({ f, i })).filter(({ f }) => f.type === "par").sort((a, b) => a.f.x - b.f.x || a.i - b.i).map((o) => o.i);
-  if (mode === "strobe") return state.fx.map((f, i) => ({ f, i })).filter(({ f }) => f.type === "strobe").sort((a, b) => a.f.x - b.f.x || a.i - b.i).map((o) => o.i);
-  return getBeamIndicesSorted();
+  return typeof orderFixtureIndicesByLayout === "function" ? orderFixtureIndicesByLayout(list, false) : list;
 }
 
 function applyBeamColorSplit(splitMode) {
@@ -487,12 +666,12 @@ function applyBeamColorSplit(splitMode) {
   if (!targets.length) { showToast("Tidak ada lampu di target Split Warna.", "warn"); return; }
   const splitSig = `${targetMode}|${nameA}|${nameB}`;
   if (liveOverride.color && liveOverride.color.kind === "split" && liveOverride.color.key === splitMode && liveOverride.color.splitSig === splitSig) {
-    captureBuskFadeFrom();
+    captureBuskFadeFrom(targets);
     liveOverride.color = null;
     syncLiveOverrideUI();
     return;
   }
-  captureBuskFadeFrom();
+  captureBuskFadeFrom(targets);
   const rgbwA = mapColorNameToRgbw(nameA);
   const rgbwB = mapColorNameToRgbw(nameB);
   const cols = {};
@@ -515,6 +694,10 @@ function applyBeamColorSplit(splitMode) {
 function applyLiveOpticOverride(kind, val = null) {
   if (!liveOverride.optics) liveOverride.optics = { gobo: null, prism: null, spin: false, frost: null, strobe: null };
   const opt = liveOverride.optics;
+  const sweepActive = typeof getActiveDelaySweepSec === "function" && getActiveDelaySweepSec() > 0.02;
+  if (sweepActive && (kind === "gobo" || kind === "prism" || kind === "spin" || kind === "frost")) {
+    captureBuskFadeFrom(getBeamIndicesSorted());
+  }
   if (kind === "spin") {
     opt.spin = !opt.spin;
     if (opt.spin && opt.prism === 0) opt.prism = null;
@@ -534,7 +717,10 @@ function applyLiveOpticOverride(kind, val = null) {
   syncCustomBoardActiveStates();
 }
 
-function clearLiveOpticsOverride() {
+function clearLiveOpticsOverride(skipSweep = false) {
+  if (!skipSweep && typeof getActiveDelaySweepSec === "function" && getActiveDelaySweepSec() > 0.02) {
+    captureBuskFadeFrom(getBeamIndicesSorted());
+  }
   liveOverride.optics = { gobo: null, prism: null, spin: false, frost: null, strobe: null };
   triggerBeamFxRefresh(null, 140);
   syncLiveDeckProUI();
@@ -552,7 +738,7 @@ function releaseAllLiveOverrides() {
   if (liveOverride.color) {
     liveOverride.color = null;
   }
-  if (hasActiveLiveOptics()) clearLiveOpticsOverride();
+  if (hasActiveLiveOptics()) clearLiveOpticsOverride(true);
   syncLiveOverrideUI();
   if (hadAny) showToast("✕ Semua Override Live (Look · Warna · Optik) dilepas.", "ok");
   else showToast("Tidak ada Override Live yang sedang aktif.");
@@ -698,6 +884,9 @@ function setMasterSpeedMul(mul) {
   fxSpeedMul = m;
   if (typeof syncSpeedMulUI === "function") syncSpeedMulUI();
   syncMasterSpeedCrossUI();
+  if (typeof activeTab !== "undefined" && activeTab === "fx" && typeof drawPhaserCurveCanvas === "function") {
+    drawPhaserCurveCanvas(activeNowSec, true);
+  }
 }
 
 function setMasterSpeedFromSlider(pos) {
@@ -715,6 +904,9 @@ function setMasterCrossPct(pct) {
     if (v <= 0 && typeof resetFxCrossSmoother === "function") resetFxCrossSmoother();
   }
   syncMasterSpeedCrossUI();
+  if (typeof activeTab !== "undefined" && activeTab === "fx" && typeof drawPhaserCurveCanvas === "function") {
+    drawPhaserCurveCanvas(activeNowSec, true);
+  }
 }
 
 function toggleMasterSpeedCrossTarget(tgtKey) {
@@ -729,6 +921,9 @@ function toggleMasterSpeedCrossTarget(tgtKey) {
     if (!t.beam && !t.par && !t.strobe) t[tgtKey] = true;
   }
   syncMasterSpeedCrossUI();
+  if (typeof activeTab !== "undefined" && activeTab === "fx" && typeof drawPhaserCurveCanvas === "function") {
+    drawPhaserCurveCanvas(activeNowSec, true);
+  }
 }
 
 function resetMasterSpeedCross(showMsg = true) {
@@ -828,6 +1023,7 @@ function tickAutoBusk(nowMs, forceNow = false) {
     state.pp.panSize = pool.size;
     state.pp.tiltSize = pool.size;
     state.pp.mirror = true;
+    state.pp.wings = 2;
     state.pp.spread = (idx % 2 === 0) ? 25 : 40;
     patTargets = beams;
     fxStopping.beam = false;
@@ -838,13 +1034,14 @@ function tickAutoBusk(nowMs, forceNow = false) {
   const slotA = slotOf(pair[0]), slotB = slotOf(pair[1]);
   const prismVal = pool.prism[idx % pool.prism.length];
   const goboVal = pool.gobo[idx % pool.gobo.length];
+  const stompColorOn = typeof playbackStompBits === "number" && !!(playbackStompBits & STOMP_BIT_COLOR);
   beams.forEach((bi, r) => {
     const f = state.fx[bi];
     const prof = getFixtureProfile(f);
     if (prof && prof.followLookAi === false) return;
     const sl = (r === 0 || r === beams.length - 1) ? slotA : slotB;
     f.dim = 240;
-    if (flt.col !== false) f.col = mapColorNameToFixtureDmx(sl.name, prof, sl.dmx);
+    if (flt.col !== false && !stompColorOn) f.col = mapColorNameToFixtureDmx(sl.name, prof, sl.dmx);
     if (flt.opt !== false) {
       f.prism = prismVal;
       f.prot = prismVal > 0 ? 75 : 0;
@@ -852,7 +1049,7 @@ function tickAutoBusk(nowMs, forceNow = false) {
     }
   });
 
-  if (flt.col !== false) {
+  if (flt.col !== false && !stompColorOn) {
     state.fx.forEach((f, fi) => {
       if (f.type === "beam") return;
       const prof = getFixtureProfile(f);

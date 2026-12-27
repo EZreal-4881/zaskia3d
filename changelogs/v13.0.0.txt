@@ -1,0 +1,63 @@
+ZASKIA3D — CHANGELOG v13.0.0 (grandMA3 Core Engine: MAtricks, Playback, Recipes, 2D & Phasers)
+============================================================
+Versi UI       : v13.0.0
+Android Build  : 13.0.0 (130000)
+Tanggal        : 2026-12-27
+
+1. MATRICKS PRO & OTAK PLAYBACK 2-BAND (FASE 1 & 2)
+- Single Zero-Alloc MAtricks Engine (02-patterns.js):
+  • Pre-computed TypedArray Cache + _matricksScratch (0 alokasi heap).
+  • Wings (Off / 2 / 4) dengan simetri pan otomatis termasuk kompensasi
+    rig campuran hanging (truss) + standing (lantai), serta Shuffle
+    deterministik (Mulberry32) lintas seluruh pola, Chase, dan Bake Cue.
+  • Delay Sweep (0s thru Xs) lintas jalur Live/Cue dengan Smart Multi-Type
+    Alignment, Snap Wave (Fade 0s), dan kompresi anggaran sweep agar lampu
+    ujung tetap tuntas 100% pada step Cue / Auto-Beat cepat.
+- Kompositor 2-Band & 3 Executor Panggung (04-dmx-layers.js, 05-cue-engine.js):
+  • Priority grandMA3 (LTP < HTP < High < Super): HTP menyatukan dimmer
+    mulus; Super menembus Live Busking & Submaster Grup namun tetap tunduk
+    pada Master Dimmer, Blackout, BO Hold, PT Limiter, DMX Park, & Guard.
+  • Off-on-Overwritten pintar (hanya mematikan Cue lama jika 100% lampu &
+    atribut tertimpa penuh oleh Cue latched prioritas >=) + 5-Bit Attribute
+    Filter (DIM · PT · COL · OPT · FX).
+  • Executor Swop (solo anti-bocor, patuh 255-Lock & Soft-Strobe), Temp
+    Fader 0%->100% multi-atribut (roda mekanis deadzone 0-7%, engage 8%,
+    hysteresis 4%), dan Stomp presisi lintas 4 sumber FX (termasuk AI
+    Director & Auto-Busk) yang juga jadi FX Size Damper di Temp Fader.
+
+2. DYNAMIC RECIPES A/B & 2D LAYOUT VIEW (FASE 3 — 17-recipes-layout2d.js)
+- Dynamic Color Recipes (Warna A & B + Swap A<->B + Pin Tab Custom):
+  • Menggerakkan warna Pola Par/Strobe, Color Chase Pro, Cue, & Combo
+    secara live dengan wave blending color-only (gerak PT & Dimmer FX utuh).
+  • Pemetaan roda warna Beam memakai per-profile O(1) cache dengan jarak
+    warna perseptual redmean, adaptif untuk Beam wheel, CMY, & RGBW.
+- 2D Layout View (Swipe-to-Order) + WebGL Thermal Pause:
+  • Proyeksi otomatis Rig 3D (Depan X/Y & Atas X/Z) dengan Canvas 2D
+    zero-allocation yang menjeda total render WebGL 3D agar HP lebih adem.
+  • Usap jari (segment-to-circle, touch-action: none, single pointerId)
+    langsung menyetor urutan kustom ke MAtricks (preserveOrder: true).
+
+3. NEXT-GEN PHASERS ENGINE (FASE 4 — 18-phasers.js)
+- Generator FX multi-step (2–4 step) lintas atribut (Dimmer, Pan/Tilt
+  Relative, Color / Recipe A-B, Zoom/Optics) + 10 preset konser & CRUD.
+- Kurva grandMA3 Monotonic Cubic Hermite (Width, Transition, Accel/Decel)
+  100% bebas overshoot, sinkron Master Speed (fxTypeAccumSec) & Cross.
+- Mode Cue phaserPure: true menempel di Pos Palette aktif, mendukung Temp
+  Fader, Stomp parsial per atribut (mis. Stomp PT tanpa hentikan Dim/Col),
+  Wings/2D Swipe, Mini Curve Visualizer zero-alloc, & buffer privat
+  _phaserMatricksOut anti-reentrancy.
+
+4. HARDENING ANDROID WEBVIEW, BLIND MODE & KOMPATIBILITAS UPDATE
+- Hardening layar 6 inci: releaseAllMomentaryTouchAndSlots() anti-nyangkut
+  Swop/Flash (blur, visibilitychange, pindah tab/bank), kunci gestur 6px +
+  noTapJump pada Temp Fader & 11 slider Phaser, 0px overhead di Mode Live.
+- Isolasi Blind Mode 0-byte leak ke DMX Live (Recipes, 2D Order, Phasers),
+  Blind Undo/Redo, Commit/Revert, & proteksi flushPersistNow() localStorage.
+- Verifikasi: seluruh modul JS (termasuk 17-recipes-layout2d.js &
+  18-phasers.js) node --check 0 error, ZASKIA3D_CONTRACTS.md diperbarui,
+  0 duplikat ID HTML, 10/10 // GUARD: hardware utuh, 68 grup uji otomatis
+  PASS, firmware ESP32 0 perubahan, & 100% backward-compatible proyek lama.
+- Menggunakan appId (com.previslampu.pro) dan keystore stabil
+  (zaskia3d-stable.jks) dengan Android versionCode 130000 (v13.0.0)
+  sehingga APK dapat langsung diinstal menimpa v12.7.0 tanpa uninstall
+  dan tanpa menghapus proyek, Cue, maupun setelan.

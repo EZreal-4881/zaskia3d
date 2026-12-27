@@ -168,12 +168,12 @@ function bindEvents() {
       const avgMs = sum / (tapTimes.length - 1);
       if (avgMs > 0) {
         state.bpm = Math.round(clamp(60000 / avgMs, 40, 240));
-        syncMasterBarUI(); syncPatternUI(); syncChaseUI(); persist();
+        syncMasterBarUI(); syncPatternUI(); syncChaseUI(); if (typeof syncPhaserUI === "function") syncPhaserUI(); persist();
       }
     }
   };
-  $("#bpmInput").onchange = (e) => { state.bpm = Math.round(safeNum(e.target.value, 40, 240, 120)); syncMasterBarUI(); syncPatternUI(); syncChaseUI(); persist(); };
-  $("#btnBpmSync").onclick = () => { state.bpmSync = !state.bpmSync; syncMasterBarUI(); syncPatternUI(); syncChaseUI(); persist(); };
+  $("#bpmInput").onchange = (e) => { state.bpm = Math.round(safeNum(e.target.value, 40, 240, 120)); syncMasterBarUI(); syncPatternUI(); syncChaseUI(); if (typeof syncPhaserUI === "function") syncPhaserUI(); persist(); };
+  $("#btnBpmSync").onclick = () => { state.bpmSync = !state.bpmSync; syncMasterBarUI(); syncPatternUI(); syncChaseUI(); if (typeof syncPhaserUI === "function") syncPhaserUI(); persist(); };
   $$(".spd-mul-btn").forEach((b) => {
     b.onclick = () => {
       if (typeof setMasterSpeedMul === "function") setMasterSpeedMul(Number(b.dataset.mul) || 1);
@@ -220,9 +220,118 @@ function bindEvents() {
     $("#liveBuskFadeSel").onchange = (e) => {
       const v = Number(e.target.value);
       state.buskFadeSec = [0, 0.5, 1.5, 3].includes(v) ? v : 0;
+      if (typeof syncLiveMatricksUI === "function") syncLiveMatricksUI();
       persist();
     };
   }
+  if ($("#btnLiveMatricksToggle")) {
+    $("#btnLiveMatricksToggle").onclick = () => toggleLiveMatricksPane();
+  }
+  $$(".live-sweep-chip").forEach((b) => {
+    b.onclick = () => {
+      const v = Number(b.dataset.sweep) || 0;
+      const cur = (state.matricks && Number(state.matricks.delaySweepSec)) || 0;
+      setLiveDelaySweepSec((v > 0 && Math.abs(cur - v) < 0.02) ? 0 : v, false);
+    };
+  });
+  $$(".live-mwings-chip").forEach((b) => {
+    b.onclick = () => {
+      const w = Number(b.dataset.mwings) || 0;
+      setLiveMatricksWings(w, false);
+    };
+  });
+  if ($("#btnLiveMatricksShuffle")) $("#btnLiveMatricksShuffle").onclick = toggleLiveMatricksShuffle;
+  if ($("#btnLiveMatricksReshuffle")) $("#btnLiveMatricksReshuffle").onclick = reshuffleLiveMatricks;
+  if ($("#btnLiveMatricksDir")) $("#btnLiveMatricksDir").onclick = cycleLiveMatricksDir;
+  if ($("#btnLiveMatricksReset")) $("#btnLiveMatricksReset").onclick = () => resetLiveMatricks(true);
+
+  // Fase 3 grandMA3: Dynamic Color Recipes A/B (Tab Live)
+  if ($("#btnLiveRecipeToggle")) $("#btnLiveRecipeToggle").onclick = () => { if (typeof toggleLiveRecipePane === "function") toggleLiveRecipePane(); };
+  if ($("#btnRecipeSwap")) $("#btnRecipeSwap").onclick = () => { if (typeof swapLiveRecipeColors === "function") swapLiveRecipeColors(); };
+  if ($("#recipeColA")) {
+    let _recADragUndoPushed = false;
+    $("#recipeColA").onfocus = () => { _recADragUndoPushed = false; };
+    $("#recipeColA").oninput = (e) => {
+      if (typeof setLiveRecipeColors === "function") {
+        setLiveRecipeColors(e.target.value, null, { skipUndo: _recADragUndoPushed, triggerFade: false, skipPersist: true });
+        _recADragUndoPushed = true;
+      }
+    };
+    $("#recipeColA").onchange = (e) => {
+      if (typeof setLiveRecipeColors === "function") {
+        setLiveRecipeColors(e.target.value, null, { skipUndo: _recADragUndoPushed, triggerFade: false, force: true });
+      }
+      _recADragUndoPushed = false;
+    };
+  }
+  if ($("#recipeColB")) {
+    let _recBDragUndoPushed = false;
+    $("#recipeColB").onfocus = () => { _recBDragUndoPushed = false; };
+    $("#recipeColB").oninput = (e) => {
+      if (typeof setLiveRecipeColors === "function") {
+        setLiveRecipeColors(null, e.target.value, { skipUndo: _recBDragUndoPushed, triggerFade: false, skipPersist: true });
+        _recBDragUndoPushed = true;
+      }
+    };
+    $("#recipeColB").onchange = (e) => {
+      if (typeof setLiveRecipeColors === "function") {
+        setLiveRecipeColors(null, e.target.value, { skipUndo: _recBDragUndoPushed, triggerFade: false, force: true });
+      }
+      _recBDragUndoPushed = false;
+    };
+  }
+  if ($("#btnRecipeEditSlotA")) $("#btnRecipeEditSlotA").onclick = () => { liveRecipeEditSlot = "A"; if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI(); };
+  if ($("#btnRecipeEditSlotB")) $("#btnRecipeEditSlotB").onclick = () => { liveRecipeEditSlot = "B"; if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI(); };
+  $$(".recipe-apply-btn").forEach((b) => {
+    b.onclick = () => { if (typeof applyLiveRecipeOverride === "function") applyLiveRecipeOverride(b.dataset.rapply || "A"); };
+  });
+  if ($("#btnRecipeQuickBindPar")) {
+    $("#btnRecipeQuickBindPar").onclick = () => {
+      const next = !(state.ppPar.useRecipeA || state.ppPar.useRecipeB);
+      state.ppPar.useRecipeA = next; state.ppPar.useRecipeB = next;
+      if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
+      syncPatternUI(); markDmxDirty(); persist();
+      showToast(next ? "🌈 Pola Par LED terikat ke Recipe A/B!" : "🌈 Pola Par LED kembali ke warna statis.", "info");
+    };
+  }
+  if ($("#btnRecipeQuickBindStrobe")) {
+    $("#btnRecipeQuickBindStrobe").onclick = () => {
+      const next = !(state.ppStrobe.useRecipeA || state.ppStrobe.useRecipeB);
+      state.ppStrobe.useRecipeA = next; state.ppStrobe.useRecipeB = next;
+      if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
+      syncPatternUI(); markDmxDirty(); persist();
+      showToast(next ? "⚡ Pola Strobe terikat ke Recipe A/B!" : "⚡ Pola Strobe kembali ke warna statis.", "info");
+    };
+  }
+  if ($("#btnRecipeQuickBindChase")) {
+    $("#btnRecipeQuickBindChase").onclick = () => {
+      const next = !(state.chase.useRecipeA || state.chase.useRecipeB);
+      state.chase.useRecipeA = next; state.chase.useRecipeB = next;
+      if (next && state.chase.colMode === "none") state.chase.colMode = "swap2";
+      if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
+      syncChaseUI(); markDmxDirty(); persist();
+      showToast(next ? "🔄 Color Chase Pro terikat ke Recipe A/B!" : "🔄 Color Chase Pro kembali ke warna statis.", "info");
+    };
+  }
+
+  // Fase 3 grandMA3: 2D Layout View Controls
+  if ($("#btnToggleLayout2D")) $("#btnToggleLayout2D").onclick = () => { if (typeof toggleLayout2dMode === "function") toggleLayout2dMode(); };
+  if ($("#btnL2dProj")) $("#btnL2dProj").onclick = () => { if (typeof toggleLayout2dProjection === "function") toggleLayout2dProjection(); };
+  if ($("#btnL2dMove")) {
+    $("#btnL2dMove").onclick = () => {
+      layout2dMoveMode = !layout2dMoveMode;
+      if (typeof cancelLayout2dGesture === "function") cancelLayout2dGesture();
+      if (typeof syncLayout2dUI === "function") syncLayout2dUI();
+      if (layout2dActive && typeof drawLayout2D === "function") drawLayout2D(activeNowSec, performance.now(), true);
+    };
+  }
+  if ($("#btnL2dAutoPos")) $("#btnL2dAutoPos").onclick = () => { if (typeof resetLayout2dManualPositions === "function") resetLayout2dManualPositions(); };
+  $$(".l2d-sel-btn").forEach((b) => {
+    b.onclick = () => { if (typeof selectLayout2dQuick === "function") selectLayout2dQuick(b.dataset.l2dsel || "all"); };
+  });
+  if ($("#btnL2dReverse")) $("#btnL2dReverse").onclick = () => { if (typeof reverseLayout2dOrder === "function") reverseLayout2dOrder(); };
+  if ($("#btnL2dResetOrder")) $("#btnL2dResetOrder").onclick = () => { if (typeof resetLayout2dOrder === "function") resetLayout2dOrder(true); };
+
   if ($("#btnLiveReleaseAll")) $("#btnLiveReleaseAll").onclick = releaseAllLiveOverrides;
   $$(".impact-btn").forEach((btn) => {
     bindLiveImpactButtonEvents(btn, btn.dataset.impact);
@@ -301,7 +410,10 @@ function bindEvents() {
   });
   if ($("#btnLiveClearCol")) {
     $("#btnLiveClearCol").onclick = () => {
-      captureBuskFadeFrom();
+      const affected = (liveOverride.color && liveOverride.color.cols)
+        ? Object.keys(liveOverride.color.cols).map(Number).filter((i) => state.fx[i]).sort((a, b) => (state.fx[a].x - state.fx[b].x) || (a - b))
+        : null;
+      captureBuskFadeFrom(affected && affected.length ? affected : null);
       liveOverride.color = null;
       syncLiveOverrideUI();
     };
@@ -350,7 +462,14 @@ function bindEvents() {
     };
   }
   if ($("#btnLiveMirrorQuick")) {
-    $("#btnLiveMirrorQuick").onclick = () => { state.pp.mirror = !state.pp.mirror; syncPatternUI(); persist(); };
+    $("#btnLiveMirrorQuick").onclick = () => {
+      const curW = typeof resolveMatricksWings === "function" ? resolveMatricksWings(state.pp) : (state.pp.mirror ? 2 : 0);
+      const nextW = curW === 0 ? 2 : (curW === 2 ? 4 : 0);
+      state.pp.wings = nextW;
+      state.pp.mirror = nextW >= 2;
+      syncPatternUI();
+      persist();
+    };
   }
 
   // Kartu 3: Flip 2-in-1 (Auto-Busk Pro / Live Mic Beat Pro)
@@ -603,6 +722,7 @@ function bindEvents() {
   // TAB 0: CUSTOM SHOWBOARD & UNIVERSAL PIN PICKER (hanya dari Live, Fader, FX & Chase, Cue — Test/Rig/DMX tetap aktif normal!)
   $("#customPageSelect").onchange = (e) => {
     if (typeof releaseAllHeldKeyboardPins === "function") releaseAllHeldKeyboardPins();
+    if (typeof releaseAllMomentaryTouchAndSlots === "function") releaseAllMomentaryTouchAndSlots();
     if (typeof cancelKbdLearn === "function") cancelKbdLearn();
     if (typeof resetCustomEditSelection === "function") resetCustomEditSelection();
     if (typeof resetCustomPickTarget === "function") resetCustomPickTarget();
@@ -821,7 +941,7 @@ function bindEvents() {
   // Capture-phase interceptor untuk Mode Pilih Tombol (NON-DESTRUKTIF: tombol asli tidak pernah hilang!)
   const handleCustomPickCapture = (e, requirePinnablePanel) => {
     if (!customPickMode) return;
-    const btnEl = e.target.closest("button");
+    const btnEl = e.target.closest(".cue-temp-card") || e.target.closest("button");
     if (!btnEl) return;
     if (requirePinnablePanel) {
       const panelEl = btnEl.closest(".tab-panel");
@@ -839,6 +959,9 @@ function bindEvents() {
   $("#ctrlScroll").addEventListener("click", (e) => handleCustomPickCapture(e, true), true);
   if ($("#masterBarWrap")) {
     $("#masterBarWrap").addEventListener("click", (e) => handleCustomPickCapture(e, false), true);
+  }
+  if ($("#stageTopRightBar")) {
+    $("#stageTopRightBar").addEventListener("click", (e) => handleCustomPickCapture(e, false), true);
   }
 
   // Safe Hold 3s Lamp ON / Lamp OFF / Motor Reset
@@ -905,7 +1028,7 @@ function bindEvents() {
       name: nm.trim().slice(0, 24),
       indices: Array.from(sel).sort((a, b) => a - b)
     });
-    syncSelectionUI(); syncChaseUI(); renderSplitColorSelects(); persist(true);
+    syncSelectionUI(); syncChaseUI(); if (typeof syncPhaserUI === "function") syncPhaserUI(); renderSplitColorSelects(); persist(true);
     showToast(`★ Grup "${nm.trim()}" disimpan (bisa di-Pin ke Tab Custom & dipakai di Chase/Split)!`, "ok");
   };
 
@@ -1140,6 +1263,8 @@ function bindEvents() {
     $("#fxPatColA").oninput = (e) => {
       const cfg = fxActiveTab === "strobe" ? state.ppStrobe : state.ppPar;
       cfg.colA = e.target.value;
+      cfg.useRecipeA = false;
+      if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
       syncPatternUI(); persist();
     };
   }
@@ -1147,7 +1272,37 @@ function bindEvents() {
     $("#fxPatColB").oninput = (e) => {
       const cfg = fxActiveTab === "strobe" ? state.ppStrobe : state.ppPar;
       cfg.colB = e.target.value;
+      cfg.useRecipeB = false;
+      if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
       syncPatternUI(); persist();
+    };
+  }
+  if ($("#btnFxPatRecipeA")) {
+    $("#btnFxPatRecipeA").onclick = () => {
+      if (fxActiveTab === "beam") return;
+      const cfg = fxActiveTab === "strobe" ? state.ppStrobe : state.ppPar;
+      cfg.useRecipeA = !cfg.useRecipeA;
+      if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
+      syncPatternUI(); markDmxDirty(); persist();
+    };
+  }
+  if ($("#btnFxPatRecipeB")) {
+    $("#btnFxPatRecipeB").onclick = () => {
+      if (fxActiveTab === "beam") return;
+      const cfg = fxActiveTab === "strobe" ? state.ppStrobe : state.ppPar;
+      cfg.useRecipeB = !cfg.useRecipeB;
+      if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
+      syncPatternUI(); markDmxDirty(); persist();
+    };
+  }
+  if ($("#btnFxPatRecipeAB")) {
+    $("#btnFxPatRecipeAB").onclick = () => {
+      if (fxActiveTab === "beam") return;
+      const cfg = fxActiveTab === "strobe" ? state.ppStrobe : state.ppPar;
+      const next = !(cfg.useRecipeA && cfg.useRecipeB);
+      cfg.useRecipeA = next; cfg.useRecipeB = next;
+      if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
+      syncPatternUI(); markDmxDirty(); persist();
     };
   }
   if ($("#fxPatWaveform")) {
@@ -1199,7 +1354,10 @@ function bindEvents() {
   if ($("#btnPatMirror")) {
     $("#btnPatMirror").onclick = () => {
       const cfg = getActiveFxCfg();
-      cfg.mirror = !cfg.mirror;
+      const curW = typeof resolveMatricksWings === "function" ? resolveMatricksWings(cfg) : (cfg.mirror ? 2 : 0);
+      const nextW = curW === 0 ? 2 : (curW === 2 ? 4 : 0);
+      cfg.wings = nextW;
+      cfg.mirror = nextW >= 2;
       syncPatternUI(); persist();
     };
   }
@@ -1217,6 +1375,20 @@ function bindEvents() {
       cfg.shuffleSeed = (Math.max(1, Number(cfg.shuffleSeed) || 1) % 9999) + 1;
       syncPatternUI(); persist();
       showToast(`Urutan acak baru (#${cfg.shuffleSeed}).`);
+    };
+  }
+  if ($("#btnPatMatricksReset")) {
+    $("#btnPatMatricksReset").onclick = () => {
+      const cfg = getActiveFxCfg();
+      cfg.dirMode = "fwd";
+      cfg.rev = false;
+      cfg.block = 1;
+      cfg.group = 0;
+      cfg.wings = 0;
+      cfg.mirror = false;
+      cfg.shuffle = false;
+      syncPatternUI(); persist();
+      showToast("↺ MAtricks pola direset ke normal.", "ok");
     };
   }
 
@@ -1425,6 +1597,13 @@ function bindEvents() {
   if ($("#chaseBlock")) $("#chaseBlock").onchange = (e) => { state.chase.block = [1, 2, 4].includes(Number(e.target.value)) ? Number(e.target.value) : 1; syncChaseUI(); persist(); };
   if ($("#chaseWidth")) $("#chaseWidth").oninput = (e) => { state.chase.width = clamp(Math.round(Number(e.target.value)), 15, 85); syncChaseUI(); persist(); };
   if ($("#chaseFloor")) $("#chaseFloor").oninput = (e) => { state.chase.floor = clamp(Math.round(Number(e.target.value)), 0, 60); syncChaseUI(); persist(); };
+  if ($("#btnChaseWings")) {
+    $("#btnChaseWings").onclick = () => {
+      const curW = typeof resolveMatricksWings === "function" ? resolveMatricksWings(state.chase) : (Number(state.chase.wings) || 0);
+      state.chase.wings = curW === 0 ? 2 : (curW === 2 ? 4 : 0);
+      syncChaseUI(); persist();
+    };
+  }
   if ($("#btnChaseShuffle")) {
     $("#btnChaseShuffle").onclick = () => {
       state.chase.shuffle = !state.chase.shuffle;
@@ -1439,8 +1618,40 @@ function bindEvents() {
       showToast(`Urutan acak Chase (#${state.chase.shuffleSeed}).`);
     };
   }
-  $("#chaseColA").oninput = (e) => { state.chase.colA = e.target.value; persist(); };
-  $("#chaseColB").oninput = (e) => { state.chase.colB = e.target.value; persist(); };
+  if ($("#btnChaseMatricksReset")) {
+    $("#btnChaseMatricksReset").onclick = () => {
+      state.chase.dirMode = "fwd";
+      state.chase.block = 1;
+      state.chase.wings = 0;
+      state.chase.shuffle = false;
+      syncChaseUI(); persist();
+      showToast("↺ MAtricks Chase direset ke normal.", "ok");
+    };
+  }
+  $("#chaseColA").oninput = (e) => { state.chase.colA = e.target.value; state.chase.useRecipeA = false; if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI(); syncChaseUI(); persist(); };
+  $("#chaseColB").oninput = (e) => { state.chase.colB = e.target.value; state.chase.useRecipeB = false; if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI(); syncChaseUI(); persist(); };
+  if ($("#btnChaseRecipeA")) {
+    $("#btnChaseRecipeA").onclick = () => {
+      state.chase.useRecipeA = !state.chase.useRecipeA;
+      if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
+      syncChaseUI(); markDmxDirty(); persist();
+    };
+  }
+  if ($("#btnChaseRecipeB")) {
+    $("#btnChaseRecipeB").onclick = () => {
+      state.chase.useRecipeB = !state.chase.useRecipeB;
+      if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
+      syncChaseUI(); markDmxDirty(); persist();
+    };
+  }
+  if ($("#btnChaseRecipeAB")) {
+    $("#btnChaseRecipeAB").onclick = () => {
+      const next = !(state.chase.useRecipeA && state.chase.useRecipeB);
+      state.chase.useRecipeA = next; state.chase.useRecipeB = next;
+      if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
+      syncChaseUI(); markDmxDirty(); persist();
+    };
+  }
   if ($("#chaseColC")) $("#chaseColC").oninput = (e) => { state.chase.colC = e.target.value; persist(); };
   if ($("#chaseColD")) $("#chaseColD").oninput = (e) => { state.chase.colD = e.target.value; persist(); };
   $("#chaseSpeed").oninput = (e) => {
@@ -1517,7 +1728,7 @@ function bindEvents() {
       showToast("↺ Setting MIB dikembalikan ke default.", "ok");
     };
   }
-  $("#cueBankSelect").onchange = (e) => { state.activeCueBankId = e.target.value; lastCueIdx = -1; if (typeof clearEditStepPreview === "function") clearEditStepPreview(); persist(); renderCueList(); };
+  $("#cueBankSelect").onchange = (e) => { if (typeof releaseAllMomentaryTouchAndSlots === "function") releaseAllMomentaryTouchAndSlots(); state.activeCueBankId = e.target.value; lastCueIdx = -1; if (typeof clearEditStepPreview === "function") clearEditStepPreview(); persist(); renderCueList(); };
   $("#btnCueAddBank").onclick = () => {
     if (guardLiveLocked("Tambah Bank")) return;
     const nm = prompt("Nama Bank Cue Baru:", "Bank " + (state.cueBanks.length + 1));
@@ -1722,7 +1933,11 @@ function bindEvents() {
     const target = rawTgt === "selected"
       ? (selSorted.length ? ("sel:" + selSorted.join(",")) : "all")
       : rawTgt;
-    const pressMode = ($("#cbPressMode") && $("#cbPressMode").value === "flash") ? "flash" : "toggle";
+    const pressMode = normalizeCuePressMode($("#cbPressMode") && $("#cbPressMode").value);
+    const priority = normalizeCuePriority($("#cbPriority") && $("#cbPriority").value);
+    const offOnOverwrite = $("#cbOffOnOverwrite") ? !!$("#cbOffOnOverwrite").checked : true;
+    const stomp = normalizeCueStompMode($("#cbStomp") && $("#cbStomp").value);
+    const recipeCol = typeof normalizeRecipeColSlot === "function" ? normalizeRecipeColSlot($("#cbRecipeCol") && $("#cbRecipeCol").value) : "";
 
     const mask = {
       pos: $("#cbMaskPos").checked,
@@ -1750,6 +1965,10 @@ function bindEvents() {
       color: $("#cbColor").value || "amber",
       target,
       pressMode,
+      priority,
+      offOnOverwrite,
+      stomp,
+      recipeCol,
       loop: $("#cbLoop").checked,
       trigger: $("#cbTrigger").value || "timer",
       beats: Number($("#cbBeats").value) || 2,
@@ -1771,6 +1990,36 @@ function bindEvents() {
     renderCueList();
     showToast(`Tombol Cue "${name}" (${getCueTargetShortLabel(target)} · ${steps.length} Step) disimpan!`, "ok");
   };
+
+  // Fase 2 grandMA3: Lipatan Quick Attribute Filter & Stomp FX di Tab Cue
+  if ($("#btnCueExecTools")) {
+    $("#btnCueExecTools").onclick = () => {
+      cueExecToolsOpen = !cueExecToolsOpen;
+      if (typeof syncPlaybackExecUI === "function") syncPlaybackExecUI();
+    };
+  }
+  const _pfiltBitMap = { dim: ATTR_BIT_DIM, pos: ATTR_BIT_POS, col: ATTR_BIT_COL, gobo: ATTR_BIT_BEAM, fx: ATTR_BIT_FX };
+  $$("#cueExecToolsPane .cue-pfilt-btn").forEach((b) => {
+    b.onclick = () => {
+      const bit = _pfiltBitMap[b.dataset.pfilt] || 0;
+      if (bit && typeof togglePlaybackAttrFilterBit === "function") togglePlaybackAttrFilterBit(bit);
+    };
+  });
+  if ($("#btnPlayAttrFilterReset")) {
+    $("#btnPlayAttrFilterReset").onclick = () => {
+      if (typeof resetPlaybackAttrFilter === "function") resetPlaybackAttrFilter(true);
+    };
+  }
+  $$("#cueExecToolsPane .cue-stomp-btn").forEach((b) => {
+    b.onclick = () => {
+      if (typeof togglePlaybackStompMode === "function") togglePlaybackStompMode(b.dataset.stomp);
+    };
+  });
+  if ($("#btnPlayStompClear")) {
+    $("#btnPlayStompClear").onclick = () => {
+      if (typeof clearPlaybackStomp === "function") clearPlaybackStomp(true);
+    };
+  }
 
   $("#autoShowFileInp").onchange = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; loadAudioFile(f); };
   $("#btnAnalyzeMusic").onclick = () => { if (guardLiveLocked("Analisa Auto-Show")) return; analyzeLoadedAudioFile(); };
@@ -2949,6 +3198,7 @@ function bindEvents() {
 
   window.addEventListener("blur", () => {
     if (typeof releaseAllHeldKeyboardPins === "function") releaseAllHeldKeyboardPins();
+    if (typeof releaseAllMomentaryTouchAndSlots === "function") releaseAllMomentaryTouchAndSlots();
   });
 
   // Global Error Catcher -> Catat error merah ke Tab Indikator Log
@@ -2969,6 +3219,7 @@ function bindEvents() {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       if (typeof releaseAllHeldKeyboardPins === "function") releaseAllHeldKeyboardPins();
+      if (typeof releaseAllMomentaryTouchAndSlots === "function") releaseAllMomentaryTouchAndSlots();
       if (state.artnet.enabled) startBackgroundJsFallback();
     } else {
       if (state.artnet.enabled) {
@@ -3056,7 +3307,11 @@ function bindEvents() {
       setTimeout(fitCanvas, 120);
     }
   };
-  window.addEventListener("pagehide", () => { if (typeof flushPersistNow === "function") flushPersistNow(); });
+  window.addEventListener("pagehide", () => {
+    if (typeof releaseAllHeldKeyboardPins === "function") releaseAllHeldKeyboardPins();
+    if (typeof releaseAllMomentaryTouchAndSlots === "function") releaseAllMomentaryTouchAndSlots();
+    if (typeof flushPersistNow === "function") flushPersistNow();
+  });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden && typeof flushPersistNow === "function") flushPersistNow();
   });
@@ -3103,7 +3358,9 @@ function animateLoop(nowMs) {
       tickArtNetOutput(nowMs, true);
     }
 
-    if (hasWebGL && !pause3D) {
+    if (typeof layout2dActive !== "undefined" && layout2dActive) {
+      if (typeof drawLayout2D === "function") drawLayout2D(activeNowSec, nowMs, false);
+    } else if (hasWebGL && !pause3D) {
       // Cap FPS khusus visual 3D WebGL (Hemat ~25fps · Standar ~30fps · Ultra ~60fps) tanpa memengaruhi Art-Net/Cue/Audio!
       const q3dMode = (state.stage && state.stage.quality3d) || "med";
       const min3dMs = q3dMode === "low" ? 40 : (q3dMode === "high" ? 16 : 32);
@@ -3124,8 +3381,9 @@ function animateLoop(nowMs) {
       if (nowMs - lastDmxComputeMs > 90) computeLiveDmxUniverse(activeNowSec);
       renderLiveDmxMonitor();
     }
-    if (activeTab === "fx" && typeof drawFxMiniPath2D === "function") {
-      drawFxMiniPath2D(activeNowSec);
+    if (activeTab === "fx") {
+      if (typeof drawFxMiniPath2D === "function") drawFxMiniPath2D(activeNowSec);
+      if (typeof drawPhaserCurveCanvas === "function") drawPhaserCurveCanvas(activeNowSec, false);
     }
     if (activeTab === "indikator") {
       renderIndikatorTab(false);
@@ -3145,7 +3403,7 @@ function animateLoop(nowMs) {
     fpsFrames++;
     if (nowMs - fpsLastTime >= 1000) {
       const badge = $("#fpsBadge");
-      if (badge) badge.textContent = pause3D ? "3D OFF" : (fps3dFrames + " FPS");
+      if (badge) badge.textContent = (typeof layout2dActive !== "undefined" && layout2dActive) ? "2D VIEW" : (pause3D ? "3D OFF" : (fps3dFrames + " FPS"));
       artNetPps = artNetSentCount;
       artNetSentCount = 0;
       if (nowMs - lastDmxComputeMs > 500) computeLiveDmxUniverse(activeNowSec);
@@ -3204,6 +3462,7 @@ window.onload = function () {
   renderCueDraftUI();
   renderCueList();
   syncCueMibUI(true);
+  if (typeof syncPlaybackExecUI === "function") syncPlaybackExecUI();
   renderCustomBoard();
   renderDMX(true);
   renderLiveDmxMonitor();
@@ -3215,6 +3474,10 @@ window.onload = function () {
   if (typeof syncFaderProUI === "function") syncFaderProUI();
   if (typeof renderLiveColorGrid === "function") renderLiveColorGrid();
   if (typeof syncLiveDeckProUI === "function") syncLiveDeckProUI();
+  if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
+  if (typeof setupLayout2dInteractions === "function") setupLayout2dInteractions();
+  if (typeof syncLayout2dUI === "function") syncLayout2dUI();
+  if (typeof initPhaserUI === "function") initPhaserUI();
   if (typeof syncDmxProUI === "function") syncDmxProUI();
   if (typeof syncIndHealthFlipUI === "function") syncIndHealthFlipUI();
   if (typeof checkAppPermissionsUI === "function") checkAppPermissionsUI(false);
@@ -3222,7 +3485,7 @@ window.onload = function () {
   if (typeof initCustomKeyboardBridge === "function") initCustomKeyboardBridge();
   if (typeof syncCustomKbdStatusUI === "function") syncCustomKbdStatusUI();
   if (typeof syncIndLogErrBadge === "function") syncIndLogErrBadge();
-  pushSystemLog("Zaskia3D v12.7.0 (Master Speed & Cross Pro, Split UI & Cleanup) siap digunakan.");
+  pushSystemLog("Zaskia3D v13.0.0 (grandMA3 Core: MAtricks, Playback, Recipes, 2D & Phasers) siap digunakan.");
   if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {
     setTimeout(() => {
       if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {

@@ -1033,6 +1033,8 @@ function addFixture(cloneFromActive = false, cloneCueFromIdx = -1) {
   }
   cueDraftSteps.forEach((st) => { if (Array.isArray(st.state)) st.state.push(makeFixtureState(newFx)); });
   sel = new Set([state.fx.length - 1]);
+  if (typeof reconcileLayout2dAfterRigChange === "function") reconcileLayout2dAfterRigChange("add", [state.fx.length - 1]);
+  if (typeof reconcilePhaserTargetsAfterRigChange === "function") reconcilePhaserTargetsAfterRigChange();
   ensureProfileBankIntegrity();
   rebuild3D(); syncSelectionUI(); syncFadersAndRig(); renderTestRawUI(); markDmxDirty(); sendFailsafeConfigToEsp32(); persist();
   if (state.fx.length > 24 && state.stage && state.stage.quality3d !== "low") {
@@ -1088,6 +1090,8 @@ function deleteActiveFixture() {
     }
   }
   sel = new Set([Math.min(idx, state.fx.length - 1)]);
+  if (typeof reconcileLayout2dAfterRigChange === "function") reconcileLayout2dAfterRigChange("delete", idx);
+  if (typeof reconcilePhaserTargetsAfterRigChange === "function") reconcilePhaserTargetsAfterRigChange();
   liveOverride.color = null;
   liveBuskBlend = null;
   rebuild3D(); syncSelectionUI(); syncFadersAndRig(); syncPatternUI(); if (typeof syncLiveOverrideUI === "function") syncLiveOverrideUI(); renderTestRawUI(); markDmxDirty(); sendFailsafeConfigToEsp32(); persist();
@@ -1156,6 +1160,8 @@ function addMultipleFixtures(type, profileId, qty = 1, layoutMode = "truss") {
   }
 
   sel = new Set([addedIndices[addedIndices.length - 1]]);
+  if (typeof reconcileLayout2dAfterRigChange === "function") reconcileLayout2dAfterRigChange("add", addedIndices);
+  if (typeof reconcilePhaserTargetsAfterRigChange === "function") reconcilePhaserTargetsAfterRigChange();
   ensureProfileBankIntegrity();
   rebuild3D(); syncSelectionUI(); syncFadersAndRig(); renderTestRawUI(); markDmxDirty(); sendFailsafeConfigToEsp32(); persist(true);
   if (typeof syncRigProUI === "function") syncRigProUI();
@@ -1182,6 +1188,8 @@ function swapFixtures(idxA, idxB, mode = "addr") {
   }
   if (mode === "pos" || mode === "both") {
     ["x", "y", "z", "mount", "baseYaw", "headYaw", "invertPan", "invertTilt", "panRange", "tiltRange", "panTrim", "tiltTrim"].forEach(sw);
+    if (typeof reconcileLayout2dAfterRigChange === "function") reconcileLayout2dAfterRigChange("swap", { idxA, idxB });
+    if (typeof reconcilePhaserTargetsAfterRigChange === "function") reconcilePhaserTargetsAfterRigChange();
   }
   rebuild3D(); syncSelectionUI(); syncFadersAndRig(); renderTestRawUI(); renderDMX(true); sendFailsafeConfigToEsp32(); persist(true);
   const mTxt = mode === "addr" ? "Alamat DMX" : (mode === "pos" ? "Posisi 3D & Kalibrasi" : "Alamat DMX + Posisi 3D");
@@ -1245,6 +1253,8 @@ function sortFixturesLeftToRight() {
   if (patTargets) patTargets = patTargets.filter((n) => n >= 0 && n < oldToNew.length).map((n) => oldToNew[n]);
   if (parPatTargets) parPatTargets = parPatTargets.filter((n) => n >= 0 && n < oldToNew.length).map((n) => oldToNew[n]);
   if (strobePatTargets) strobePatTargets = strobePatTargets.filter((n) => n >= 0 && n < oldToNew.length).map((n) => oldToNew[n]);
+  if (typeof reconcileLayout2dAfterRigChange === "function") reconcileLayout2dAfterRigChange("sort", oldToNew);
+  if (typeof reconcilePhaserTargetsAfterRigChange === "function") reconcilePhaserTargetsAfterRigChange();
 
   if (typeof markDmxDirty === "function") markDmxDirty();
   rebuild3D(); syncSelectionUI(); syncFadersAndRig(); renderTestRawUI(); renderDMX(true); sendFailsafeConfigToEsp32(); persist(true);
@@ -1377,7 +1387,7 @@ function buildRigTemplatePayload(name) {
   const embeddedCustomProfiles = (state.profileBank || []).filter((p) => !p.builtin && usedProfIds.has(p.id));
   return {
     app: "zaskia3d_rig_template",
-    version: "12.7.0",
+    version: "13.0.0",
     id: "rtpl_" + Date.now(),
     name: String(name || "Rig Pribadi").trim().slice(0, 32) || "Rig Pribadi",
     savedAt: new Date().toISOString().slice(0, 16).replace("T", " "),
@@ -1508,6 +1518,8 @@ function applyRigTemplateObject(tpl, sourceLabel = "") {
   }
 
   sel = new Set([0]);
+  if (typeof reconcileLayout2dAfterRigChange === "function") reconcileLayout2dAfterRigChange("reset");
+  if (typeof reconcilePhaserTargetsAfterRigChange === "function") reconcilePhaserTargetsAfterRigChange();
   liveOverride.color = null;
   liveBuskBlend = null;
   ensureProfileBankIntegrity();
@@ -1726,10 +1738,14 @@ function importProjectJson(rawText) {
     artNetBgRunning = false;
   }
   state = clean; sel = new Set([0]);
+  if (typeof cancelLayout2dGesture === "function") cancelLayout2dGesture();
+  if (typeof invalidateRecipeCaches === "function") invalidateRecipeCaches();
+  if (typeof invalidateLayout2dCache === "function") invalidateLayout2dCache();
+  if (typeof invalidatePhaserTargetCaches === "function") invalidatePhaserTargetCaches();
   renderedFaderMode = "";
   rebuildStageEnvironment(); rebuild3D(); renderColorSwatches(); renderPresetLibraryUI(); renderProfileEditor();
-  syncMasterBarUI(); syncSelectionUI(); syncFadersAndRig(); syncPatternUI(); syncChaseUI();
-  liveOverride.look = null; liveOverride.color = null; liveOverride.optics = { gobo: null, prism: null, spin: false, frost: null, strobe: null }; liveBuskBlend = null; lookRecMode = false; faderHighlight = false; if (typeof resetBlindRuntimeState === "function") resetBlindRuntimeState(); else { faderBlind = false; if (typeof blindHoldUniverse !== "undefined") blindHoldUniverse.fill(0); } if (typeof resetGroupSubDims === 'function') resetGroupSubDims(false); if (typeof resetMasterSpeedCross === 'function') resetMasterSpeedCross(false);
+  syncMasterBarUI(); syncSelectionUI(); syncFadersAndRig(); syncPatternUI(); syncChaseUI(); if (typeof syncPhaserUI === "function") syncPhaserUI();
+  liveOverride.look = null; liveOverride.color = null; liveOverride.optics = { gobo: null, prism: null, spin: false, frost: null, strobe: null }; liveBuskBlend = null; lookRecMode = false; faderHighlight = false; if (typeof resetBlindRuntimeState === "function") resetBlindRuntimeState(); else { faderBlind = false; if (typeof blindHoldUniverse !== "undefined") blindHoldUniverse.fill(0); } if (typeof resetGroupSubDims === 'function') resetGroupSubDims(false); if (typeof resetMasterSpeedCross === 'function') resetMasterSpeedCross(false); if (typeof playbackAttrFilterBits === 'number') playbackAttrFilterBits = ATTR_BIT_ALL; if (typeof playbackStompBits === 'number') playbackStompBits = 0; if (typeof syncPlaybackExecUI === 'function') syncPlaybackExecUI();
   loadMicConfigIntoRuntime(); syncMicBeatUI(); syncLiveOverrideUI();
   if (typeof syncAllActiveEq16Filters === "function") syncAllActiveEq16Filters(); if (typeof syncEq16ControlsUI === "function") syncEq16ControlsUI(); syncAiDirectorUI(); syncAiGenUI();
   testRaw.active = false; testRaw.mappedSampleSig = "";
@@ -1742,6 +1758,8 @@ function importProjectJson(rawText) {
   if (typeof resetCustomPickTarget === "function") resetCustomPickTarget();
   renderPalettes(); renderAutoShowTimeline(); if (typeof syncAutoBuskUI === "function") syncAutoBuskUI(); if (typeof renderTestRawUI === "function") renderTestRawUI(); syncUndoButtons(); renderCueList(); renderCustomBoard(); if (typeof markDmxDirty === "function") markDmxDirty(); renderDMX(true);
   syncArtNetUI();
+  if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
+  if (typeof syncLayout2dUI === "function") syncLayout2dUI();
   if (typeof syncFaderProUI === "function") syncFaderProUI();
   if (typeof syncEsp32ControlUI === "function") syncEsp32ControlUI();
   if (typeof syncDmxProUI === "function") syncDmxProUI();
@@ -1787,27 +1805,36 @@ function applyPosPalette(pal, forceAllBeams = false) {
       if (saved) mapTo.set(idx, { pan: safeNum(saved.pan, 0, 255, state.fx[idx].pan), tilt: safeNum(saved.tilt, 0, 255, state.fx[idx].tilt) });
     });
   }
-  transitionFixturesTo(mapTo);
+  transitionFixturesTo(mapTo, targets);
 }
 
 function applyColPalette(pal) {
+  const targets = Array.from(sel).filter((i) => state.fx[i]).sort((a, b) => (state.fx[a].x - state.fx[b].x) || (a - b));
+  if (!targets.length) return;
   pushUndo(); stopPlayback(false);
-  sel.forEach((idx) => {
+  const mapTo = new Map();
+  targets.forEach((idx) => {
     const f = state.fx[idx];
     if (!f) return;
     const perFx = Array.isArray(pal.perFx) ? pal.perFx[idx] : null;
     if (f.type === "beam") {
-      if (perFx) f.col = safeNum(perFx.col, 0, 255, f.col);
-      else if (Array.isArray(pal.rgbw)) f.col = rgbToNearestBeamWheelDmx(pal.rgbw[0], pal.rgbw[1], pal.rgbw[2], getFixtureProfile(f));
-      else f.col = safeNum(pal.col, 0, 255, f.col);
-    }
-    else {
+      let colVal;
+      if (perFx) colVal = safeNum(perFx.col, 0, 255, f.col);
+      else if (Array.isArray(pal.rgbw)) colVal = rgbToNearestBeamWheelDmx(pal.rgbw[0], pal.rgbw[1], pal.rgbw[2], getFixtureProfile(f));
+      else colVal = safeNum(pal.col, 0, 255, f.col);
+      mapTo.set(idx, { col: colVal });
+    } else {
       const rgbw = (perFx && perFx.rgbw) ? perFx.rgbw : (pal.rgbw || [255, 255, 255, 0]);
-      f.r = safeNum(rgbw[0], 0, 255, 255); f.g = safeNum(rgbw[1], 0, 255, 255); f.b = safeNum(rgbw[2], 0, 255, 255);
-      if (f.type === "par" || f.type === "strobe") f.w = safeNum(rgbw[3], 0, 255, 0);
+      const vals = {
+        r: safeNum(rgbw[0], 0, 255, 255),
+        g: safeNum(rgbw[1], 0, 255, 255),
+        b: safeNum(rgbw[2], 0, 255, 255)
+      };
+      if (f.type === "par" || f.type === "strobe") vals.w = safeNum(rgbw[3], 0, 255, 0);
+      mapTo.set(idx, vals);
     }
   });
-  syncFadersAndRig(); markDmxDirty(); persist();
+  transitionFixturesTo(mapTo, targets);
 }
 
 function renderPalettes() {

@@ -175,33 +175,327 @@ function getParEffectivePeriodSec(cfg = null) {
   return Math.max(0.4, c.period || 4);
 }
 
+/* ============================================================================
+   2A. MATRICKS PRO ENGINE (grandMA3-Style · Single Reusable Zero-Alloc Core)
+   Reusable across Beam/Par/Strobe FX, Chase, Delay Sweep, and future Phases
+   (Recipes, 2D Layout View swipe-order, Phasers).
+   ============================================================================ */
+const _matricksTableCache = new Map();
+const _MATRICKS_CACHE_MAX = 96;
+const _matricksScratch = {
+  phaseRank: 0,
+  phaseDenom: 1,
+  phaseNorm: 0,
+  sweepNorm: 0,
+  delayMs: 0,
+  wingIdx: 0,
+  wingFlip: false,
+  panSign: 1,
+  wings: 0
+};
+const _chaseTargetCache = { fxRef: null, fxLen: -1, target: "", grpSig: "", types: [], profIds: [], xs: [], list: [] };
+
+function resolveMatricksWings(cfg) {
+  if (!cfg || typeof cfg !== "object") return 0;
+  const w = Number(cfg.wings);
+  if (w === 0 || w === 2 || w === 4) return w;
+  return cfg.mirror ? 2 : 0;
+}
+
+function _buildMatricksShufflePerm(n, seed) {
+  const perm = new Uint16Array(n);
+  for (let i = 0; i < n; i++) perm[i] = i;
+  if (n <= 1) return perm;
+  let s = (((seed * 2654435761) ^ (n * 2246822519) ^ 0x9e3779b9) >>> 0) || 1;
+  const nextU32 = () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return (t ^ (t >>> 14)) >>> 0;
+  };
+  for (let i = n - 1; i > 0; i--) {
+    const j = nextU32() % (i + 1);
+    const tmp = perm[i];
+    perm[i] = perm[j];
+    perm[j] = tmp;
+  }
+  // Guarantee non-identity permutation for n >= 2 so Shuffle is always visibly active
+  let isIdent = true;
+  for (let i = 0; i < n; i++) {
+    if (perm[i] !== i) { isIdent = false; break; }
+  }
+  if (isIdent) {
+    const swapIdx = 1 + (Math.abs(seed) % (n - 1));
+    const tmp = perm[0];
+    perm[0] = perm[swapIdx];
+    perm[swapIdx] = tmp;
+  }
+  return perm;
+}
+
+function getMatricksTable(totalCount, dirMode = "fwd", block = 1, group = 0, wings = 0, shuffle = false, shuffleSeed = 1, delaySweepSec = 0) {
+  const n = Math.max(1, Math.floor(Number(totalCount) || 1));
+  const dir = dirMode === "rev" ? "rev" : "fwd";
+  const blk = (block === 2 || block === 4) ? block : 1;
+  const grp = (group === 2 || group === 3 || group === 4) ? group : 0;
+  const wg = (wings === 2 || wings === 4) ? wings : 0;
+  const shuf = !!(shuffle && n > 1);
+  const seed = shuf ? Math.max(1, Math.round(Number(shuffleSeed) || 1)) : 0;
+  const dlyMs = Math.max(0, Math.round(clamp(Number(delaySweepSec) || 0, 0, 10) * 1000));
+
+  const key = `${n}|${dir}|${blk}|${grp}|${wg}|${seed}|${dlyMs}`;
+  const hit = _matricksTableCache.get(key);
+  if (hit) return hit;
+
+  const shufPerm = shuf ? _buildMatricksShufflePerm(n, seed) : null;
+  const phaseRank = new Uint16Array(n);
+  const phaseNorm = new Float32Array(n);
+  const sweepNorm = new Float32Array(n);
+  const delayMs = new Float32Array(n);
+  const wingIdx = new Uint8Array(n);
+  const panSign = new Int8Array(n);
+  const shuffledOrder = new Uint16Array(n);
+
+  let effN = blk > 1 ? Math.max(1, Math.ceil(n / blk)) : n;
+  if (grp >= 2) effN = Math.min(effN, grp);
+
+  let phaseDenom = Math.max(1, effN);
+  if (wg === 2 && effN > 1) {
+    phaseDenom = Math.max(1, Math.ceil(effN / 2));
+  } else if (wg === 4 && effN > 1) {
+    if (effN <= 2) phaseDenom = 1;
+    else phaseDenom = Math.max(1, Math.ceil(Math.ceil(effN / 2) / 2));
+  }
+
+  for (let k = 0; k < n; k++) {
+    let r = shufPerm ? shufPerm[k] : k;
+    shuffledOrder[k] = r;
+    if (blk > 1) r = Math.floor(r / blk);
+    if (grp >= 2) r = r % grp;
+
+    let pRank = r;
+    let wIdx = 0;
+    let wFlip = false;
+    if (wg === 2 && effN > 1) {
+      const mid = effN / 2;
+      if (r < mid) {
+        wIdx = 0;
+        wFlip = false;
+        pRank = r;
+      } else {
+        wIdx = 1;
+        wFlip = true;
+        pRank = effN - 1 - r;
+      }
+    } else if (wg === 4 && effN > 1) {
+      if (effN <= 2) {
+        wIdx = r === 0 ? 0 : 1;
+        wFlip = r > 0;
+        pRank = 0;
+      } else {
+        const halfSplit = Math.ceil(effN / 2);
+        const isSecondHalf = r >= halfSplit;
+        const localR = isSecondHalf ? (r - halfSplit) : r;
+        const localLen = isSecondHalf ? (effN - halfSplit) : halfSplit;
+        const localMid = localLen / 2;
+        if (localR < localMid) {
+          wIdx = isSecondHalf ? 2 : 0;
+          wFlip = false;
+          pRank = localR;
+        } else {
+          wIdx = isSecondHalf ? 3 : 1;
+          wFlip = true;
+          pRank = localLen - 1 - localR;
+        }
+      }
+    }
+
+    phaseRank[k] = pRank;
+    phaseNorm[k] = phaseDenom > 0 ? (pRank / phaseDenom) : 0;
+    let sNorm = 0;
+    if (phaseDenom > 1) {
+      const rawNorm = clamp(pRank / (phaseDenom - 1), 0, 1);
+      if (wg >= 2) {
+        // Wings active: fwd = center-out (tengah-ke-luar), rev = outer-in (luar-ke-tengah)
+        sNorm = dir === "rev" ? rawNorm : (1 - rawNorm);
+      } else {
+        sNorm = dir === "rev" ? (1 - rawNorm) : rawNorm;
+      }
+    }
+    sweepNorm[k] = sNorm;
+    delayMs[k] = sNorm * dlyMs;
+    wingIdx[k] = wIdx;
+    panSign[k] = wFlip ? -1 : 1;
+  }
+
+  const entry = {
+    n,
+    phaseDenom,
+    wings: wg,
+    maxDelayMs: phaseDenom > 1 ? dlyMs : 0,
+    phaseRank,
+    phaseNorm,
+    sweepNorm,
+    delayMs,
+    wingIdx,
+    panSign,
+    shuffledOrder
+  };
+  if (_matricksTableCache.size >= _MATRICKS_CACHE_MAX) {
+    const oldestKey = _matricksTableCache.keys().next().value;
+    if (oldestKey !== undefined) _matricksTableCache.delete(oldestKey);
+  }
+  _matricksTableCache.set(key, entry);
+  return entry;
+}
+
+function computeMatricksEntry(rank, totalCount, cfg, out = _matricksScratch) {
+  const n = Math.max(1, Math.floor(Number(totalCount) || 1));
+  const r = clamp(Math.floor(Number(rank) || 0), 0, n - 1);
+  const c = cfg || null;
+  const dir = c ? (c.dirMode === "rev" || (!c.dirMode && c.rev) ? "rev" : "fwd") : "fwd";
+  const blk = c ? Number(c.block) : 1;
+  const grp = c ? Number(c.group) : 0;
+  const wg = resolveMatricksWings(c);
+  const shuf = !!(c && c.shuffle);
+  const seed = c ? Number(c.shuffleSeed) || 1 : 1;
+  const dlySec = c ? Number(c.delaySweepSec) || 0 : 0;
+
+  const tbl = getMatricksTable(n, dir, blk, grp, wg, shuf, seed, dlySec);
+  out.phaseRank = tbl.phaseRank[r];
+  out.phaseDenom = tbl.phaseDenom;
+  out.phaseNorm = tbl.phaseNorm[r];
+  out.sweepNorm = tbl.sweepNorm[r];
+  out.delayMs = tbl.delayMs[r];
+  out.wingIdx = tbl.wingIdx[r];
+  out.wingFlip = tbl.panSign[r] < 0;
+  out.panSign = tbl.panSign[r];
+  out.wings = tbl.wings;
+  return out;
+}
+
 function computeMatricksRank(rank, totalCount, cfg) {
-  const n = Math.max(1, totalCount);
-  let r = clamp(rank, 0, n - 1);
-  if (cfg && cfg.shuffle && n > 1) {
-    const seed = Math.max(1, Number(cfg.shuffleSeed) || 1);
-    const order = [];
-    for (let k = 0; k < n; k++) order.push({ k, h: hash01(k * 17.31 + seed * 91.73) });
-    order.sort((a, b) => a.h - b.h);
-    r = order.findIndex((o) => o.k === r);
-    if (r < 0) r = 0;
+  return computeMatricksEntry(rank, totalCount, cfg, _matricksScratch);
+}
+
+// Reusable public API for Recipes, 2D Layout View swipe-order, Phasers, and Delay Sweep
+function evaluateMatricksForFixtures(fixtureIndices, cfg = null) {
+  const list = Array.isArray(fixtureIndices) ? fixtureIndices : [];
+  const n = list.length;
+  if (!n) return { count: 0, maxDelayMs: 0, table: null, byFxIdx: {} };
+  const c = cfg || {};
+  const dir = c.dirMode === "rev" || (!c.dirMode && c.rev) ? "rev" : "fwd";
+  const tbl = getMatricksTable(n, dir, Number(c.block) || 1, Number(c.group) || 0, resolveMatricksWings(c), !!c.shuffle, Number(c.shuffleSeed) || 1, Number(c.delaySweepSec) || 0);
+  const byFxIdx = {};
+  for (let k = 0; k < n; k++) {
+    const fi = list[k];
+    byFxIdx[fi] = {
+      orderIdx: k,
+      phaseRank: tbl.phaseRank[k],
+      phaseDenom: tbl.phaseDenom,
+      phaseNorm: tbl.phaseNorm[k],
+      sweepNorm: tbl.sweepNorm[k],
+      delayMs: tbl.delayMs[k],
+      wingIdx: tbl.wingIdx[k],
+      wingFlip: tbl.panSign[k] < 0,
+      panSign: tbl.panSign[k]
+    };
   }
-  const blk = (cfg && [1, 2, 4].includes(Number(cfg.block))) ? Number(cfg.block) : 1;
-  let effN = n;
-  if (blk > 1) {
-    r = Math.floor(r / blk);
-    effN = Math.max(1, Math.ceil(n / blk));
+  return { count: n, maxDelayMs: tbl.maxDelayMs, table: tbl, byFxIdx };
+}
+
+function getActiveDelaySweepSec() {
+  if (typeof faderBlind !== "undefined" && faderBlind) return 0;
+  const mt = (typeof state !== "undefined" && state && state.matricks) ? state.matricks : null;
+  if (!mt) return 0;
+  const v = Number(mt.delaySweepSec) || 0;
+  return v > 0.02 ? clamp(v, 0, 4) : 0;
+}
+
+function getActiveSweepMatricksCfg(consumeBounce = false) {
+  const mt = (typeof state !== "undefined" && state && state.matricks) ? state.matricks : makeDefaultMatricks();
+  let effDir = mt.dirMode || "fwd";
+  if (effDir === "bounce") {
+    effDir = (typeof matricksBounceFlip !== "undefined" && matricksBounceFlip) ? "rev" : "fwd";
+    if (consumeBounce && typeof matricksBounceFlip !== "undefined") {
+      matricksBounceFlip = !matricksBounceFlip;
+    }
   }
-  const grp = (cfg && [2, 3, 4].includes(Number(cfg.group))) ? Number(cfg.group) : 0;
-  if (grp >= 2) {
-    r = r % grp;
-    effN = Math.min(effN, grp);
+  return {
+    dirMode: effDir,
+    block: mt.block || 1,
+    group: mt.group || 0,
+    wings: resolveMatricksWings(mt),
+    shuffle: !!mt.shuffle,
+    shuffleSeed: mt.shuffleSeed || 1,
+    delaySweepSec: getActiveDelaySweepSec()
+  };
+}
+
+function fillMatricksDelaysByFixture(fixtureIndices, cfg = null, outDelaysArr = null, opts = null) {
+  const fxLen = (typeof state !== "undefined" && state && Array.isArray(state.fx)) ? state.fx.length : 0;
+  const delays = (outDelaysArr && outDelaysArr.length === fxLen) ? outDelaysArr : new Float32Array(fxLen);
+  delays.fill(0);
+  const c = cfg || getActiveSweepMatricksCfg(false);
+  const dlySec = clamp(Number(c.delaySweepSec) || 0, 0, 10);
+  if (dlySec <= 0.02 || !fxLen) return { delaysByFx: delays, maxDelayMs: 0 };
+
+  let list = Array.isArray(fixtureIndices) && fixtureIndices.length ? fixtureIndices : null;
+  const preserveOrder = !!(opts && opts.preserveOrder);
+  if (!list) {
+    list = [];
+    for (let i = 0; i < fxLen; i++) list.push(i);
+    list.sort((a, b) => (state.fx[a].x - state.fx[b].x) || (a - b));
   }
-  if (cfg && cfg.mirror && effN > 1) {
-    r = Math.min(r, effN - 1 - r);
-    effN = Math.max(1, Math.ceil(effN / 2));
+  if (list.length <= 1) return { delaysByFx: delays, maxDelayMs: 0 };
+
+  const dir = c.dirMode === "rev" ? "rev" : "fwd";
+  const blk = Number(c.block) || 1;
+  const grp = Number(c.group) || 0;
+  const wg = resolveMatricksWings(c);
+  const shuf = !!c.shuffle;
+  const seed = Number(c.shuffleSeed) || 1;
+
+  // When spatial (not shuffled) and targeting multiple fixture types without custom swipe order,
+  // compute sweep per fixture type so Beam/Par/Strobe rows align horizontally on stage.
+  let maxD = 0;
+  if (!preserveOrder && !shuf && typeof state !== "undefined" && state && Array.isArray(state.fx)) {
+    const byType = { beam: [], par: [], strobe: [] };
+    let typeCount = 0;
+    for (let k = 0; k < list.length; k++) {
+      const fi = list[k];
+      const f = state.fx[fi];
+      if (!f || !byType[f.type]) continue;
+      if (byType[f.type].length === 0) typeCount++;
+      byType[f.type].push(fi);
+    }
+    if (typeCount > 1) {
+      const keys = ["beam", "par", "strobe"];
+      for (let t = 0; t < keys.length; t++) {
+        const sub = byType[keys[t]];
+        if (sub.length <= 1) continue;
+        sub.sort((a, b) => (state.fx[a].x - state.fx[b].x) || (a - b));
+        const tbl = getMatricksTable(sub.length, dir, blk, grp, wg, false, 1, dlySec);
+        for (let k = 0; k < sub.length; k++) {
+          const d = tbl.delayMs[k];
+          delays[sub[k]] = d;
+          if (d > maxD) maxD = d;
+        }
+      }
+      return { delaysByFx: delays, maxDelayMs: maxD };
+    }
   }
-  return { phaseRank: r, phaseDenom: Math.max(1, effN) };
+
+  const tbl = getMatricksTable(list.length, dir, blk, grp, wg, shuf, seed, dlySec);
+  for (let k = 0; k < list.length; k++) {
+    const fi = list[k];
+    if (fi >= 0 && fi < fxLen) {
+      const d = tbl.delayMs[k];
+      delays[fi] = d;
+      if (d > maxD) maxD = d;
+    }
+  }
+  return { delaysByFx: delays, maxDelayMs: maxD };
 }
 
 function computeDirectedCyclePos(rawCycles, dirMode, revFallback = false) {
@@ -231,7 +525,15 @@ function applyColorPatternWaveMod(dimMul, cyc, spreadOff, cfg, typeKey = null) {
   return clamp(out, 0, 1);
 }
 
-function evalParPatternForFixture(fxIdx, rank, totalCount, tmSec, cfg = null) {
+const _patColABuf = [255, 122, 20];
+const _patColBBuf = [0, 229, 255];
+const _parRetObj = { dimMul: 1, r: 255, g: 255, b: 255, w: 0 };
+const _strRetObj = { dimMul: 0, r: 255, g: 255, b: 255, w: 0, strobe: 0, macro: 0 };
+const _chaseRgbBuf = [255, 255, 255];
+const _chaseRgbwOut = [255, 255, 255, 0];
+const _chaseRetObj = { dimMul: 1, rgbw: null, beamCol: null };
+
+function evalParPatternForFixture(fxIdx, rank, totalCount, tmSec, cfg = null, isLiveBase = false) {
   const c = cfg || (state && state.ppPar) || { type: "warm_breath", intensity: 100, period: 4, beats: 4, spread: 25, rev: false, dirMode: "fwd", colA: "#ff7a14", colB: "#00e5ff" };
   const mt = computeMatricksRank(rank, totalCount, c);
   const n = mt.phaseDenom;
@@ -243,8 +545,15 @@ function evalParPatternForFixture(fxIdx, rank, totalCount, tmSec, cfg = null) {
   let uSync = phase01(2 * Math.PI * cyc);
   rank = effRank;
   const intScale = clamp((c.intensity ?? 100) / 100, 0.1, 1);
-  const cA = hexToRgb(c.colA || "#ff7a14");
-  const cB = hexToRgb(c.colB || "#00e5ff");
+  const useRecA = !!c.useRecipeA;
+  const useRecB = !!c.useRecipeB;
+  const anyRec = useRecA || useRecB;
+  const cA = typeof resolvePatternColorIntoBuf === "function"
+    ? resolvePatternColorIntoBuf(c.colA || "#ff7a14", useRecA ? 1 : 0, isLiveBase, _patColABuf)
+    : hexToRgb(c.colA || "#ff7a14");
+  const cB = typeof resolvePatternColorIntoBuf === "function"
+    ? resolvePatternColorIntoBuf(c.colB || "#00e5ff", useRecB ? 2 : 0, isLiveBase, _patColBBuf)
+    : hexToRgb(c.colB || "#00e5ff");
   const tp = c.type || "warm_breath";
   const mCross = typeof getMasterCrossForType === "function" ? getMasterCrossForType("par") : null;
   if (mCross !== null && mCross <= 1) {
@@ -261,33 +570,73 @@ function evalParPatternForFixture(fxIdx, rank, totalCount, tmSec, cfg = null) {
 
   if (tp === "warm_breath") {
     const br = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(u * Math.PI * 2));
-    r = 255; g = 185; b = 85; w = Math.round(180 * br); dimMul = br;
+    if (anyRec) {
+      r = cA[0]; g = cA[1]; b = cA[2];
+      w = isWhiteA ? Math.round(200 * br) : 0;
+    } else {
+      r = 255; g = 185; b = 85; w = Math.round(180 * br);
+    }
+    dimMul = br;
   } else if (tp === "sunset_fade") {
-    const stops = [[255, 110, 15], [255, 25, 45], [155, 25, 235], [20, 75, 255]];
-    const pos = u * stops.length;
-    const i0 = Math.floor(pos) % stops.length;
-    const i1 = (i0 + 1) % stops.length;
-    [r, g, b] = lerpRgb(stops[i0], stops[i1], pos - Math.floor(pos));
+    if (anyRec) {
+      const k = 0.5 + 0.5 * Math.sin(u * Math.PI * 2);
+      r = Math.round(cA[0] + (cB[0] - cA[0]) * k);
+      g = Math.round(cA[1] + (cB[1] - cA[1]) * k);
+      b = Math.round(cA[2] + (cB[2] - cA[2]) * k);
+    } else {
+      const stops = [[255, 110, 15], [255, 25, 45], [155, 25, 235], [20, 75, 255]];
+      const pos = u * stops.length;
+      const i0 = Math.floor(pos) % stops.length;
+      const i1 = (i0 + 1) % stops.length;
+      [r, g, b] = lerpRgb(stops[i0], stops[i1], pos - Math.floor(pos));
+    }
   } else if (tp === "ocean_wave") {
     const k = 0.5 + 0.5 * Math.sin(u * Math.PI * 2);
-    [r, g, b] = lerpRgb([15, 65, 255], [0, 235, 255], k);
+    if (anyRec) {
+      r = Math.round(cA[0] + (cB[0] - cA[0]) * k);
+      g = Math.round(cA[1] + (cB[1] - cA[1]) * k);
+      b = Math.round(cA[2] + (cB[2] - cA[2]) * k);
+    } else {
+      [r, g, b] = lerpRgb([15, 65, 255], [0, 235, 255], k);
+    }
     dimMul = 0.45 + 0.55 * k;
   } else if (tp === "pastel_dream") {
-    const stops = [[255, 130, 200], [180, 120, 255], [110, 230, 255], [255, 210, 150]];
-    const pos = u * stops.length;
-    const i0 = Math.floor(pos) % stops.length;
-    const i1 = (i0 + 1) % stops.length;
-    [r, g, b] = lerpRgb(stops[i0], stops[i1], pos - Math.floor(pos));
-    w = 70;
+    if (anyRec) {
+      const k = 0.5 + 0.5 * Math.sin(u * Math.PI * 2);
+      r = Math.round(cA[0] + (cB[0] - cA[0]) * k);
+      g = Math.round(cA[1] + (cB[1] - cA[1]) * k);
+      b = Math.round(cA[2] + (cB[2] - cA[2]) * k);
+      w = 70;
+    } else {
+      const stops = [[255, 130, 200], [180, 120, 255], [110, 230, 255], [255, 210, 150]];
+      const pos = u * stops.length;
+      const i0 = Math.floor(pos) % stops.length;
+      const i1 = (i0 + 1) % stops.length;
+      [r, g, b] = lerpRgb(stops[i0], stops[i1], pos - Math.floor(pos));
+      w = 70;
+    }
   } else if (tp === "fire_flicker") {
     const tick = Math.floor(tmSec * (8 / Math.max(0.4, period * 0.5)));
     const fl = 0.45 + 0.55 * hash01(tick * 19.7 + rank * 13.1);
-    [r, g, b] = lerpRgb([255, 30, 0], [255, 175, 10], fl);
+    if (anyRec) {
+      r = Math.round(cA[0] + (cB[0] - cA[0]) * fl);
+      g = Math.round(cA[1] + (cB[1] - cA[1]) * fl);
+      b = Math.round(cA[2] + (cB[2] - cA[2]) * fl);
+    } else {
+      [r, g, b] = lerpRgb([255, 30, 0], [255, 175, 10], fl);
+    }
     dimMul = 0.5 + 0.5 * fl;
   } else if (tp === "gold_shimmer") {
     const k = 0.5 + 0.5 * Math.sin(u * Math.PI * 2 + rank * 1.7);
-    [r, g, b] = lerpRgb([255, 185, 20], [255, 245, 210], k);
-    w = Math.round(160 * k);
+    if (anyRec) {
+      r = Math.round(cA[0] + (cB[0] - cA[0]) * k);
+      g = Math.round(cA[1] + (cB[1] - cA[1]) * k);
+      b = Math.round(cA[2] + (cB[2] - cA[2]) * k);
+      w = (isWhiteA || isWhiteB) ? Math.round(140 * k) : 0;
+    } else {
+      [r, g, b] = lerpRgb([255, 185, 20], [255, 245, 210], k);
+      w = Math.round(160 * k);
+    }
     dimMul = 0.6 + 0.4 * k;
   } else if (tp === "center_pulse") {
     const centerDist = n > 1 ? Math.abs((rank / (n - 1)) * 2 - 1) : 0;
@@ -506,7 +855,9 @@ function evalParPatternForFixture(fxIdx, rank, totalCount, tmSec, cfg = null) {
   }
 
   dimMul = applyColorPatternWaveMod(dimMul, cyc, spreadOff, c, "par");
-  return { dimMul: clamp(dimMul * intScale, 0, 1), r, g, b, w };
+  _parRetObj.dimMul = clamp(dimMul * intScale, 0, 1);
+  _parRetObj.r = r; _parRetObj.g = g; _parRetObj.b = b; _parRetObj.w = w;
+  return _parRetObj;
 }
 
 /* ============================================================================
@@ -576,7 +927,7 @@ function getStrobeEffectivePeriodSec(cfg = null) {
 }
 
 // GUARD: Wajib kunci macro:0 agar LED Bar tidak masuk auto-program pabrik, dan w:0 pada pola warna pekat.
-function evalStrobePatternForFixture(fxIdx, rank, totalCount, tmSec, cfg = null) {
+function evalStrobePatternForFixture(fxIdx, rank, totalCount, tmSec, cfg = null, isLiveBase = false) {
   const c = cfg || (state && state.ppStrobe) || { type: "drop_mgun", intensity: 100, period: 2, beats: 2, spread: 25, rev: false, dirMode: "fwd", colA: "#ffffff", colB: "#00e5ff" };
   const mt = computeMatricksRank(rank, totalCount, c);
   const n = mt.phaseDenom;
@@ -587,8 +938,14 @@ function evalStrobePatternForFixture(fxIdx, rank, totalCount, tmSec, cfg = null)
   const u = phase01(2 * Math.PI * (cyc + (tpUsesPerUnitSpread(c.type) ? 0 : spreadOff)));
   rank = effRank;
   const intScale = clamp((c.intensity ?? 100) / 100, 0.1, 1);
-  const cA = hexToRgb(c.colA || "#ffffff");
-  const cB = hexToRgb(c.colB || "#00e5ff");
+  const useRecA = !!c.useRecipeA;
+  const useRecB = !!c.useRecipeB;
+  const cA = typeof resolvePatternColorIntoBuf === "function"
+    ? resolvePatternColorIntoBuf(c.colA || "#ffffff", useRecA ? 1 : 0, isLiveBase, _patColABuf)
+    : hexToRgb(c.colA || "#ffffff");
+  const cB = typeof resolvePatternColorIntoBuf === "function"
+    ? resolvePatternColorIntoBuf(c.colB || "#00e5ff", useRecB ? 2 : 0, isLiveBase, _patColBBuf)
+    : hexToRgb(c.colB || "#00e5ff");
   const tp = c.type || "drop_mgun";
 
   let r = cA[0], g = cA[1], b = cA[2], w = 0, dimMul = 0, strobe = 0;
@@ -854,7 +1211,10 @@ function evalStrobePatternForFixture(fxIdx, rank, totalCount, tmSec, cfg = null)
 
   dimMul = applyColorPatternWaveMod(dimMul, cyc, spreadOff, c, "strobe");
   // SELALU macro: 0 agar Strobe tidak pernah terkunci simbol/huruf acak!
-  return { dimMul: clamp(dimMul * intScale, 0, 1), r, g, b, w, strobe, macro: 0 };
+  _strRetObj.dimMul = clamp(dimMul * intScale, 0, 1);
+  _strRetObj.r = r; _strRetObj.g = g; _strRetObj.b = b; _strRetObj.w = w;
+  _strRetObj.strobe = strobe; _strRetObj.macro = 0;
+  return _strRetObj;
 }
 
 
@@ -902,8 +1262,9 @@ function tpUsesPerUnitSpread(tp) {
   return tp === "wings_out" || tp === "wings_in" || tp === "bolt_lr" || tp === "bolt_rl" || tp === "pingpong" || tp === "oddeven_can" || tp === "rainbow_run" || tp === "police_split" || tp === "cyan_pink" || tp === "split_lr_str" || tp === "outer_inner_str" || tp === "dual_comet" || tp === "wings_swap_ab" || tp === "neon_flash_run" || tp === "zigzag_chase" || tp === "reff_allout";
 }
 
-function resolvePatternTargetsForType(typeKey, targetMode = "all") {
+function resolvePatternTargetsForType(typeKey, targetMode = "all", isLiveBase = false) {
   const sortByX = (a, b) => (state.fx[a].x - state.fx[b].x) || (a - b);
+  const applyOrder = (arr) => (typeof orderFixtureIndicesByLayout === "function" ? orderFixtureIndicesByLayout(arr, isLiveBase) : arr);
   const allOfType = state.fx
     .map((f, i) => ({ f, i }))
     .filter(({ f }) => f.type === typeKey && !(getFixtureProfile(f) && getFixtureProfile(f).isRawDirect))
@@ -913,25 +1274,25 @@ function resolvePatternTargetsForType(typeKey, targetMode = "all") {
   const t = String(targetMode || "all");
   if (t === "selected") {
     const chosen = Array.from(sel).filter((i) => state.fx[i] && state.fx[i].type === typeKey && !(getFixtureProfile(state.fx[i]) && getFixtureProfile(state.fx[i]).isRawDirect)).sort(sortByX);
-    return chosen.length ? chosen : allOfType;
+    return applyOrder(chosen.length ? chosen : allOfType);
   }
   if (t.startsWith("grp:")) {
     const grp = (state.customGroups || []).find((g) => g.id === t.slice(4));
     if (grp) {
       const matched = grp.indices.filter((i) => state.fx[i] && state.fx[i].type === typeKey && !(getFixtureProfile(state.fx[i]) && getFixtureProfile(state.fx[i]).isRawDirect)).sort(sortByX);
-      return matched;
+      return applyOrder(matched);
     }
     return [];
   }
-  return allOfType;
+  return applyOrder(allOfType);
 }
 
-function getParPatternTargetIndices() {
-  return resolvePatternTargetsForType("par", (state.ppPar && state.ppPar.target) || "all");
+function getParPatternTargetIndices(isLiveBase = false) {
+  return resolvePatternTargetsForType("par", (state.ppPar && state.ppPar.target) || "all", isLiveBase);
 }
 
-function getStrobePatternTargetIndices() {
-  return resolvePatternTargetsForType("strobe", (state.ppStrobe && state.ppStrobe.target) || "all");
+function getStrobePatternTargetIndices(isLiveBase = false) {
+  return resolvePatternTargetsForType("strobe", (state.ppStrobe && state.ppStrobe.target) || "all", isLiveBase);
 }
 
 function evalBeamFxForFixture(fxIdx, rank, totalCount, tmSec) {
@@ -941,17 +1302,18 @@ function evalBeamFxForFixture(fxIdx, rank, totalCount, tmSec) {
 /**
  * FIXED: Chase sekarang mendukung Beam Saja, Semua Lampu, Par+Strobe, Par Saja, dan Strobe Saja!
  */
-function getChaseTargetIndices() {
+function getChaseTargetIndices(isLiveBase = false) {
   const t = state.chase.target;
+  const applyOrder = (arr) => (typeof orderFixtureIndicesByLayout === "function" ? orderFixtureIndicesByLayout(arr, isLiveBase) : arr);
   if (typeof t === "string" && t.startsWith("grp:")) {
     const gid = t.slice(4);
     const grp = (state.customGroups || []).find((g) => g.id === gid);
     if (!grp) return [];
-    return grp.indices
+    return applyOrder(grp.indices
       .filter((i) => state.fx[i] && !(getFixtureProfile(state.fx[i]) && getFixtureProfile(state.fx[i]).isRawDirect))
-      .sort((a, b) => state.fx[a].x - state.fx[b].x || a - b);
+      .sort((a, b) => state.fx[a].x - state.fx[b].x || a - b));
   }
-  return state.fx
+  return applyOrder(state.fx
     .map((f, i) => ({ f, i }))
     .filter(({ f }) => {
       if (getFixtureProfile(f) && getFixtureProfile(f).isRawDirect) return false;
@@ -960,7 +1322,7 @@ function getChaseTargetIndices() {
       return f.type === t;
     })
     .sort((a, b) => a.f.x - b.f.x || a.i - b.i)
-    .map((o) => o.i);
+    .map((o) => o.i));
 }
 
 function evalChaseWavePulse(dist01, widthNorm, waveform) {
@@ -972,9 +1334,9 @@ function evalChaseWavePulse(dist01, widthNorm, waveform) {
   return 1;
 }
 
-function evalChaseForFixture(fxIdx, tmSec, forceActive = false) {
+function evalChaseForFixture(fxIdx, tmSec, forceActive = false, isLiveBase = false) {
   if (!forceActive && !chaseRunning) return null;
-  return evalCustomChaseForFixture(fxIdx, tmSec, state.chase, !forceActive);
+  return evalCustomChaseForFixture(fxIdx, tmSec, state.chase, !forceActive, isLiveBase);
 }
 
 function strobeMod(val, tmSec, idx) {
@@ -1132,8 +1494,9 @@ function evalCustomPatternForFixture(fxIdx, rank, totalCount, tmSec, ppCfg) {
   const beatSec = 60 / clamp(state.bpm, 40, 240);
   const period = state.bpmSync ? Math.max(0.25, (ppCfg.beats || 4) * beatSec) : Math.max(0.5, ppCfg.period || 4);
   const f = state.fx[fxIdx];
-  const mirrorOn = !!ppCfg.mirror && totalCount > 1;
   const mt = computeMatricksRank(rank, totalCount, ppCfg);
+  const wingsVal = mt.wings;
+  const panSign = mt.panSign;
   let cyc = computeDirectedCyclePos(tmSec / period, ppCfg.dirMode, !!ppCfg.rev);
   // Master Cross untuk Beam Pan/Tilt: bentuk fase (tanpa low-pass) sehingga amplitudo gerak 100% utuh!
   const mCrossBeam = typeof getMasterCrossForType === "function" ? getMasterCrossForType("beam") : null;
@@ -1162,41 +1525,86 @@ function evalCustomPatternForFixture(fxIdx, rank, totalCount, tmSec, ppCfg) {
     a = ra; b = rb;
   }
 
-  if (mirrorOn && f) {
-    const isRightSide = Math.abs(f.x) > 0.05 ? (f.x > 0.05) : (rank >= totalCount / 2);
-    if (isRightSide) a = -a;
+  if (wingsVal >= 2 && totalCount > 1) {
+    if (wingsVal === 2 && !ppCfg.shuffle && (ppCfg.block || 1) === 1 && !(ppCfg.group >= 2) && f && Math.abs(f.x) > 0.05) {
+      if (f.x > 0.05) a = -a;
+    } else if (panSign < 0) {
+      a = -a;
+    }
   }
+  // Kompensasi orientasi mount "standing" (rotasi Z 180°) agar +panOff selalu searah ruang dunia pada rig campuran truss+lantai
+  if (f && f.mount === "standing") a = -a;
 
   const panSz = Number.isFinite(Number(ppCfg.panSize)) ? Number(ppCfg.panSize) : (ppCfg.size || 40);
   const tiltSz = Number.isFinite(Number(ppCfg.tiltSize)) ? Number(ppCfg.tiltSize) : (ppCfg.size || 40);
   return { panOff: a * panSz * 0.5, tiltOff: b * tiltSz, dimMul };
 }
 
-function evalCustomChaseForFixture(fxIdx, tmSec, chCfg, allowMicStep = false) {
-  const f = state.fx[fxIdx];
-  if (!f || !chCfg) return null;
-  const t = chCfg.target || "beam";
+function _getChaseTargetListCached(targetStr, isLiveBase = false) {
+  const t = targetStr || "beam";
+  const fx = state.fx;
+  const fxLen = fx.length;
+  let grpSig = "";
+  if (typeof t === "string" && t.startsWith("grp:")) {
+    const grp = (state.customGroups || []).find((g) => g.id === t.slice(4));
+    grpSig = grp ? grp.indices.join(",") : "";
+  }
+  const l2dSig = typeof getLayoutOrderSignature === "function" ? getLayoutOrderSignature(isLiveBase) : "";
+  const fullSig = grpSig + "|" + (isLiveBase ? "1" : "0") + "|" + l2dSig;
+  if (_chaseTargetCache.fxRef === fx && _chaseTargetCache.fxLen === fxLen && _chaseTargetCache.target === t && _chaseTargetCache.grpSig === fullSig) {
+    let ok = true;
+    for (let i = 0; i < fxLen; i++) {
+      const f = fx[i];
+      if (!f || _chaseTargetCache.types[i] !== f.type || _chaseTargetCache.profIds[i] !== f.profileId || _chaseTargetCache.xs[i] !== f.x) {
+        ok = false;
+        break;
+      }
+    }
+    if (ok) return _chaseTargetCache.list;
+  }
   let list;
   if (typeof t === "string" && t.startsWith("grp:")) {
     const grp = (state.customGroups || []).find((g) => g.id === t.slice(4));
-    list = grp ? grp.indices.filter((idx) => state.fx[idx] && !(getFixtureProfile(state.fx[idx]) && getFixtureProfile(state.fx[idx]).isRawDirect)).sort((a, b) => state.fx[a].x - state.fx[b].x || a - b) : [];
+    list = grp ? grp.indices.filter((idx) => fx[idx] && !(getFixtureProfile(fx[idx]) && getFixtureProfile(fx[idx]).isRawDirect)).sort((a, b) => fx[a].x - fx[b].x || a - b) : [];
   } else {
-    list = state.fx
-      .map((x, idx) => ({ f: x, i: idx }))
-      .filter(({ f: x }) => !(getFixtureProfile(x) && getFixtureProfile(x).isRawDirect) && (t === "all" ? true : (t === "both" ? (x.type === "par" || x.type === "strobe") : x.type === t)))
-      .sort((a, b) => a.f.x - b.f.x || a.i - b.i)
-      .map((o) => o.i);
+    list = [];
+    for (let idx = 0; idx < fxLen; idx++) {
+      const x = fx[idx];
+      if (!x || (getFixtureProfile(x) && getFixtureProfile(x).isRawDirect)) continue;
+      if (t === "all" || (t === "both" ? (x.type === "par" || x.type === "strobe") : x.type === t)) {
+        list.push(idx);
+      }
+    }
+    list.sort((a, b) => fx[a].x - fx[b].x || a - b);
   }
+  if (typeof orderFixtureIndicesByLayout === "function") {
+    list = orderFixtureIndicesByLayout(list, isLiveBase);
+  }
+  _chaseTargetCache.fxRef = fx;
+  _chaseTargetCache.fxLen = fxLen;
+  _chaseTargetCache.target = t;
+  _chaseTargetCache.grpSig = fullSig;
+  _chaseTargetCache.types.length = fxLen;
+  _chaseTargetCache.profIds.length = fxLen;
+  _chaseTargetCache.xs.length = fxLen;
+  for (let i = 0; i < fxLen; i++) {
+    const f = fx[i];
+    _chaseTargetCache.types[i] = f ? f.type : "";
+    _chaseTargetCache.profIds[i] = f ? f.profileId : "";
+    _chaseTargetCache.xs[i] = f ? f.x : 0;
+  }
+  _chaseTargetCache.list = list;
+  return list;
+}
+
+function evalCustomChaseForFixture(fxIdx, tmSec, chCfg, allowMicStep = false, isLiveBase = false) {
+  const f = state.fx[fxIdx];
+  if (!f || !chCfg) return null;
+  const list = _getChaseTargetListCached(chCfg.target || "beam", isLiveBase);
   const rawRank = list.indexOf(fxIdx);
   if (rawRank < 0) return null;
 
-  const mt = computeMatricksRank(rawRank, list.length, {
-    block: chCfg.block || 1,
-    shuffle: !!chCfg.shuffle,
-    shuffleSeed: chCfg.shuffleSeed || 1,
-    mirror: false,
-    group: 0
-  });
+  const mt = computeMatricksRank(rawRank, list.length, chCfg);
   const rank = mt.phaseRank;
   const n = mt.phaseDenom;
 
@@ -1260,41 +1668,69 @@ function evalCustomChaseForFixture(fxIdx, tmSec, chCfg, allowMicStep = false) {
     dimMul = flRaw + (1 - flRaw) * hit;
   }
 
-  // 2. Color Chase Pro (2 / 3 / 4 Custom Colors + Rainbow · W=0 pada Strobe!)
+  // 2. Color Chase Pro (2 / 3 / 4 Custom Colors + Recipe A/B + Rainbow · W=0 pada Strobe!)
   let rgbw = null, beamCol = null;
   const cm = chCfg.colMode || "none";
   if (cm === "swap2" || cm === "swap3" || cm === "swap4") {
-    const pal = cm === "swap2"
-      ? [chCfg.colA || "#ffffff", chCfg.colB || "#00e5ff"]
-      : (cm === "swap3"
-          ? [chCfg.colA || "#ffffff", chCfg.colB || "#00e5ff", chCfg.colC || "#ffb347"]
-          : [chCfg.colA || "#ffffff", chCfg.colB || "#00e5ff", chCfg.colC || "#ffb347", chCfg.colD || "#ff2ea6"]);
-    const step = Math.floor((u + 1e-6) * pal.length) % pal.length;
-    const cHex = pal[(rank + step) % pal.length];
-    const [r, g, b] = hexToRgb(cHex);
-    rgbw = [r, g, b, 0];
-    if (f.type === "beam") beamCol = rgbToNearestBeamWheelDmx(r, g, b, f);
+    const palLen = cm === "swap2" ? 2 : (cm === "swap3" ? 3 : 4);
+    const step = Math.floor((u + 1e-6) * palLen) % palLen;
+    const slotIdx = (rank + step) % palLen;
+    let recSlot = 0;
+    let cHex = "#ffffff";
+    if (slotIdx === 0) {
+      if (chCfg.useRecipeA) recSlot = 1;
+      else cHex = chCfg.colA || "#ffffff";
+    } else if (slotIdx === 1) {
+      if (chCfg.useRecipeB) recSlot = 2;
+      else cHex = chCfg.colB || "#00e5ff";
+    } else if (slotIdx === 2) {
+      cHex = chCfg.colC || "#ffb347";
+    } else {
+      cHex = chCfg.colD || "#ff2ea6";
+    }
+    if (typeof resolvePatternColorIntoBuf === "function") {
+      resolvePatternColorIntoBuf(cHex, recSlot, isLiveBase, _chaseRgbBuf);
+    } else {
+      const tmp = hexToRgb(cHex);
+      _chaseRgbBuf[0] = tmp[0]; _chaseRgbBuf[1] = tmp[1]; _chaseRgbBuf[2] = tmp[2];
+    }
+    const r = _chaseRgbBuf[0], g = _chaseRgbBuf[1], b = _chaseRgbBuf[2];
+    const wCh = (f.type === "par" && recSlot > 0 && typeof computeRecipeWhiteChannel === "function") ? computeRecipeWhiteChannel(r, g, b) : 0;
+    _chaseRgbwOut[0] = r; _chaseRgbwOut[1] = g; _chaseRgbwOut[2] = b; _chaseRgbwOut[3] = wCh;
+    rgbw = _chaseRgbwOut;
+    if (f.type === "beam") {
+      if (recSlot > 0 && typeof getRecipeBeamColDmx === "function") beamCol = getRecipeBeamColDmx(recSlot, f, isLiveBase);
+      else if (typeof rgbToBeamColDmxSmart === "function") beamCol = rgbToBeamColDmxSmart(r, g, b, f);
+      else beamCol = rgbToNearestBeamWheelDmx(r, g, b, f);
+    }
   } else if (cm === "rainbow") {
     let hue = (u + rank / Math.max(1, n)) % 1;
     if (mCrossCh !== null && mCrossCh <= 1) hue = Math.floor(hue * 6) / 6;
     const [r, g, b] = hslToRgb255(hue, 1, 0.5);
-    rgbw = [r, g, b, 0];
-    if (f.type === "beam") beamCol = rgbToNearestBeamWheelDmx(r, g, b, f);
+    _chaseRgbwOut[0] = r; _chaseRgbwOut[1] = g; _chaseRgbwOut[2] = b; _chaseRgbwOut[3] = 0;
+    rgbw = _chaseRgbwOut;
+    if (f.type === "beam") {
+      beamCol = typeof rgbToBeamColDmxSmart === "function" ? rgbToBeamColDmxSmart(r, g, b, f) : rgbToNearestBeamWheelDmx(r, g, b, f);
+    }
   }
-  return { dimMul, rgbw, beamCol };
+  _chaseRetObj.dimMul = dimMul;
+  _chaseRetObj.rgbw = rgbw;
+  _chaseRetObj.beamCol = beamCol;
+  return _chaseRetObj;
 }
 
 /* ============================================================================
    4B. FX MASTER SOFT START/STOP ENVELOPE, ONE-SHOT 1x, STOP ALL & 2D PATH PREVIEW
    ============================================================================ */
 let _inSavedFxTransition = false;
-const FX_STATE_KEY_MAP = { beam: "pp", par: "ppPar", strobe: "ppStrobe", chase: "chase" };
+const FX_STATE_KEY_MAP = { beam: "pp", par: "ppPar", strobe: "ppStrobe", chase: "chase", phaser: "phaser" };
 
 function isFxKindActiveNow(kind) {
   if (kind === "beam") return !!(patTargets && patTargets.length && !fxStopping.beam);
   if (kind === "par") return !!(parPatActive && !fxStopping.par);
   if (kind === "strobe") return !!(strobePatActive && !fxStopping.strobe);
   if (kind === "chase") return !!(chaseRunning && !fxStopping.chase);
+  if (kind === "phaser") return !!(typeof phaserRunning !== "undefined" && phaserRunning && !fxStopping.phaser);
   return false;
 }
 
@@ -1303,6 +1739,7 @@ function isFxKindRenderedNow(kind) {
   if (kind === "par") return !!parPatActive;
   if (kind === "strobe") return !!strobePatActive;
   if (kind === "chase") return !!chaseRunning;
+  if (kind === "phaser") return !!(typeof phaserRunning !== "undefined" && phaserRunning);
   return false;
 }
 
@@ -1432,6 +1869,7 @@ function toggleSavedFxPreset(p, autoStart = true) {
       persist();
       syncPatternUI();
       syncChaseUI();
+      if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
       showToast(`⏹ Kombo "${p.name}" dimatikan.`, "info");
       return;
     }
@@ -1453,11 +1891,17 @@ function toggleSavedFxPreset(p, autoStart = true) {
         if (onFlag) {
           fxPendingRestore[k] = null;
           if (cfgObj) {
+            const dstCfg = state[FX_STATE_KEY_MAP[k]];
             if (k === "par" || k === "strobe") {
-              Object.assign(state[FX_STATE_KEY_MAP[k]], { waveform: "off", width: 35, floor: 0 }, cfgObj);
+              Object.assign(dstCfg, { waveform: "off", width: 35, floor: 0, useRecipeA: false, useRecipeB: false }, cfgObj);
+            } else if (k === "chase") {
+              Object.assign(dstCfg, { useRecipeA: false, useRecipeB: false }, cfgObj);
             } else {
-              Object.assign(state[FX_STATE_KEY_MAP[k]], cfgObj);
+              Object.assign(dstCfg, cfgObj);
             }
+            const wNorm = resolveMatricksWings(cfgObj);
+            dstCfg.wings = wNorm;
+            if (k !== "chase") dstCfg.mirror = wNorm >= 2;
           }
           if (requestFxStart(k, false, null)) {
             startedAny = true;
@@ -1509,6 +1953,7 @@ function toggleSavedFxPreset(p, autoStart = true) {
     persist();
     syncPatternUI();
     syncChaseUI();
+    if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
     showToast(`⏹ ${lblKind} "${p.name}" dimatikan.`, "info");
     return;
   }
@@ -1520,34 +1965,39 @@ function toggleSavedFxPreset(p, autoStart = true) {
     const srcCh = (p.chase && typeof p.chase === "object") ? p.chase : {};
     Object.assign(state.chase, makeDefaultChase(), srcCh);
   } else if (fk === "par") {
+    const wPar = resolveMatricksWings(p);
     Object.assign(state.ppPar, {
       type: p.type, intensity: p.intensity ?? 100, period: p.period, beats: p.beats || 4,
       spread: p.spread, rev: p.dirMode === "rev" || !!p.rev, dirMode: p.dirMode || (p.rev ? "rev" : "fwd"),
-      mirror: !!p.mirror, block: p.block || 1, group: p.group || 0,
+      mirror: wPar >= 2, wings: wPar, block: p.block || 1, group: p.group || 0,
       shuffle: !!p.shuffle, shuffleSeed: p.shuffleSeed || 1, target: p.target || "all",
       colA: p.colA || state.ppPar.colA, colB: p.colB || state.ppPar.colB,
+      useRecipeA: !!p.useRecipeA, useRecipeB: !!p.useRecipeB,
       waveform: ["off", "snap", "smooth", "meteor", "ramp"].includes(p.waveform) ? p.waveform : "off",
       width: clamp(Math.round(Number(p.width ?? 35)), 15, 85),
       floor: clamp(Math.round(Number(p.floor ?? 0)), 0, 60)
     });
   } else if (fk === "strobe") {
+    const wStr = resolveMatricksWings(p);
     Object.assign(state.ppStrobe, {
       type: p.type, intensity: p.intensity ?? 100, period: p.period, beats: p.beats || 2,
       spread: p.spread, rev: p.dirMode === "rev" || !!p.rev, dirMode: p.dirMode || (p.rev ? "rev" : "fwd"),
-      mirror: !!p.mirror, block: p.block || 1, group: p.group || 0,
+      mirror: wStr >= 2, wings: wStr, block: p.block || 1, group: p.group || 0,
       shuffle: !!p.shuffle, shuffleSeed: p.shuffleSeed || 1, target: p.target || "all",
       colA: p.colA || state.ppStrobe.colA, colB: p.colB || state.ppStrobe.colB,
+      useRecipeA: !!p.useRecipeA, useRecipeB: !!p.useRecipeB,
       waveform: ["off", "snap", "smooth", "meteor", "ramp"].includes(p.waveform) ? p.waveform : "off",
       width: clamp(Math.round(Number(p.width ?? 35)), 15, 85),
       floor: clamp(Math.round(Number(p.floor ?? 0)), 0, 60)
     });
   } else {
     const pSz = p.size ?? 42;
+    const wBeam = resolveMatricksWings(p);
     Object.assign(state.pp, {
       type: p.type, size: pSz, panSize: p.panSize ?? pSz, tiltSize: p.tiltSize ?? pSz,
       rotate: p.rotate || 0, period: p.period, beats: p.beats || 4,
       spread: p.spread, rev: p.dirMode === "rev" || !!p.rev, dirMode: p.dirMode || (p.rev ? "rev" : "fwd"),
-      mirror: !!p.mirror, block: p.block || 1, group: p.group || 0,
+      mirror: wBeam >= 2, wings: wBeam, block: p.block || 1, group: p.group || 0,
       shuffle: !!p.shuffle, shuffleSeed: p.shuffleSeed || 1, target: p.target || "all"
     });
   }
@@ -1589,6 +2039,7 @@ function toggleSavedFxPreset(p, autoStart = true) {
   }
   syncPatternUI();
   syncChaseUI();
+  if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
 }
 
 function requestFxStart(kind, isOneShot = false, originSecOverride = null) {
@@ -1629,16 +2080,34 @@ function requestFxStart(kind, isOneShot = false, originSecOverride = null) {
     fxKindOriginSec.chaseByType.par = Number.isFinite(originSecOverride) ? originSecOverride : getFxTimeSecForType(nowS, "par");
     fxKindOriginSec.chaseByType.strobe = Number.isFinite(originSecOverride) ? originSecOverride : getFxTimeSecForType(nowS, "strobe");
     if (softSec <= 0.02) fxSoftEnv.chase = 1;
+  } else if (kind === "phaser") {
+    if (!state.phaser && typeof makeDefaultPhaser === "function") state.phaser = makeDefaultPhaser();
+    const tg = typeof resolvePhaserTargetIndices === "function" ? resolvePhaserTargetIndices(state.phaser, false) : [];
+    if (!tg.length) { showToast("Tidak ada lampu yang cocok dengan target Phaser.", "warn"); return false; }
+    phaserTargets = tg;
+    phaserRunning = true;
+    fxStopping.phaser = false;
+    const nowS = performance.now() * 0.001;
+    fxKindOriginSec.phaser = Number.isFinite(originSecOverride) ? originSecOverride : getFxTimeSec(nowS);
+    if (!fxKindOriginSec.phaserByType) fxKindOriginSec.phaserByType = { beam: 0, par: 0, strobe: 0 };
+    fxKindOriginSec.phaserByType.beam = Number.isFinite(originSecOverride) ? originSecOverride : getFxTimeSecForType(nowS, "beam");
+    fxKindOriginSec.phaserByType.par = Number.isFinite(originSecOverride) ? originSecOverride : getFxTimeSecForType(nowS, "par");
+    fxKindOriginSec.phaserByType.strobe = Number.isFinite(originSecOverride) ? originSecOverride : getFxTimeSecForType(nowS, "strobe");
+    if (softSec <= 0.02) fxSoftEnv.phaser = 1;
+    fxOneShot.phaser = isOneShot && typeof getPhaserEffectivePeriodSec === "function"
+      ? { elapsedSec: 0, periodSec: getPhaserEffectivePeriodSec(state.phaser) }
+      : null;
   } else {
     return false;
   }
   fxPendingRestore[kind] = null;
   if (!_inSavedFxTransition) {
     clearActiveComboIfConflicts(kind);
-    if (kind === "beam" || kind === "par" || kind === "strobe" || kind === "chase") activeSingleFx[kind] = null;
+    if (kind === "beam" || kind === "par" || kind === "strobe" || kind === "chase" || kind === "phaser") activeSingleFx[kind] = null;
     captureCueOverlayForKind(kind);
     syncPatternUI();
     syncChaseUI();
+    if (typeof syncPhaserUI === "function") syncPhaserUI();
   }
   return true;
 }
@@ -1661,14 +2130,18 @@ function requestFxStop(kind, instant = false) {
   } else if (kind === "chase") {
     if (doInstant) { chaseRunning = false; fxStopping.chase = false; fxSoftEnv.chase = 0; }
     else if (chaseRunning) { fxStopping.chase = true; }
+  } else if (kind === "phaser") {
+    fxOneShot.phaser = null;
+    if (doInstant) { phaserRunning = false; phaserTargets = null; fxStopping.phaser = false; fxSoftEnv.phaser = 0; }
+    else if (phaserRunning) { fxStopping.phaser = true; }
   }
   if (doInstant || !isFxKindRenderedNow(kind)) {
     fxOverlayCueSlots[kind] = null;
   }
   if (!_inSavedFxTransition) {
-    if (kind === "beam" || kind === "par" || kind === "strobe" || kind === "chase") activeSingleFx[kind] = null;
+    if (kind === "beam" || kind === "par" || kind === "strobe" || kind === "chase" || kind === "phaser") activeSingleFx[kind] = null;
     if (activeComboFx) {
-      const allOff = !isFxKindActiveNow("beam") && !isFxKindActiveNow("par") && !isFxKindActiveNow("strobe") && !isFxKindActiveNow("chase");
+      const allOff = !isFxKindActiveNow("beam") && !isFxKindActiveNow("par") && !isFxKindActiveNow("strobe") && !isFxKindActiveNow("chase") && !isFxKindActiveNow("phaser");
       const comboPat = (state.patterns || []).find((x) => x && x.id === activeComboFx.id);
       const kindProp = kind === "beam" ? "beamOn" : (kind === "par" ? "parOn" : (kind === "strobe" ? "strobeOn" : "chaseOn"));
       if (allOff || (comboPat && comboPat[kindProp])) {
@@ -1677,12 +2150,13 @@ function requestFxStop(kind, instant = false) {
     }
     syncPatternUI();
     syncChaseUI();
+    if (typeof syncPhaserUI === "function") syncPhaserUI();
   }
 }
 
 function stopAllFxAndChase(instant = false) {
   activeComboFx = null;
-  activeSingleFx = { beam: null, par: null, strobe: null, chase: null };
+  activeSingleFx = { beam: null, par: null, strobe: null, chase: null, phaser: null };
   const prevInTrans = _inSavedFxTransition;
   _inSavedFxTransition = true;
   try {
@@ -1690,11 +2164,14 @@ function stopAllFxAndChase(instant = false) {
     requestFxStop("par", instant);
     requestFxStop("strobe", instant);
     requestFxStop("chase", instant);
+    requestFxStop("phaser", instant);
   } finally {
     _inSavedFxTransition = prevInTrans;
   }
   syncPatternUI();
   syncChaseUI();
+  if (typeof syncPhaserUI === "function") syncPhaserUI();
+  if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
 }
 
 function tickFxEnvelopesAndOneShot(tmSec, dtSec) {
@@ -1704,10 +2181,12 @@ function tickFxEnvelopesAndOneShot(tmSec, dtSec) {
   let restoredAny = false;
 
   // Check One-Shot 1x completion
-  ["beam", "par", "strobe"].forEach((k) => {
+  ["beam", "par", "strobe", "phaser"].forEach((k) => {
     const os = fxOneShot[k];
     if (os) {
-      const spdK = typeof getMasterSpeedForType === "function" ? getMasterSpeedForType(k) : fxSpeedMul;
+      const spdK = k === "phaser"
+        ? (typeof getMasterSpeedForTargetIndices === "function" ? getMasterSpeedForTargetIndices(phaserTargets) : (typeof getMasterSpeedMul === "function" ? getMasterSpeedMul() : fxSpeedMul))
+        : (typeof getMasterSpeedForType === "function" ? getMasterSpeedForType(k) : fxSpeedMul);
       if (!fxFrozen) os.elapsedSec += dtSec * spdK;
       if (os.elapsedSec >= os.periodSec) {
         fxOneShot[k] = null;
@@ -1722,9 +2201,10 @@ function tickFxEnvelopesAndOneShot(tmSec, dtSec) {
     beam: !!(patTargets && patTargets.length),
     par: !!parPatActive,
     strobe: !!strobePatActive,
-    chase: !!chaseRunning
+    chase: !!chaseRunning,
+    phaser: !!(typeof phaserRunning !== "undefined" && phaserRunning)
   };
-  ["beam", "par", "strobe", "chase"].forEach((k) => {
+  ["beam", "par", "strobe", "chase", "phaser"].forEach((k) => {
     if (isAct[k] && !fxStopping[k]) {
       fxSoftEnv[k] = Math.min(1, fxSoftEnv[k] + rate);
     } else if (fxSoftEnv[k] > 0 || fxStopping[k]) {
@@ -1736,6 +2216,7 @@ function tickFxEnvelopesAndOneShot(tmSec, dtSec) {
         else if (k === "par") { parPatActive = false; parPatTargets = null; }
         else if (k === "strobe") { strobePatActive = false; strobePatTargets = null; }
         else if (k === "chase") chaseRunning = false;
+        else if (k === "phaser") { phaserRunning = false; phaserTargets = null; }
         fxOverlayCueSlots[k] = null;
         if (fxPendingRestore[k]) {
           Object.assign(state[FX_STATE_KEY_MAP[k]], fxPendingRestore[k]);
@@ -1751,6 +2232,7 @@ function tickFxEnvelopesAndOneShot(tmSec, dtSec) {
   if (uiChanged) {
     syncPatternUI();
     syncChaseUI();
+    if (typeof syncPhaserUI === "function") syncPhaserUI();
   }
 }
 
@@ -1768,7 +2250,7 @@ function drawFxMiniPath2D(tmSec) {
   const sizeMaster = clamp(((state.fxMaster && state.fxMaster.sizeMul) ?? 100) / 100, 0, 1);
   if (!isRunning) {
     const cfg = tp === "beam" ? state.pp : (tp === "par" ? state.ppPar : state.ppStrobe);
-    const sig = tp + "|" + sizeMaster + "|" + (cfg ? `${cfg.type}|${cfg.size}|${cfg.panSize}|${cfg.tiltSize}|${cfg.rotate}|${cfg.spread}|${cfg.mirror}|${cfg.target}|${cfg.colA}|${cfg.colB}|${cfg.colC}` : "") + "|" + state.fx.length;
+    const sig = tp + "|" + sizeMaster + "|" + (cfg ? `${cfg.type}|${cfg.size}|${cfg.panSize}|${cfg.tiltSize}|${cfg.rotate}|${cfg.spread}|${cfg.dirMode}|${resolveMatricksWings(cfg)}|${cfg.block}|${cfg.group}|${cfg.shuffle ? cfg.shuffleSeed : 0}|${cfg.target}|${cfg.colA}|${cfg.colB}|${cfg.colC}` : "") + "|" + state.fx.length;
     if (sig === fxLast2dStaticSig) return;
     fxLast2dStaticSig = sig;
   } else {
