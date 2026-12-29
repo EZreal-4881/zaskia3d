@@ -257,12 +257,16 @@ function runLampConnectionDiagnostic() {
   }
   if (blackout) blockers.push("BLACKOUT AKTIF (semua dimmer dipaksa 0)");
   if (masterDim < 10) blockers.push(`Master Dimmer rendah (${masterDim}%)`);
-  if (groupSubDim) {
-    if ((groupSubDim.beam ?? 100) <= 0) blockers.push("Submaster Beam 0%");
-    if ((groupSubDim.par ?? 100) <= 0) blockers.push("Submaster Par 0%");
-    if ((groupSubDim.strobe ?? 100) <= 0) blockers.push("Submaster Strobe 0%");
+  const gmDiag = typeof getActiveSubDimSummary === "function" ? getActiveSubDimSummary() : null;
+  if (gmDiag && Array.isArray(gmDiag.items)) {
+    gmDiag.items.forEach((it) => {
+      if (it.pct <= 0) blockers.push(`Group Master ${it.name} 0% (${it.mode === "limit" ? "LIMIT" : "SCALE"})`);
+    });
   }
-  if (typeof faderHighlight !== "undefined" && faderHighlight) blockers.push(`Highlight (HL) AKTIF (hanya ${sel.size} lampu terpilih yang menyala)`);
+  if (typeof faderHighlight !== "undefined" && faderHighlight) {
+    const llOn = typeof isFaderLowlightActive === "function" && isFaderLowlightActive();
+    blockers.push(`Highlight (${llOn ? "HL+LL" : "HL"}) AKTIF (hanya ${sel.size} lampu terpilih terang penuh)`);
+  }
   const parkCnt = Object.keys(dmxPark || {}).length;
   if (parkCnt > 0) blockers.push(`DMX Park mengunci ${parkCnt} channel`);
   if (typeof analyzeDmxChannels === "function") {
@@ -629,7 +633,7 @@ function renderIndikatorTab(force = false) {
 
 function getPriorityLayerSnapshot() {
   const isFlashOn = isFlashActive("blinder") || isFlashActive("strobe") || isFlashActive("beamhit");
-  const fxActive = !!((patTargets && patTargets.length) || parPatActive || strobePatActive || chaseRunning || (typeof phaserRunning !== "undefined" && phaserRunning) || autoBusk.active);
+  const fxActive = !!((patTargets && patTargets.length) || parPatActive || strobePatActive || chaseRunning || (typeof phaserRunning !== "undefined" && phaserRunning) || (typeof pixelMapRunning !== "undefined" && pixelMapRunning) || autoBusk.active);
   const cueNames = cueSlots.filter((s) => s && s.curBtn).map((s) => {
     const p = normalizeCuePriority(s.curBtn.priority);
     const pTag = s.isSwop ? "☀SWOP" : (s.isTemp ? `🎚${Math.round((s.tempLevel || 0) * 100)}%` : (p !== "ltp" ? p.toUpperCase() : ""));
@@ -643,19 +647,19 @@ function getPriorityLayerSnapshot() {
     { id: "blackout", name: "BLACKOUT",         on: !!blackout,           detail: blackout ? "Semua Dimmer 0" : "Mati", clear: () => { blackout = false; syncMasterBarUI(); } },
     { id: "blind",    name: "Blind Edit",       on: !!faderBlind,         detail: faderBlind ? ((typeof blindCueTarget !== "undefined" && blindCueTarget) ? `Edit Cue: ${blindCueTarget.btnName} S${blindCueTarget.stepIdx + 1}` : `${(typeof faderBlindMode !== "undefined" && faderBlindMode === "freeze") ? "Panggung FREEZE" : "Panggung LIVE Jalan"} · ${typeof countBlindDirtyFixtures === "function" ? countBlindDirtyFixtures() : 0} diubah`) : "Mati", clear: () => { if (typeof blindCueTarget !== "undefined" && blindCueTarget && typeof revertFaderBlind === "function") revertFaderBlind(); else if (typeof commitFaderBlind === "function") commitFaderBlind(); else if (typeof toggleFaderBlind === "function") toggleFaderBlind(false); } },
     { id: "park",     name: "🅿 DMX Channel Park", on: Object.keys(dmxPark || {}).length > 0, detail: Object.keys(dmxPark || {}).length > 0 ? `${Object.keys(dmxPark).length} Ch dikunci (kebal Blackout)` : "Mati", clear: () => { if (typeof clearAllDmxParks === "function") clearAllDmxParks(true); } },
-    { id: "hl",       name: "Highlight (HL)",   on: !!faderHighlight,     detail: faderHighlight ? `Putih terang (${sel.size} lampu terpilih)` : "Mati", clear: () => { if (typeof toggleFaderHighlight === "function") toggleFaderHighlight(false); } },
+    { id: "hl",       name: "Highlight / Lowlight", on: !!faderHighlight, detail: faderHighlight ? `${(typeof isFaderLowlightActive === "function" && isFaderLowlightActive()) ? "HL+LL" : "HL"} (${sel.size} lampu terpilih)` : "Mati", clear: () => { if (typeof toggleFaderHighlight === "function") toggleFaderHighlight(false); } },
     { id: "flash",    name: "Flash / Bump",     on: isFlashOn,            detail: isFlashOn ? "Ditahan aktif" : "Mati", clear: null },
     { id: "swop",     name: "☀ Swop Solo",      on: activeSwopSlots.length > 0, detail: activeSwopSlots.length ? activeSwopSlots.map((s) => s.curBtn.name).join(" + ") : "Mati", clear: null },
     { id: "stomp",    name: "🛑 Stomp FX",      on: gStomp > 0,           detail: gStomp > 0 ? `FX diinjak: ${formatStompBitsShort(gStomp)}` : "Mati", clear: () => { if (typeof clearPlaybackStomp === "function") clearPlaybackStomp(false); } },
     { id: "pfilt",    name: "🎚 Filter Atribut", on: gFilt !== ATTR_BIT_ALL, detail: gFilt !== ATTR_BIT_ALL ? `Hanya: ${formatAttrBitsShort(gFilt)}` : "Semua (ALL)", clear: () => { if (typeof resetPlaybackAttrFilter === "function") resetPlaybackAttrFilter(false); } },
     { id: "color",    name: "Warna Override",   on: !!liveOverride.color, detail: liveOverride.color ? `${liveOverride.color.kind}: ${liveOverride.color.key}` : "Mati", clear: () => { liveOverride.color = null; syncLiveOverrideUI(); } },
     { id: "optics",   name: "Optik Override",   on: typeof hasActiveLiveOptics === "function" && hasActiveLiveOptics(), detail: (typeof hasActiveLiveOptics === "function" && hasActiveLiveOptics()) ? ($("#liveOptStatus") ? $("#liveOptStatus").textContent.replace(/^AKTIF:\s*/, "") : "Aktif") : "Mati", clear: () => { if (typeof clearLiveOpticsOverride === "function") clearLiveOpticsOverride(); } },
-    { id: "subdim",   name: "Submaster Grup",   on: (typeof getActiveSubDimSummary === "function") && getActiveSubDimSummary().anyReduced, detail: `Beam ${Math.round(groupSubDim.beam ?? 100)}% · Par ${Math.round(groupSubDim.par ?? 100)}% · Str ${Math.round(groupSubDim.strobe ?? 100)}%`, clear: () => { if (typeof resetGroupSubDims === "function") resetGroupSubDims(false); } },
+    { id: "subdim",   name: "Group Master",     on: (typeof getActiveSubDimSummary === "function") && getActiveSubDimSummary().anyReduced, detail: (typeof getActiveSubDimSummary === "function") ? (() => { const s = getActiveSubDimSummary(); return s.items.length ? s.items.map((it) => `${it.name} ${it.pct}%${it.mode === "limit" ? " LIM" : ""}`).join(" · ") : "Semua 100%"; })() : "Semua 100%", clear: () => { if (typeof resetGroupSubDims === "function") resetGroupSubDims(false); } },
     { id: "spdxf",    name: "Master Speed/Cross", on: (typeof getMasterSpeedCrossSummary === "function") && getMasterSpeedCrossSummary().anyActive, detail: (typeof getMasterSpeedCrossSummary === "function") ? (() => { const m = getMasterSpeedCrossSummary(); return `${m.spdLabel} · Cross ${m.crossLabel} (${m.tgtShort})`; })() : "1.0× · AUTO", clear: () => { if (typeof resetMasterSpeedCross === "function") resetMasterSpeedCross(false); } },
     { id: "look",     name: "Look Instan",      on: !!liveOverride.look,  detail: liveOverride.look ? (LOOK_LABELS[liveOverride.look] || liveOverride.look) : "Mati", clear: () => { if (typeof clearLiveLookOverride === "function") clearLiveLookOverride(false); else { liveOverride.look = null; syncLiveOverrideUI(); } } },
     { id: "cue",      name: cueNames.length > 1 ? `Tombol Cue (${cueNames.length})` : "Tombol Cue", on: cueNames.length > 0, detail: cueNames.length ? cueNames.join(" + ") : "Mati", clear: () => stopPlayback(true) },
     { id: "ai",       name: "AI Auto-Director", on: !!aiDir.active,       detail: aiDir.active ? `Fase ${aiDir.phase.toUpperCase()}` : "Mati", clear: () => stopAiDirector() },
-    { id: "fx",       name: "FX Pola / Phaser / Chase",  on: fxActive,             detail: fxActive ? [patTargets && patTargets.length ? ("B:" + state.pp.type) : "", parPatActive ? ("P:" + state.ppPar.type) : "", strobePatActive ? ("S:" + state.ppStrobe.type) : "", chaseRunning ? "Chase" : "", (typeof phaserRunning !== "undefined" && phaserRunning) ? ("✨" + (state.phaser ? state.phaser.name : "Phaser")) : "", autoBusk.active ? "Auto-Busk" : ""].filter(Boolean).join(" + ") : "Mati", clear: () => { if (typeof stopAllFxAndChase === "function") stopAllFxAndChase(true); else { patTargets = null; parPatActive = false; strobePatActive = false; chaseRunning = false; if (typeof phaserRunning !== "undefined") { phaserRunning = false; phaserTargets = null; } } autoBusk.active = false; syncPatternUI(); syncChaseUI(); if (typeof syncPhaserUI === "function") syncPhaserUI(); syncAutoBuskUI(); } },
+    { id: "fx",       name: "FX Pola / Phaser / Pixel / Chase",  on: fxActive,             detail: fxActive ? [patTargets && patTargets.length ? ("B:" + state.pp.type) : "", parPatActive ? ("P:" + state.ppPar.type) : "", strobePatActive ? ("S:" + state.ppStrobe.type) : "", chaseRunning ? "Chase" : "", (typeof phaserRunning !== "undefined" && phaserRunning) ? ("✨" + (state.phaser ? state.phaser.name : "Phaser")) : "", (typeof pixelMapRunning !== "undefined" && pixelMapRunning) ? ("🎨" + (state.pixelMap ? state.pixelMap.name : "Pixel")) : "", autoBusk.active ? "Auto-Busk" : ""].filter(Boolean).join(" + ") : "Mati", clear: () => { if (typeof stopAllFxAndChase === "function") stopAllFxAndChase(true); else { patTargets = null; parPatActive = false; strobePatActive = false; chaseRunning = false; if (typeof phaserRunning !== "undefined") { phaserRunning = false; phaserTargets = null; } if (typeof pixelMapRunning !== "undefined") pixelMapRunning = false; } autoBusk.active = false; syncPatternUI(); syncChaseUI(); if (typeof syncPhaserUI === "function") syncPhaserUI(); if (typeof syncPixelMapUI === "function") syncPixelMapUI(); syncAutoBuskUI(); } },
     { id: "base",     name: "Fader Dasar",      on: true,                 detail: `Master ${masterDim}%`, clear: null }
   ];
 }
@@ -929,6 +933,8 @@ async function performUniversalFactoryReset() {
   try { stopMicBeat(true); } catch (e) {}
   try { stopMicMonitor(true); } catch (e) {}
   try { stopPlayback(false); } catch (e) {}
+  try { if (typeof cancelAllLiveMacros === "function") cancelAllLiveMacros(true); } catch (e) {}
+  try { if (typeof resetSceneMasterRuntimeState === "function") resetSceneMasterRuntimeState(); } catch (e) {}
   try { if (typeof rigCalTest !== "undefined") rigCalTest.active = false; } catch (e) {}
   try {
     const plugin = getNativeArtNetPlugin();

@@ -31,29 +31,88 @@ function hasActiveLiveOptics() {
   return o.gobo !== null || o.prism !== null || !!o.spin || o.frost !== null || o.strobe !== null;
 }
 
+function ensureGroupMastersState() {
+  if (!state.groupMasters || typeof state.groupMasters !== "object") {
+    state.groupMasters = typeof makeDefaultGroupMasters === "function"
+      ? makeDefaultGroupMasters()
+      : { beam: { pct: 100, mode: "scale" }, par: { pct: 100, mode: "scale" }, strobe: { pct: 100, mode: "scale" } };
+  }
+  ["beam", "par", "strobe"].forEach((t) => {
+    const cur = state.groupMasters[t];
+    if (!cur || typeof cur !== "object") {
+      state.groupMasters[t] = { pct: clamp(Math.round(Number((groupSubDim && groupSubDim[t]) ?? 100)), 0, 100), mode: "scale" };
+    } else {
+      cur.pct = clamp(Math.round(Number(cur.pct ?? 100)), 0, 100);
+      cur.mode = cur.mode === "limit" ? "limit" : "scale";
+    }
+    if (groupSubDim) groupSubDim[t] = state.groupMasters[t].pct;
+  });
+  return state.groupMasters;
+}
+
+function getGroupMasterEntry(key) {
+  const gms = ensureGroupMastersState();
+  const cur = gms[key];
+  if (cur && typeof cur === "object") {
+    return { pct: clamp(Math.round(Number(cur.pct ?? 100)), 0, 100), mode: cur.mode === "limit" ? "limit" : "scale" };
+  }
+  return { pct: 100, mode: "scale" };
+}
+
 function getActiveSubDimSummary() {
-  const b = Math.round(groupSubDim.beam ?? 100);
-  const p = Math.round(groupSubDim.par ?? 100);
-  const s = Math.round(groupSubDim.strobe ?? 100);
-  return { b, p, s, anyReduced: (b < 100 || p < 100 || s < 100) };
+  const gms = ensureGroupMastersState();
+  const b = gms.beam.pct;
+  const p = gms.par.pct;
+  const s = gms.strobe.pct;
+  const items = [];
+  [["beam", "Beam"], ["par", "Par"], ["strobe", "Strobe"]].forEach(([k, lbl]) => {
+    const e = gms[k];
+    if (e.pct < 100) items.push({ key: k, name: lbl, pct: e.pct, mode: e.mode });
+  });
+  const grps = Array.isArray(state.customGroups) ? state.customGroups : [];
+  let customReducedCount = 0;
+  for (let i = 0; i < grps.length; i++) {
+    const g = grps[i];
+    if (!g || !g.id) continue;
+    const k = "grp:" + g.id;
+    const e = gms[k];
+    if (e && e.pct < 100) {
+      customReducedCount++;
+      items.push({ key: k, name: g.name || "Grup", pct: e.pct, mode: e.mode === "limit" ? "limit" : "scale" });
+    }
+  }
+  let limitCount = 0;
+  for (let i = 0; i < items.length; i++) {
+    if (items[i].mode === "limit") limitCount++;
+  }
+  const activeCount = items.length;
+  return { b, p, s, activeCount, limitCount, customReducedCount, anyReduced: activeCount > 0, items };
 }
 
 function captureBuskFadeFrom(targetIndices = null, opts = null) {
-  const fadeSec = Number((state && state.buskFadeSec) || 0);
-  const sweepSec = typeof getActiveDelaySweepSec === "function" ? getActiveDelaySweepSec() : 0;
-  if ((fadeSec <= 0.02 && sweepSec <= 0.02) || typeof computeEffectiveFixtureOutput !== "function" || (typeof faderBlind !== "undefined" && faderBlind)) {
+  const fadeSec = (opts && Number.isFinite(Number(opts.fadeSec)))
+    ? Math.max(0, Number(opts.fadeSec))
+    : Number((state && state.buskFadeSec) || 0);
+  const hasTiming = typeof hasActiveMatricksTiming === "function"
+    ? hasActiveMatricksTiming()
+    : (typeof getActiveDelaySweepSec === "function" && getActiveDelaySweepSec() > 0.02);
+  if ((fadeSec <= 0.02 && !hasTiming) || typeof computeEffectiveFixtureOutput !== "function" || (typeof faderBlind !== "undefined" && faderBlind)) {
     liveBuskBlend = null;
     return;
   }
   const nowMs = activeNowMs || performance.now();
-  const prevActiveFull = !!(liveBuskBlend && !liveBuskBlend.colorOnly && nowMs < (liveBuskBlend.t0Ms + (liveBuskBlend.durMs || 0) + (liveBuskBlend.maxDelayMs || 0)));
+  const prevTotalMs = liveBuskBlend ? (liveBuskBlend.totalMs || ((liveBuskBlend.durMs || 0) + (liveBuskBlend.maxDelayMs || 0))) : 0;
+  const prevActiveFull = !!(liveBuskBlend && !liveBuskBlend.colorOnly && nowMs < (liveBuskBlend.t0Ms + prevTotalMs));
   const colorOnly = !!(opts && opts.colorOnly && !prevActiveFull);
 
   const fxTime = getFxTimeSec(activeNowSec);
   const fromArr = state.fx.map((f, i) => Object.assign({}, computeEffectiveFixtureOutput(i, f, fxTime, true, false)));
+  let durMs = Math.round(fadeSec * 1000);
   let delaysByFx = null;
+  let fadeDurByFx = null;
   let maxDelayMs = 0;
-  if (sweepSec > 0.02 && typeof fillMatricksDelaysByFixture === "function") {
+  let totalMs = durMs;
+  if (hasTiming && typeof fillMatricksDelaysByFixture === "function") {
     const cfg = typeof getActiveSweepMatricksCfg === "function" ? getActiveSweepMatricksCfg(true) : null;
     const hasCustomOrd = typeof hasActiveLayoutOrder === "function" && hasActiveLayoutOrder(false);
     let orderedTargets = targetIndices;
@@ -62,30 +121,53 @@ function captureBuskFadeFrom(targetIndices = null, opts = null) {
         ? orderFixtureIndicesByLayout(targetIndices, false)
         : (typeof getOrderedAllFixtureIndices === "function" ? getOrderedAllFixtureIndices(false) : targetIndices);
     }
-    const sw = fillMatricksDelaysByFixture(orderedTargets, cfg, null, { preserveOrder: hasCustomOrd });
+    const sw = fillMatricksDelaysByFixture(orderedTargets, cfg, null, { preserveOrder: hasCustomOrd, fadeSec });
     if (sw.maxDelayMs > 0) {
       delaysByFx = sw.delaysByFx;
       maxDelayMs = sw.maxDelayMs;
+      if (sw.timingMode === "overlap") {
+        durMs = Math.round(sw.perFxFadeMs || durMs);
+        fadeDurByFx = sw.fadeDurByFx || null;
+        totalMs = Math.max(Math.round(fadeSec * 1000), durMs + maxDelayMs);
+      } else {
+        totalMs = durMs + maxDelayMs;
+      }
     }
   }
-  if (fadeSec <= 0.02 && maxDelayMs <= 0) {
+  if (durMs <= 20 && maxDelayMs <= 0) {
     liveBuskBlend = null;
     return;
   }
   liveBuskBlend = {
     t0Ms: nowMs,
-    durMs: Math.round(fadeSec * 1000),
+    durMs,
     maxDelayMs,
+    totalMs,
     delaysByFx,
+    fadeDurByFx,
     fromArr,
     colorOnly
   };
   if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
 }
 
+function setLiveMatricksTimingMode(mode, showFeedback = false) {
+  if (!state.matricks || typeof state.matricks !== "object") state.matricks = makeDefaultMatricks();
+  state.matricks.timingMode = mode === "overlap" ? "overlap" : "delay";
+  syncLiveMatricksUI();
+  syncCustomBoardActiveStates();
+  persist();
+  if (showFeedback) {
+    showToast(state.matricks.timingMode === "overlap"
+      ? `🌊 Mode MAtricks: Overlap % (${state.matricks.overlapPct ?? 100}%)`
+      : `🌊 Mode MAtricks: Delay Sweep (${state.matricks.delaySweepSec ?? 0}s)`);
+  }
+}
+
 function setLiveDelaySweepSec(sec, showFeedback = false) {
   if (!state.matricks || typeof state.matricks !== "object") state.matricks = makeDefaultMatricks();
   const next = Number(clamp(Number(sec) || 0, 0, 4).toFixed(2));
+  state.matricks.timingMode = "delay";
   state.matricks.delaySweepSec = next;
   syncLiveMatricksUI();
   syncCustomBoardActiveStates();
@@ -93,6 +175,29 @@ function setLiveDelaySweepSec(sec, showFeedback = false) {
   if (showFeedback) {
     showToast(next > 0.02 ? `🌊 Delay Sweep: 0s → ${next}s` : "🌊 Delay Sweep: OFF (serempak)");
   }
+}
+
+function setLiveMatricksOverlapPct(pct, showFeedback = false) {
+  if (!state.matricks || typeof state.matricks !== "object") state.matricks = makeDefaultMatricks();
+  const next = Math.round(clamp(Number(pct ?? 100), 0, 100));
+  state.matricks.timingMode = "overlap";
+  state.matricks.overlapPct = next;
+  syncLiveMatricksUI();
+  syncCustomBoardActiveStates();
+  persist();
+  if (showFeedback) {
+    showToast(next < 100 ? `🌊 Fixture Overlap: ${next}% (${next === 0 ? "Domino Penuh" : "Berurutan"})` : "🌊 Fixture Overlap: 100% (Serentak)");
+  }
+}
+
+function toggleLivePaletteTiming() {
+  if (!state.matricks || typeof state.matricks !== "object") state.matricks = makeDefaultMatricks();
+  state.matricks.paletteTiming = state.matricks.paletteTiming === false ? true : false;
+  syncLiveMatricksUI();
+  persist();
+  showToast(state.matricks.paletteTiming
+    ? "🎨 Live Palette Timing AKTIF (Palette ikuti Fade & Delay/Overlap)."
+    : "🎨 Live Palette Timing OFF (Palette langsung Snap).");
 }
 
 function setLiveMatricksWings(wingsVal, showFeedback = false) {
@@ -149,11 +254,15 @@ function toggleLiveMatricksPane(forceOpen = null) {
 
 function syncLiveMatricksUI() {
   const mt = (state && state.matricks && typeof state.matricks === "object") ? state.matricks : makeDefaultMatricks();
+  const isOverlap = mt.timingMode === "overlap";
   const dly = Number(mt.delaySweepSec) || 0;
+  const ovPct = Math.round(clamp(Number(mt.overlapPct ?? 100), 0, 100));
+  const palTiming = mt.paletteTiming !== false;
   const wg = typeof resolveMatricksWings === "function" ? resolveMatricksWings(mt) : (Number(mt.wings) || 0);
   const shuf = !!mt.shuffle;
   const dir = mt.dirMode || "fwd";
-  const anyActive = dly > 0.02 || wg >= 2 || shuf || dir !== "fwd";
+  const timingActive = isOverlap ? (ovPct < 100) : (dly > 0.02);
+  const anyActive = timingActive || wg >= 2 || shuf || dir !== "fwd";
 
   const tog = $("#btnLiveMatricksToggle");
   if (tog) {
@@ -161,23 +270,50 @@ function syncLiveMatricksUI() {
     tog.setAttribute("aria-pressed", String(anyActive));
     tog.classList.toggle("is-toggle-cyan", anyActive);
     const parts = [];
-    if (dly > 0.02) parts.push(`${dly % 1 === 0 ? dly.toFixed(0) : dly}s`);
+    if (isOverlap && ovPct < 100) parts.push(`${ovPct}%`);
+    else if (!isOverlap && dly > 0.02) parts.push(`${dly % 1 === 0 ? dly.toFixed(0) : dly}s`);
     if (wg >= 2) parts.push(`W${wg}`);
     if (shuf) parts.push("🎲");
     if (dir === "rev") parts.push("←");
     else if (dir === "bounce") parts.push("⇄");
-    tog.textContent = parts.length ? `🌊 ${parts.join("·")}` : "🌊 Sweep";
+    tog.textContent = parts.length ? `🌊 ${parts.join("·")}` : (isOverlap ? "🌊 Ov%" : "🌊 Sweep");
   }
 
   const pane = $("#liveMatricksPane");
   if (pane) pane.classList.toggle("hidden", !liveMatricksPaneOpen);
 
+  const bModeDly = $("#btnMatricksModeDelay");
+  const bModeOv = $("#btnMatricksModeOverlap");
+  if (bModeDly) {
+    bModeDly.setAttribute("aria-pressed", String(!isOverlap));
+    bModeDly.classList.toggle("is-toggle-cyan", !isOverlap);
+  }
+  if (bModeOv) {
+    bModeOv.setAttribute("aria-pressed", String(isOverlap));
+    bModeOv.classList.toggle("is-toggle-cyan", isOverlap);
+  }
+  if ($("#liveMatricksDelayRow")) $("#liveMatricksDelayRow").classList.toggle("hidden", isOverlap);
+  if ($("#liveMatricksOverlapRow")) $("#liveMatricksOverlapRow").classList.toggle("hidden", !isOverlap);
+
   $$(".live-sweep-chip").forEach((b) => {
     const v = Number(b.dataset.sweep);
-    const on = Math.abs(v - dly) < 0.02;
+    const on = !isOverlap && Math.abs(v - dly) < 0.02;
     b.setAttribute("aria-pressed", String(on));
     b.classList.toggle("is-toggle-cyan", on && v > 0.02);
   });
+  $$(".live-overlap-chip").forEach((b) => {
+    const v = Number(b.dataset.overlap);
+    const on = isOverlap && v === ovPct;
+    b.setAttribute("aria-pressed", String(on));
+    b.classList.toggle("is-toggle-cyan", on && v < 100);
+  });
+
+  const bPalT = $("#btnLivePaletteTiming");
+  if (bPalT) {
+    bPalT.setAttribute("aria-pressed", String(palTiming));
+    bPalT.classList.toggle("is-toggle-cyan", palTiming);
+  }
+
   $$(".live-mwings-chip").forEach((b) => {
     const v = Number(b.dataset.mwings);
     const on = v === wg;
@@ -206,16 +342,24 @@ function syncLiveMatricksUI() {
     const ordTag = (typeof hasActiveLayoutOrder === "function" && hasActiveLayoutOrder(false))
       ? ` · 🔀 2D Order (${state.layout2d.order.length})`
       : "";
-    if (dly <= 0.02) {
-      hint.textContent = "Normal (0s serempak) · Pilih Delay Sweep untuk ombak grandMA3" + ordTag;
+    const palTag = palTiming ? " · 🎨Pal Timing" : " · 🎨Pal Snap";
+    const shape = shuf
+      ? `Acak #${mt.shuffleSeed || 1}`
+      : (wg >= 2
+          ? (dir === "rev" ? `Luar → Tengah (W${wg})` : (dir === "bounce" ? `Tengah ⇄ Luar (W${wg})` : `Tengah → Luar (W${wg})`))
+          : (dir === "rev" ? "Kanan → Kiri" : (dir === "bounce" ? "Kiri ⇄ Kanan" : "Kiri → Kanan")));
+    const fadeTxt = (state.buskFadeSec || 0) > 0.02 ? ` + Fade ${state.buskFadeSec}s` : " (Snap)";
+    if (isOverlap) {
+      if (ovPct >= 100) {
+        hint.textContent = `Overlap 100% (Serentak) · Pilih 75%→0% untuk domino Avolites${palTag}${ordTag}`;
+      } else {
+        const desc = ovPct === 0 ? "Domino Penuh" : (ovPct === 50 ? "Setengah Fade" : `${ovPct}%`);
+        hint.textContent = `🌊 Overlap ${ovPct}% (${desc}) · ${shape}${fadeTxt}${palTag}${ordTag}`;
+      }
+    } else if (dly <= 0.02) {
+      hint.textContent = `Normal (0s serempak) · Pilih Delay (s) atau saklar % Overlap${palTag}${ordTag}`;
     } else {
-      const shape = shuf
-        ? `Acak #${mt.shuffleSeed || 1}`
-        : (wg >= 2
-            ? (dir === "rev" ? `Luar → Tengah (W${wg})` : (dir === "bounce" ? `Tengah ⇄ Luar (W${wg})` : `Tengah → Luar (W${wg})`))
-            : (dir === "rev" ? "Kanan → Kiri" : (dir === "bounce" ? "Kiri ⇄ Kanan" : "Kiri → Kanan")));
-      const fadeTxt = (state.buskFadeSec || 0) > 0.02 ? ` + Fade ${state.buskFadeSec}s` : " (Snap)";
-      hint.textContent = `🌊 0s→${dly}s · ${shape}${fadeTxt}${ordTag}`;
+      hint.textContent = `🌊 0s→${dly}s · ${shape}${fadeTxt}${palTag}${ordTag}`;
     }
   }
 }
@@ -314,20 +458,35 @@ function syncLiveDeckProUI() {
   const optBadge = $("#optOverrideBadge");
   if (optBadge) optBadge.classList.toggle("hidden", !optOn);
 
-  // Group Master Sub-Dimmer UI & Badge
+  // Group Master (Scale & Limit / Inhibitive) UI & Badge — Built-in + Custom Groups
   const sub = getActiveSubDimSummary();
+  const gms = ensureGroupMastersState();
   ["beam", "par", "strobe"].forEach((t) => {
-    const val = Math.round(groupSubDim[t] ?? 100);
-    const tr = $("#subDimTrack_" + t);
-    if (tr && typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(tr, val, 100);
-    if ($("#subDimOut_" + t)) $("#subDimOut_" + t).textContent = val + "%";
-    const cTr = $("#customSubDimTrack_" + t);
-    if (cTr && typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(cTr, val, 100);
-    if ($("#customSubDimOut_" + t)) $("#customSubDimOut_" + t).textContent = val + "%";
+    const entry = gms[t];
+    const val = entry.pct;
+    const isLim = entry.mode === "limit";
+    ["", "custom"].forEach((pfx) => {
+      const tr = $("#" + (pfx ? "customSubDimTrack_" : "subDimTrack_") + t);
+      if (tr && typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(tr, val, 100);
+      const outEl = $("#" + (pfx ? "customSubDimOut_" : "subDimOut_") + t);
+      if (outEl) outEl.textContent = val + "%";
+      const mBtn = $("#" + (pfx ? "customSubModeBtn_" : "subModeBtn_") + t);
+      if (mBtn) {
+        mBtn.textContent = isLim ? "LIM" : "SCL";
+        mBtn.classList.toggle("is-limit", isLim);
+        mBtn.setAttribute("aria-pressed", String(isLim));
+        mBtn.title = isLim
+          ? "Mode LIMIT (Inhibitive): menjepit batas maksimal dimmer"
+          : "Mode SCALE (Proporsional): mengalikan dimmer";
+      }
+    });
   });
+  renderCustomGroupMasterRows();
   const subTxt = sub.anyReduced
-    ? `🎚 Sub · B${sub.b} P${sub.p} S${sub.s}`
-    : "🎚 Submaster";
+    ? (sub.customReducedCount > 0
+        ? `🎚 GrpMstr (${sub.activeCount}${sub.limitCount ? " LIM" : ""})`
+        : `🎚 Sub · B${sub.b} P${sub.p} S${sub.s}${sub.limitCount ? " LIM" : ""}`)
+    : "🎚 Group Master";
   const lSubSum = $("#liveSubmasterSummary");
   if (lSubSum) {
     lSubSum.textContent = subTxt;
@@ -341,11 +500,16 @@ function syncLiveDeckProUI() {
   const subBadge = $("#subDimBadge");
   if (subBadge) {
     subBadge.classList.toggle("hidden", !sub.anyReduced);
-    if (sub.anyReduced) subBadge.textContent = `SUB B:${sub.b}% P:${sub.p}% S:${sub.s}%`;
+    if (sub.anyReduced) {
+      subBadge.textContent = sub.customReducedCount > 0
+        ? `GRP MSTR (${sub.activeCount}${sub.limitCount ? " LIM" : ""})`
+        : `SUB B:${sub.b}% P:${sub.p}% S:${sub.s}%`;
+    }
   }
   syncMasterSpeedCrossUI();
   syncSubSpeedDrawerUI();
   syncLiveMatricksUI();
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
 
   // Auto-Busk 4 Filter Checkboxes
   const abf = state.autoBuskFilter || { pat: true, col: true, opt: true, chase: true };
@@ -694,7 +858,9 @@ function applyBeamColorSplit(splitMode) {
 function applyLiveOpticOverride(kind, val = null) {
   if (!liveOverride.optics) liveOverride.optics = { gobo: null, prism: null, spin: false, frost: null, strobe: null };
   const opt = liveOverride.optics;
-  const sweepActive = typeof getActiveDelaySweepSec === "function" && getActiveDelaySweepSec() > 0.02;
+  const sweepActive = typeof hasActiveMatricksTiming === "function"
+    ? hasActiveMatricksTiming()
+    : (typeof getActiveDelaySweepSec === "function" && getActiveDelaySweepSec() > 0.02);
   if (sweepActive && (kind === "gobo" || kind === "prism" || kind === "spin" || kind === "frost")) {
     captureBuskFadeFrom(getBeamIndicesSorted());
   }
@@ -718,7 +884,10 @@ function applyLiveOpticOverride(kind, val = null) {
 }
 
 function clearLiveOpticsOverride(skipSweep = false) {
-  if (!skipSweep && typeof getActiveDelaySweepSec === "function" && getActiveDelaySweepSec() > 0.02) {
+  const sweepActive = typeof hasActiveMatricksTiming === "function"
+    ? hasActiveMatricksTiming()
+    : (typeof getActiveDelaySweepSec === "function" && getActiveDelaySweepSec() > 0.02);
+  if (!skipSweep && sweepActive) {
     captureBuskFadeFrom(getBeamIndicesSorted());
   }
   liveOverride.optics = { gobo: null, prism: null, spin: false, frost: null, strobe: null };
@@ -744,19 +913,166 @@ function releaseAllLiveOverrides() {
   else showToast("Tidak ada Override Live yang sedang aktif.");
 }
 
-// Group Master / Submaster Dimmer (Non-Destruktif)
+// Avolites Group Master — Scale & Limit (Inhibitive) · Built-in + Custom Groups (Non-Destruktif)
+let _lastGmCustomSig = "__init__";
+
+function reconcileGroupMasters() {
+  const gms = ensureGroupMastersState();
+  const validIds = new Set((Array.isArray(state.customGroups) ? state.customGroups : []).map((g) => g && g.id).filter(Boolean));
+  Object.keys(gms).forEach((k) => {
+    if (k.startsWith("grp:") && !validIds.has(k.slice(4))) {
+      delete gms[k];
+    }
+  });
+  _lastGmCustomSig = "__dirty__";
+  if (typeof markGroupMasterLutDirty === "function") markGroupMasterLutDirty();
+  if (typeof syncLiveDeckProUI === "function") syncLiveDeckProUI();
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
+}
+
+function setGroupMaster(key, pct = null, mode = null, skipPersist = false) {
+  const gms = ensureGroupMastersState();
+  const isBuiltin = key === "beam" || key === "par" || key === "strobe";
+  let isCustomValid = false;
+  if (!isBuiltin && typeof key === "string" && key.startsWith("grp:")) {
+    const gid = key.slice(4);
+    isCustomValid = (state.customGroups || []).some((g) => g && g.id === gid);
+  }
+  if (!isBuiltin && !isCustomValid) return false;
+  const cur = gms[key] && typeof gms[key] === "object" ? gms[key] : { pct: 100, mode: "scale" };
+  const nextPct = pct !== null && pct !== undefined ? clamp(Math.round(Number(pct) || 0), 0, 100) : clamp(Math.round(Number(cur.pct ?? 100)), 0, 100);
+  const nextMode = (mode === "limit" || mode === "scale") ? mode : (cur.mode === "limit" ? "limit" : "scale");
+  gms[key] = { pct: nextPct, mode: nextMode };
+  if (isBuiltin && groupSubDim) groupSubDim[key] = nextPct;
+  if (typeof markGroupMasterLutDirty === "function") markGroupMasterLutDirty();
+  syncLiveDeckProUI();
+  if (!skipPersist && typeof persist === "function") persist();
+  return true;
+}
+
+function toggleGroupMasterMode(key) {
+  const cur = getGroupMasterEntry(key);
+  const nextMode = cur.mode === "limit" ? "scale" : "limit";
+  if (!setGroupMaster(key, cur.pct, nextMode, false)) return false;
+  showToast(
+    nextMode === "limit"
+      ? `🛡 Mode LIMIT (Inhibitive): plafon dimmer grup dijepit maks ${cur.pct}% (Cue/Look/Flash tidak bisa melewati batas).`
+      : `🎚 Mode SCALE (Proporsional): dimmer grup dikalikan ${cur.pct}%.`,
+    "info"
+  );
+  return true;
+}
+
 function setGroupSubDim(type, pct) {
   if (!["beam", "par", "strobe"].includes(type)) return;
-  groupSubDim[type] = clamp(Math.round(Number(pct) || 0), 0, 100);
-  syncLiveDeckProUI();
+  setGroupMaster(type, pct, null, false);
 }
 
 function resetGroupSubDims(showMsg = true) {
+  const gms = ensureGroupMastersState();
+  Object.keys(gms).forEach((k) => {
+    if (gms[k] && typeof gms[k] === "object") gms[k].pct = 100;
+  });
   groupSubDim.beam = 100;
   groupSubDim.par = 100;
   groupSubDim.strobe = 100;
+  if (typeof markGroupMasterLutDirty === "function") markGroupMasterLutDirty();
   syncLiveDeckProUI();
-  if (showMsg) showToast("↺ Submaster Grup (Beam · Par · Strobe) dikembalikan ke 100%.", "ok");
+  if (typeof persist === "function") persist();
+  if (showMsg) showToast("↺ Semua Group Master (Tipe & Grup Bebas) dikembalikan ke 100%.", "ok");
+}
+
+function renderCustomGroupMasterRows() {
+  const grps = Array.isArray(state.customGroups) ? state.customGroups : [];
+  const sig = grps.map((g) => `${g.id}:${g.name}:${(g.indices || []).length}`).join("|");
+  const gms = ensureGroupMastersState();
+  const hosts = [
+    { el: $("#liveCustomGroupMastersHost"), scope: "live" },
+    { el: $("#customCustomGroupMastersHost"), scope: "custom" }
+  ];
+
+  if (sig !== _lastGmCustomSig) {
+    _lastGmCustomSig = sig;
+    hosts.forEach(({ el, scope }) => {
+      if (!el) return;
+      if (!grps.length) {
+        el.classList.add("hidden");
+        el.innerHTML = "";
+        return;
+      }
+      el.classList.remove("hidden");
+      el.innerHTML = "";
+      const hdr = document.createElement("div");
+      hdr.className = "text-[9.5px] font-bold uppercase tracking-wider t-mute pt-1 border-t t-line";
+      hdr.textContent = "★ Grup Bebas (Custom Groups)";
+      el.appendChild(hdr);
+      grps.forEach((g) => {
+        const key = "grp:" + g.id;
+        const entry = getGroupMasterEntry(key);
+        const row = document.createElement("div");
+        row.className = "grid grid-cols-[68px_1fr_36px_38px] items-center gap-1.5";
+
+        const lbl = document.createElement("span");
+        lbl.className = "text-[11px] font-semibold truncate";
+        lbl.textContent = "★ " + g.name;
+        lbl.title = `${g.name} (${(g.indices || []).length} lampu)`;
+
+        const tr = document.createElement("div");
+        tr.className = "hfader-track hcol-cyan gm-custom-track";
+        tr.dataset.gmScope = scope;
+        tr.dataset.gmKey = key;
+        tr.dataset.val = String(entry.pct);
+        tr.innerHTML = '<div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div>';
+        if (typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(tr, entry.pct, 100);
+        if (typeof bindHorizontalFaderTrack === "function") {
+          bindHorizontalFaderTrack(
+            tr,
+            100,
+            false,
+            null,
+            (v) => setGroupMaster(key, v, null, true),
+            () => { if (typeof persist === "function") persist(); }
+          );
+        }
+
+        const outEl = document.createElement("output");
+        outEl.className = "text-[11px] font-mono text-right font-semibold gm-custom-out";
+        outEl.dataset.gmKey = key;
+        outEl.textContent = entry.pct + "%";
+
+        const mBtn = document.createElement("button");
+        mBtn.type = "button";
+        mBtn.className = "btn btn-xs font-mono px-1 no-pin gm-mode-btn gm-custom-mode" + (entry.mode === "limit" ? " is-limit" : "");
+        mBtn.dataset.gmKey = key;
+        mBtn.setAttribute("aria-pressed", String(entry.mode === "limit"));
+        mBtn.textContent = entry.mode === "limit" ? "LIM" : "SCL";
+        mBtn.onclick = () => toggleGroupMasterMode(key);
+
+        row.append(lbl, tr, outEl, mBtn);
+        el.appendChild(row);
+      });
+    });
+  } else if (grps.length) {
+    hosts.forEach(({ el }) => {
+      if (!el) return;
+      el.querySelectorAll(".gm-custom-track").forEach((tr) => {
+        const k = tr.dataset.gmKey;
+        const entry = getGroupMasterEntry(k);
+        if (typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(tr, entry.pct, 100);
+      });
+      el.querySelectorAll(".gm-custom-out").forEach((o) => {
+        const entry = getGroupMasterEntry(o.dataset.gmKey);
+        o.textContent = entry.pct + "%";
+      });
+      el.querySelectorAll(".gm-custom-mode").forEach((b) => {
+        const entry = getGroupMasterEntry(b.dataset.gmKey);
+        const isLim = entry.mode === "limit";
+        b.textContent = isLim ? "LIM" : "SCL";
+        b.classList.toggle("is-limit", isLim);
+        b.setAttribute("aria-pressed", String(isLim));
+      });
+    });
+  }
 }
 
 // Master Speed & Master Cross (Gaya Mixer DMX Fisik · Runtime Persisten Non-Destruktif)
@@ -769,6 +1085,8 @@ function formatMasterSpeedLabel(mul) {
 function getMasterSpeedCrossSummary() {
   const spd = typeof getMasterSpeedMul === "function" ? getMasterSpeedMul() : 1;
   const cross = typeof getMasterCrossPct === "function" ? getMasterCrossPct() : null;
+  const sizePct = Math.round(clamp(Number((state && state.fxMaster && state.fxMaster.sizeMul) ?? 100), 0, 150));
+  const frozen = !!(typeof fxFrozen !== "undefined" && fxFrozen);
   const t = (masterSpeedCross && masterSpeedCross.targets) || { beam: true, par: true, strobe: true };
   const allOn = !!(t.beam && t.par && t.strobe);
   const parts = [];
@@ -778,16 +1096,20 @@ function getMasterSpeedCrossSummary() {
   const tgtShort = allOn ? "Semua" : parts.join("+");
   const isCustomSpd = Math.abs(spd - 1) >= 0.02;
   const isCustomCross = cross !== null;
+  const isCustomSize = sizePct !== 100;
   return {
     spd,
     spdLabel: formatMasterSpeedLabel(spd),
     cross,
     crossLabel: cross === null ? "AUTO" : (cross === 0 ? "0%" : (cross + "%")),
+    sizePct,
+    isCustomSize,
+    frozen,
     allOn,
     tgtShort,
     isCustomSpd,
     isCustomCross,
-    anyActive: isCustomSpd || isCustomCross || !allOn
+    anyActive: isCustomSpd || isCustomCross || isCustomSize || frozen || !allOn
   };
 }
 
@@ -812,11 +1134,7 @@ function toggleSubSpeedDrawer(tabKey) {
   subSpeedDrawerTab = (subSpeedDrawerTab === tabKey) ? null : tabKey;
   syncSubSpeedDrawerUI();
   if (subSpeedDrawerTab === "sub") {
-    ["beam", "par", "strobe"].forEach((t) => {
-      const val = Math.round(groupSubDim[t] ?? 100);
-      if ($("#subDimTrack_" + t)) setHorizontalTrackVisual($("#subDimTrack_" + t), val, 100);
-      if ($("#customSubDimTrack_" + t)) setHorizontalTrackVisual($("#customSubDimTrack_" + t), val, 100);
-    });
+    syncLiveDeckProUI();
   } else if (subSpeedDrawerTab === "speed") {
     syncMasterSpeedCrossUI();
   }
@@ -853,10 +1171,29 @@ function syncMasterSpeedCrossUI() {
     const bCrR = $("#btnMasterCrossReset_" + scope);
     if (bCrR) bCrR.setAttribute("aria-pressed", String(isCrossAuto));
 
+    const szTr = $("#masterFxSizeTrack_" + scope);
+    if (szTr && typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(szTr, info.sizePct, 150);
+    const szOut = $("#masterFxSizeOut_" + scope);
+    if (szOut) {
+      szOut.textContent = info.sizePct + "%";
+      szOut.style.color = info.isCustomSize ? "var(--acc)" : "";
+    }
+    const bSzR = $("#btnMasterFxSizeReset_" + scope);
+    if (bSzR) bSzR.setAttribute("aria-pressed", String(!info.isCustomSize));
+
+    const bFrz = $("#btnMasterFreeze_" + scope);
+    if (bFrz) {
+      bFrz.setAttribute("aria-pressed", String(info.frozen));
+      bFrz.classList.toggle("is-toggle-cyan", info.frozen);
+      bFrz.textContent = info.frozen ? "❄ FROZEN" : "❄ Freeze";
+    }
+
     const hintEl = $("#" + scope + "SpeedCrossHint");
     if (hintEl) {
       const modeDesc = info.cross === null ? "Cross AUTO (asli)" : (info.cross === 0 ? "Cross 0% (Patah/Snap)" : `Cross ${info.cross}% (Halus)`);
-      hintEl.textContent = `Target: ${info.tgtShort} · ${info.spdLabel} · ${modeDesc}`;
+      const szDesc = info.isCustomSize ? ` · Size ${info.sizePct}%` : "";
+      const frzDesc = info.frozen ? " · ❄ FREEZE" : "";
+      hintEl.textContent = `Target: ${info.tgtShort} · ${info.spdLabel} · ${modeDesc}${szDesc}${frzDesc}`;
     }
   });
 
@@ -866,16 +1203,54 @@ function syncMasterSpeedCrossUI() {
     b.setAttribute("aria-pressed", String(on));
   });
 
+  const sumParts = [];
+  if (info.frozen) sumParts.push("❄FRZ");
+  if (info.isCustomSpd) sumParts.push(info.spdLabel);
+  if (info.isCustomCross) sumParts.push("X:" + info.crossLabel);
+  if (info.isCustomSize) sumParts.push("Sz:" + info.sizePct + "%");
   const sumTxt = info.anyActive
-    ? `⚡ ${info.spdLabel} · X:${info.crossLabel}${info.allOn ? "" : " (" + info.tgtShort + ")"}`
+    ? `⚡ ${sumParts.length ? sumParts.join(" · ") : info.spdLabel}${info.allOn ? "" : " (" + info.tgtShort + ")"}`
     : "⚡ Speed & Cross";
   ["#liveSpeedCrossSummary", "#customSpeedCrossSummary"].forEach((selId) => {
     const el = $(selId);
     if (el) {
       el.textContent = sumTxt;
-      el.style.color = info.anyActive ? "var(--cyan)" : "";
+      el.style.color = info.frozen ? "var(--cyan)" : (info.anyActive ? "var(--cyan)" : "");
     }
   });
+}
+
+function setMasterFxSizeMul(pct, skipPersist = false) {
+  if (!state.fxMaster || typeof state.fxMaster !== "object") state.fxMaster = { sizeMul: 100, softSec: 0 };
+  const next = Math.round(clamp(Number(pct ?? 100), 0, 150));
+  state.fxMaster.sizeMul = next;
+  const fxInp = $("#fxSizeMaster");
+  if (fxInp) {
+    fxInp.value = String(next);
+    if (typeof updateFaderTrackFill === "function") updateFaderTrackFill(fxInp);
+  }
+  if ($("#fxSizeMasterOut")) $("#fxSizeMasterOut").textContent = next + "%";
+  if (typeof activeTab !== "undefined" && activeTab === "fx" && typeof drawFxMiniPath2D === "function") {
+    fxLast2dDrawMs = 0;
+    drawFxMiniPath2D(activeNowSec);
+  }
+  syncMasterSpeedCrossUI();
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+  if (!skipPersist && typeof persist === "function") persist();
+}
+
+function toggleFxFreeze(forceState = null) {
+  const next = forceState === null ? !fxFrozen : !!forceState;
+  fxFrozen = next;
+  const nowS = activeNowSec || (performance.now() * 0.001);
+  fxClockLastSec = nowS;
+  fxFrozenAtSec = nowS;
+  if (typeof syncMasterBarUI === "function") syncMasterBarUI();
+  syncMasterSpeedCrossUI();
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+  return fxFrozen;
 }
 
 function setMasterSpeedMul(mul) {
@@ -933,10 +1308,22 @@ function resetMasterSpeedCross(showMsg = true) {
   masterSpeedCross.targets.beam = true;
   masterSpeedCross.targets.par = true;
   masterSpeedCross.targets.strobe = true;
+  if (!state.fxMaster || typeof state.fxMaster !== "object") state.fxMaster = { sizeMul: 100, softSec: 0 };
+  state.fxMaster.sizeMul = 100;
+  if (typeof fxFrozen !== "undefined" && fxFrozen) {
+    fxFrozen = false;
+    const nowS = activeNowSec || (performance.now() * 0.001);
+    fxClockLastSec = nowS;
+    fxFrozenAtSec = nowS;
+  }
   if (typeof resetFxCrossSmoother === "function") resetFxCrossSmoother();
   if (typeof syncSpeedMulUI === "function") syncSpeedMulUI();
+  if (typeof syncMasterBarUI === "function") syncMasterBarUI();
+  if (typeof syncPatternUI === "function") syncPatternUI();
   syncMasterSpeedCrossUI();
-  if (showMsg) showToast("↺ Master Speed (1.0×), Cross (AUTO) & Target (Semua) di-reset.", "ok");
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
+  if (typeof persist === "function") persist();
+  if (showMsg) showToast("↺ Speed (1.0×), Cross (AUTO), Size (100%) & Freeze di-reset.", "ok");
 }
 
 function renderSplitColorSelects() {

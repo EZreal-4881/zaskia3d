@@ -115,29 +115,60 @@ function ensureAppPlayerAudioGraph() {
 }
 
 
+function ensureStlMultiBandState() {
+  if (!state.stlMultiBand || typeof state.stlMultiBand !== "object") {
+    state.stlMultiBand = makeDefaultStlMultiBand();
+  }
+  const def = makeDefaultStlMultiBand();
+  if (!state.stlMultiBand.bands || typeof state.stlMultiBand.bands !== "object") {
+    state.stlMultiBand.bands = def.bands;
+  }
+  ["bass", "mid", "high"].forEach((k) => {
+    if (!state.stlMultiBand.bands[k] || typeof state.stlMultiBand.bands[k] !== "object") {
+      state.stlMultiBand.bands[k] = Object.assign({}, def.bands[k]);
+    }
+  });
+  return state.stlMultiBand;
+}
+
 function loadMicConfigIntoRuntime() {
+  const stl = ensureStlMultiBandState();
   const mc = state.micConfig || {};
-  micBeat.action = mc.action || "chase";
-  micBeat.sens = clamp(Number(mc.sens ?? 65), 15, 95);
-  micBeat.cooldownMs = clamp(Number(mc.cooldownMs ?? 240), 100, 600);
-  micBeat.divider = [1, 2, 4].includes(Number(mc.divider)) ? Number(mc.divider) : 1;
+  const bBass = stl.bands.bass;
+  micBeat.action = bBass.action || mc.action || "chase";
+  micBeat.sens = clamp(Number(bBass.sens ?? mc.sens ?? 65), 15, 95);
+  micBeat.cooldownMs = clamp(Number(bBass.cooldownMs ?? mc.cooldownMs ?? 240), 80, 1500);
+  micBeat.divider = [1, 2, 4].includes(Number(bBass.divider ?? mc.divider)) ? Number(bBass.divider ?? mc.divider) : 1;
   micBeat.bassIso = mc.bassIso !== undefined ? !!mc.bassIso : true;
-  micBeat.autoGain = mc.autoGain !== undefined ? !!mc.autoGain : true;
-  micBeat.autoBpm = !!mc.autoBpm;
-  micBeat.silentHold = mc.silentHold !== undefined ? !!mc.silentHold : true;
+  micBeat.autoGain = stl.autoGain !== undefined ? !!stl.autoGain : (mc.autoGain !== undefined ? !!mc.autoGain : true);
+  micBeat.autoBpm = !!(stl.autoBpm !== undefined ? stl.autoBpm : mc.autoBpm);
+  micBeat.silentHold = stl.silentHold !== undefined ? !!stl.silentHold : (mc.silentHold !== undefined ? !!mc.silentHold : true);
 }
 
 function saveMicConfigFromRuntime() {
+  const stl = ensureStlMultiBandState();
+  const bBass = stl.bands.bass;
+  stl.autoGain = !!micBeat.autoGain;
+  stl.autoBpm = !!micBeat.autoBpm;
+  stl.silentHold = !!micBeat.silentHold;
+  // Sinkronkan legacy state.micConfig dari Band Bass agar proyek tetap 100% kompatibel mundur
+  const legacyAct = ["chase", "cue", "snap", "color", "pump"].includes(bBass.action)
+    ? bBass.action
+    : (bBass.action === "col_cycle" ? "color" : "chase");
   state.micConfig = {
-    action: micBeat.action,
-    sens: micBeat.sens,
-    cooldownMs: micBeat.cooldownMs,
-    divider: micBeat.divider,
-    bassIso: micBeat.bassIso,
-    autoGain: micBeat.autoGain,
-    autoBpm: micBeat.autoBpm,
-    silentHold: micBeat.silentHold
+    action: legacyAct,
+    sens: clamp(Number(bBass.sens ?? 65), 15, 95),
+    cooldownMs: clamp(Number(bBass.cooldownMs ?? 240), 100, 600),
+    divider: [1, 2, 4].includes(Number(bBass.divider)) ? Number(bBass.divider) : 1,
+    bassIso: !!micBeat.bassIso,
+    autoGain: !!stl.autoGain,
+    autoBpm: !!stl.autoBpm,
+    silentHold: !!stl.silentHold
   };
+  micBeat.action = bBass.action;
+  micBeat.sens = bBass.sens;
+  micBeat.cooldownMs = bBass.cooldownMs;
+  micBeat.divider = bBass.divider;
   persist();
 }
 
@@ -634,6 +665,328 @@ function syncIndikatorMicButtons() {
 
 let micBeatStarting = false;
 
+// Fase 4 v14.0: Sound-to-Light Multi-Band (3-Band Independent) Zero-Allocation Buffers
+const _STL_BAND_KEYS = ["bass", "mid", "high"];
+const _stlRaw = new Float32Array(3);
+const _stlNorm = new Float32Array(3);
+const _stlAvg = new Float32Array([0.06, 0.06, 0.05]);
+const _stlPeak = new Float32Array([0.25, 0.25, 0.22]);
+const _stlEnv = new Float32Array(3);
+const _stlLastTrigMs = new Float64Array(3);
+const _stlFlashUntilMs = new Float64Array(3);
+const _stlHitCount = new Int32Array(3);
+const _stlBpmRing = new Float64Array(8);
+const _stlBpmSort = new Float64Array(8);
+let _stlBpmLen = 0;
+let _stlBpmHead = 0;
+let _stlMidColIdx = 0;
+
+function resetStlBandTrackers() {
+  for (let b = 0; b < 3; b++) {
+    _stlRaw[b] = 0;
+    _stlNorm[b] = 0;
+    _stlAvg[b] = b === 2 ? 0.05 : 0.06;
+    _stlPeak[b] = b === 2 ? 0.22 : 0.25;
+    _stlEnv[b] = 0;
+    _stlLastTrigMs[b] = 0;
+    _stlFlashUntilMs[b] = 0;
+    _stlHitCount[b] = 0;
+  }
+  _stlBpmLen = 0;
+  _stlBpmHead = 0;
+}
+
+function getStlActiveBandsShortSummary() {
+  const stl = ensureStlMultiBandState();
+  let s = "";
+  if (stl.bands.bass && stl.bands.bass.enabled) s += (s ? "·" : "") + "B";
+  if (stl.bands.mid && stl.bands.mid.enabled) s += (s ? "·" : "") + "M";
+  if (stl.bands.high && stl.bands.high.enabled) s += (s ? "·" : "") + "H";
+  return s || "OFF";
+}
+
+function executeStlBandAction(bandIdx, action, cueId, nowMs) {
+  if (!action) return false;
+  if (bandIdx === 0) {
+    micBeat.pumpLevel = 1.0;
+  }
+
+  if (action === "beat_sync") {
+    if (typeof onCueExternalBeatHit === "function") onCueExternalBeatHit(nowMs);
+    return true;
+  }
+  if (action === "cue") {
+    if (cueSlots.length && typeof advanceCueRunnerStep === "function") advanceCueRunnerStep(nowMs, 0);
+    else if (typeof cueGoNext === "function") cueGoNext();
+    return true;
+  }
+  if (action === "cue_pin") {
+    if (cueId && typeof startCueButton === "function") {
+      if (typeof findCueButtonAnywhere === "function" && findCueButtonAnywhere(cueId)) {
+        startCueButton(cueId, "button", 0, 0, nowMs);
+        return true;
+      }
+    }
+    return false;
+  }
+  if (action === "strobe_hit") {
+    if (typeof flashHoldUntilMs === "object" && flashHoldUntilMs) {
+      flashHoldUntilMs.strobe = Math.max(flashHoldUntilMs.strobe || 0, nowMs + 120);
+      if (typeof syncFlashBadge === "function") syncFlashBadge();
+      if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+    }
+    return true;
+  }
+  if (action === "timed_flash") {
+    if (typeof flashHoldUntilMs === "object" && flashHoldUntilMs) {
+      flashHoldUntilMs.blinder = Math.max(flashHoldUntilMs.blinder || 0, nowMs + 140);
+      if (typeof syncFlashBadge === "function") syncFlashBadge();
+      if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+    }
+    return true;
+  }
+  if (action === "beam_hit") {
+    if (typeof flashHoldUntilMs === "object" && flashHoldUntilMs) {
+      flashHoldUntilMs.beamhit = Math.max(flashHoldUntilMs.beamhit || 0, nowMs + 130);
+      if (typeof syncFlashBadge === "function") syncFlashBadge();
+      if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+    }
+    return true;
+  }
+  if (action === "drop_flash") {
+    if (typeof liveImpactHoldUntilMs === "object" && liveImpactHoldUntilMs) {
+      liveImpactHoldUntilMs.drophit = Math.max(liveImpactHoldUntilMs.drophit || 0, nowMs + 180);
+      if (typeof syncMomentaryImpactBadge === "function") syncMomentaryImpactBadge();
+      if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+    }
+    return true;
+  }
+  if (action === "chase") {
+    micBeat.manualChaseStep++;
+    if (!chaseRunning || fxStopping.chase) {
+      chaseRunning = true;
+      fxStopping.chase = false;
+      if (!state.fxMaster || state.fxMaster.softSec <= 0.02) fxSoftEnv.chase = 1;
+      if (typeof syncChaseUI === "function") syncChaseUI();
+    }
+    return true;
+  }
+  if (action === "snap") {
+    const beams = getBeamIndicesSorted();
+    if (beams.length) {
+      const snapPeriod = (typeof getEffectivePeriodSec === "function") ? getEffectivePeriodSec() : Math.max(0.5, state.pp.period || 4);
+      if (typeof nudgeFxPhaseSec === "function") nudgeFxPhaseSec(snapPeriod / 4);
+      if (!patTargets || fxStopping.beam) {
+        state.pp.type = "snap4";
+        patTargets = beams;
+        fxStopping.beam = false;
+        if (!state.fxMaster || state.fxMaster.softSec <= 0.02) fxSoftEnv.beam = 1;
+        if (typeof syncPatternUI === "function") syncPatternUI();
+      }
+    }
+    return true;
+  }
+  if (action === "col_cycle" || action === "color") {
+    // Non-destructive Layer 4 override ONLY (DILARANG panggil applyColPalette() karena memutasi state.fx, pushUndo & stopPlayback!)
+    const colPals = (state && state.palettes && Array.isArray(state.palettes.col)) ? state.palettes.col : [];
+    const cols = {};
+    let labelKey = "S2L";
+    if (colPals.length > 0) {
+      const pal = colPals[(_stlMidColIdx++) % colPals.length];
+      labelKey = "S2L: " + (pal.name || "Pal");
+      const rgbw = Array.isArray(pal.rgbw) ? pal.rgbw : [255, 255, 255, 0];
+      for (let idx = 0; idx < state.fx.length; idx++) {
+        const f = state.fx[idx];
+        const prof = getFixtureProfile(f);
+        if (prof && (prof.followLookAi === false || prof.isRawDirect)) continue;
+        cols[idx] = {
+          dmx: (f.type === "beam") ? (Array.isArray(pal.rgbw) ? rgbToNearestBeamWheelDmx(rgbw[0], rgbw[1], rgbw[2], prof) : (pal.col ?? 0)) : undefined,
+          rgb: [rgbw[0] ?? 255, rgbw[1] ?? 255, rgbw[2] ?? 255],
+          w: rgbw[3] ?? 0
+        };
+      }
+    } else {
+      const wheel = DEFAULT_BEAM_WHEEL;
+      const nextSlot = wheel[(_stlMidColIdx++) % wheel.length];
+      labelKey = "S2L: " + nextSlot.name;
+      for (let idx = 0; idx < state.fx.length; idx++) {
+        const f = state.fx[idx];
+        const prof = getFixtureProfile(f);
+        if (prof && (prof.followLookAi === false || prof.isRawDirect)) continue;
+        cols[idx] = {
+          name: nextSlot.name,
+          rgb: [nextSlot.rgb[0], nextSlot.rgb[1], nextSlot.rgb[2]],
+          w: nextSlot.name === "Putih" ? 220 : (nextSlot.name === "Warm" ? 180 : 0)
+        };
+      }
+    }
+    liveOverride.color = { kind: "mic", key: labelKey, cols };
+    if (typeof syncLiveOverrideUI === "function") syncLiveOverrideUI();
+    return true;
+  }
+  if (action === "recipe_swap") {
+    if (typeof swapLiveRecipeColors === "function") swapLiveRecipeColors();
+    return true;
+  }
+  if (action === "par_fx") {
+    if (!parPatActive || fxStopping.par) {
+      if (typeof requestFxStart === "function") requestFxStart("par", true);
+    } else if (typeof nudgeFxPhaseSec === "function") {
+      const per = typeof getParEffectivePeriodSec === "function" ? getParEffectivePeriodSec() : 2;
+      nudgeFxPhaseSec(per / 4);
+    }
+    return true;
+  }
+  if (action === "pixel_ripple") {
+    if (!pixelMapRunning || fxStopping.pixelMap) {
+      if (typeof requestFxStart === "function") requestFxStart("pixelMap", true);
+    } else if (typeof nudgeFxPhaseSec === "function") {
+      const per = typeof getPixelMapEffectivePeriodSec === "function" ? getPixelMapEffectivePeriodSec() : 2;
+      nudgeFxPhaseSec(per / 4);
+    }
+    return true;
+  }
+  if (action === "pump") {
+    micBeat.pumpLevel = 1.0;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * ZERO-ALLOCATION 3-Band Sound-to-Light Evaluator dari micLiveStats.eqBands (Float32Array 16-band).
+ * Mengembalikan bitmask band yang terpicu: bit0=Bass (1), bit1=Mid (2), bit2=High (4).
+ */
+function evaluateStlBandsFromEq(eqBands, nowMs, isPhoneSpk = false) {
+  if (!eqBands || eqBands.length < 16) return 0;
+  const stl = ensureStlMultiBandState();
+
+  // Ekstraksi energi 3 band dari 16-band EQ preallocated (0 alokasi!)
+  // Bass: 45-155Hz (0..4) atau 90-225Hz (2..5) di speaker HP
+  let rawB = isPhoneSpk
+    ? (eqBands[2] * 0.25 + eqBands[3] * 0.35 + eqBands[4] * 0.25 + eqBands[5] * 0.15)
+    : (eqBands[0] * 0.22 + eqBands[1] * 0.28 + eqBands[2] * 0.26 + eqBands[3] * 0.16 + eqBands[4] * 0.08);
+  // Mid: 225Hz-2.4kHz (5..11)
+  let rawM = (eqBands[5] + eqBands[6] + eqBands[7] + eqBands[8] + eqBands[9] + eqBands[10] + eqBands[11]) / 7;
+  // High: 3.4kHz-7.6kHz (12..15)
+  let rawH = (eqBands[12] * 0.22 + eqBands[13] * 0.30 + eqBands[14] * 0.28 + eqBands[15] * 0.20);
+
+  _stlRaw[0] = clamp(rawB, 0, 1);
+  _stlRaw[1] = clamp(rawM, 0, 1);
+  _stlRaw[2] = clamp(rawH, 0, 1);
+
+  const overallPeak = _stlRaw[0] > _stlRaw[1] ? (_stlRaw[0] > _stlRaw[2] ? _stlRaw[0] : _stlRaw[2]) : (_stlRaw[1] > _stlRaw[2] ? _stlRaw[1] : _stlRaw[2]);
+  const isSilent = !!stl.silentHold && overallPeak < 0.035;
+  micBeat.isSilent = isSilent;
+
+  // Hormati FREEZE, Blackout, dan BO Hold — meter visual tetap hidup, pemicu otomatis DIBLOKIR total!
+  const stageBlocked = !!(
+    (typeof fxFrozen !== "undefined" && fxFrozen) ||
+    (typeof blackout !== "undefined" && blackout) ||
+    (typeof isLiveImpactActive === "function" && isLiveImpactActive("bohold"))
+  );
+  if (stageBlocked) {
+    micBeat.pumpLevel = 0;
+  } else {
+    micBeat.pumpLevel = Math.max(0, micBeat.pumpLevel - 0.055);
+  }
+
+  let triggeredMask = 0;
+  for (let b = 0; b < 3; b++) {
+    const raw = _stlRaw[b];
+    // Adaptive baseline & peak tracker (0 alokasi)
+    _stlAvg[b] = _stlAvg[b] * 0.955 + raw * 0.045;
+    if (raw > _stlPeak[b]) _stlPeak[b] = _stlPeak[b] * 0.70 + raw * 0.30;
+    else _stlPeak[b] = Math.max(b === 2 ? 0.12 : 0.14, _stlPeak[b] * 0.996);
+
+    const norm = stl.autoGain
+      ? clamp(raw / Math.max(0.14, _stlPeak[b]), 0, 1)
+      : raw;
+    _stlNorm[b] = norm;
+    // Smoothed meter envelope (attack cepat, decay halus)
+    _stlEnv[b] = norm > _stlEnv[b] ? (norm * 0.65 + _stlEnv[b] * 0.35) : (_stlEnv[b] * 0.84 + norm * 0.16);
+
+    if (stageBlocked || isSilent) continue;
+
+    const bKey = _STL_BAND_KEYS[b];
+    const bCfg = stl.bands[bKey];
+    if (!bCfg || !bCfg.enabled) continue;
+
+    const sens = clamp(Number(bCfg.sens ?? 65), 15, 95);
+    const cool = clamp(Number(bCfg.cooldownMs ?? 240), 80, 1500);
+    const thresh = 1.0 - (sens / 100) * 0.82;
+    const spikeMult = 1.15 + (100 - sens) * 0.007;
+    const needSpike = stl.autoGain ? (raw > _stlAvg[b] * spikeMult) : true;
+
+    if (norm >= thresh && needSpike && (nowMs - _stlLastTrigMs[b]) >= cool) {
+      const dtPrev = _stlLastTrigMs[b] > 0 ? (nowMs - _stlLastTrigMs[b]) : 0;
+      _stlLastTrigMs[b] = nowMs;
+      _stlFlashUntilMs[b] = nowMs + 120;
+      _stlHitCount[b]++;
+
+      if (b === 0) {
+        micBeat.lastTriggerMs = nowMs;
+        micBeat.beatFlashUntilMs = nowMs + 120;
+        micLiveStats.beatHitUntilMs = nowMs + 125;
+        micBeat.hitCount++;
+
+        // Zero-allocation Auto-BPM dari interval Bass (65..185 BPM)
+        if (dtPrev >= 320 && dtPrev <= 950) {
+          _stlBpmRing[_stlBpmHead] = dtPrev;
+          _stlBpmHead = (_stlBpmHead + 1) & 7;
+          if (_stlBpmLen < 8) _stlBpmLen++;
+          if (_stlBpmLen >= 4) {
+            for (let k = 0; k < _stlBpmLen; k++) _stlBpmSort[k] = _stlBpmRing[k];
+            // Insertion sort in-place (N <= 8, 0 alokasi!)
+            for (let i = 1; i < _stlBpmLen; i++) {
+              const v = _stlBpmSort[i];
+              let j = i - 1;
+              while (j >= 0 && _stlBpmSort[j] > v) {
+                _stlBpmSort[j + 1] = _stlBpmSort[j];
+                j--;
+              }
+              _stlBpmSort[j + 1] = v;
+            }
+            const med = _stlBpmSort[_stlBpmLen >> 1];
+            micBeat.estBpm = Math.round(clamp(60000 / med, 65, 185));
+            if (stl.autoBpm && Math.abs(state.bpm - micBeat.estBpm) >= 2) {
+              state.bpm = micBeat.estBpm;
+              if ($("#bpmInput")) $("#bpmInput").value = String(state.bpm);
+            }
+          }
+        }
+      }
+
+      const div = [1, 2, 4].includes(Number(bCfg.divider)) ? Number(bCfg.divider) : 1;
+      if ((_stlHitCount[b] % div) === 0) {
+        if (b === 0 && bCfg.action !== "cue" && bCfg.action !== "beat_sync" && typeof onCueExternalBeatHit === "function") {
+          onCueExternalBeatHit(nowMs);
+        }
+        executeStlBandAction(b, bCfg.action, bCfg.cueId, nowMs);
+        triggeredMask |= (1 << b);
+      }
+    }
+  }
+  return triggeredMask;
+}
+
+function populateStlCueSelectOptions() {
+  const selEl = $("#stlBandCueSel");
+  if (!selEl) return;
+  const stl = ensureStlMultiBandState();
+  const activeKey = ["bass", "mid", "high"].includes(stlActiveBandTab) ? stlActiveBandTab : "bass";
+  const bCfg = stl.bands[activeKey];
+  const prevVal = (bCfg && bCfg.cueId) ? bCfg.cueId : "";
+  selEl.innerHTML = "";
+  selEl.add(new Option("-- Pilih Tombol Cue --", ""));
+  (state.cueBanks || []).forEach((bk) => {
+    (bk.buttons || []).forEach((btn) => {
+      selEl.add(new Option(`${bk.name}: ${btn.name}`, btn.id));
+    });
+  });
+  selEl.value = prevVal;
+}
+
 async function toggleMicBeat() {
   if (micBeat.active) {
     stopMicBeat();
@@ -723,6 +1076,7 @@ async function toggleMicBeat() {
     micBeat.beatIntervals = [];
     micBeat.estBpm = 0;
     micBeat.isSilent = false;
+    resetStlBandTrackers();
     micBeat.active = true;
 
     micLiveStats.owner = "beat";
@@ -731,9 +1085,9 @@ async function toggleMicBeat() {
     micLiveStats.deviceLabel = devLabel;
     micLiveStats.ctxState = ctx.state;
 
-    pushSystemLog("Live Mic Beat AKTIF (" + devLabel + ")");
+    pushSystemLog("Sound-to-Light 3-Band AKTIF (" + devLabel + ")");
     syncMicBeatUI();
-    showToast("🎙 Live Mic Beat Pro AKTIF (Isolasi Bass + Auto-Gain).", "ok");
+    showToast("🎙 Sound-to-Light 3-Band AKTIF (" + getStlActiveBandsShortSummary() + ").", "ok");
   } catch (err) {
     showToast("Gagal membuka mikrofon: " + (err.message || err), "bad");
   } finally {
@@ -763,46 +1117,83 @@ function stopMicBeat(silent = false) {
     if (typeof syncLiveOverrideUI === "function") syncLiveOverrideUI();
   }
   const fill = $("#micMeterFill");
-  if (fill) fill.style.width = "0%";
+  if (fill) { fill._lastW = "0%"; fill.style.width = "0%"; }
+  for (let b = 0; b < 3; b++) {
+    const bk = _STL_BAND_KEYS[b];
+    const bf = $("#stlMeterFill_" + bk);
+    if (bf) { bf._lastW = "0%"; bf.style.width = "0%"; }
+    const bd = $("#stlBandDot_" + bk);
+    if (bd) bd.classList.remove("is-hit");
+  }
+  resetStlBandTrackers();
   const dot = $("#micBeatDot");
   if (dot) dot.classList.remove("is-hit");
   resetMicLiveStatsIfIdle();
   syncMicBeatUI();
-  if (wasActive && !silent) pushSystemLog("Live Mic Beat dimatikan.");
+  if (wasActive && !silent) pushSystemLog("Sound-to-Light 3-Band dimatikan.");
 }
 
 function syncMicBeatUI() {
-  if ($("#micAction")) $("#micAction").value = micBeat.action;
-  if ($("#micDivider")) $("#micDivider").value = String(micBeat.divider);
-  if ($("#micSens")) $("#micSens").value = String(micBeat.sens);
-  if ($("#micSensOut")) $("#micSensOut").textContent = micBeat.sens + "%";
-  if ($("#micCool")) $("#micCool").value = String(micBeat.cooldownMs);
-  if ($("#micCoolOut")) $("#micCoolOut").textContent = micBeat.cooldownMs + "ms";
-  if ($("#chkMicBassIso")) $("#chkMicBassIso").checked = !!micBeat.bassIso;
-  if ($("#chkMicAutoGain")) $("#chkMicAutoGain").checked = !!micBeat.autoGain;
-  if ($("#chkMicSilentHold")) $("#chkMicSilentHold").checked = !!micBeat.silentHold;
-  if ($("#chkMicAutoBpm")) $("#chkMicAutoBpm").checked = !!micBeat.autoBpm;
+  const stl = ensureStlMultiBandState();
+  const activeKey = ["bass", "mid", "high"].includes(stlActiveBandTab) ? stlActiveBandTab : "bass";
+  const bCfg = stl.bands[activeKey] || stl.bands.bass;
 
-  const threshPct = Math.round(clamp((1.0 - (micBeat.sens / 100) * 0.82) * 100, 12, 92));
+  // Sinkronkan tab pemilih band (Bass / Mid / High) + indikator aktif & garis threshold per meter
+  ["bass", "mid", "high"].forEach((k) => {
+    const cfg = stl.bands[k];
+    const tabBtn = $("#stlBandTab_" + k);
+    if (tabBtn) {
+      tabBtn.setAttribute("aria-pressed", String(k === activeKey));
+      tabBtn.classList.toggle("is-band-on", !!(cfg && cfg.enabled));
+    }
+    const thPct = Math.round(clamp((1.0 - ((cfg ? cfg.sens : 65) / 100) * 0.82) * 100, 12, 92));
+    const thEl = $("#stlThresh_" + k);
+    if (thEl) thEl.style.left = thPct + "%";
+  });
+
+  if ($("#chkStlBandEnabled")) $("#chkStlBandEnabled").checked = !!bCfg.enabled;
+  if ($("#micAction")) $("#micAction").value = bCfg.action || "chase";
+  if ($("#micDivider")) $("#micDivider").value = String(bCfg.divider || 1);
+  if ($("#micSens")) $("#micSens").value = String(bCfg.sens ?? 65);
+  if ($("#micSensOut")) $("#micSensOut").textContent = (bCfg.sens ?? 65) + "%";
+  if ($("#micCool")) $("#micCool").value = String(bCfg.cooldownMs ?? 240);
+  if ($("#micCoolOut")) $("#micCoolOut").textContent = (bCfg.cooldownMs ?? 240) + "ms";
+  if ($("#chkMicBassIso")) $("#chkMicBassIso").checked = !!micBeat.bassIso;
+  if ($("#chkMicAutoGain")) $("#chkMicAutoGain").checked = !!stl.autoGain;
+  if ($("#chkMicSilentHold")) $("#chkMicSilentHold").checked = !!stl.silentHold;
+  if ($("#chkMicAutoBpm")) $("#chkMicAutoBpm").checked = !!stl.autoBpm;
+
+  const cueWrap = $("#stlBandCueWrap");
+  if (cueWrap) {
+    const showCue = bCfg.action === "cue_pin";
+    cueWrap.classList.toggle("hidden", !showCue);
+    if (showCue) populateStlCueSelectOptions();
+  }
+
+  const threshPct = Math.round(clamp((1.0 - ((bCfg.sens ?? 65) / 100) * 0.82) * 100, 12, 92));
   if ($("#micThreshLine")) $("#micThreshLine").style.left = threshPct + "%";
 
   const btn = $("#btnMicBeat");
   if (btn) {
-    btn.textContent = micBeat.active ? "■ Stop Mic" : "🎙 Aktifkan Mic";
+    btn.textContent = micBeat.active ? "■ Stop S2L" : "🎙 Aktifkan S2L";
     btn.setAttribute("aria-pressed", String(micBeat.active));
   }
   const b = $("#micBadge");
-  if (b) b.classList.toggle("hidden", !micBeat.active);
+  if (b) {
+    b.classList.toggle("hidden", !micBeat.active);
+    if (micBeat.active) b.textContent = "S2L " + getStlActiveBandsShortSummary();
+  }
   const st = $("#micBeatStatus");
   if (st) {
-    const divTxt = micBeat.divider === 1 ? "1×" : (micBeat.divider === 2 ? "½×" : "¼×");
+    const bandSum = getStlActiveBandsShortSummary();
     st.textContent = micBeat.active
-      ? `Aktif · ${micBeat.action.toUpperCase()} · ${divTxt}${micBeat.bassIso ? " · Bass 40-150Hz" : ""}`
-      : "Isolasi bass 40–150Hz anti-suara MC + Auto-Gain.";
+      ? `Aktif (${bandSum}) · ${activeKey.toUpperCase()}: ${String(bCfg.action || "").toUpperCase()}`
+      : `3-Band Independen (${bandSum}) · Auto-Gain & Anti-Freeze.`;
   }
   const info = $("#micLiveInfo");
   if (info && !micBeat.active) info.textContent = "Standby";
   if (typeof syncLiveDeckProUI === "function") syncLiveDeckProUI();
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
   syncCustomBoardActiveStates();
 }
 
@@ -816,125 +1207,40 @@ function tickMicBeat(nowMs) {
   if (micBeat.rawAnalyser && micBeat.rawFreqBuf) {
     updateSpectrumToMicStats(micBeat.rawAnalyser, micBeat.rawFreqBuf, micBeat.rawTimeBuf, micBeat.ctx, "beat", nowMs, micBeat.estBpm || state.bpm);
   }
-  micBeat.analyser.getByteFrequencyData(micBeat.buf);
-
-  // Sample bins sesuai mode Isolasi Bass (FFT 512 @ 44.1/48kHz -> ~86-93Hz/bin -> bin 0..2 adalah sub-bass & kick)
-  const binEnd = micBeat.bassIso ? 4 : 14;
-  let sum = 0;
-  for (let i = 0; i < binEnd; i++) sum += micBeat.buf[i] * (i < 2 ? 1.45 : 0.75);
-  const rawLevel = clamp(sum / (binEnd * 255), 0, 1);
-
-  // Silent Hold: jika suara sangat pelan/jeda MC, jangan picu lampu acak
-  const isSilent = micBeat.silentHold && rawLevel < 0.04;
-  micBeat.isSilent = isSilent;
-
-  // Auto-Gain: adaptasi otomatis ke volume sound system kecil maupun besar
-  micBeat.rollingAvg = micBeat.rollingAvg * 0.96 + rawLevel * 0.04;
-  if (rawLevel > micBeat.rollingPeak) micBeat.rollingPeak = micBeat.rollingPeak * 0.7 + rawLevel * 0.3;
-  else micBeat.rollingPeak = Math.max(0.14, micBeat.rollingPeak * 0.996);
-
-  const normLevel = micBeat.autoGain
-    ? clamp(rawLevel / Math.max(0.15, micBeat.rollingPeak), 0, 1)
-    : rawLevel;
+  // Evaluasi 3-Band Independen dari micLiveStats.eqBands (0 alokasi!)
+  evaluateStlBandsFromEq(micLiveStats.eqBands, nowMs, !!micLiveStats.isPhoneSpeaker);
 
   const micPaneVisible = (activeTab === "live" && typeof liveAutoTab !== "undefined" && liveAutoTab === "mic");
   if (micPaneVisible) {
+    for (let b = 0; b < 3; b++) {
+      const bk = _STL_BAND_KEYS[b];
+      const bf = $("#stlMeterFill_" + bk);
+      if (bf) {
+        const wStr = Math.round(_stlEnv[b] * 100) + "%";
+        if (bf._lastW !== wStr) { bf._lastW = wStr; bf.style.width = wStr; }
+      }
+      const bd = $("#stlBandDot_" + bk);
+      if (bd) bd.classList.toggle("is-hit", nowMs < _stlFlashUntilMs[b]);
+    }
+    const activeIdx = stlActiveBandTab === "mid" ? 1 : (stlActiveBandTab === "high" ? 2 : 0);
     const fill = $("#micMeterFill");
     if (fill) {
-      const wStr = Math.round(normLevel * 100) + "%";
+      const wStr = Math.round(_stlEnv[activeIdx] * 100) + "%";
       if (fill._lastW !== wStr) { fill._lastW = wStr; fill.style.width = wStr; }
     }
     const dot = $("#micBeatDot");
-    if (dot) dot.classList.toggle("is-hit", nowMs < micBeat.beatFlashUntilMs);
-  }
-
-  // Smooth decay untuk Dimmer Pump
-  micBeat.pumpLevel = Math.max(0, micBeat.pumpLevel - 0.055);
-
-  const baseThresh = 1.0 - (micBeat.sens / 100) * 0.82;
-  const needSpike = micBeat.autoGain ? (rawLevel > micBeat.rollingAvg * (1.18 + (100 - micBeat.sens) * 0.008)) : true;
-
-  if (!isSilent && normLevel >= baseThresh && needSpike && (nowMs - micBeat.lastTriggerMs) >= micBeat.cooldownMs) {
-    const dtBeat = micBeat.lastTriggerMs > 0 ? (nowMs - micBeat.lastTriggerMs) : 0;
-    micBeat.lastTriggerMs = nowMs;
-    micBeat.beatFlashUntilMs = nowMs + 110;
-    micLiveStats.beatHitUntilMs = nowMs + 120;
-    micBeat.hitCount++;
-
-    // Auto-BPM live dari interval bass (rentang 65..185 BPM)
-    if (dtBeat >= 320 && dtBeat <= 950) {
-      micBeat.beatIntervals.push(dtBeat);
-      if (micBeat.beatIntervals.length > 8) micBeat.beatIntervals.shift();
-      if (micBeat.beatIntervals.length >= 4) {
-        const sorted = micBeat.beatIntervals.slice().sort((a, b) => a - b);
-        const med = sorted[Math.floor(sorted.length / 2)];
-        micBeat.estBpm = Math.round(clamp(60000 / med, 65, 185));
-        if (micBeat.autoBpm && Math.abs(state.bpm - micBeat.estBpm) >= 2) {
-          state.bpm = micBeat.estBpm;
-          if ($("#bpmInput")) $("#bpmInput").value = String(state.bpm);
-        }
+    if (dot) dot.classList.toggle("is-hit", nowMs < _stlFlashUntilMs[activeIdx]);
+    if ((nowMs % 180) < 25) {
+      const info = $("#micLiveInfo");
+      if (info) {
+        const stageBlocked = !!(fxFrozen || blackout);
+        const txt = stageBlocked
+          ? (blackout ? "Tahan: BLACKOUT" : "Tahan: FREEZE")
+          : (micBeat.isSilent
+            ? "Silent Hold"
+            : (micBeat.estBpm ? `~${micBeat.estBpm} BPM` : `B:${Math.round(_stlEnv[0]*100)} M:${Math.round(_stlEnv[1]*100)} H:${Math.round(_stlEnv[2]*100)}`));
+        if (info.textContent !== txt) info.textContent = txt;
       }
-    }
-
-    // Beat Divider (1x / 1/2x / 1/4x) agar motor Beam tetap rapi di lagu kencang
-    if (micBeat.hitCount % (micBeat.divider || 1) === 0) {
-      micBeat.pumpLevel = 1.0;
-
-      if (micBeat.action === "cue") {
-        if (cueSlots.length) advanceCueRunnerStep(nowMs, 0);
-        else cueGoNext();
-      } else {
-        // Beri sinyal ke Cue bertipe Auto-Beat tanpa double-advance
-        onCueExternalBeatHit(nowMs);
-      }
-
-      if (micBeat.action === "chase") {
-        micBeat.manualChaseStep++;
-        if (!chaseRunning || fxStopping.chase) {
-          chaseRunning = true;
-          fxStopping.chase = false;
-          if (!state.fxMaster || state.fxMaster.softSec <= 0.02) fxSoftEnv.chase = 1;
-          syncChaseUI();
-        }
-      } else if (micBeat.action === "snap") {
-        const beams = getBeamIndicesSorted();
-        if (beams.length) {
-          const snapPeriod = (typeof getEffectivePeriodSec === "function") ? getEffectivePeriodSec() : Math.max(0.5, state.pp.period || 4);
-          if (typeof nudgeFxPhaseSec === "function") nudgeFxPhaseSec(snapPeriod / 4);
-          if (!patTargets || fxStopping.beam) {
-            state.pp.type = "snap4";
-            patTargets = beams;
-            fxStopping.beam = false;
-            if (!state.fxMaster || state.fxMaster.softSec <= 0.02) fxSoftEnv.beam = 1;
-            syncPatternUI();
-          }
-        }
-      } else if (micBeat.action === "color") {
-        const wheel = DEFAULT_BEAM_WHEEL;
-        const nextSlot = wheel[(micBeat.manualChaseStep++) % wheel.length];
-        const cols = {};
-        state.fx.forEach((f, idx) => {
-          const prof = getFixtureProfile(f);
-          if (prof && (prof.followLookAi === false || prof.isRawDirect)) return;
-          cols[idx] = {
-            name: nextSlot.name,
-            rgb: nextSlot.rgb.slice(0, 3),
-            w: nextSlot.name === "Putih" ? 220 : (nextSlot.name === "Warm" ? 180 : 0)
-          };
-        });
-        liveOverride.color = { kind: "mic", key: "Mic: " + nextSlot.name, cols };
-        if (typeof syncLiveOverrideUI === "function") syncLiveOverrideUI();
-      }
-    }
-  }
-
-  if (micPaneVisible && (nowMs % 180 < 25)) {
-    const info = $("#micLiveInfo");
-    if (info) {
-      const txt = isSilent
-        ? "Silent Hold"
-        : (micBeat.estBpm ? `~${micBeat.estBpm} BPM` : `Bass ${Math.round(normLevel * 100)}%`);
-      if (info.textContent !== txt) info.textContent = txt;
     }
   }
 }

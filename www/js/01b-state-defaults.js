@@ -123,7 +123,10 @@ function makeDefaultChase() {
 
 function makeDefaultMatricks() {
   return {
+    timingMode: "delay",
     delaySweepSec: 0,
+    overlapPct: 100,
+    paletteTiming: true,
     wings: 0,
     dirMode: "fwd",
     block: 1,
@@ -354,6 +357,34 @@ function makeDefaultAiTuning() {
 function makeDefaultMibCfg() {
   return { enabled: false, scope: "all", mode: "in_park", timeMode: "auto", fixedSec: 1.2, shutterPadMs: 180, includeOptics: true };
 }
+function makeDefaultGroupMasters() {
+  return {
+    beam: { pct: 100, mode: "scale" },
+    par: { pct: 100, mode: "scale" },
+    strobe: { pct: 100, mode: "scale" }
+  };
+}
+function makeDefaultLowlightCfg() {
+  return { enabled: true, levelPct: 20, colorKey: "blue" };
+}
+function makeDefaultSceneMaster() {
+  return { fadeSec: null, autoCommit: true, snapAt: 0.5 };
+}
+function makeDefaultStlMultiBand() {
+  return {
+    autoGain: true,
+    silentHold: true,
+    autoBpm: false,
+    bands: {
+      bass: { enabled: true, sens: 65, cooldownMs: 240, divider: 1, action: "chase", cueId: "" },
+      mid:  { enabled: false, sens: 60, cooldownMs: 420, divider: 1, action: "col_cycle", cueId: "" },
+      high: { enabled: false, sens: 62, cooldownMs: 320, divider: 1, action: "beam_hit", cueId: "" }
+    }
+  };
+}
+function makeDefaultSetList() {
+  return { visible: false, activeIdx: -1, songs: [] };
+}
 
 const _initProfBank = makeDefaultProfileBank();
 let state = {
@@ -377,6 +408,8 @@ let state = {
   chase: makeDefaultChase(),
   phaser: null,
   customPhasers: [],
+  pixelMap: null,
+  customPixelMaps: [],
   matricks: makeDefaultMatricks(),
   colorRecipes: makeDefaultColorRecipes(),
   layout2d: makeDefaultLayout2d(),
@@ -434,5 +467,11 @@ let state = {
   autoBuskFilter: { pat: true, col: true, opt: true, chase: true },
   rigTemplates: [],
   customKbd: { enabled: true, wakeKeyCode: "", wakeKeyLabel: "", idleWarnSec: 180 },
-  mibCfg: makeDefaultMibCfg()
+  mibCfg: makeDefaultMibCfg(),
+  groupMasters: makeDefaultGroupMasters(),
+  lowlightCfg: makeDefaultLowlightCfg(),
+  sceneMaster: makeDefaultSceneMaster(),
+  stlMultiBand: makeDefaultStlMultiBand(),
+  macros: [],
+  setList: makeDefaultSetList()
 };

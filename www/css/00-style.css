@@ -3830,3 +3830,221 @@ input[type="range"].fader.eq16-band-slider::-moz-range-track {
   color: #ecfeff;
   font-weight: 800;
 }
+
+/* ============================================================================
+   ZASKIA3D v14.0.0 — FASE 1 AVOLITES TITAN CORE (STATUS STRIP · HALO · MASK)
+   ============================================================================ */
+.hold-status-strip {
+  flex: none;
+  width: 100%;
+  max-width: 1520px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--elev) 92%, #000);
+}
+.hold-status-strip.hidden {
+  display: none !important;
+}
+.hold-status-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  letter-spacing: 0.02em;
+  border: 1px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.1s ease, filter 0.15s ease;
+}
+.hold-status-chip:active {
+  transform: scale(0.95);
+}
+.hold-status-chip.is-freeze {
+  background: rgba(56, 189, 248, 0.24);
+  border-color: #38bdf8;
+  color: #e0f2fe;
+}
+.hold-status-chip.is-size {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: #f59e0b;
+  color: #fef3c7;
+}
+.hold-status-chip.is-blind {
+  background: rgba(168, 85, 247, 0.26);
+  border-color: #c084fc;
+  color: #f3e8ff;
+}
+.hold-status-chip.is-park {
+  background: rgba(239, 68, 68, 0.24);
+  border-color: #f87171;
+  color: #fee2e2;
+}
+.hold-status-chip.is-stomp {
+  background: rgba(244, 63, 94, 0.24);
+  border-color: #fb7185;
+  color: #ffe4e6;
+}
+.hold-status-chip.is-filter {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: #34d399;
+  color: #d1fae5;
+}
+.hold-status-chip.is-hl {
+  background: rgba(250, 204, 21, 0.26);
+  border-color: #facc15;
+  color: #fef9c3;
+}
+.hold-status-chip.is-grpmstr {
+  background: rgba(249, 115, 22, 0.24);
+  border-color: #fb923c;
+  color: #ffedd5;
+}
+.hold-status-chip.is-pixel {
+  background: rgba(217, 70, 239, 0.24);
+  border-color: #e879f9;
+  color: #fae8ff;
+}
+[data-theme="light"] .hold-status-chip.is-freeze  { color: #0369a1; }
+[data-theme="light"] .hold-status-chip.is-size    { color: #b45309; }
+[data-theme="light"] .hold-status-chip.is-blind   { color: #6b21a8; }
+[data-theme="light"] .hold-status-chip.is-park    { color: #b91c1c; }
+[data-theme="light"] .hold-status-chip.is-stomp   { color: #be123c; }
+[data-theme="light"] .hold-status-chip.is-filter  { color: #047857; }
+[data-theme="light"] .hold-status-chip.is-hl      { color: #a16207; }
+[data-theme="light"] .hold-status-chip.is-grpmstr { color: #c2410c; }
+[data-theme="light"] .hold-status-chip.is-pixel   { color: #a21caf; }
+
+/* Group Master Scale vs Limit (Inhibitive) Mode Pill */
+.gm-mode-btn.is-limit {
+  background: rgba(244, 63, 94, 0.22);
+  border-color: #f43f5e;
+  color: #fecdd3;
+  font-weight: 800;
+}
+[data-theme="light"] .gm-mode-btn.is-limit {
+  color: #be123c;
+}
+
+/* Halo Ring untuk Tombol Cue & Tile Custom Board */
+.cue-pad-card.has-halo,
+.cue-temp-card.has-halo,
+.custom-tile.has-halo {
+  box-shadow: 0 0 0 1.5px var(--tile-halo), inset 0 0 0 1px color-mix(in srgb, var(--tile-halo) 42%, transparent);
+  border-color: var(--tile-halo);
+}
+.cue-pad-card.has-halo.is-running,
+.cue-temp-card.has-halo.is-running,
+.custom-tile.has-halo.is-active {
+  box-shadow: 0 0 0 2px var(--tile-halo), 0 0 12px color-mix(in srgb, var(--tile-halo) 52%, transparent);
+}
+.cue-pad-card.is-timed-flash-pad,
+.custom-tile.is-timed-flash-pad {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.cue-meta-pill.is-preload {
+  background: rgba(56, 189, 248, 0.22);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #7dd3fc;
+}
+.cue-meta-pill.is-latch {
+  background: rgba(250, 204, 21, 0.18);
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  color: #fde047;
+}
+.cue-halo-dot {
+  width: 17px;
+  height: 17px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  cursor: pointer;
+  flex: none;
+}
+.cue-halo-dot.is-picked {
+  outline: 2px solid var(--cyan);
+  outline-offset: 1px;
+  transform: scale(1.1);
+}
+.custom-tile.tint-gold,   .custom-edit-card.tint-gold   { border-color: #facc15; background-color: rgba(250, 204, 21, 0.22); }
+.custom-tile.tint-white,  .custom-edit-card.tint-white  { border-color: #e2e8f0; background-color: rgba(248, 250, 252, 0.18); }
+
+/* Fase 3 Avolites Titan Core: 2D Pixel Mapper Compact Controls */
+.l2d-tool-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+.l2d-tool-group.hidden {
+  display: none !important;
+}
+.pm-gen-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+.pm-gen-grid > .btn {
+  padding: 3px 4px !important;
+  font-size: 10px !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Fase 4 v14.0.0: Scene Master, Sound-to-Light 3-Band, Live Macros & Set List */
+.hold-status-chip.is-scene {
+  background: rgba(217, 70, 239, 0.24);
+  border-color: rgba(232, 121, 249, 0.78);
+  color: #f5d0fe;
+}
+.hold-status-chip.is-stl {
+  background: rgba(244, 63, 94, 0.22);
+  border-color: rgba(251, 113, 133, 0.72);
+  color: #fecdd3;
+}
+.hold-status-chip.is-macro {
+  background: rgba(34, 211, 238, 0.20);
+  border-color: rgba(34, 211, 238, 0.72);
+  color: #cffafe;
+}
+[data-theme="light"] .hold-status-chip.is-scene { color: #86198f; }
+[data-theme="light"] .hold-status-chip.is-stl   { color: #be123c; }
+[data-theme="light"] .hold-status-chip.is-macro { color: #0e7490; }
+
+.stl-band-tab {
+  padding: 5px 6px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  text-align: left;
+  cursor: pointer;
+  opacity: 0.62;
+  transition: border-color 0.14s ease, opacity 0.14s ease, background-color 0.14s ease;
+}
+.stl-band-tab.is-band-on {
+  opacity: 1;
+}
+.stl-band-tab[aria-pressed="true"] {
+  border-color: var(--cyan);
+  background: rgba(34, 211, 238, 0.10);
+  opacity: 1;
+}
+.stl-meter-fill-bass { background: linear-gradient(90deg, #f59e0b, #ef4444); }
+.stl-meter-fill-mid  { background: linear-gradient(90deg, #06b6d4, #3b82f6); }
+.stl-meter-fill-high { background: linear-gradient(90deg, #d946ef, #f43f5e); }
+
+.setlist-nav-bar {
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.10), rgba(34, 211, 238, 0.08));
+}

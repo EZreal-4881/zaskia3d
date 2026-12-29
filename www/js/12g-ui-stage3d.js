@@ -156,6 +156,7 @@ function closeStage3DMode(saveEdit = true) {
         state.cues = bak.cues;
         state.cueBanks = bak.cueBanks;
         if (Array.isArray(bak.customGroups)) state.customGroups = bak.customGroups;
+        if (typeof reconcileGroupMasters === "function") reconcileGroupMasters();
         if (bak.customLooks && typeof bak.customLooks === "object") state.customLooks = bak.customLooks;
         cueDraftSteps = Array.isArray(bak.cueDraftSteps) ? bak.cueDraftSteps : [];
         sel = new Set(Array.from(sel).filter((i) => Number.isInteger(i) && i >= 0 && i < state.fx.length));
@@ -186,6 +187,7 @@ function closeStage3DMode(saveEdit = true) {
   }
   setStageWrapFullscreen(false, false);
   rebuildStageEnvironment(); // Hapus hitbox edit, matikan worklight, balik gelap show!
+  if (typeof markPixelMapUvDirty === "function") markPixelMapUvDirty();
   syncSelectionUI();
   syncFadersAndRig();
   syncRigStageSummaryUI();

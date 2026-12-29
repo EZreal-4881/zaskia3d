@@ -317,6 +317,7 @@ function animateLoop(nowMs) {
     prevFrameSec = activeNowSec;
 
     if (typeof tickFxEnvelopesAndOneShot === "function") tickFxEnvelopesAndOneShot(activeNowSec, dtSec);
+    if (typeof tickSceneMaster === "function") tickSceneMaster(nowMs);
     if (cueSlots.length || cueReleaseTransitions.length) tickPlayback(nowMs);
     if (smoothTrans) tickSmoothTransition(nowMs);
     tickAutoBusk(nowMs);
@@ -449,11 +450,16 @@ window.onload = function () {
   if (typeof updateAllFaderTracks === "function") updateAllFaderTracks();
   if (typeof syncFaderProUI === "function") syncFaderProUI();
   if (typeof renderLiveColorGrid === "function") renderLiveColorGrid();
+  if (typeof reconcileGroupMasters === "function") reconcileGroupMasters();
   if (typeof syncLiveDeckProUI === "function") syncLiveDeckProUI();
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
   if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
   if (typeof setupLayout2dInteractions === "function") setupLayout2dInteractions();
   if (typeof syncLayout2dUI === "function") syncLayout2dUI();
   if (typeof initPhaserUI === "function") initPhaserUI();
+  if (typeof initPixelMapUI === "function") initPixelMapUI();
+  if (typeof initSceneMasterUI === "function") initSceneMasterUI();
+  if (typeof initFase4MacroSetListUI === "function") initFase4MacroSetListUI();
   if (typeof syncDmxProUI === "function") syncDmxProUI();
   if (typeof syncIndHealthFlipUI === "function") syncIndHealthFlipUI();
   if (typeof checkAppPermissionsUI === "function") checkAppPermissionsUI(false);
@@ -461,7 +467,7 @@ window.onload = function () {
   if (typeof initCustomKeyboardBridge === "function") initCustomKeyboardBridge();
   if (typeof syncCustomKbdStatusUI === "function") syncCustomKbdStatusUI();
   if (typeof syncIndLogErrBadge === "function") syncIndLogErrBadge();
-  pushSystemLog("Zaskia3D v13.1.0 (Core Modularization & Architecture Refactor) siap digunakan.");
+  pushSystemLog("Zaskia3D v14.0.0 (Titan & grandMA3 Pro Show Control) siap digunakan.");
   if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {
     setTimeout(() => {
       if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {

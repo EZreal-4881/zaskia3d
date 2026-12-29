@@ -260,6 +260,13 @@ function bindEventsFader() {
   if ($("#btnSelPrev")) $("#btnSelPrev").onclick = () => stepFixtureSelection(-1);
   if ($("#btnSelNext")) $("#btnSelNext").onclick = () => stepFixtureSelection(1);
   if ($("#btnFaderHighlight")) $("#btnFaderHighlight").onclick = () => toggleFaderHighlight();
+  if ($("#btnFaderLowlightToggle")) $("#btnFaderLowlightToggle").onclick = () => toggleFaderLowlight();
+  $$(".fader-ll-col-btn").forEach((b) => {
+    b.onclick = () => setFaderLowlightPreset(b.dataset.llcol || "blue");
+  });
+  $$(".fader-ll-lvl-btn").forEach((b) => {
+    b.onclick = () => setFaderLowlightPreset(null, Number(b.dataset.lllvl || 20));
+  });
   if ($("#btnFaderBlind")) $("#btnFaderBlind").onclick = () => toggleFaderBlind();
   if ($("#btnBlindModeToggle")) $("#btnBlindModeToggle").onclick = () => setFaderBlindMode(faderBlindMode === "freeze" ? "live" : "freeze");
   if ($("#btnBlindFadeCycle")) $("#btnBlindFadeCycle").onclick = () => cycleFaderBlindFade();
@@ -272,6 +279,11 @@ function bindEventsFader() {
   if ($("#btnCopyAttrClose")) $("#btnCopyAttrClose").onclick = closeCopyAttrModal;
   if ($("#copyAttrModal")) $("#copyAttrModal").onclick = (e) => { if (e.target === $("#copyAttrModal")) closeCopyAttrModal(); };
   if ($("#btnCopyAttrRun")) $("#btnCopyAttrRun").onclick = executeCopyAttributes;
+  $$(".fader-clear-mask-btn").forEach((btn) => {
+    btn.onclick = () => {
+      if (typeof clearSelectedFixtureAttrs === "function") clearSelectedFixtureAttrs(btn.dataset.clearAttr || "all");
+    };
+  });
 
   $$(".sel-quick").forEach((btn) => {
     btn.onclick = () => {
@@ -315,8 +327,9 @@ function bindEventsFader() {
       name: nm.trim().slice(0, 24),
       indices: Array.from(sel).sort((a, b) => a - b)
     });
-    syncSelectionUI(); syncChaseUI(); if (typeof syncPhaserUI === "function") syncPhaserUI(); renderSplitColorSelects(); persist(true);
-    showToast(`★ Grup "${nm.trim()}" disimpan (bisa di-Pin ke Tab Custom & dipakai di Chase/Split)!`, "ok");
+    if (typeof reconcileGroupMasters === "function") reconcileGroupMasters();
+    syncSelectionUI(); syncChaseUI(); if (typeof syncPhaserUI === "function") syncPhaserUI(); if (typeof syncPixelMapUI === "function") syncPixelMapUI(); if (typeof syncLiveDeckProUI === "function") syncLiveDeckProUI(); renderSplitColorSelects(); persist(true);
+    showToast(`★ Grup "${nm.trim()}" disimpan (otomatis tersedia di Group Master, Chase, Split & Tab Custom)!`, "ok");
   };
 
   // Deck Flip 3-in-1 (Posisi X-Y / Warna / Palette)
@@ -381,13 +394,24 @@ function bindEventsFader() {
   }
   $$(".fader-fan-btn").forEach((b) => {
     b.onclick = () => {
-      faderFanMode = b.dataset.fan || "off";
-      syncFaderProUI();
+      setFaderFanMode(b.dataset.fan || "off");
       if (faderFanMode !== "off" && sel.size < 2) {
-        showToast("Pilih ≥ 2 lampu agar efek Fan / Align terasa saat menggeser fader.", "info");
+        showToast("Pilih ≥ 2 lampu agar efek Fan Engine Pro terasa saat menggeser fader / XY Pad.", "info");
       }
     };
   });
+  if ($("#btnFaderFanParts")) {
+    $("#btnFaderFanParts").onclick = () => cycleFaderFanParts();
+  }
+  if ($("#faderAlignAttrSel")) {
+    $("#faderAlignAttrSel").onchange = (e) => {
+      faderAlignAttr = e.target.value || "pos";
+      syncFaderProUI();
+    };
+  }
+  if ($("#btnAlignFirst")) $("#btnAlignFirst").onclick = () => applyAlignSelectedFixtures("first");
+  if ($("#btnAlignGrad"))  $("#btnAlignGrad").onclick  = () => applyAlignSelectedFixtures("gradient");
+  if ($("#btnAlignLast"))  $("#btnAlignLast").onclick  = () => applyAlignSelectedFixtures("last");
   $$(".fader-attr-btn").forEach((b) => {
     b.onclick = () => {
       faderAttrBank = b.dataset.abank || "all";
@@ -447,9 +471,12 @@ function bindEventsFxChase() {
 
   if ($("#fxSizeMaster")) {
     $("#fxSizeMaster").oninput = (e) => {
-      if (!state.fxMaster) state.fxMaster = { sizeMul: 100, softSec: 0 };
-      state.fxMaster.sizeMul = clamp(Math.round(Number(e.target.value)), 0, 100);
-      syncPatternUI(); persist();
+      if (typeof setMasterFxSizeMul === "function") setMasterFxSizeMul(Number(e.target.value), false);
+      else {
+        if (!state.fxMaster) state.fxMaster = { sizeMul: 100, softSec: 0 };
+        state.fxMaster.sizeMul = clamp(Math.round(Number(e.target.value)), 0, 150);
+        syncPatternUI(); persist();
+      }
     };
   }
   if ($("#fxSoftSec")) {

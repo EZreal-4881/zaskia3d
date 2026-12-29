@@ -262,7 +262,106 @@ let _effFrameFxTime = -1;
 let _effFrameCache = [];
 const _fxCrossBuf = [];
 const _fxLayerMeta = { hit: false, refPeriod: 2 };
-const _kindMaskScratch = { beam: true, par: true, strobe: true, chase: true, phaser: true };
+const _kindMaskScratch = { beam: true, par: true, strobe: true, chase: true, phaser: true, pixelMap: true };
+
+// Fase 2 v14.0: Avolites Group Master O(1) Precomputed LUT (Zero-Allocation 60fps!)
+const _GM_MAX = (typeof MAX_FIXTURES === "number" && MAX_FIXTURES > 0) ? MAX_FIXTURES : 128;
+const _gmScaleLut = new Float32Array(_GM_MAX);
+const _gmCapLut = new Float32Array(_GM_MAX);
+const _LL_FALLBACK_BLUE = { r: 24, g: 70, b: 255, w: 0 };
+let _gmLutDirty = true;
+let _gmLutFxLen = -1;
+let _gmLutAnyActive = false;
+let _gmLutAnyLimit = false;
+
+function markGroupMasterLutDirty() {
+  _gmLutDirty = true;
+  _effFrameMs = -1;
+  _effFrameFxTime = -1;
+  if (typeof markDmxDirty === "function") markDmxDirty();
+}
+
+function _ensureGroupMasterLut() {
+  const fxList = (state && Array.isArray(state.fx)) ? state.fx : null;
+  const n = fxList ? Math.min(fxList.length, _GM_MAX) : 0;
+  if (!_gmLutDirty && _gmLutFxLen === n) return;
+  _gmLutDirty = false;
+  _gmLutFxLen = n;
+  _gmLutAnyActive = false;
+  _gmLutAnyLimit = false;
+  for (let idx = 0; idx < n; idx++) {
+    _gmScaleLut[idx] = 1.0;
+    _gmCapLut[idx] = 255.0;
+  }
+  const gms = (state && state.groupMasters && typeof state.groupMasters === "object") ? state.groupMasters : null;
+  // 1. 3 Tipe Bawaan (beam / par / strobe)
+  const bPct = gms && gms.beam ? clamp(Number(gms.beam.pct ?? 100), 0, 100) : clamp(Number((groupSubDim && groupSubDim.beam) ?? 100), 0, 100);
+  const bMode = (gms && gms.beam && gms.beam.mode === "limit") ? "limit" : "scale";
+  const pPct = gms && gms.par ? clamp(Number(gms.par.pct ?? 100), 0, 100) : clamp(Number((groupSubDim && groupSubDim.par) ?? 100), 0, 100);
+  const pMode = (gms && gms.par && gms.par.mode === "limit") ? "limit" : "scale";
+  const sPct = gms && gms.strobe ? clamp(Number(gms.strobe.pct ?? 100), 0, 100) : clamp(Number((groupSubDim && groupSubDim.strobe) ?? 100), 0, 100);
+  const sMode = (gms && gms.strobe && gms.strobe.mode === "limit") ? "limit" : "scale";
+
+  if (bPct < 100 || pPct < 100 || sPct < 100) {
+    _gmLutAnyActive = true;
+    for (let idx = 0; idx < n; idx++) {
+      const f = fxList[idx];
+      if (!f) continue;
+      let pct = 100;
+      let mode = "scale";
+      if (f.type === "beam") { pct = bPct; mode = bMode; }
+      else if (f.type === "par") { pct = pPct; mode = pMode; }
+      else if (f.type === "strobe") { pct = sPct; mode = sMode; }
+      if (pct < 100) {
+        if (mode === "limit") {
+          const cap = 255 * (pct / 100);
+          if (cap < _gmCapLut[idx]) _gmCapLut[idx] = cap;
+          _gmLutAnyLimit = true;
+        } else {
+          _gmScaleLut[idx] *= (pct / 100);
+        }
+      }
+    }
+  }
+  // 2. Seluruh Custom Groups (state.customGroups)
+  const grps = (state && Array.isArray(state.customGroups)) ? state.customGroups : null;
+  if (gms && grps && grps.length) {
+    for (let g = 0; g < grps.length; g++) {
+      const grp = grps[g];
+      if (!grp || !grp.id || !Array.isArray(grp.indices)) continue;
+      const entry = gms["grp:" + grp.id];
+      if (!entry || typeof entry !== "object") continue;
+      const pct = clamp(Number(entry.pct ?? 100), 0, 100);
+      if (pct >= 100) continue;
+      _gmLutAnyActive = true;
+      const isLim = entry.mode === "limit";
+      const fac = pct / 100;
+      const cap = 255 * fac;
+      if (isLim) _gmLutAnyLimit = true;
+      const idxs = grp.indices;
+      for (let k = 0; k < idxs.length; k++) {
+        const fi = idxs[k];
+        if (fi >= 0 && fi < n) {
+          if (isLim) {
+            if (cap < _gmCapLut[fi]) _gmCapLut[fi] = cap;
+          } else {
+            _gmScaleLut[fi] *= fac;
+          }
+        }
+      }
+    }
+  }
+}
+
+function getFixtureGroupMasterScale(i) {
+  _ensureGroupMasterLut();
+  return (_gmLutAnyActive && i >= 0 && i < _gmLutFxLen) ? _gmScaleLut[i] : 1.0;
+}
+
+function getFixtureGroupMasterCap(i) {
+  _ensureGroupMasterLut();
+  return (_gmLutAnyLimit && i >= 0 && i < _gmLutFxLen) ? _gmCapLut[i] : 255.0;
+}
 
 function resetFxCrossSmoother(fxIdx = -1) {
   if (fxIdx >= 0) {
@@ -802,20 +901,22 @@ function getActiveCueSlotsForFixture(fxIdx) {
 }
 
 function applyBaseFxAndChaseLayer(i, f, fxTime, out, dimMul, aiHasMotion, aiControlsParStr, aiHasDim, kindMask, mScale = 1, cScale = 1, dScale = 1, isLiveBase = false) {
-  const fxSizeMaster = clamp(((state.fxMaster && state.fxMaster.sizeMul) ?? 100) / 100, 0, 1);
+  const fxSizeMotion = clamp(((state.fxMaster && state.fxMaster.sizeMul) ?? 100) / 100, 0, 1.5);
+  const fxSizeMaster = fxSizeMotion > 1 ? 1 : fxSizeMotion;
   let fxModulatedDim = false;
 
   if (kindMask.beam && f.type === "beam" && !aiHasMotion && patTargets && patTargets.length) {
     const rank = patTargets.indexOf(i);
     if (rank >= 0) {
       const envB = (state.fxMaster && state.fxMaster.softSec > 0.02) ? clamp(fxSoftEnv.beam, 0, 1) : 1;
+      const ampBM = fxSizeMotion * envB;
       const ampB = fxSizeMaster * envB;
-      if (ampB > 0.002 && (mScale > 0.002 || dScale > 0.002)) {
+      if ((ampBM > 0.002 && mScale > 0.002) || (ampB > 0.002 && dScale > 0.002)) {
         const tBeam = _resolveTypeFxTime(fxTime, "beam");
         const ev = evalBeamFxForFixture(i, rank, patTargets.length, tBeam);
-        if (mScale > 0.002) {
-          out.pan = clamp(out.pan + ev.panOff * ampB * mScale, 0, 255);
-          out.tilt = clamp(out.tilt + ev.tiltOff * ampB * mScale, 0, 255);
+        if (ampBM > 0.002 && mScale > 0.002) {
+          out.pan = clamp(out.pan + ev.panOff * ampBM * mScale, 0, 255);
+          out.tilt = clamp(out.tilt + ev.tiltOff * ampBM * mScale, 0, 255);
         }
         const dimAmpB = ampB * dScale;
         if (dimAmpB > 0.002) {
@@ -956,9 +1057,10 @@ function applyBaseFxAndChaseLayer(i, f, fxTime, out, dimMul, aiHasMotion, aiCont
           ? (typeof blindBasePhaserSoftEnv === "number" ? blindBasePhaserSoftEnv : 1)
           : (fxSoftEnv.phaser ?? 1);
         const envPh = (state.fxMaster && state.fxMaster.softSec > 0.02) ? clamp(rawEnvPh, 0, 1) : 1;
+        const ampPhM = envPh * fxSizeMotion;
         const ampPh = clamp(envPh * fxSizeMaster, 0, 1);
-        if (ampPh > 0.002) {
-          const phM = aiHasMotion ? 0 : (ampPh * mScale);
+        if (ampPhM > 0.002 || ampPh > 0.002) {
+          const phM = aiHasMotion ? 0 : (ampPhM * mScale);
           const phC = (f.type !== "beam" && aiControlsParStr) ? 0 : (ampPh * cScale);
           const phD = aiHasDim ? 0 : (ampPh * dScale);
           const phO = (mScale <= 0.002 && cScale <= 0.002 && dScale <= 0.002) ? 0 : ampPh;
@@ -979,12 +1081,45 @@ function applyBaseFxAndChaseLayer(i, f, fxTime, out, dimMul, aiHasMotion, aiCont
       }
     }
   }
+  // Fase 3 Avolites Titan Core: Live 2D Spatial Pixel Mapper (0-alloc, honors UV LUT, Master FX Size, Soft Env, Partial Stomp & Blind isolation)
+  if (kindMask.pixelMap && typeof applyPixelMapToOutput === "function") {
+    const pmActive = isLiveBase
+      ? (typeof blindBasePixelMapRunning !== "undefined" ? !!blindBasePixelMapRunning : false)
+      : (typeof pixelMapRunning !== "undefined" && !!pixelMapRunning);
+    const pmCfg = isLiveBase
+      ? ((typeof blindBasePixelMap !== "undefined" && blindBasePixelMap) ? blindBasePixelMap : state.pixelMap)
+      : state.pixelMap;
+    if (pmActive && pmCfg) {
+      const rawEnvPm = isLiveBase
+        ? (typeof blindBasePixelMapSoftEnv === "number" ? blindBasePixelMapSoftEnv : 1)
+        : (fxSoftEnv.pixelMap ?? 1);
+      const envPm = (state.fxMaster && state.fxMaster.softSec > 0.02) ? clamp(rawEnvPm, 0, 1) : 1;
+      const ampPm = clamp(envPm * fxSizeMaster, 0, 1);
+      if (ampPm > 0.002) {
+        const pmC = (f.type !== "beam" && aiControlsParStr) ? 0 : (ampPm * cScale);
+        const pmD = aiHasDim ? 0 : (ampPm * dScale);
+        if (pmC > 0.002 || pmD > 0.002) {
+          const tPm = _resolveTypeFxTime(fxTime, f.type);
+          const origMap = isLiveBase
+            ? (typeof blindBasePixelMapOriginByType !== "undefined" ? blindBasePixelMapOriginByType : null)
+            : fxKindOriginSec.pixelMapByType;
+          const origFallback = isLiveBase
+            ? (typeof blindBasePixelMapOrigin === "number" ? blindBasePixelMapOrigin : 0)
+            : (fxKindOriginSec.pixelMap || 0);
+          const pmOrig = (origMap && Number.isFinite(origMap[f.type])) ? origMap[f.type] : origFallback;
+          const relPm = getFxRelativeTimeSec(tPm, pmOrig);
+          const prof = getFixtureProfile(f);
+          dimMul = applyPixelMapToOutput(i, f, prof, out, dimMul, relPm, pmCfg, pmC, pmD, null, false, true, false, isLiveBase);
+        }
+      }
+    }
+  }
   return dimMul;
 }
 
 // Helper terpadu penerapan 1 slot Cue (LTP / HTP / High / Super / Flash / Swop / Temp Fader / Attribute Filter / Stomp)
 // Zero-allocation di loop DMX 60fps
-function _applyCueSlotToOutput(i, f, prof, hasRawOrCustom, fxTime, out, dimMul, sl, mScale, cScale, dScale, ovBeam, ovPar, ovStrobe, ovChase, mibOutFlag, isLiveBase = false, isBlindPreview = false, ovPhaser = false) {
+function _applyCueSlotToOutput(i, f, prof, hasRawOrCustom, fxTime, out, dimMul, sl, mScale, cScale, dScale, ovBeam, ovPar, ovStrobe, ovChase, mibOutFlag, isLiveBase = false, isBlindPreview = false, ovPhaser = false, ovPixelMap = false) {
   const slBtn = sl.curBtn;
   if (!sl.curOutput || !sl.curOutput[i]) return dimMul;
   const isTemp = !!sl.isTemp;
@@ -996,7 +1131,8 @@ function _applyCueSlotToOutput(i, f, prof, hasRawOrCustom, fxTime, out, dimMul, 
   const prio = normalizeCuePriority(slBtn && slBtn.priority);
   const isHtp = prio === "htp";
   const slMibDark = !isTemp && !!(sl.mibDarkMask && sl.mibDarkMask[i]);
-  const isPurePhaserCue = !!(slBtn && slBtn.phaserPure && slBtn.dynamicFx && slBtn.dynamicFx.phaserActive && slBtn.dynamicFx.phaser);
+  const isPurePhaserCue = !!(slBtn && slBtn.phaserPure && slBtn.dynamicFx && slBtn.dynamicFx.phaserActive && slBtn.dynamicFx.phaser) ||
+    !!(slBtn && slBtn.pixelMapPure && slBtn.dynamicFx && slBtn.dynamicFx.pixelMapActive && slBtn.dynamicFx.pixelMap);
   const rawSnapAt = (slBtn && Number.isFinite(Number(slBtn.snapAt))) ? Number(slBtn.snapAt) : 0.5;
   // Titik snap mekanis natural untuk Temp Fader (deadzone anti-kesenggol 0..7% + hysteresis balik 4% agar tidak cetek di tengah 50%!)
   let mechSnap = true;
@@ -1178,13 +1314,15 @@ function _applyCueSlotToOutput(i, f, prof, hasRawOrCustom, fxTime, out, dimMul, 
     }
   }
 
-  // 5. DYNAMIC FX RECIPE EMBEDDED IN CUE (scales proportionally with Temp Fader t AND respects Stomp!)
+  // 5. DYNAMIC FX RECIPE EMBEDDED IN CUE (scales proportionally with Temp Fader t, Master FX Size 0-150% AND respects Stomp & Preload Dimmer mask!)
   if ((effBits & ATTR_BIT_FX) && slBtn && slBtn.dynamicFx) {
     const dfx = slBtn.dynamicFx;
     const tType = _resolveTypeFxTime(fxTime, f.type);
-    const fxM = t * mScale;
-    const fxC = t * cScale;
-    const fxD = t * dScale;
+    const fxSizeMotion = clamp(((state.fxMaster && state.fxMaster.sizeMul) ?? 100) / 100, 0, 1.5);
+    const fxSizeBlend = fxSizeMotion > 1 ? 1 : fxSizeMotion;
+    const fxM = t * mScale * fxSizeMotion;
+    const fxC = t * cScale * fxSizeBlend;
+    const fxD = (effBits & ATTR_BIT_DIM) ? (t * dScale * fxSizeBlend) : 0;
 
     if (dfx.patActive && dfx.pp && f.type === "beam" && !(ovBeam && patTargets && patTargets.includes(i))) {
       const rc = _getFilteredRankCount(getBeamIndicesSorted(), sl.targetSet, i, false, isLiveBase);
@@ -1301,6 +1439,16 @@ function _applyCueSlotToOutput(i, f, prof, hasRawOrCustom, fxTime, out, dimMul, 
         if (phM > 0.002 || phC > 0.002 || phD > 0.002 || phO > 0.002) {
           dimMul = applyPhaserToOutput(i, f, prof, out, dimMul, slotFxTime, dfx.phaser, rc.rank, rc.count, phM, phC, phD, phO, isTemp, mechSnap, isHtp, isLiveBase);
         }
+      }
+    }
+    // Fase 3 Avolites Titan Core: Embedded 2D Pixel Mapper in Cue (honors 5-Bit Filter, Priority, Temp Fader, Stomp, MIB & Recipe A/B)
+    const livePmTargetsThisFx = !!(ovPixelMap && typeof pixelMapRunning !== "undefined" && pixelMapRunning &&
+      (typeof isFixtureTargetedByPixelMap === "function" ? isFixtureTargetedByPixelMap(i, f, state.pixelMap) : true));
+    if (!sl.mibGateActive && dfx.pixelMapActive && dfx.pixelMap && typeof applyPixelMapToOutput === "function" && !livePmTargetsThisFx) {
+      const pmC = (effBits & ATTR_BIT_COL) ? fxC : 0;
+      const pmD = slMibDark ? 0 : ((effBits & ATTR_BIT_DIM) ? fxD : 0);
+      if (pmC > 0.002 || pmD > 0.002) {
+        dimMul = applyPixelMapToOutput(i, f, prof, out, dimMul, slotFxTime, dfx.pixelMap, pmC, pmD, sl.targetSet, isTemp, mechSnap, isHtp, isLiveBase);
       }
     }
   }
@@ -1429,7 +1577,9 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
   const isKindOverlayingCue = (k) => {
     const ovSet = (k === "phaser" && isLiveBase && typeof blindBasePhaserOverlay !== "undefined")
       ? blindBasePhaserOverlay
-      : ((typeof fxOverlayCueSlots !== "undefined" && fxOverlayCueSlots) ? fxOverlayCueSlots[k] : null);
+      : ((k === "pixelMap" && isLiveBase && typeof blindBasePixelMapOverlay !== "undefined")
+          ? blindBasePixelMapOverlay
+          : ((typeof fxOverlayCueSlots !== "undefined" && fxOverlayCueSlots) ? fxOverlayCueSlots[k] : null));
     if (!hasAnyNormCue || !ovSet) return false;
     for (let s = 0; s < _normCueBuf.length; s++) {
       const sl = _normCueBuf[s];
@@ -1442,16 +1592,20 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
   const ovStrobe = isKindOverlayingCue("strobe");
   const ovChase = isKindOverlayingCue("chase");
   const ovPhaser = isKindOverlayingCue("phaser");
+  const ovPixelMap = isKindOverlayingCue("pixelMap");
 
   _fxLayerMeta.hit = false;
   _fxLayerMeta.refPeriod = 2;
 
-  if (!isBlindIsolateBase && !lookBlocksThisFx && !cueReplacesFx) {
-    _kindMaskScratch.beam = !ovBeam;
-    _kindMaskScratch.par = !ovPar;
-    _kindMaskScratch.strobe = !ovStrobe;
-    _kindMaskScratch.chase = !ovChase;
-    _kindMaskScratch.phaser = !ovPhaser;
+  const previewBlindSandboxedFx = isBlindIsolateBase && !(typeof blindCueTarget !== "undefined" && blindCueTarget) &&
+    ((typeof phaserRunning !== "undefined" && phaserRunning) || (typeof pixelMapRunning !== "undefined" && pixelMapRunning));
+  if ((!isBlindIsolateBase && !lookBlocksThisFx && !cueReplacesFx) || previewBlindSandboxedFx) {
+    _kindMaskScratch.beam = !isBlindIsolateBase && !ovBeam;
+    _kindMaskScratch.par = !isBlindIsolateBase && !ovPar;
+    _kindMaskScratch.strobe = !isBlindIsolateBase && !ovStrobe;
+    _kindMaskScratch.chase = !isBlindIsolateBase && !ovChase;
+    _kindMaskScratch.phaser = isBlindIsolateBase ? true : !ovPhaser;
+    _kindMaskScratch.pixelMap = isBlindIsolateBase ? true : !ovPixelMap;
     dimMul = applyBaseFxAndChaseLayer(i, f, fxTime, out, dimMul, aiHasMotion, aiControlsParStr, aiHasDim, _kindMaskScratch, baseMScale, baseCScale, baseDScale, isLiveBase);
   }
 
@@ -1509,40 +1663,53 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
         if (sb & STOMP_BIT_COLOR) slC *= (1 - w);
         if (sb & STOMP_BIT_DIM) slD *= (1 - w);
       }
-      dimMul = _applyCueSlotToOutput(i, f, prof, hasRawOrCustom, fxTime, out, dimMul, sl, slM, slC, slD, ovBeam, ovPar, ovStrobe, ovChase, _mibFlagScratch, isLiveBase, isBlindPreview, ovPhaser);
+      dimMul = _applyCueSlotToOutput(i, f, prof, hasRawOrCustom, fxTime, out, dimMul, sl, slM, slC, slD, ovBeam, ovPar, ovStrobe, ovChase, _mibFlagScratch, isLiveBase, isBlindPreview, ovPhaser, ovPixelMap);
     }
-  } else if (!isBlindIsolateBase && !isBlindPreview && !lookBlocksThisFx && cueReleaseTransitions.length) {
-    // Smooth Release: blend gracefully from released Cue back to Layer 1 base output (+ MAtricks Delay Sweep)
+  }
+  if (!isBlindIsolateBase && !isBlindPreview && !lookBlocksThisFx && cueReleaseTransitions.length) {
+    // Smooth Release: blend gracefully from released Cue back to Layer 1 / underlying Cue (+ MAtricks Delay/Overlap; wall-clock safe even during FREEZE!)
     const nowMs = activeNowMs || performance.now();
     for (let rIdx = cueReleaseTransitions.length - 1; rIdx >= 0; rIdx--) {
       const rel = cueReleaseTransitions[rIdx];
-      if (!rel || !rel.fromByFx || !rel.fromByFx[i]) continue;
+      if (!rel || rel.isSuperBand || !rel.fromByFx || !rel.fromByFx[i]) continue;
+      if (hasAnyNormCue && !rel.isTimedFlashRelease) continue;
       const dMs = (rel.delaysByFx && rel.delaysByFx[i]) ? rel.delaysByFx[i] : 0;
+      const durLoc = (rel.fadeDurByFx && rel.fadeDurByFx[i] > 0) ? rel.fadeDurByFx[i] : (rel.durMs || 0);
       const localElapsed = (nowMs - rel.t0Ms) - dMs;
-      const p = localElapsed < 0 ? 0 : ((rel.durMs || 0) <= 20 ? 1 : clamp(localElapsed / Math.max(1, rel.durMs), 0, 1));
+      const p = localElapsed < 0 ? 0 : (durLoc <= 20 ? 1 : clamp(localElapsed / Math.max(1, durLoc), 0, 1));
       if (p < 1) {
         const ease = p * p * (3 - 2 * p);
         const a = rel.fromByFx[i];
-        out.dim = a.dim + (out.dim * dimMul - a.dim) * ease;
-        dimMul = 1;
+        const rBits = (typeof rel.relAttrBits === "number") ? (rel.relAttrBits & ATTR_BIT_ALL) : ATTR_BIT_ALL;
+        if (rBits & ATTR_BIT_DIM) {
+          out.dim = a.dim + (out.dim * dimMul - a.dim) * ease;
+          dimMul = 1;
+        }
         if (f.type === "beam") {
-          out.pan = a.pan + (out.pan - a.pan) * ease;
-          out.tilt = a.tilt + (out.tilt - a.tilt) * ease;
-          if (p < 0.45) { out.col = a.col; out.gobo = a.gobo; out.prism = a.prism; out.prot = a.prot; out.strobe = a.strobe ?? out.strobe; }
+          if (rBits & ATTR_BIT_POS) {
+            out.pan = a.pan + (out.pan - a.pan) * ease;
+            out.tilt = a.tilt + (out.tilt - a.tilt) * ease;
+          }
+          if (p < 0.45) {
+            if (rBits & ATTR_BIT_COL) out.col = a.col;
+            if (rBits & ATTR_BIT_BEAM) { out.gobo = a.gobo; out.prism = a.prism; out.prot = a.prot; out.strobe = a.strobe ?? out.strobe; }
+          }
         } else {
-          out.r = a.r + (out.r - a.r) * ease;
-          out.g = a.g + (out.g - a.g) * ease;
-          out.b = a.b + (out.b - a.b) * ease;
-          out.w = a.w + (out.w - a.w) * ease;
-          if (p < 0.45 && a.strobe !== undefined) out.strobe = a.strobe;
+          if (rBits & ATTR_BIT_COL) {
+            out.r = a.r + (out.r - a.r) * ease;
+            out.g = a.g + (out.g - a.g) * ease;
+            out.b = a.b + (out.b - a.b) * ease;
+            out.w = a.w + (out.w - a.w) * ease;
+          }
+          if (p < 0.45 && (rBits & ATTR_BIT_BEAM) && a.strobe !== undefined) out.strobe = a.strobe;
         }
       }
       break;
     }
   }
 
-  // LTP Overlay: FX / Chase / Phaser / Kombo yang ditekan saat Cue berjalan tampil di atas Cue tsb (hormati Global & Super Stomp)
-  if (!lookBlocksThisFx && (ovBeam || ovPar || ovStrobe || ovChase || ovPhaser)) {
+  // LTP Overlay: FX / Chase / Phaser / Pixel Mapper / Kombo yang ditekan saat Cue berjalan tampil di atas Cue tsb (hormati Global & Super Stomp)
+  if (!lookBlocksThisFx && (ovBeam || ovPar || ovStrobe || ovChase || ovPhaser || ovPixelMap)) {
     let ovM = gStompM, ovC = gStompC, ovD = gStompD;
     for (let hi = 0; hi < _superCueBuf.length; hi++) {
       const up = _superCueBuf[hi];
@@ -1558,6 +1725,7 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
     _kindMaskScratch.strobe = ovStrobe;
     _kindMaskScratch.chase = ovChase;
     _kindMaskScratch.phaser = ovPhaser;
+    _kindMaskScratch.pixelMap = ovPixelMap;
     dimMul = applyBaseFxAndChaseLayer(i, f, fxTime, out, dimMul, aiHasMotion, aiControlsParStr, aiHasDim, _kindMaskScratch, ovM, ovC, ovD, isLiveBase);
   }
   if (_mibFlagScratch.dark) {
@@ -1659,18 +1827,19 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
     }
   }
 
-  // Smooth Busk Fade Blend + MAtricks Delay Sweep (Look Instan / Warna Live / Optik / Selective Blind Commit)
+  // Smooth Busk Fade Blend + MAtricks Delay Sweep / Overlap (Look Instan / Warna Live / Optik / Palette / Selective Blind Commit)
   if (!skipBuskBlend && !isBlindIsolateBase && !isBlindPreview && typeof liveBuskBlend !== "undefined" && liveBuskBlend && liveBuskBlend.fromArr) {
     const nowB = activeNowMs || performance.now();
     const elapsedB = nowB - liveBuskBlend.t0Ms;
     const durB = liveBuskBlend.durMs || 0;
-    const totalB = Math.max(1, durB + (liveBuskBlend.maxDelayMs || 0));
+    const totalB = Math.max(1, (liveBuskBlend.totalMs || (durB + (liveBuskBlend.maxDelayMs || 0))));
     if (elapsedB >= totalB) {
       liveBuskBlend = null;
     } else if (liveBuskBlend.fromArr[i]) {
       const dMs = (liveBuskBlend.delaysByFx && liveBuskBlend.delaysByFx[i]) ? liveBuskBlend.delaysByFx[i] : 0;
+      const fxDurB = (liveBuskBlend.fadeDurByFx && liveBuskBlend.fadeDurByFx[i] > 0) ? liveBuskBlend.fadeDurByFx[i] : durB;
       const localEl = elapsedB - dMs;
-      const pB = localEl < 0 ? 0 : (durB <= 20 ? 1 : clamp(localEl / durB, 0, 1));
+      const pB = localEl < 0 ? 0 : (fxDurB <= 20 ? 1 : clamp(localEl / fxDurB, 0, 1));
       if (pB < 1) {
         const easeB = pB * pB * (3 - 2 * pB);
         const a = liveBuskBlend.fromArr[i];
@@ -1727,6 +1896,46 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
       dimMul = _applyCueSlotToOutput(i, f, prof, hasRawOrCustom, fxTime, out, dimMul, sl, slM, slC, slD, false, false, false, false, _mibFlagScratch, isLiveBase, isBlindPreview);
     }
   }
+  // Smooth Release untuk Super-Priority Cue / Super Timed Flash (tetap mulus di atas Quick Look!)
+  if (!isBlindIsolateBase && !isBlindPreview && !hasAnySuperCue && cueReleaseTransitions.length) {
+    const nowMsS = activeNowMs || performance.now();
+    for (let rIdx = cueReleaseTransitions.length - 1; rIdx >= 0; rIdx--) {
+      const rel = cueReleaseTransitions[rIdx];
+      if (!rel || !rel.isSuperBand || !rel.fromByFx || !rel.fromByFx[i]) continue;
+      const dMs = (rel.delaysByFx && rel.delaysByFx[i]) ? rel.delaysByFx[i] : 0;
+      const durLoc = (rel.fadeDurByFx && rel.fadeDurByFx[i] > 0) ? rel.fadeDurByFx[i] : (rel.durMs || 0);
+      const localElapsed = (nowMsS - rel.t0Ms) - dMs;
+      const p = localElapsed < 0 ? 0 : (durLoc <= 20 ? 1 : clamp(localElapsed / Math.max(1, durLoc), 0, 1));
+      if (p < 1) {
+        const ease = p * p * (3 - 2 * p);
+        const a = rel.fromByFx[i];
+        const rBits = (typeof rel.relAttrBits === "number") ? (rel.relAttrBits & ATTR_BIT_ALL) : ATTR_BIT_ALL;
+        if (rBits & ATTR_BIT_DIM) {
+          out.dim = a.dim + (out.dim * dimMul - a.dim) * ease;
+          dimMul = 1;
+        }
+        if (f.type === "beam") {
+          if (rBits & ATTR_BIT_POS) {
+            out.pan = a.pan + (out.pan - a.pan) * ease;
+            out.tilt = a.tilt + (out.tilt - a.tilt) * ease;
+          }
+          if (p < 0.45) {
+            if (rBits & ATTR_BIT_COL) out.col = a.col;
+            if (rBits & ATTR_BIT_BEAM) { out.gobo = a.gobo; out.prism = a.prism; out.prot = a.prot; out.strobe = a.strobe ?? out.strobe; }
+          }
+        } else {
+          if (rBits & ATTR_BIT_COL) {
+            out.r = a.r + (out.r - a.r) * ease;
+            out.g = a.g + (out.g - a.g) * ease;
+            out.b = a.b + (out.b - a.b) * ease;
+            out.w = a.w + (out.w - a.w) * ease;
+          }
+          if (p < 0.45 && (rBits & ATTR_BIT_BEAM) && a.strobe !== undefined) out.strobe = a.strobe;
+        }
+      }
+      break;
+    }
+  }
 
   // LAYER 4.5: Temporary 3D Preview (Mixer Guide "👁 Lihat di 3D" & Edit Cue "👁 Intip Step")
   // Diletakkan di atas Look & Color Override agar wujud step selalu tampil 100% akurat!
@@ -1763,7 +1972,8 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
     if (hasRawOrCustom && Array.isArray(ms.rawCh)) out.rawCh = ms.rawCh;
   }
 
-  // LAYER 4.8: Programmer Highlight (HL · Non-Destruktif · Terpilih Putih Terang, Lainnya Padam)
+  // LAYER 4.8: Programmer Highlight + Lowlight (HL/LL · Non-Destruktif · Discharge Beam lockDim255 Guard!)
+  let isHlNonSelDark = false;
   if (!skipEditorOverlays && typeof faderHighlight !== "undefined" && faderHighlight && !mixerPreviewSnap) {
     if (sel && sel.has(i)) {
       out.dim = 255;
@@ -1777,11 +1987,42 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
         if (f.type === "strobe") out.macro = 0;
       }
     } else {
-      out.dim = 0;
-      dimMul = 0;
-      out.ringDim = 0;
-      out.ringCol = 0;
-      out.ringFx = 0;
+      const llCfg = (state && state.lowlightCfg) ? state.lowlightCfg : null;
+      const llKey = (llCfg && llCfg.colorKey) ? llCfg.colorKey : "blue";
+      const llPct = llCfg ? clamp(Number(llCfg.levelPct ?? 20), 0, 50) : 20;
+      const llEnabled = !!(llCfg && llCfg.enabled && llKey !== "off" && llPct > 0);
+      const isDischargeBeam = !!(f.type === "beam" && prof && prof.lockDim255);
+
+      if (!llEnabled || isDischargeBeam) {
+        // Hardware Guard: Beam discharge (lockDim255 === true) TIDAK bisa diredupkan 20% fisik (>=15 = 255),
+        // sehingga wajib dipadamkan ke 0 agar tidak bocor menyala terang 100% saat Lowlight!
+        isHlNonSelDark = true;
+        out.dim = 0;
+        dimMul = 0;
+        out.strobe = 0;
+        out.ringDim = 0;
+        out.ringCol = 0;
+        out.ringFx = 0;
+      } else {
+        const llPre = (typeof LOWLIGHT_PRESETS !== "undefined" && LOWLIGHT_PRESETS[llKey])
+          ? LOWLIGHT_PRESETS[llKey]
+          : _LL_FALLBACK_BLUE;
+        out.dim = Math.round(clamp(255 * (llPct / 100), 1, 255));
+        dimMul = 1;
+        out.strobe = 0;
+        if (f.type === "beam") {
+          // Moving Head LED non-lockDim255: redupkan halus dengan slot warna Lowlight aman
+          out.col = rgbToNearestBeamWheelDmx(llPre.r, llPre.g, llPre.b, prof);
+          out.gobo = 0; out.prism = 0; out.prot = 0; out.prism2 = 0; out.fx = 0;
+          out.ringDim = 0; out.ringCol = 0; out.ringFx = 0;
+        } else {
+          out.r = llPre.r;
+          out.g = llPre.g;
+          out.b = llPre.b;
+          out.w = llPre.w;
+          if (f.type === "strobe") out.macro = 0;
+        }
+      }
     }
   }
 
@@ -1869,12 +2110,15 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
   const isBoLive = !ignoreMaster && !isBlindPreview && !isFlashingThis && (blackout || isBoHold);
   const hasDimCh = !!(prof && prof.offs && prof.offs.dim > 0);
 
-  // Group Master / Submaster Dimmer (Non-Destruktif per tipe: Beam / Par / Strobe)
-  // Super Priority & Swop Solo melewati Submaster Grup (seperti Drop Hit), namun TETAP patuh Grand Master, Blackout, BO Hold & DMX Park!
-  const bypassGroupSub = ignoreMaster || isBlindPreview || isFlashingThis || isDropHit || hasAnySuperCue;
-  const subMul = bypassGroupSub
-    ? 1
-    : clamp(((groupSubDim && groupSubDim[f.type] !== undefined ? groupSubDim[f.type] : 100) / 100), 0, 1);
+  // Avolites Group Master — Scale & Limit (Inhibitive) via Zero-Allocation O(1) LUT
+  // - Scale (Proporsional): dilewati oleh Super Priority, Drop Hit & Layer 6 Emergency Flash.
+  // - Limit (Inhibitive / Plafon Maksimal): menjepit batas atas dimmer (Cue, Look, FX, Drop Hit, hingga Flash)
+  //   secara aman sebelum mapBeamDimmerDmx(), sementara Layer 6 Flash TETAP menembus Blackout/BO Hold!
+  _ensureGroupMasterLut();
+  const bypassGroupScale = ignoreMaster || isBlindPreview || isFlashingThis || isDropHit || hasAnySuperCue;
+  const bypassGroupLimit = ignoreMaster || isBlindPreview;
+  const gmScale = (!bypassGroupScale && _gmLutAnyActive && i < _gmLutFxLen) ? _gmScaleLut[i] : 1;
+  const gmCap = (!bypassGroupLimit && _gmLutAnyLimit && i < _gmLutFxLen) ? _gmCapLut[i] : 255;
 
   if (isAiDropFlash && !blackout && !isBoHold) {
     out.dim = 255;
@@ -1882,23 +2126,23 @@ function computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipB
   }
 
   let finalDim;
-  if (isFlashingThis) finalDim = 255;
+  if (isFlashingThis) finalDim = Math.round(clamp(Math.min(255, gmCap), 0, 255));
   else if (isBoHold) finalDim = 0;
-  else if (isDropHit) finalDim = Math.round(255 * masterFactor);
+  else if (isDropHit) finalDim = Math.round(clamp(Math.min(255 * masterFactor, gmCap), 0, 255));
   else if (isSwopDark) finalDim = 0;
-  else finalDim = Math.round(clamp(out.dim * dimMul * masterFactor * subMul, 0, 255));
+  else finalDim = Math.round(clamp(Math.min(out.dim * dimMul * masterFactor * gmScale, gmCap), 0, 255));
 
   let shutterOverride = null;
-  if (isStrobeFlash) shutterOverride = "fast";
-  else if (isBlinder || isBeamHit) shutterOverride = "open";
-  else if (isBoLive || (!hasDimCh && finalDim <= 0) || (f.type === "beam" && finalDim <= 0 && (_mibFlagScratch.dark || isSwopDark || liveOverride.look === "park"))) shutterOverride = "closed";
+  if (isStrobeFlash) shutterOverride = finalDim > 0 ? "fast" : "closed";
+  else if (isBlinder || isBeamHit) shutterOverride = finalDim > 0 ? "open" : "closed";
+  else if (isBoLive || (!hasDimCh && finalDim <= 0) || (f.type === "beam" && finalDim <= 0 && (_mibFlagScratch.dark || isSwopDark || isHlNonSelDark || liveOverride.look === "park"))) shutterOverride = "closed";
 
   const lim = applyPanTiltLimiter(f, out.pan, out.tilt);
 
   const forceWhite = isBlinder || isStrobeFlash;
   const isNonBeamDark = f.type !== "beam" && (isBoLive || isSwopDark);
-  const ringDark = !isFlashingThis && (isSwopDark || (!isBlindPreview && (blackout || isBoHold)) || masterFactor <= 0 || subMul <= 0 || (!skipEditorOverlays && typeof faderHighlight !== "undefined" && faderHighlight && !mixerPreviewSnap && !(sel && sel.has(i))));
-  const finalRingDim = ringDark ? 0 : Math.round(clamp((out.ringDim || 0) * masterFactor * subMul, 0, 255));
+  const ringDark = !isFlashingThis && (isSwopDark || (!isBlindPreview && (blackout || isBoHold)) || masterFactor <= 0 || gmScale <= 0 || gmCap <= 0 || isHlNonSelDark);
+  const finalRingDim = ringDark ? 0 : Math.round(clamp(Math.min((out.ringDim || 0) * masterFactor * gmScale, gmCap), 0, 255));
   const finalStrobe = finalDim <= 0 ? 0 : Math.round(out.strobe || 0);
 
   const _res = {

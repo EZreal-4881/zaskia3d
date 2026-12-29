@@ -311,6 +311,9 @@ function bindEventsCue() {
       priority,
       offOnOverwrite,
       stomp,
+      releaseMaskBits: ATTR_BIT_ALL,
+      haloColor: "",
+      iconKey: "",
       recipeCol,
       loop: $("#cbLoop").checked,
       trigger: $("#cbTrigger").value || "timer",
@@ -697,6 +700,7 @@ function bindEventsRig() {
     if (patTargets) { patTargets = patTargets.filter((i) => state.fx[i] && state.fx[i].type === "beam"); if (!patTargets.length) patTargets = null; }
     if (parPatTargets) { parPatTargets = parPatTargets.filter((i) => state.fx[i] && state.fx[i].type === "par"); if (!parPatTargets.length) { parPatTargets = null; parPatActive = false; } }
     if (strobePatTargets) { strobePatTargets = strobePatTargets.filter((i) => state.fx[i] && state.fx[i].type === "strobe"); if (!strobePatTargets.length) { strobePatTargets = null; strobePatActive = false; } }
+    if (typeof markGroupMasterLutDirty === "function") markGroupMasterLutDirty();
     syncPatternUI();
     renderedFaderMode = ""; rebuild3D(); renderColorSwatches(); syncSelectionUI(); syncFadersAndRig(); renderTestRawUI(); markDmxDirty(); sendFailsafeConfigToEsp32(); persist();
   };

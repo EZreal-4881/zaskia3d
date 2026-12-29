@@ -325,7 +325,7 @@ function sanitizeProjectData(d) {
 
   const rawFxM = (d.fxMaster && typeof d.fxMaster === "object") ? d.fxMaster : {};
   const fxMaster = {
-    sizeMul: Math.round(safeNum(rawFxM.sizeMul, 0, 100, 100)),
+    sizeMul: Math.round(safeNum(rawFxM.sizeMul, 0, 150, 100)),
     softSec: [0, 0.6, 1.5].includes(Number(rawFxM.softSec)) ? Number(rawFxM.softSec) : 0
   };
 
@@ -359,7 +359,10 @@ function sanitizeProjectData(d) {
   const rawMt = (d.matricks && typeof d.matricks === "object") ? d.matricks : {};
   const mtWings = cleanWings(rawMt.wings, !!rawMt.mirror);
   const matricks = {
+    timingMode: rawMt.timingMode === "overlap" ? "overlap" : "delay",
     delaySweepSec: Number(safeNum(rawMt.delaySweepSec, 0, 4, 0).toFixed(2)),
+    overlapPct: Math.round(safeNum(rawMt.overlapPct, 0, 100, 100)),
+    paletteTiming: rawMt.paletteTiming !== undefined ? !!rawMt.paletteTiming : true,
     wings: mtWings,
     dirMode: cleanDir(rawMt.dirMode, false),
     block: cleanBlk(rawMt.block),
@@ -549,6 +552,15 @@ function sanitizeProjectData(d) {
     };
   });
 
+  const customGroups = (Array.isArray(d.customGroups) ? d.customGroups : []).slice(0, 24)
+    .filter((g) => g && typeof g === "object" && typeof g.name === "string" && Array.isArray(g.indices))
+    .map((g, gIdx) => ({
+      id: (typeof g.id === "string" && g.id.trim()) ? g.id.trim().slice(0, 36) : ("grp_" + (gIdx + 1)),
+      name: g.name.trim().slice(0, 24) || ("Grup " + (gIdx + 1)),
+      indices: Array.from(new Set(g.indices.map((n) => Math.round(Number(n))).filter((n) => Number.isInteger(n) && n >= 0 && n < fx.length)))
+    }))
+    .filter((g) => g.indices.length > 0);
+
   const validColors = ["amber", "cyan", "emerald", "rose", "violet", "slate"];
   let cueBanks = [];
   if (Array.isArray(d.cueBanks) && d.cueBanks.length) {
@@ -557,12 +569,22 @@ function sanitizeProjectData(d) {
       const btns = (Array.isArray(bObj.buttons) ? bObj.buttons : []).slice(0, 64).map((btn, j) => {
         const o = (btn && typeof btn === "object") ? btn : {};
         const stepsRaw = Array.isArray(o.steps) && o.steps.length ? o.steps : [{ time: 1.2, hold: 0.3, state: [] }];
-        const steps = stepsRaw.slice(0, 48).map((st) => ({
-          time: safeNum(st && st.time, 0, 60, 1.2),
-          hold: safeNum(st && st.hold, 0, 30, 0.3),
-          recipeCol: normalizeStepRecipeColSlot(st && st.recipeCol),
-          state: sanitizeStepStateArr(st && st.state)
-        }));
+        const steps = stepsRaw.slice(0, 48).map((st) => {
+          const rawAuto = (st && Array.isArray(st.autoloads)) ? st.autoloads : [];
+          const autoloads = rawAuto.slice(0, 8)
+            .filter((al) => al && typeof al === "object" && typeof al.btnId === "string" && al.btnId.trim())
+            .map((al) => ({
+              btnId: al.btnId.trim().slice(0, 40),
+              action: al.action === "off" ? "off" : "on"
+            }));
+          return {
+            time: safeNum(st && st.time, 0, 60, 1.2),
+            hold: safeNum(st && st.hold, 0, 30, 0.3),
+            recipeCol: normalizeStepRecipeColSlot(st && st.recipeCol),
+            autoloads,
+            state: sanitizeStepStateArr(st && st.state)
+          };
+        });
         const mk = (o.mask && typeof o.mask === "object") ? o.mask : {};
         let dynFx = null;
         if (o.dynamicFx && typeof o.dynamicFx === "object") {
@@ -624,6 +646,10 @@ function sanitizeProjectData(d) {
             phaserActive: !!(o.dynamicFx.phaserActive && o.dynamicFx.phaser && typeof o.dynamicFx.phaser === "object"),
             phaser: (o.dynamicFx.phaser && typeof o.dynamicFx.phaser === "object")
               ? (typeof sanitizePhaserObj === "function" ? sanitizePhaserObj(o.dynamicFx.phaser, customGroups) : Object.assign({}, o.dynamicFx.phaser))
+              : null,
+            pixelMapActive: !!(o.dynamicFx.pixelMapActive && o.dynamicFx.pixelMap && typeof o.dynamicFx.pixelMap === "object"),
+            pixelMap: (o.dynamicFx.pixelMap && typeof o.dynamicFx.pixelMap === "object")
+              ? (typeof sanitizePixelMapObj === "function" ? sanitizePixelMapObj(o.dynamicFx.pixelMap, customGroups) : Object.assign({}, o.dynamicFx.pixelMap))
               : null
           };
         }
@@ -638,8 +664,12 @@ function sanitizeProjectData(d) {
           priority: normalizeCuePriority(o.priority),
           offOnOverwrite: o.offOnOverwrite !== undefined ? !!o.offOnOverwrite : true,
           stomp: normalizeCueStompMode(o.stomp),
+          releaseMaskBits: normalizeReleaseMaskBits(o.releaseMaskBits),
+          haloColor: normalizeHaloColor(o.haloColor),
+          iconKey: normalizeStageIconKey(o.iconKey),
           recipeCol: normalizeRecipeColSlot(o.recipeCol),
           phaserPure: !!o.phaserPure,
+          pixelMapPure: !!o.pixelMapPure,
           loop: o.loop !== undefined ? !!o.loop : true,
           trigger: ["timer", "beat", "go"].includes(o.trigger) ? o.trigger : "timer",
           beats: [1, 2, 4, 8].includes(Number(o.beats)) ? Number(o.beats) : 2,
@@ -676,6 +706,9 @@ function sanitizeProjectData(d) {
       priority: "ltp",
       offOnOverwrite: true,
       stomp: "",
+      releaseMaskBits: ATTR_BIT_ALL,
+      haloColor: "",
+      iconKey: "",
       loop: false,
       trigger: "timer",
       beats: 2,
@@ -691,6 +724,29 @@ function sanitizeProjectData(d) {
     cueBanks = [{ id: "bank_main", name: "Bank 1 · Utama", buttons: migratedBtns }];
   }
   const activeCueBankId = cueBanks.some((b) => b.id === d.activeCueBankId) ? d.activeCueBankId : cueBanks[0].id;
+
+  // Fase 4 v14.0: Bersihkan orphan & self-reference pada step.autoloads setelah semua cueBanks valid
+  const validCueBtnIdSet = new Set();
+  cueBanks.forEach((bk) => {
+    (bk.buttons || []).forEach((b) => { if (b && b.id) validCueBtnIdSet.add(b.id); });
+  });
+  cueBanks.forEach((bk) => {
+    (bk.buttons || []).forEach((b) => {
+      (b.steps || []).forEach((st) => {
+        if (!Array.isArray(st.autoloads) || !st.autoloads.length) {
+          st.autoloads = [];
+          return;
+        }
+        const seen = new Set();
+        st.autoloads = st.autoloads.filter((al) => {
+          if (!al || !al.btnId || al.btnId === b.id || !validCueBtnIdSet.has(al.btnId)) return false;
+          if (seen.has(al.btnId)) return false;
+          seen.add(al.btnId);
+          return true;
+        });
+      });
+    });
+  });
 
   let customPages = [];
   if (Array.isArray(d.customPages) && d.customPages.length) {
@@ -708,11 +764,13 @@ function sanitizeProjectData(d) {
               ? ((typeof it.label === "string") ? it.label.trim().slice(0, 34) : "")
               : ((typeof it.label === "string" && it.label.trim()) ? it.label.trim().slice(0, 34) : "Tombol"),
             sub: (typeof it.sub === "string") ? it.sub.trim().slice(0, 34) : "",
-            color: ["default", "amber", "cyan", "emerald", "rose", "violet", "blue", "pink"].includes(it.color) ? it.color : "default",
+            color: ["default", "amber", "cyan", "emerald", "rose", "violet", "blue", "pink", "gold", "white"].includes(it.color) ? it.color : "default",
+            haloColor: normalizeHaloColor(it.haloColor),
+            iconKey: isDiv ? "" : normalizeStageIconKey(it.iconKey),
             size: ["1x1", "2x1", "2x2", "1x2", "4x1", "4x2"].includes(it.size) ? it.size : (it.span2 ? "4x1" : "2x1"),
             span2: !!it.span2,
             customLabel: !!it.customLabel,
-            execMode: ["", "toggle", "flash", "swop", "temp"].includes(it.execMode) ? it.execMode : "",
+            execMode: ["", "toggle", "flash", "timed_flash", "swop", "temp", "preload"].includes(it.execMode) ? it.execMode : "",
             hotkeyCode: isDiv ? "" : ((typeof it.hotkeyCode === "string") ? it.hotkeyCode.trim().slice(0, 32) : ""),
             hotkeyLabel: isDiv ? "" : ((typeof it.hotkeyLabel === "string") ? it.hotkeyLabel.trim().slice(0, 12) : "")
           };
@@ -823,15 +881,6 @@ function sanitizeProjectData(d) {
     staPass: (typeof rawE32.staPass === "string") ? rawE32.staPass.slice(0, 32) : ""
   };
 
-  const customGroups = (Array.isArray(d.customGroups) ? d.customGroups : []).slice(0, 24)
-    .filter((g) => g && typeof g === "object" && typeof g.name === "string" && Array.isArray(g.indices))
-    .map((g, gIdx) => ({
-      id: (typeof g.id === "string" && g.id.trim()) ? g.id.trim().slice(0, 36) : ("grp_" + (gIdx + 1)),
-      name: g.name.trim().slice(0, 24) || ("Grup " + (gIdx + 1)),
-      indices: Array.from(new Set(g.indices.map((n) => Math.round(Number(n))).filter((n) => Number.isInteger(n) && n >= 0 && n < fx.length)))
-    }))
-    .filter((g) => g.indices.length > 0);
-
   const rawMib = (d.mibCfg && typeof d.mibCfg === "object") ? d.mibCfg : {};
   const mibCfg = {
     enabled: !!rawMib.enabled,
@@ -841,6 +890,153 @@ function sanitizeProjectData(d) {
     fixedSec: Number(safeNum(rawMib.fixedSec, 0.4, 3.0, 1.2).toFixed(1)),
     shutterPadMs: Math.round(safeNum(rawMib.shutterPadMs, 100, 350, 180)),
     includeOptics: rawMib.includeOptics !== undefined ? !!rawMib.includeOptics : true
+  };
+
+  // Fase 2 v14.0: Group Master (Scale & Limit / Inhibitive) — 3 tipe bawaan + customGroups valid
+  const rawGm = (d.groupMasters && typeof d.groupMasters === "object") ? d.groupMasters : {};
+  const groupMasters = makeDefaultGroupMasters();
+  ["beam", "par", "strobe"].forEach((tKey) => {
+    const src = rawGm[tKey];
+    if (src && typeof src === "object") {
+      groupMasters[tKey] = {
+        pct: Math.round(safeNum(src.pct, 0, 100, 100)),
+        mode: src.mode === "limit" ? "limit" : "scale"
+      };
+    }
+  });
+  const validGrpIdSet = new Set(customGroups.map((g) => g.id));
+  Object.keys(rawGm).forEach((k) => {
+    if (!k.startsWith("grp:")) return;
+    const gid = k.slice(4);
+    if (!validGrpIdSet.has(gid)) return;
+    const src = rawGm[k];
+    if (src && typeof src === "object") {
+      groupMasters[k] = {
+        pct: Math.round(safeNum(src.pct, 0, 100, 100)),
+        mode: src.mode === "limit" ? "limit" : "scale"
+      };
+    }
+  });
+
+  // Fase 2 v14.0: Highlight + Lowlight Config
+  const rawLl = (d.lowlightCfg && typeof d.lowlightCfg === "object") ? d.lowlightCfg : {};
+  const lowlightCfg = {
+    enabled: rawLl.enabled !== undefined ? !!rawLl.enabled : true,
+    levelPct: Math.round(safeNum(rawLl.levelPct, 5, 50, 20)),
+    colorKey: ["blue", "warm", "cyan", "purple", "off"].includes(rawLl.colorKey) ? rawLl.colorKey : "blue"
+  };
+
+  // Fase 4 v14.0: Scene Master Config
+  const rawSm = (d.sceneMaster && typeof d.sceneMaster === "object") ? d.sceneMaster : {};
+  const sceneMasterCfg = {
+    fadeSec: (rawSm.fadeSec === null || rawSm.fadeSec === undefined || rawSm.fadeSec === "")
+      ? null
+      : (Number.isFinite(Number(rawSm.fadeSec)) ? safeNum(rawSm.fadeSec, 0, 15, 0) : null),
+    autoCommit: rawSm.autoCommit !== undefined ? !!rawSm.autoCommit : true,
+    snapAt: safeNum(rawSm.snapAt, 0.05, 0.95, 0.5)
+  };
+
+  // Fase 4 v14.0: Sound-to-Light Multi-Band (3 Band Independen + auto-migrasi micConfig legacy!)
+  const validStlActions = new Set([
+    "chase", "cue", "snap", "color", "pump", "strobe_hit", "timed_flash", "drop_flash",
+    "beam_hit", "beat_sync", "col_cycle", "recipe_swap", "par_fx", "pixel_ripple", "cue_pin"
+  ]);
+  const defStl = makeDefaultStlMultiBand();
+  const hasRawStl = !!(d.stlMultiBand && typeof d.stlMultiBand === "object");
+  const rawStl = hasRawStl ? d.stlMultiBand : {};
+  const rawBands = (rawStl.bands && typeof rawStl.bands === "object") ? rawStl.bands : {};
+  const sanitizeStlBand = (rawB, defB, legacyFallback = null) => {
+    const src = (rawB && typeof rawB === "object") ? rawB : (legacyFallback || {});
+    const rawAct = typeof src.action === "string" ? src.action.trim() : defB.action;
+    const normAct = rawAct === "color" ? "col_cycle" : (validStlActions.has(rawAct) ? rawAct : defB.action);
+    const rawCueId = typeof src.cueId === "string" ? src.cueId.trim().slice(0, 40) : "";
+    return {
+      enabled: src.enabled !== undefined ? !!src.enabled : defB.enabled,
+      sens: Math.round(safeNum(src.sens, 15, 95, defB.sens)),
+      cooldownMs: Math.round(safeNum(src.cooldownMs, 80, 1500, defB.cooldownMs)),
+      divider: [1, 2, 4].includes(Number(src.divider)) ? Number(src.divider) : defB.divider,
+      action: normAct,
+      cueId: (rawCueId && validCueBtnIdSet.has(rawCueId)) ? rawCueId : ""
+    };
+  };
+  const legacyBassMig = !hasRawStl ? {
+    enabled: true,
+    sens: micConfig.sens,
+    cooldownMs: micConfig.cooldownMs,
+    divider: micConfig.divider,
+    action: micConfig.action === "color" ? "col_cycle" : micConfig.action,
+    cueId: ""
+  } : null;
+  const stlMultiBand = {
+    autoGain: hasRawStl ? (rawStl.autoGain !== undefined ? !!rawStl.autoGain : true) : micConfig.autoGain,
+    silentHold: hasRawStl ? (rawStl.silentHold !== undefined ? !!rawStl.silentHold : true) : micConfig.silentHold,
+    autoBpm: hasRawStl ? !!rawStl.autoBpm : micConfig.autoBpm,
+    bands: {
+      bass: sanitizeStlBand(rawBands.bass, defStl.bands.bass, legacyBassMig),
+      mid:  sanitizeStlBand(rawBands.mid,  defStl.bands.mid,  null),
+      high: sanitizeStlBand(rawBands.high, defStl.bands.high, null)
+    }
+  };
+
+  // Fase 4 v14.0: Live Macros (Rangkaian Aksi 1-Ketuk via Direct Engine API)
+  const validMacroStepTypes = new Set([
+    "cue_start", "cue_stop", "cue_toggle", "stop_all_cues", "stop_all_fx",
+    "fx_start", "fx_stop", "pos_pal", "col_pal", "recipe_apply", "look",
+    "freeze_toggle", "pixel_preset", "phaser_preset", "group_master", "pin", "macro"
+  ]);
+  const macros = (Array.isArray(d.macros) ? d.macros : []).slice(0, 32)
+    .filter((m) => m && typeof m === "object")
+    .map((m, mIdx) => {
+      const steps = (Array.isArray(m.steps) ? m.steps : []).slice(0, 16)
+        .filter((s) => s && typeof s === "object" && validMacroStepTypes.has(s.type))
+        .map((s) => ({
+          type: s.type,
+          arg: typeof s.arg === "string" ? s.arg.trim().slice(0, 80) : "",
+          delayMs: Math.round(safeNum(s.delayMs, 0, 30000, 0))
+        }));
+      return {
+        id: (typeof m.id === "string" && m.id.trim()) ? m.id.trim().slice(0, 40) : ("mac_" + (mIdx + 1)),
+        name: (typeof m.name === "string" && m.name.trim()) ? m.name.trim().slice(0, 32) : ("Macro " + (mIdx + 1)),
+        haloColor: normalizeHaloColor(m.haloColor),
+        iconKey: normalizeStageIconKey(m.iconKey),
+        steps
+      };
+    });
+  const validMacroIdSet = new Set(macros.map((m) => m.id));
+
+  // Fase 4 v14.0: Set List (Daftar Lagu Konser 1-Ketuk · Safe Index Clamping & Orphan Cleanup)
+  const rawSl = (d.setList && typeof d.setList === "object") ? d.setList : {};
+  const rawSongs = Array.isArray(rawSl.songs) ? rawSl.songs : [];
+  const slSongs = rawSongs.slice(0, 64)
+    .filter((sg) => sg && typeof sg === "object")
+    .map((sg, sIdx) => {
+      const rawBpm = (sg.bpm !== null && sg.bpm !== undefined && sg.bpm !== "") ? Number(sg.bpm) : NaN;
+      const cleanBpm = Number.isFinite(rawBpm) ? Math.round(clamp(rawBpm, 40, 240)) : null;
+      const rawBank = Number.isInteger(Number(sg.cueBankIdx)) ? Number(sg.cueBankIdx) : -1;
+      const cleanBank = (rawBank >= 0 && cueBanks.length > 0) ? clamp(rawBank, 0, cueBanks.length - 1) : -1;
+      const rawPage = Number.isInteger(Number(sg.customPageIdx)) ? Number(sg.customPageIdx) : -1;
+      const cleanPage = (rawPage >= 0 && customPages.length > 0) ? clamp(rawPage, 0, customPages.length - 1) : -1;
+      let tType = (sg.triggerType === "cue" || sg.triggerType === "macro") ? sg.triggerType : "";
+      let tId = typeof sg.triggerId === "string" ? sg.triggerId.trim().slice(0, 40) : "";
+      if (tType === "cue" && (!tId || !validCueBtnIdSet.has(tId))) { tType = ""; tId = ""; }
+      else if (tType === "macro" && (!tId || !validMacroIdSet.has(tId))) { tType = ""; tId = ""; }
+      else if (!tType) { tId = ""; }
+      return {
+        id: (typeof sg.id === "string" && sg.id.trim()) ? sg.id.trim().slice(0, 40) : ("song_" + (sIdx + 1)),
+        title: (typeof sg.title === "string" && sg.title.trim()) ? sg.title.trim().slice(0, 48) : ("Lagu " + (sIdx + 1)),
+        bpm: cleanBpm,
+        cueBankIdx: cleanBank,
+        customPageIdx: cleanPage,
+        triggerType: tType,
+        triggerId: tId,
+        notes: typeof sg.notes === "string" ? sg.notes.trim().slice(0, 120) : ""
+      };
+    });
+  const rawActIdx = Number.isInteger(Number(rawSl.activeIdx)) ? Number(rawSl.activeIdx) : -1;
+  const setList = {
+    visible: slSongs.length > 0 ? !!rawSl.visible : false,
+    activeIdx: (slSongs.length > 0 && rawActIdx >= 0) ? clamp(rawActIdx, 0, slSongs.length - 1) : -1,
+    songs: slSongs
   };
 
   return {
@@ -869,6 +1065,10 @@ function sanitizeProjectData(d) {
     phaser: typeof sanitizePhaserObj === "function" ? sanitizePhaserObj(d.phaser, customGroups) : (d.phaser || null),
     customPhasers: Array.isArray(d.customPhasers)
       ? d.customPhasers.slice(0, 32).map((p) => (typeof sanitizePhaserObj === "function" ? sanitizePhaserObj(p, customGroups) : p))
+      : [],
+    pixelMap: typeof sanitizePixelMapObj === "function" ? sanitizePixelMapObj(d.pixelMap, customGroups) : (d.pixelMap || null),
+    customPixelMaps: Array.isArray(d.customPixelMaps)
+      ? d.customPixelMaps.slice(0, 32).map((p) => (typeof sanitizePixelMapObj === "function" ? sanitizePixelMapObj(p, customGroups) : p))
       : [],
     matricks,
     colorRecipes,
@@ -924,7 +1124,13 @@ function sanitizeProjectData(d) {
       wakeKeyLabel: typeof d.customKbd.wakeKeyLabel === "string" ? d.customKbd.wakeKeyLabel.trim().slice(0, 12) : "",
       idleWarnSec: safeNum(d.customKbd.idleWarnSec, 30, 900, 180)
     } : { enabled: true, wakeKeyCode: "", wakeKeyLabel: "", idleWarnSec: 180 },
-    mibCfg
+    mibCfg,
+    groupMasters,
+    lowlightCfg,
+    sceneMaster: sceneMasterCfg,
+    stlMultiBand,
+    macros,
+    setList
   };
 }
 
@@ -958,6 +1164,10 @@ function flushPersistNow() {
       typeof blindBaseFx !== "undefined" && Array.isArray(blindBaseFx) &&
       blindBaseFx.length === state.fx.length
     );
+    const useSafeSceneMaster = !useSafeBaseFx && !!(
+      typeof sceneMaster !== "undefined" && sceneMaster && sceneMaster.armed &&
+      typeof getSceneMasterSafePersistOverlay === "function"
+    );
     const payload = Object.assign({
       app: "previs3d",
       brand: "Zaskia3D by Ipnu",
@@ -968,11 +1178,21 @@ function flushPersistNow() {
       if (typeof blindBaseRecipes !== "undefined" && blindBaseRecipes) payload.colorRecipes = blindBaseRecipes;
       if (typeof blindBasePhaser !== "undefined" && blindBasePhaser) payload.phaser = blindBasePhaser;
       if (typeof blindBaseCustomPhasers !== "undefined" && Array.isArray(blindBaseCustomPhasers)) payload.customPhasers = blindBaseCustomPhasers;
+      if (typeof blindBasePixelMap !== "undefined" && blindBasePixelMap) payload.pixelMap = blindBasePixelMap;
+      if (typeof blindBaseCustomPixelMaps !== "undefined" && Array.isArray(blindBaseCustomPixelMaps)) payload.customPixelMaps = blindBaseCustomPixelMaps;
       if (typeof blindBaseLayoutOrder !== "undefined" && Array.isArray(blindBaseLayoutOrder)) {
         payload.layout2d = Object.assign({}, state.layout2d || makeDefaultLayout2d(), {
           order: blindBaseLayoutOrder,
           manualPos: (typeof blindBaseLayoutManualPos !== "undefined" && blindBaseLayoutManualPos) ? blindBaseLayoutManualPos : {}
         });
+      }
+    } else if (useSafeSceneMaster) {
+      const smSafe = getSceneMasterSafePersistOverlay();
+      if (smSafe) {
+        if (Array.isArray(smSafe.fx) && smSafe.fx.length === state.fx.length) payload.fx = smSafe.fx;
+        if (smSafe.colorRecipes) payload.colorRecipes = smSafe.colorRecipes;
+        if (smSafe.phaser) payload.phaser = smSafe.phaser;
+        if (smSafe.pixelMap) payload.pixelMap = smSafe.pixelMap;
       }
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));

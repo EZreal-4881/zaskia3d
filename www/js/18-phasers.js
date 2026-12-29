@@ -859,22 +859,27 @@ function applyPhaserToOutput(
   if (!phCfg || !phCfg.attrs) return dimMul;
   const at = phCfg.attrs;
   const doM = !!(at.pt && f.type === "beam" && ampM > 0.002);
-  const doC = !!(at.col && ampC > 0.002);
-  const doD = !!(at.dim && ampD > 0.002);
-  const doO = !!(at.opt && ampO > 0.002);
+  const cAmp = clamp(ampC, 0, 1);
+  const dAmp = clamp(ampD, 0, 1);
+  const oAmp = clamp(ampO, 0, 1);
+  const doC = !!(at.col && cAmp > 0.002);
+  const doD = !!(at.dim && dAmp > 0.002);
+  const doO = !!(at.opt && oAmp > 0.002);
   if (!doM && !doC && !doD && !doO) return dimMul;
 
   const ev = evalPhaserForFixture(i, rank, totalCount, relTimeSec, phCfg, isLiveBase, _phaserEvalOut);
   if (!ev.valid) return dimMul;
 
-  // 1. PAN / TILT (Relative honors standing vs hanging + applyTiltRaiseDelta; Temp Fader scales proportionally!)
+  // 1. PAN / TILT (Relative honors standing vs hanging + applyTiltRaiseDelta + Master FX Size up to 150%; Abs clamps blend 0..1!)
   if (doM) {
     if (phCfg.ptMode === "abs") {
-      out.pan = clamp(out.pan + (ev.panVal - out.pan) * ampM, 0, 255);
-      out.tilt = clamp(out.tilt + (ev.tiltVal - out.tilt) * ampM, 0, 255);
+      const absAmp = clamp(ampM, 0, 1);
+      out.pan = clamp(out.pan + (ev.panVal - out.pan) * absAmp, 0, 255);
+      out.tilt = clamp(out.tilt + (ev.tiltVal - out.tilt) * absAmp, 0, 255);
     } else {
-      out.pan = clamp(out.pan + ev.panVal * ampM, 0, 255);
-      out.tilt = applyPhaserTiltOffset(f, out.tilt, ev.tiltVal * ampM);
+      const relAmp = clamp(ampM, 0, 1.5);
+      out.pan = clamp(out.pan + ev.panVal * relAmp, 0, 255);
+      out.tilt = applyPhaserTiltOffset(f, out.tilt, ev.tiltVal * relAmp);
     }
   }
 
@@ -884,26 +889,26 @@ function applyPhaserToOutput(
     const baseCeil = curEffectiveDim >= 5 ? curEffectiveDim : 255;
     const phTargetDim = baseCeil * ev.dimNorm;
     if (isHtp) {
-      const htpCandidate = phTargetDim * ampD;
+      const htpCandidate = phTargetDim * dAmp;
       if (htpCandidate > curEffectiveDim) {
         out.dim = htpCandidate;
         dimMul = 1;
       }
     } else if (curEffectiveDim < 5) {
-      // Dark base lift (just like Par/Chase FX) scaled smoothly by ampD (Temp Fader 0..100%)
-      out.dim = curEffectiveDim + (phTargetDim - curEffectiveDim) * ampD;
+      // Dark base lift (just like Par/Chase FX) scaled smoothly by dAmp (Temp Fader 0..100%)
+      out.dim = curEffectiveDim + (phTargetDim - curEffectiveDim) * dAmp;
       dimMul = 1;
       // Ensure dark Par/Strobe without Color attr still renders visible light
       if (!doC && f.type !== "beam" && (out.r + out.g + out.b + out.w) < 10) {
-        out.r = Math.round(255 * ampD);
-        out.g = Math.round(255 * ampD);
-        out.b = Math.round(255 * ampD);
-        out.w = Math.round((f.type === "par" ? 180 : 0) * ampD);
+        out.r = Math.round(255 * dAmp);
+        out.g = Math.round(255 * dAmp);
+        out.b = Math.round(255 * dAmp);
+        out.w = Math.round((f.type === "par" ? 180 : 0) * dAmp);
         if (f.type === "strobe") out.macro = 0;
       }
     } else {
-      // Modulate existing dimmer proportionally: at ampD=0 -> 1.0 (untouched), at ampD=1 -> ev.dimNorm
-      dimMul *= (1 - ampD) + ampD * ev.dimNorm;
+      // Modulate existing dimmer proportionally: at dAmp=0 -> 1.0 (untouched), at dAmp=1 -> ev.dimNorm
+      dimMul *= (1 - dAmp) + dAmp * ev.dimNorm;
     }
     if (typeof _fxLayerMeta !== "undefined" && _fxLayerMeta) {
       _fxLayerMeta.hit = true;
@@ -916,18 +921,18 @@ function applyPhaserToOutput(
     if (f.type === "beam") {
       const isWheel = !prof || prof.useColorWheel !== false;
       if (isWheel) {
-        // Discrete wheel snap: gated by mechSnap on Temp Fader (or ampC > 0.08 when non-temp)
-        if ((!isTemp && ampC >= 0.08) || (isTemp && mechSnap && ampC >= 0.04)) {
+        // Discrete wheel snap: gated by mechSnap on Temp Fader (or cAmp > 0.08 when non-temp)
+        if ((!isTemp && cAmp >= 0.08) || (isTemp && mechSnap && cAmp >= 0.04)) {
           out.col = ev.beamColDmx;
         }
-      } else if (ampC >= 0.08) {
+      } else if (cAmp >= 0.08) {
         out.col = ev.beamColDmx;
       }
     } else {
-      out.r = out.r + (ev.r - out.r) * ampC;
-      out.g = out.g + (ev.g - out.g) * ampC;
-      out.b = out.b + (ev.b - out.b) * ampC;
-      if (f.type === "par") out.w = out.w + (ev.w - out.w) * ampC;
+      out.r = out.r + (ev.r - out.r) * cAmp;
+      out.g = out.g + (ev.g - out.g) * cAmp;
+      out.b = out.b + (ev.b - out.b) * cAmp;
+      if (f.type === "par") out.w = out.w + (ev.w - out.w) * cAmp;
       else if (f.type === "strobe") { out.w = 0; out.macro = 0; }
     }
   }
@@ -935,9 +940,9 @@ function applyPhaserToOutput(
   // 4. ZOOM / OPTICS (Continuous zoom lerp + discrete mechanical prism/strobe snap!)
   if (doO) {
     if (f.type === "beam") {
-      out.zoom = clamp((out.zoom || 0) + (ev.zoomDmx - (out.zoom || 0)) * ampO, 0, 255);
+      out.zoom = clamp((out.zoom || 0) + (ev.zoomDmx - (out.zoom || 0)) * oAmp, 0, 255);
     }
-    if (ev.optSnap > 0 && ((!isTemp && ampO >= 0.08) || (isTemp && mechSnap && ampO >= 0.04))) {
+    if (ev.optSnap > 0 && ((!isTemp && oAmp >= 0.08) || (isTemp && mechSnap && oAmp >= 0.04))) {
       if (ev.optSnap === 1) {
         if (f.type === "beam") { out.prism = 0; out.prot = 0; }
         out.strobe = 0;

@@ -20,14 +20,15 @@ let fxSubCat = { beam: "pop", par: "all", strobe: "all" };
 let chaseRunning = false;
 let phaserRunning = false;
 let phaserTargets = null;
-let fxSoftEnv = { beam: 0, par: 0, strobe: 0, chase: 0, phaser: 0 };
-let fxStopping = { beam: false, par: false, strobe: false, chase: false, phaser: false };
-let fxOneShot = { beam: null, par: null, strobe: null, phaser: null };
-let fxKindOriginSec = { par: 0, strobe: 0, chase: 0, phaser: 0, chaseByType: { beam: 0, par: 0, strobe: 0 }, phaserByType: { beam: 0, par: 0, strobe: 0 } };
+let pixelMapRunning = false;
+let fxSoftEnv = { beam: 0, par: 0, strobe: 0, chase: 0, phaser: 0, pixelMap: 0 };
+let fxStopping = { beam: false, par: false, strobe: false, chase: false, phaser: false, pixelMap: false };
+let fxOneShot = { beam: null, par: null, strobe: null, phaser: null, pixelMap: null };
+let fxKindOriginSec = { par: 0, strobe: 0, chase: 0, phaser: 0, pixelMap: 0, chaseByType: { beam: 0, par: 0, strobe: 0 }, phaserByType: { beam: 0, par: 0, strobe: 0 }, pixelMapByType: { beam: 0, par: 0, strobe: 0 } };
 let activeComboFx = null; // { id, prevSnap } | null
-let activeSingleFx = { beam: null, par: null, strobe: null, chase: null, phaser: null }; // per-tipe: { id, prevSnap } | null
-let fxOverlayCueSlots = { beam: null, par: null, strobe: null, chase: null, phaser: null }; // per-jenis: WeakSet<CueSlot> | null
-let fxPendingRestore = { beam: null, par: null, strobe: null, chase: null, phaser: null }; // tunda pemulihan config sampai Soft Stop selesai
+let activeSingleFx = { beam: null, par: null, strobe: null, chase: null, phaser: null, pixelMap: null }; // per-tipe: { id, prevSnap } | null
+let fxOverlayCueSlots = { beam: null, par: null, strobe: null, chase: null, phaser: null, pixelMap: null }; // per-jenis: WeakSet<CueSlot> | null
+let fxPendingRestore = { beam: null, par: null, strobe: null, chase: null, phaser: null, pixelMap: null }; // tunda pemulihan config sampai Soft Stop selesai
 let fxLast2dDrawMs = 0;
 let liveLocked = false;
 let cueSubTab = "main";
@@ -38,6 +39,7 @@ let liveRecipePaneOpen = false;
 let liveRecipeEditSlot = "A";
 let layout2dActive = false;
 let layout2dMoveMode = false;
+let layout2dSubMode = "order"; // "order" | "pixel"
 let parkMibState = { active: false, t0Ms: 0, padMs: 180, holdPtByFx: {} };
 let pause3D = false;
 let stageMode = "normal"; // "normal" | "monitor" | "edit"
@@ -66,15 +68,24 @@ let fxClockLastSec = -1;
 let fxLastAppliedBpm = 120;
 let fxLastAppliedBpmSync = false;
 
-// Tab Fader Pro (v7.7.0) runtime state (non-persisted)
+// Tab Fader Pro (v7.7.0 / v14.0.0 Fase 2) runtime state (non-persisted)
 let faderHighlight = false;
+const LOWLIGHT_PRESETS = {
+  blue:   { label: "Biru",  r: 24,  g: 70,  b: 255, w: 0  },
+  warm:   { label: "Warm",  r: 255, g: 145, b: 40,  w: 30 },
+  cyan:   { label: "Cyan",  r: 0,   g: 190, b: 255, w: 0  },
+  purple: { label: "Ungu",  r: 145, g: 30,  b: 255, w: 0  },
+  off:    { label: "Padam", r: 0,   g: 0,   b: 0,   w: 0  }
+};
 let faderBlind = false;
 let faderBlindMode = "live";      // "live" | "freeze"
 let faderBlindView = "blind";     // "blind" | "live"
 let faderBlindFadeSec = 1.0;      // Crossfade duration (sec) on Blind Commit
 let faderRelMode = false;
-let faderFanMode = "off";      // "off" | "out" | "in" | "ramp" | "arch"
-let faderViewMode = "rows";    // "rows" | "console" | "dimbank"
+let faderFanMode = "off";         // "off" | "mirror" | "pull_ends" | "arrow" | "linear"
+let faderFanParts = 1;            // 1 | 2 | 3 | 4 (Avolites Titan Sub-Group Fan Parts)
+let faderAlignAttr = "pos";       // "pos" | "dim" | "zoom" | "col"
+let faderViewMode = "rows";       // "rows" | "console" | "dimbank"
 let faderAttrBank = "all";     // "all" | "dim" | "pos" | "col" | "beam" | "other"
 let faderDeckTab = "pos";      // "pos" | "col" | "pal"
 let faderColorSub = "swatch";  // "swatch" | "hsi"
@@ -179,7 +190,76 @@ function getCuePriorityRank(v) {
   return CUE_PRIORITY_RANK[v] || 1;
 }
 function normalizeCuePressMode(v) {
-  return (v === "flash" || v === "swop" || v === "temp") ? v : "toggle";
+  return (v === "flash" || v === "timed_flash" || v === "swop" || v === "temp" || v === "preload") ? v : "toggle";
+}
+function normalizeReleaseMaskBits(v) {
+  if (v === undefined || v === null || v === "") return ATTR_BIT_ALL;
+  const n = Number(v);
+  return Number.isFinite(n) ? (Math.round(n) & ATTR_BIT_ALL) : ATTR_BIT_ALL;
+}
+
+// Katalog warna Halo & Ikon Panggung bersama (didefinisikan di 01c sebelum 01d/05/12f/13 agar bebas TDZ!)
+const CUSTOM_TILE_COLORS = [
+  { key: "default", hex: "#312844", label: "Default" },
+  { key: "amber",   hex: "#f59e0b", label: "Amber"   },
+  { key: "cyan",    hex: "#38bdf8", label: "Cyan"    },
+  { key: "emerald", hex: "#10b981", label: "Hijau"   },
+  { key: "rose",    hex: "#f43f5e", label: "Merah"   },
+  { key: "violet",  hex: "#a855f7", label: "Ungu"    },
+  { key: "blue",    hex: "#3b82f6", label: "Biru"    },
+  { key: "pink",    hex: "#ec4899", label: "Pink"    },
+  { key: "gold",    hex: "#facc15", label: "Emas"    },
+  { key: "white",   hex: "#f8fafc", label: "Putih"   }
+];
+
+const STAGE_TILE_ICONS = [
+  { key: "",       glyph: "",   label: "Polos"  },
+  { key: "beam",   glyph: "⚡", label: "Beam"   },
+  { key: "strobe", glyph: "✦",  label: "Strobe" },
+  { key: "wash",   glyph: "🌈", label: "Wash"   },
+  { key: "spot",   glyph: "◎",  label: "Spot"   },
+  { key: "fan",    glyph: "❖",  label: "Fan"    },
+  { key: "wave",   glyph: "〰", label: "Wave"   },
+  { key: "crowd",  glyph: "👥", label: "Crowd"  },
+  { key: "mc",     glyph: "🎤", label: "MC"     },
+  { key: "drop",   glyph: "🔥", label: "Drop"   },
+  { key: "slow",   glyph: "🌙", label: "Slow"   },
+  { key: "sun",    glyph: "☀",  label: "Full"   },
+  { key: "star",   glyph: "★",  label: "Hero"   },
+  { key: "target", glyph: "🎯", label: "Aim"    },
+  { key: "music",  glyph: "🎵", label: "Beat"   },
+  { key: "lock",   glyph: "🛡", label: "Preload"}
+];
+
+function normalizeHaloColor(v) {
+  if (typeof v !== "string") return "";
+  const s = v.trim();
+  if (!s || s === "default" || s === "none") return "";
+  if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toLowerCase();
+  const hit = CUSTOM_TILE_COLORS.find((c) => c.key === s && c.key !== "default");
+  return hit ? hit.key : "";
+}
+
+function resolveHaloColorHex(v) {
+  const norm = normalizeHaloColor(v);
+  if (!norm) return "";
+  if (norm.startsWith("#")) return norm;
+  const hit = CUSTOM_TILE_COLORS.find((c) => c.key === norm);
+  return hit ? hit.hex : "";
+}
+
+function normalizeStageIconKey(v) {
+  if (typeof v !== "string") return "";
+  const s = v.trim();
+  if (!s) return "";
+  const hit = STAGE_TILE_ICONS.find((ic) => ic.key === s);
+  return hit ? hit.key : "";
+}
+
+function getStageIconGlyph(iconKey) {
+  if (!iconKey) return "";
+  const hit = STAGE_TILE_ICONS.find((ic) => ic.key === iconKey);
+  return hit ? hit.glyph : "";
 }
 function normalizeCueStompMode(v) {
   return (v === "motion" || v === "color" || v === "dim" || v === "coldim" || v === "all") ? v : "";
@@ -344,7 +424,8 @@ let aiDir = {
   lastUiMs: 0
 };
 
-// Live Mic Beat Pro runtime state (Isolasi Bass, Auto-Gain, Divider, Silent Hold, Auto-BPM)
+// Live Mic Beat / Sound-to-Light 3-Band runtime state
+let stlActiveBandTab = "bass";
 let micBeat = {
   active: false,
   action: "chase",
@@ -371,6 +452,18 @@ let micBeat = {
   analyser: null,
   stream: null,
   buf: null
+};
+
+// Fase 4 v14.0: Scene Master runtime state (strictly separate from faderBlind!)
+let sceneMaster = {
+  armed: false,
+  xfade: 0,
+  committing: false,
+  commitStartMs: 0,
+  commitFromXfade: 0,
+  commitDurMs: 0,
+  armedAtMs: 0,
+  drawerOpen: false
 };
 
 // Music Auto-Show playback runtime state
@@ -474,6 +567,7 @@ function resetFxPhaseToBeat1(nowSec = activeNowSec) {
   fxKindOriginSec.strobe = 0;
   fxKindOriginSec.chase = 0;
   fxKindOriginSec.phaser = 0;
+  fxKindOriginSec.pixelMap = 0;
   if (fxKindOriginSec.chaseByType) {
     fxKindOriginSec.chaseByType.beam = 0;
     fxKindOriginSec.chaseByType.par = 0;
@@ -483,6 +577,11 @@ function resetFxPhaseToBeat1(nowSec = activeNowSec) {
     fxKindOriginSec.phaserByType.beam = 0;
     fxKindOriginSec.phaserByType.par = 0;
     fxKindOriginSec.phaserByType.strobe = 0;
+  }
+  if (fxKindOriginSec.pixelMapByType) {
+    fxKindOriginSec.pixelMapByType.beam = 0;
+    fxKindOriginSec.pixelMapByType.par = 0;
+    fxKindOriginSec.pixelMapByType.strobe = 0;
   }
   if (Array.isArray(cueSlots)) {
     for (let i = 0; i < cueSlots.length; i++) {
@@ -509,6 +608,7 @@ function nudgeFxPhaseSec(deltaFxSec) {
   if (fxKindOriginSec.strobe > fxTypeAccumSec.strobe) fxKindOriginSec.strobe = fxTypeAccumSec.strobe;
   if (fxKindOriginSec.chase > fxAccumSec) fxKindOriginSec.chase = fxAccumSec;
   if (fxKindOriginSec.phaser > fxAccumSec) fxKindOriginSec.phaser = fxAccumSec;
+  if (fxKindOriginSec.pixelMap > fxAccumSec) fxKindOriginSec.pixelMap = fxAccumSec;
   if (fxKindOriginSec.chaseByType) {
     if (fxKindOriginSec.chaseByType.beam > fxTypeAccumSec.beam) fxKindOriginSec.chaseByType.beam = fxTypeAccumSec.beam;
     if (fxKindOriginSec.chaseByType.par > fxTypeAccumSec.par) fxKindOriginSec.chaseByType.par = fxTypeAccumSec.par;
@@ -518,6 +618,11 @@ function nudgeFxPhaseSec(deltaFxSec) {
     if (fxKindOriginSec.phaserByType.beam > fxTypeAccumSec.beam) fxKindOriginSec.phaserByType.beam = fxTypeAccumSec.beam;
     if (fxKindOriginSec.phaserByType.par > fxTypeAccumSec.par) fxKindOriginSec.phaserByType.par = fxTypeAccumSec.par;
     if (fxKindOriginSec.phaserByType.strobe > fxTypeAccumSec.strobe) fxKindOriginSec.phaserByType.strobe = fxTypeAccumSec.strobe;
+  }
+  if (fxKindOriginSec.pixelMapByType) {
+    if (fxKindOriginSec.pixelMapByType.beam > fxTypeAccumSec.beam) fxKindOriginSec.pixelMapByType.beam = fxTypeAccumSec.beam;
+    if (fxKindOriginSec.pixelMapByType.par > fxTypeAccumSec.par) fxKindOriginSec.pixelMapByType.par = fxTypeAccumSec.par;
+    if (fxKindOriginSec.pixelMapByType.strobe > fxTypeAccumSec.strobe) fxKindOriginSec.pixelMapByType.strobe = fxTypeAccumSec.strobe;
   }
   if (Array.isArray(cueSlots)) {
     for (let i = 0; i < cueSlots.length; i++) {
@@ -691,6 +796,11 @@ function snapAll(includeFx = false, sampleSec = activeNowSec, overrideBeamTarget
           }
         }
       }
+      if (pixelMapRunning && state.pixelMap && typeof applyPixelMapToOutput === "function") {
+        const prof = getFixtureProfile(f);
+        const dmPm = applyPixelMapToOutput(i, f, prof, s, 1, fxTime, state.pixelMap, 1, 1, null, false, true, false, false);
+        s.dim = Math.round(clamp(s.dim * dmPm, 0, 255));
+      }
     }
     return s;
   });
@@ -721,6 +831,8 @@ function captureUndoSnapshot(fxOverride = null, extraOverrides = null) {
     chase: state.chase,
     phaser: (ex && ex.phaser) ? ex.phaser : state.phaser,
     customPhasers: (ex && ex.customPhasers) ? ex.customPhasers : state.customPhasers,
+    pixelMap: (ex && ex.pixelMap) ? ex.pixelMap : state.pixelMap,
+    customPixelMaps: (ex && ex.customPixelMaps) ? ex.customPixelMaps : state.customPixelMaps,
     matricks: state.matricks,
     colorRecipes: (ex && ex.colorRecipes) ? ex.colorRecipes : state.colorRecipes,
     layout2d: (ex && ex.layout2d) ? ex.layout2d : state.layout2d,
@@ -736,7 +848,13 @@ function captureUndoSnapshot(fxOverride = null, extraOverrides = null) {
     autoBuskFilter: state.autoBuskFilter,
     rigTemplates: state.rigTemplates,
     customKbd: JSON.parse(JSON.stringify(state.customKbd || { enabled: true, wakeKeyCode: "", wakeKeyLabel: "", idleWarnSec: 180 })),
-    mibCfg: state.mibCfg
+    mibCfg: state.mibCfg,
+    groupMasters: state.groupMasters,
+    lowlightCfg: state.lowlightCfg,
+    sceneMaster: state.sceneMaster,
+    stlMultiBand: state.stlMultiBand,
+    macros: state.macros,
+    setList: state.setList
   });
 }
 
@@ -759,13 +877,15 @@ function restoreUndoSnapshot(jsonStr) {
   const data = JSON.parse(jsonStr);
 
   stopPlayback(false, false);
+  if (typeof cancelAllLiveMacros === "function") cancelAllLiveMacros(true);
+  if (typeof resetSceneMasterRuntimeState === "function" && sceneMaster && sceneMaster.armed) resetSceneMasterRuntimeState();
   smoothTrans = null;
   liveBuskBlend = null;
   if (typeof rigCalTest !== "undefined") rigCalTest.active = false;
   activeComboFx = null;
-  activeSingleFx = { beam: null, par: null, strobe: null, chase: null, phaser: null };
-  fxOverlayCueSlots = { beam: null, par: null, strobe: null, chase: null, phaser: null };
-  fxPendingRestore = { beam: null, par: null, strobe: null, chase: null, phaser: null };
+  activeSingleFx = { beam: null, par: null, strobe: null, chase: null, phaser: null, pixelMap: null };
+  fxOverlayCueSlots = { beam: null, par: null, strobe: null, chase: null, phaser: null, pixelMap: null };
+  fxPendingRestore = { beam: null, par: null, strobe: null, chase: null, phaser: null, pixelMap: null };
   cueDraftSteps = [];
   if (typeof renderCueDraftUI === "function") renderCueDraftUI();
   if (typeof clearEditStepPreview === "function") clearEditStepPreview();
@@ -775,7 +895,17 @@ function restoreUndoSnapshot(jsonStr) {
     state.customKbd = { enabled: true, wakeKeyCode: "", wakeKeyLabel: "", idleWarnSec: 180 };
   }
   if (!state.mibCfg || typeof state.mibCfg !== "object") state.mibCfg = makeDefaultMibCfg();
+  if (!state.groupMasters || typeof state.groupMasters !== "object") state.groupMasters = makeDefaultGroupMasters();
+  if (!state.lowlightCfg || typeof state.lowlightCfg !== "object") state.lowlightCfg = makeDefaultLowlightCfg();
+  if (!state.sceneMaster || typeof state.sceneMaster !== "object") state.sceneMaster = makeDefaultSceneMaster();
+  if (!state.stlMultiBand || typeof state.stlMultiBand !== "object") state.stlMultiBand = makeDefaultStlMultiBand();
+  if (!Array.isArray(state.macros)) state.macros = [];
+  if (!state.setList || typeof state.setList !== "object") state.setList = makeDefaultSetList();
+  if (!Array.isArray(state.setList.songs)) state.setList.songs = [];
+  if (typeof reconcileGroupMasters === "function") reconcileGroupMasters();
+  else if (typeof markGroupMasterLutDirty === "function") markGroupMasterLutDirty();
   if (!state.matricks || typeof state.matricks !== "object") state.matricks = makeDefaultMatricks();
+  else state.matricks = Object.assign(makeDefaultMatricks(), state.matricks);
   if (!state.colorRecipes || typeof state.colorRecipes !== "object") state.colorRecipes = makeDefaultColorRecipes();
   if (!state.layout2d || typeof state.layout2d !== "object") state.layout2d = makeDefaultLayout2d();
   if (typeof sanitizePhaserObj === "function") {
@@ -783,6 +913,11 @@ function restoreUndoSnapshot(jsonStr) {
     state.customPhasers = Array.isArray(state.customPhasers) ? state.customPhasers.slice(0, 32).map((p) => sanitizePhaserObj(p)) : [];
   }
   if (typeof invalidatePhaserTargetCaches === "function") invalidatePhaserTargetCaches();
+  if (typeof sanitizePixelMapObj === "function") {
+    state.pixelMap = sanitizePixelMapObj(state.pixelMap);
+    state.customPixelMaps = Array.isArray(state.customPixelMaps) ? state.customPixelMaps.slice(0, 32).map((p) => sanitizePixelMapObj(p)) : [];
+  }
+  if (typeof markPixelMapUvDirty === "function") markPixelMapUvDirty();
   if (!Array.isArray(state.layout2d.order)) state.layout2d.order = [];
   state.layout2d.order = Array.from(new Set(state.layout2d.order.filter((i) => Number.isInteger(i) && i >= 0 && i < state.fx.length)));
   if (!state.layout2d.manualPos || typeof state.layout2d.manualPos !== "object") state.layout2d.manualPos = {};
@@ -822,6 +957,8 @@ function restoreUndoSnapshot(jsonStr) {
   syncChaseUI();
   if (typeof reconcilePhaserTargetsAfterRigChange === "function") reconcilePhaserTargetsAfterRigChange();
   else if (typeof syncPhaserUI === "function") syncPhaserUI();
+  if (typeof reconcilePixelMapTargetsAfterRigChange === "function") reconcilePixelMapTargetsAfterRigChange();
+  else if (typeof syncPixelMapUI === "function") syncPixelMapUI();
   renderPalettes();
   // Sinkronkan ulang slot Cue aktif & level Temp Fader setelah Undo/Redo agar tidak menunjuk tombol usang
   if (Array.isArray(cueSlots) && cueSlots.length && typeof findCueButtonAnywhere === "function") {
@@ -847,8 +984,17 @@ function restoreUndoSnapshot(jsonStr) {
   renderCustomBoard();
   if (typeof syncCustomKbdStatusUI === "function") syncCustomKbdStatusUI();
   syncLiveOverrideUI();
+  if (typeof syncMasterSpeedCrossUI === "function") syncMasterSpeedCrossUI();
+  if (typeof syncLiveMatricksUI === "function") syncLiveMatricksUI();
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
   if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
   if (typeof syncLayout2dUI === "function") syncLayout2dUI();
+  if (typeof syncSceneMasterUI === "function") syncSceneMasterUI();
+  if (typeof loadMicConfigIntoRuntime === "function") loadMicConfigIntoRuntime();
+  if (typeof syncMicBeatUI === "function") syncMicBeatUI();
+  if (typeof syncSetListNavBarUI === "function") syncSetListNavBarUI();
+  if ($("#macroMgrModal") && !$("#macroMgrModal").classList.contains("hidden") && typeof renderMacroMgrModal === "function") renderMacroMgrModal();
+  if ($("#setListModal") && !$("#setListModal").classList.contains("hidden") && typeof renderSetListModal === "function") renderSetListModal();
   if (typeof refreshRunningFxTargetsForLayoutOrder === "function") refreshRunningFxTargetsForLayoutOrder();
   renderTestRawUI();
   if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();

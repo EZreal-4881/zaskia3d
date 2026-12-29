@@ -312,6 +312,7 @@ function setLiveRecipeColors(nextA, nextB, opts = null) {
   if (typeof syncPatternUI === "function") syncPatternUI();
   if (typeof syncChaseUI === "function") syncChaseUI();
   if (typeof syncPhaserUI === "function") syncPhaserUI();
+  if (typeof syncPixelMapUI === "function") syncPixelMapUI();
   if (typeof syncLiveOverrideUI === "function") syncLiveOverrideUI();
   if (typeof syncCustomBoardActiveStates === "function") syncCustomBoardActiveStates();
   if (typeof markDmxDirty === "function") markDmxDirty();
@@ -624,6 +625,7 @@ function invalidateLayout2dCache() {
   if (typeof _chaseTargetCache !== "undefined" && _chaseTargetCache) {
     _chaseTargetCache.fxRef = null;
   }
+  if (typeof markPixelMapUvDirty === "function") markPixelMapUvDirty();
   if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
 }
 
@@ -651,6 +653,7 @@ function refreshRunningFxTargetsForLayoutOrder() {
     if (nextPh.length) phaserTargets = nextPh;
   }
   if (typeof syncPhaserUI === "function") syncPhaserUI();
+  if (typeof syncPixelMapUI === "function") syncPixelMapUI();
 }
 
 function setLayout2dOrder(newOrder, opts = null) {
@@ -1065,23 +1068,33 @@ function drawLayout2D(tmSec, nowMs = 0, force = false) {
   for (let gy = stepY; gy < h - 34; gy += stepY) { ctx.moveTo(0, gy); ctx.lineTo(w, gy); }
   ctx.stroke();
 
+  const isPixelMode = !!(typeof layout2dSubMode !== "undefined" && layout2dSubMode === "pixel");
+  const viewLiveInBlind = !!(typeof faderBlind !== "undefined" && faderBlind && typeof faderBlindView !== "undefined" && faderBlindView === "live");
+  const fxTime = typeof getFxTimeSec === "function" ? getFxTimeSec(tmSec) : tmSec;
+
+  // Fase 3 Avolites Titan Core: Live 2D Pixel Mapper spatial backdrop (zero-alloc, ~24fps)
+  if (isPixelMode && typeof drawPixelMapBackdrop2D === "function") {
+    drawPixelMapBackdrop2D(ctx, w, h, fxTime, tNow, viewLiveInBlind);
+  }
+
   // Stage horizon / projection axis hint
-  ctx.fillStyle = "rgba(148, 163, 184, 0.45)";
+  ctx.fillStyle = isPixelMode ? "rgba(226, 232, 240, 0.78)" : "rgba(148, 163, 184, 0.45)";
   ctx.font = "600 9.5px 'JetBrains Mono', monospace";
   ctx.textAlign = "left";
   ctx.textBaseline = "top";
   ctx.fillText(
-    layout2dMoveMode
-      ? "✋ MODE SUSUN: Geser ikon untuk atur tata letak 2D"
-      : (proj === "top" ? "TAMPAK ATAS (X/Z) · Usap jari untuk urutkan 1→N" : "DEPAN PANGGUNG (X/Y) · Truss ↑ / Lantai ↓ · Usap jari 1→N"),
+    isPixelMode
+      ? "🎨 PIXEL FX 2D · Ketuk/geser kanvas untuk arahkan pusat atau sudut"
+      : (layout2dMoveMode
+        ? "✋ MODE SUSUN: Geser ikon untuk atur tata letak 2D"
+        : (proj === "top" ? "TAMPAK ATAS (X/Z) · Usap jari untuk urutkan 1→N" : "DEPAN PANGGUNG (X/Y) · Truss ↑ / Lantai ↓ · Usap jari 1→N")),
     8, 6
   );
 
   // Populate zero-alloc order lookup map (live swipe takes priority while swiping; respect Blind "Lihat Live" view)
   _l2dOrderMap.fill(0);
-  const swiping = layout2dGesture.active && layout2dGesture.mode === "swipe" && _l2dSwipeLen > 0;
-  const viewLiveInBlind = !!(typeof faderBlind !== "undefined" && faderBlind && typeof faderBlindView !== "undefined" && faderBlindView === "live");
-  const curOrdSrc = getActiveLayoutOrder(viewLiveInBlind);
+  const swiping = !isPixelMode && layout2dGesture.active && layout2dGesture.mode === "swipe" && _l2dSwipeLen > 0;
+  const curOrdSrc = isPixelMode ? null : getActiveLayoutOrder(viewLiveInBlind);
   const activeOrd = (!swiping && Array.isArray(curOrdSrc) && curOrdSrc.length >= 2) ? curOrdSrc : null;
   if (swiping) {
     for (let k = 0; k < _l2dSwipeLen; k++) {
@@ -1137,7 +1150,6 @@ function drawLayout2D(tmSec, nowMs = 0, force = false) {
   }
 
   // Draw each fixture icon with live color + dimmer + selection + order badge
-  const fxTime = typeof getFxTimeSec === "function" ? getFxTimeSec(tmSec) : tmSec;
   for (let i = 0; i < n; i++) {
     const f = fx[i];
     const px = _l2dPxX[i], py = _l2dPxY[i], r = _l2dHitR[i];
@@ -1279,6 +1291,15 @@ function setupLayout2dInteractions() {
 
     try { cvs.setPointerCapture(e.pointerId); } catch (_) {}
 
+    if (typeof layout2dSubMode !== "undefined" && layout2dSubMode === "pixel") {
+      layout2dGesture.mode = "pixel";
+      if (typeof handleLayout2dPixelTouch === "function") {
+        handleLayout2dPixelTouch(pt.x, pt.y, _l2dCssW, _l2dCssH, true);
+      }
+      drawLayout2D(activeNowSec, performance.now(), true);
+      return;
+    }
+
     if (layout2dMoveMode) {
       layout2dGesture.mode = "drag";
       layout2dGesture.dragFxIdx = _hitTestLayout2dPoint(pt.x, pt.y);
@@ -1308,6 +1329,16 @@ function setupLayout2dInteractions() {
       layout2dGesture.moved = true;
     }
 
+    if (layout2dGesture.mode === "pixel") {
+      if (typeof handleLayout2dPixelTouch === "function") {
+        handleLayout2dPixelTouch(pt.x, pt.y, _l2dCssW, _l2dCssH, false);
+      }
+      drawLayout2D(activeNowSec, performance.now(), true);
+      layout2dGesture.lastX = pt.x;
+      layout2dGesture.lastY = pt.y;
+      return;
+    }
+
     if (layout2dGesture.mode === "drag") {
       const idx = layout2dGesture.dragFxIdx;
       if (idx >= 0 && idx < state.fx.length && _l2dCssW > 20 && _l2dCssH > 50) {
@@ -1317,6 +1348,7 @@ function setupLayout2dInteractions() {
         const v = clamp(pt.y / Math.max(40, _l2dCssH - 34), 0.08, 0.92);
         state.layout2d.manualPos[idx] = { u: Number(u.toFixed(4)), v: Number(v.toFixed(4)) };
         _l2dPosDirty = true;
+        if (typeof markPixelMapUvDirty === "function") markPixelMapUvDirty();
         drawLayout2D(activeNowSec, performance.now(), true);
       }
       layout2dGesture.lastX = pt.x;
@@ -1339,16 +1371,21 @@ function setupLayout2dInteractions() {
     if (!layout2dGesture.active || e.pointerId !== layout2dGesture.pointerId) return;
     e.preventDefault();
     const wasDrag = layout2dGesture.mode === "drag";
+    const wasPixel = layout2dGesture.mode === "pixel";
     const wasMoved = layout2dGesture.moved;
     const swLen = _l2dSwipeLen;
     let swiped = null;
-    if (!cancelled && !wasDrag && swLen > 0) {
+    if (!cancelled && !wasDrag && !wasPixel && swLen > 0) {
       swiped = new Array(swLen);
       for (let k = 0; k < swLen; k++) swiped[k] = _l2dSwipeBuf[k];
     }
     cancelLayout2dGesture();
 
     if (cancelled) return;
+    if (wasPixel) {
+      if (!(typeof faderBlind !== "undefined" && faderBlind) && typeof persist === "function") persist();
+      return;
+    }
     if (wasDrag) {
       syncLayout2dUI();
       if (typeof persist === "function") persist();
@@ -1427,4 +1464,20 @@ function syncLayout2dUI() {
     badge.textContent = hasOrd ? `1→${ord.length}` : "Rig";
     badge.classList.toggle("is-custom", hasOrd);
   }
+
+  const isPixelMode = !!(typeof layout2dSubMode !== "undefined" && layout2dSubMode === "pixel");
+  const btnModeOrd = $("#btnL2dModeOrder");
+  const btnModePx = $("#btnL2dModePixel");
+  const ordTools = $("#l2dOrderTools");
+  const pxTools = $("#l2dPixelTools");
+  if (btnModeOrd) {
+    btnModeOrd.setAttribute("aria-pressed", String(!isPixelMode));
+    btnModeOrd.classList.toggle("is-toggle-cyan", !isPixelMode);
+  }
+  if (btnModePx) {
+    btnModePx.setAttribute("aria-pressed", String(isPixelMode));
+    btnModePx.classList.toggle("is-toggle-cyan", isPixelMode);
+  }
+  if (ordTools) ordTools.classList.toggle("hidden", isPixelMode);
+  if (pxTools) pxTools.classList.toggle("hidden", !isPixelMode);
 }

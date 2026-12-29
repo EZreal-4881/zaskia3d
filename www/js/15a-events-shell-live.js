@@ -168,12 +168,12 @@ function bindEventsShell() {
       const avgMs = sum / (tapTimes.length - 1);
       if (avgMs > 0) {
         state.bpm = Math.round(clamp(60000 / avgMs, 40, 240));
-        syncMasterBarUI(); syncPatternUI(); syncChaseUI(); if (typeof syncPhaserUI === "function") syncPhaserUI(); persist();
+        syncMasterBarUI(); syncPatternUI(); syncChaseUI(); if (typeof syncPhaserUI === "function") syncPhaserUI(); if (typeof syncPixelMapUI === "function") syncPixelMapUI(); persist();
       }
     }
   };
-  $("#bpmInput").onchange = (e) => { state.bpm = Math.round(safeNum(e.target.value, 40, 240, 120)); syncMasterBarUI(); syncPatternUI(); syncChaseUI(); if (typeof syncPhaserUI === "function") syncPhaserUI(); persist(); };
-  $("#btnBpmSync").onclick = () => { state.bpmSync = !state.bpmSync; syncMasterBarUI(); syncPatternUI(); syncChaseUI(); if (typeof syncPhaserUI === "function") syncPhaserUI(); persist(); };
+  $("#bpmInput").onchange = (e) => { state.bpm = Math.round(safeNum(e.target.value, 40, 240, 120)); syncMasterBarUI(); syncPatternUI(); syncChaseUI(); if (typeof syncPhaserUI === "function") syncPhaserUI(); if (typeof syncPixelMapUI === "function") syncPixelMapUI(); persist(); };
+  $("#btnBpmSync").onclick = () => { state.bpmSync = !state.bpmSync; syncMasterBarUI(); syncPatternUI(); syncChaseUI(); if (typeof syncPhaserUI === "function") syncPhaserUI(); if (typeof syncPixelMapUI === "function") syncPixelMapUI(); persist(); };
   $$(".spd-mul-btn").forEach((b) => {
     b.onclick = () => {
       if (typeof setMasterSpeedMul === "function") setMasterSpeedMul(Number(b.dataset.mul) || 1);
@@ -181,11 +181,14 @@ function bindEventsShell() {
     };
   });
   $("#btnFreeze").onclick = () => {
-    fxFrozen = !fxFrozen;
-    const nowS = activeNowSec || (performance.now() * 0.001);
-    fxClockLastSec = nowS;
-    fxFrozenAtSec = nowS;
-    syncMasterBarUI();
+    if (typeof toggleFxFreeze === "function") toggleFxFreeze();
+    else {
+      fxFrozen = !fxFrozen;
+      const nowS = activeNowSec || (performance.now() * 0.001);
+      fxClockLastSec = nowS;
+      fxFrozenAtSec = nowS;
+      syncMasterBarUI();
+    }
   };
   if ($("#btnMasterMib")) {
     $("#btnMasterMib").onclick = () => {
@@ -229,13 +232,39 @@ function bindEventsLive() {
   if ($("#btnLiveMatricksToggle")) {
     $("#btnLiveMatricksToggle").onclick = () => toggleLiveMatricksPane();
   }
+  if ($("#btnMatricksModeDelay")) {
+    $("#btnMatricksModeDelay").onclick = () => {
+      if (typeof setLiveMatricksTimingMode === "function") setLiveMatricksTimingMode("delay", false);
+    };
+  }
+  if ($("#btnMatricksModeOverlap")) {
+    $("#btnMatricksModeOverlap").onclick = () => {
+      if (typeof setLiveMatricksTimingMode === "function") setLiveMatricksTimingMode("overlap", false);
+    };
+  }
   $$(".live-sweep-chip").forEach((b) => {
     b.onclick = () => {
       const v = Number(b.dataset.sweep) || 0;
+      const isOv = !!(state.matricks && state.matricks.timingMode === "overlap");
       const cur = (state.matricks && Number(state.matricks.delaySweepSec)) || 0;
-      setLiveDelaySweepSec((v > 0 && Math.abs(cur - v) < 0.02) ? 0 : v, false);
+      setLiveDelaySweepSec((!isOv && v > 0 && Math.abs(cur - v) < 0.02) ? 0 : v, false);
     };
   });
+  $$(".live-overlap-chip").forEach((b) => {
+    b.onclick = () => {
+      const v = Math.round(Number(b.dataset.overlap ?? 100));
+      const isOv = !!(state.matricks && state.matricks.timingMode === "overlap");
+      const cur = Math.round(Number((state.matricks && state.matricks.overlapPct) ?? 100));
+      if (typeof setLiveMatricksOverlapPct === "function") {
+        setLiveMatricksOverlapPct((isOv && v < 100 && cur === v) ? 100 : v, false);
+      }
+    };
+  });
+  if ($("#btnLivePaletteTiming")) {
+    $("#btnLivePaletteTiming").onclick = () => {
+      if (typeof toggleLivePaletteTiming === "function") toggleLivePaletteTiming();
+    };
+  }
   $$(".live-mwings-chip").forEach((b) => {
     b.onclick = () => {
       const w = Number(b.dataset.mwings) || 0;
@@ -360,10 +389,17 @@ function bindEventsLive() {
           100,
           false,
           null,
-          (v) => setGroupSubDim(tKey, v),
-          null
+          (v) => {
+            if (typeof setGroupMaster === "function") setGroupMaster(tKey, v, null, true);
+            else setGroupSubDim(tKey, v);
+          },
+          () => { if (typeof persist === "function") persist(); }
         );
       }
+    });
+    ["#subModeBtn_", "#customSubModeBtn_"].forEach((prefix) => {
+      const mb = $(prefix + tKey);
+      if (mb) mb.onclick = () => { if (typeof toggleGroupMasterMode === "function") toggleGroupMasterMode(tKey); };
     });
   });
   if ($("#btnSubmasterReset")) $("#btnSubmasterReset").onclick = () => resetGroupSubDims(true);
@@ -389,10 +425,22 @@ function bindEventsLive() {
     if (cTr && typeof bindHorizontalFaderTrack === "function") {
       bindHorizontalFaderTrack(cTr, 100, false, null, (v) => setMasterCrossPct(v), null);
     }
+    const szTr = $("#masterFxSizeTrack_" + scope);
+    if (szTr && typeof bindHorizontalFaderTrack === "function") {
+      bindHorizontalFaderTrack(szTr, 150, false, null, (v) => {
+        if (typeof setMasterFxSizeMul === "function") setMasterFxSizeMul(v, true);
+      }, () => {
+        if (typeof persist === "function") persist();
+      });
+    }
     const bSpdR = $("#btnMasterSpeedReset_" + scope);
     if (bSpdR) bSpdR.onclick = () => setMasterSpeedMul(1);
     const bCrR = $("#btnMasterCrossReset_" + scope);
     if (bCrR) bCrR.onclick = () => setMasterCrossPct(null);
+    const bSzR = $("#btnMasterFxSizeReset_" + scope);
+    if (bSzR) bSzR.onclick = () => { if (typeof setMasterFxSizeMul === "function") setMasterFxSizeMul(100); };
+    const bFrz = $("#btnMasterFreeze_" + scope);
+    if (bFrz) bFrz.onclick = () => { if (typeof toggleFxFreeze === "function") toggleFxFreeze(); };
     const bAllR = $("#btnMasterSpeedCrossReset_" + scope);
     if (bAllR) bAllR.onclick = () => resetMasterSpeedCross(true);
   });
@@ -474,11 +522,12 @@ function bindEventsLive() {
     };
   }
 
-  // Kartu 3: Flip 2-in-1 (Auto-Busk Pro / Live Mic Beat Pro)
+  // Kartu 3: Flip 2-in-1 (Auto-Busk Pro / Sound-to-Light 3-Band)
   $$(".live-auto-tab").forEach((b) => {
     b.onclick = () => {
       liveAutoTab = b.dataset.latab || "busk";
       syncLiveDeckProUI();
+      if (liveAutoTab === "mic" && typeof syncMicBeatUI === "function") syncMicBeatUI();
     };
   });
   $("#btnAutoBusk").onclick = () => {
@@ -504,12 +553,65 @@ function bindEventsLive() {
     };
   });
 
-  // Live Mic Beat Pro Controls
+  // Sound-to-Light Multi-Band (3-Band Independen) Controls
   $("#btnMicBeat").onclick = toggleMicBeat;
-  $("#micAction").onchange = (e) => { micBeat.action = e.target.value; syncMicBeatUI(); saveMicConfigFromRuntime(); };
-  $("#micDivider").onchange = (e) => { micBeat.divider = [1, 2, 4].includes(Number(e.target.value)) ? Number(e.target.value) : 1; syncMicBeatUI(); saveMicConfigFromRuntime(); };
-  $("#micSens").oninput = (e) => { micBeat.sens = Number(e.target.value); syncMicBeatUI(); saveMicConfigFromRuntime(); };
-  $("#micCool").oninput = (e) => { micBeat.cooldownMs = Number(e.target.value); syncMicBeatUI(); saveMicConfigFromRuntime(); };
+  $$(".stl-band-tab").forEach((b) => {
+    b.onclick = () => {
+      const k = b.dataset.stlband;
+      if (["bass", "mid", "high"].includes(k)) {
+        stlActiveBandTab = k;
+        syncMicBeatUI();
+      }
+    };
+  });
+  const _getActiveStlBandCfg = () => {
+    const stl = typeof ensureStlMultiBandState === "function" ? ensureStlMultiBandState() : state.stlMultiBand;
+    const k = ["bass", "mid", "high"].includes(stlActiveBandTab) ? stlActiveBandTab : "bass";
+    return stl && stl.bands ? stl.bands[k] : null;
+  };
+  if ($("#chkStlBandEnabled")) {
+    $("#chkStlBandEnabled").onchange = (e) => {
+      const bc = _getActiveStlBandCfg();
+      if (bc) { bc.enabled = !!e.target.checked; saveMicConfigFromRuntime(); syncMicBeatUI(); }
+    };
+  }
+  if ($("#stlBandCueSel")) {
+    $("#stlBandCueSel").onchange = (e) => {
+      const bc = _getActiveStlBandCfg();
+      if (bc) { bc.cueId = e.target.value || ""; saveMicConfigFromRuntime(); syncMicBeatUI(); }
+    };
+  }
+  $("#micAction").onchange = (e) => {
+    const bc = _getActiveStlBandCfg();
+    if (bc) bc.action = e.target.value;
+    if (stlActiveBandTab === "bass") micBeat.action = e.target.value;
+    saveMicConfigFromRuntime();
+    syncMicBeatUI();
+  };
+  $("#micDivider").onchange = (e) => {
+    const v = [1, 2, 4].includes(Number(e.target.value)) ? Number(e.target.value) : 1;
+    const bc = _getActiveStlBandCfg();
+    if (bc) bc.divider = v;
+    if (stlActiveBandTab === "bass") micBeat.divider = v;
+    saveMicConfigFromRuntime();
+    syncMicBeatUI();
+  };
+  $("#micSens").oninput = (e) => {
+    const v = clamp(Number(e.target.value) || 65, 15, 95);
+    const bc = _getActiveStlBandCfg();
+    if (bc) bc.sens = v;
+    if (stlActiveBandTab === "bass") micBeat.sens = v;
+    saveMicConfigFromRuntime();
+    syncMicBeatUI();
+  };
+  $("#micCool").oninput = (e) => {
+    const v = clamp(Number(e.target.value) || 240, 80, 1500);
+    const bc = _getActiveStlBandCfg();
+    if (bc) bc.cooldownMs = v;
+    if (stlActiveBandTab === "bass") micBeat.cooldownMs = v;
+    saveMicConfigFromRuntime();
+    syncMicBeatUI();
+  };
   $("#chkMicBassIso").onchange = (e) => { micBeat.bassIso = e.target.checked; updateMicFilterRouting(); syncMicBeatUI(); saveMicConfigFromRuntime(); };
   $("#chkMicAutoGain").onchange = (e) => { micBeat.autoGain = e.target.checked; saveMicConfigFromRuntime(); };
   $("#chkMicSilentHold").onchange = (e) => { micBeat.silentHold = e.target.checked; saveMicConfigFromRuntime(); };

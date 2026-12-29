@@ -49,8 +49,8 @@ function renderCueDraftUI() {
 
 const cueEditSelectedStepMap = {}; // { [btnId]: stepIdx }
 
-function bindCueFlashButtonEvents(el, btnId) {
-  el.classList.add("is-flash-pad");
+function bindCueFlashButtonEvents(el, btnId, isTimed = false) {
+  el.classList.add(isTimed ? "is-timed-flash-pad" : "is-flash-pad");
   let activePid = null;
   let holdT0 = 0;
   let relTimer = null;
@@ -59,7 +59,7 @@ function bindCueFlashButtonEvents(el, btnId) {
     if (activePid === null) return;
     activePid = null;
     if (typeof _momentaryTouchReleaseSet !== "undefined") _momentaryTouchReleaseSet.delete(forceReleaseNow);
-    stopCueSlotByBtnId(btnId, false, true);
+    stopCueSlotByBtnId(btnId, !!isTimed, true);
     if (typeof flushArtNetNow === "function") flushArtNetNow();
   };
   const startHold = (e) => {
@@ -72,7 +72,7 @@ function bindCueFlashButtonEvents(el, btnId) {
     if (typeof _momentaryTouchReleaseSet !== "undefined") _momentaryTouchReleaseSet.add(forceReleaseNow);
     try { el.setPointerCapture(e.pointerId); } catch (err) {}
     notifyAiOperatorOverride("cuebtn:" + btnId);
-    startCueButton(btnId, "button", 0, 0, null, true);
+    startCueButton(btnId, "button", 0, 0, null, isTimed ? { isFlash: true, isTimedFlash: true } : true);
     if (typeof flushArtNetNow === "function") flushArtNetNow();
   };
   const endHold = (e) => {
@@ -85,12 +85,12 @@ function bindCueFlashButtonEvents(el, btnId) {
       relTimer = setTimeout(() => {
         relTimer = null;
         if (activePid === null) {
-          stopCueSlotByBtnId(btnId, false, true);
+          stopCueSlotByBtnId(btnId, !!isTimed, true);
           if (typeof flushArtNetNow === "function") flushArtNetNow();
         }
       }, remMs);
     } else {
-      stopCueSlotByBtnId(btnId, false, true);
+      stopCueSlotByBtnId(btnId, !!isTimed, true);
       if (typeof flushArtNetNow === "function") flushArtNetNow();
     }
   };
@@ -98,6 +98,10 @@ function bindCueFlashButtonEvents(el, btnId) {
   el.addEventListener("pointerup", endHold);
   el.addEventListener("pointercancel", endHold);
   el.addEventListener("lostpointercapture", endHold);
+}
+
+function bindCueTimedFlashButtonEvents(el, btnId) {
+  return bindCueFlashButtonEvents(el, btnId, true);
 }
 
 function bindCueSwopButtonEvents(el, btnId) {
@@ -328,6 +332,10 @@ function renderCueList() {
       const pMode = normalizeCuePressMode(btn.pressMode);
       const prio = normalizeCuePriority(btn.priority);
       const mkBits = attrMaskObjToBits(btn.mask);
+      const relBits = typeof normalizeReleaseMaskBits === "function" ? normalizeReleaseMaskBits(btn.releaseMaskBits) : ATTR_BIT_ALL;
+      const latchBits = mkBits & (~relBits) & ATTR_BIT_ALL;
+      const haloHex = typeof resolveHaloColorHex === "function" ? resolveHaloColorHex(btn.haloColor) : "";
+      const iconGlyph = typeof getStageIconGlyph === "function" ? getStageIconGlyph(btn.iconKey) : "";
       const stompBits = stompModeToBits(btn.stomp);
       const tgtLbl = getCueTargetShortLabel(btn.target);
 
@@ -338,11 +346,24 @@ function renderCueList() {
           pp.textContent = prio.toUpperCase();
           rowEl.appendChild(pp);
         }
+        if (pMode === "preload") {
+          const pr = document.createElement("span");
+          pr.className = "cue-meta-pill is-preload";
+          pr.textContent = "PRE";
+          rowEl.appendChild(pr);
+        }
         if (mkBits !== ATTR_BIT_ALL) {
           const fp = document.createElement("span");
           fp.className = "cue-meta-pill is-filt";
           fp.textContent = formatAttrBitsShort(mkBits);
           rowEl.appendChild(fp);
+        }
+        if (latchBits) {
+          const lp = document.createElement("span");
+          lp.className = "cue-meta-pill is-latch";
+          lp.title = "Release Mask: atribut ini tetap bertahan saat Cue dilepas";
+          lp.textContent = "📌" + formatAttrBitsShort(latchBits);
+          rowEl.appendChild(lp);
         }
         if (stompBits) {
           const sp = document.createElement("span");
@@ -363,7 +384,8 @@ function renderCueList() {
         // Temp Fader Card (0% -> 100% multi-atribut proporsional · Pinnable ke Tab Custom!)
         const curPct = clamp(Math.round((cueTempValues && cueTempValues[btn.id]) || 0), 0, 100);
         const card = document.createElement("div");
-        card.className = `cue-temp-card tag-${btn.color || "amber"}${curPct > 0 ? " is-running" : ""}`;
+        card.className = `cue-temp-card tag-${btn.color || "amber"}${haloHex ? " has-halo" : ""}${curPct > 0 ? " is-running" : ""}`;
+        if (haloHex) card.style.setProperty("--tile-halo", haloHex);
         card.dataset.cuebtnId = btn.id;
         card.dataset.pinKey = "cuebtn:" + btn.id;
         card.dataset.pinLabel = btn.name;
@@ -372,7 +394,7 @@ function renderCueList() {
         topRow.className = "flex items-center justify-between gap-1 w-full";
         const nameSpan = document.createElement("span");
         nameSpan.className = "text-[11.5px] font-bold truncate flex-1";
-        nameSpan.textContent = "🎚 " + btn.name;
+        nameSpan.textContent = (iconGlyph ? (iconGlyph + " ") : "🎚 ") + btn.name;
         const pctBtn = document.createElement("button");
         pctBtn.type = "button";
         pctBtn.className = "cue-temp-pct no-pin shrink-0";
@@ -416,19 +438,30 @@ function renderCueList() {
       }
 
       const isFlash = pMode === "flash";
+      const isTimedFlash = pMode === "timed_flash";
       const isSwop = pMode === "swop";
+      const isPreload = pMode === "preload";
       const card = document.createElement("button");
       card.type = "button";
-      card.className = `cue-pad-card tag-${btn.color || "amber"}${isRun ? " is-running" : ""}`;
+      card.className = `cue-pad-card tag-${btn.color || "amber"}${haloHex ? " has-halo" : ""}${isRun ? " is-running" : ""}`;
+      if (haloHex) card.style.setProperty("--tile-halo", haloHex);
       card.dataset.cuebtnId = btn.id;
       card.dataset.pinKey = "cuebtn:" + btn.id;
       card.dataset.pinLabel = btn.name;
 
-      const trigIcon = isSwop ? "☀Solo" : (isFlash ? "⚡Tahan" : (btn.trigger === "go" ? "👆GO" : (btn.trigger === "beat" ? `🎵${btn.beats}B` : `⏱${btn.steps[0].time}s`)));
+      const trigIcon = isSwop
+        ? "☀Solo"
+        : (isTimedFlash
+            ? "⚡~Ekor"
+            : (isFlash
+                ? "⚡Tahan"
+                : (isPreload
+                    ? "🛡NoDim"
+                    : (btn.trigger === "go" ? "👆GO" : (btn.trigger === "beat" ? `🎵${btn.beats}B` : `⏱${btn.steps[0].time}s`)))));
       const loopIcon = btn.steps.length > 1 ? (btn.loop ? "🔁" : "1×") : "";
       const dfx = btn.dynamicFx;
-      const fxTag = (btn.mask && btn.mask.fx && dfx && (dfx.patActive || dfx.parPatActive || dfx.strobePatActive || dfx.chaseActive || dfx.phaserActive))
-        ? (dfx.phaserActive ? " · PHASER" : " · FX")
+      const fxTag = (btn.mask && btn.mask.fx && dfx && (dfx.patActive || dfx.parPatActive || dfx.strobePatActive || dfx.chaseActive || dfx.phaserActive || dfx.pixelMapActive))
+        ? (dfx.pixelMapActive ? " · PIXEL" : (dfx.phaserActive ? " · PHASER" : " · FX"))
         : "";
       const stepTag = btn.steps.length > 1 ? `${btn.steps.length} Step` : "1 Look";
 
@@ -449,7 +482,8 @@ function renderCueList() {
 
       const titleDiv = document.createElement("div");
       titleDiv.className = "text-xs font-bold truncate leading-tight w-full mt-1";
-      titleDiv.textContent = (isSwop ? "☀ " : (isFlash ? "⚡ " : "")) + btn.name;
+      const prefixSym = iconGlyph || (isSwop ? "☀" : (isTimedFlash ? "⚡~" : (isFlash ? "⚡" : (isPreload ? "🛡" : ""))));
+      titleDiv.textContent = (prefixSym ? (prefixSym + " ") : "") + btn.name;
 
       const subDiv = document.createElement("div");
       subDiv.className = "text-[10.5px] t-mute truncate mt-0.5 font-mono w-full";
@@ -462,8 +496,10 @@ function renderCueList() {
       card.append(topRow, titleDiv, subDiv, prog);
       if (isSwop) {
         bindCueSwopButtonEvents(card, btn.id);
+      } else if (isTimedFlash) {
+        bindCueTimedFlashButtonEvents(card, btn.id);
       } else if (isFlash) {
-        bindCueFlashButtonEvents(card, btn.id);
+        bindCueFlashButtonEvents(card, btn.id, false);
       } else if (typeof bindFastLiveTap === "function") {
         bindFastLiveTap(card, () => toggleCueButton(btn.id), { mode: "tap" });
       } else {
@@ -538,7 +574,14 @@ function renderCueList() {
 
       const modeSel = document.createElement("select");
       modeSel.className = "inp inp-sm";
-      [["toggle","Toggle"],["flash","⚡ Flash"],["swop","☀ Swop"],["temp","🎚 Temp"]].forEach(([v,t]) => modeSel.add(new Option(t, v)));
+      [
+        ["toggle", "Toggle"],
+        ["flash", "⚡ Flash"],
+        ["timed_flash", "⚡~ Timed Flash"],
+        ["swop", "☀ Swop"],
+        ["temp", "🎚 Temp"],
+        ["preload", "🛡 Preload (NoDim)"]
+      ].forEach(([v, t]) => modeSel.add(new Option(t, v)));
       modeSel.value = normalizeCuePressMode(btn.pressMode);
       modeSel.onchange = (e) => {
         btn.pressMode = normalizeCuePressMode(e.target.value);
@@ -586,8 +629,9 @@ function renderCueList() {
         const sc = document.createElement("button");
         sc.type = "button";
         sc.className = "btn btn-xs cue-step-chip no-pin" + (sIdx === selStepIdx ? " is-sel" : "");
-        sc.textContent = `S${sIdx + 1}`;
-        sc.title = `Pilih Step ${sIdx + 1} (Fade ${stItem.time}s · Tahan ${stItem.hold ?? 0}s)`;
+        const alCnt = (stItem && Array.isArray(stItem.autoloads)) ? stItem.autoloads.length : 0;
+        sc.textContent = alCnt > 0 ? `S${sIdx + 1} 🔗${alCnt}` : `S${sIdx + 1}`;
+        sc.title = `Pilih Step ${sIdx + 1} (Fade ${stItem.time}s · Tahan ${stItem.hold ?? 0}s${alCnt ? (" · " + alCnt + " Autoload") : ""})`;
         sc.onclick = () => {
           cueEditSelectedStepMap[btn.id] = sIdx;
           renderCueList();
@@ -670,26 +714,13 @@ function renderCueList() {
 
       const bPull = document.createElement("button");
       bPull.type = "button";
-      bPull.className = "btn btn-xs no-pin";
-      bPull.textContent = "✎ Ke Fader";
-      bPull.title = `Muat nilai Step S${selStepIdx + 1} ke Tab Fader secara langsung (Live)`;
+      bPull.className = "btn btn-xs btn-cyan no-pin";
+      bPull.textContent = "📥 Include";
+      bPull.title = `Include Step S${selStepIdx + 1} ke Programmer (hanya target & atribut mask Cue, tanpa mengubah Cue sumber; aman di Live & Blind)`;
       bPull.onclick = () => {
-        pushUndo();
-        if (typeof clearEditStepPreview === "function") clearEditStepPreview();
-        if (typeof clearLiveLookOverride === "function") clearLiveLookOverride(false);
-        if (isCueBtnRunning(btn.id)) stopCueSlotByBtnId(btn.id, false, false);
-        const tIdxs = resolveCueTargetIndices(btn.target || "all");
-        tIdxs.forEach((fi) => {
-          if (state.fx[fi] && curStepObj.state && curStepObj.state[fi]) {
-            const prevRaw = Array.isArray(state.fx[fi].rawCh) ? state.fx[fi].rawCh : new Array(16).fill(0);
-            Object.assign(state.fx[fi], curStepObj.state[fi]);
-            state.fx[fi].rawCh = Array.isArray(curStepObj.state[fi].rawCh) ? curStepObj.state[fi].rawCh.slice(0, 32) : prevRaw;
-            state.fx[fi].reset = 0;
-            state.fx[fi].lamp = 0;
-          }
-        });
-        syncFadersAndRig(); markDmxDirty(); persist(); renderCueList();
-        showToast(`Step S${selStepIdx + 1} dimuat ke Fader — atur lalu tekan "Timpa S${selStepIdx + 1}".`, "ok");
+        if (typeof includeCueToProgrammer === "function") {
+          includeCueToProgrammer(btn.id, selStepIdx);
+        }
       };
 
       const bUpdSt = document.createElement("button");
@@ -736,12 +767,17 @@ function renderCueList() {
       advSum.style.cssText = "padding:4px 8px;font-size:10.5px";
       const curPrio = normalizeCuePriority(btn.priority);
       const curMkBits = attrMaskObjToBits(btn.mask);
+      const curRelBits = typeof normalizeReleaseMaskBits === "function" ? normalizeReleaseMaskBits(btn.releaseMaskBits) : ATTR_BIT_ALL;
+      const curLatchBits = curMkBits & (~curRelBits) & ATTR_BIT_ALL;
       const curStomp = normalizeCueStompMode(btn.stomp);
       const advTags = [
         curPrio.toUpperCase(),
         btn.offOnOverwrite === false ? "OoO:Off" : "",
         curStomp ? ("🛑" + formatStompBitsShort(stompModeToBits(curStomp))) : "",
         curMkBits !== ATTR_BIT_ALL ? formatAttrBitsShort(curMkBits) : "",
+        curLatchBits ? ("📌" + formatAttrBitsShort(curLatchBits)) : "",
+        btn.haloColor ? "Halo" : "",
+        btn.iconKey ? (getStageIconGlyph(btn.iconKey) || "Ikon") : "",
         btn.curve && btn.curve !== "smooth" ? btn.curve : "",
         btn.mib ? "MIB" : "",
         btn.timecodeSec !== null ? ("@" + btn.timecodeSec + "s") : ""
@@ -818,10 +854,129 @@ function renderCueList() {
       const tcWrap = mkNum("TC(s)", btn.timecodeSec, 3600, 0.5, (v) => { btn.timecodeSec = v === "" ? null : Math.max(0, Number(v) || 0); });
       timingRow.append(crvSel, snSel, mibLbl, tcWrap);
 
-      advBody.append(execRow, filtRow, timingRow);
+      const relRow = document.createElement("div");
+      relRow.className = "flex flex-wrap items-center gap-x-2 gap-y-1 pt-1 border-t t-line";
+      const relTitle = document.createElement("span");
+      relTitle.className = "font-semibold t-ink";
+      relTitle.title = "Release Mask: centang = lepas halus saat OFF; tidak dicentang = tetap bertahan di posisi terakhir";
+      relTitle.textContent = "Lepas:";
+      relRow.appendChild(relTitle);
+      const curRelMask = typeof normalizeReleaseMaskBits === "function" ? normalizeReleaseMaskBits(btn.releaseMaskBits) : ATTR_BIT_ALL;
+      [[ATTR_BIT_DIM, "DIM"], [ATTR_BIT_POS, "PT"], [ATTR_BIT_COL, "COL"], [ATTR_BIT_BEAM, "OPT"], [ATTR_BIT_FX, "FX"]].forEach(([rBit, rLbl]) => {
+        const rl = document.createElement("label");
+        rl.className = "inline-flex items-center gap-0.5 cursor-pointer select-none font-mono text-[10.5px]";
+        const rc = document.createElement("input");
+        rc.type = "checkbox";
+        rc.checked = !!(curRelMask & rBit);
+        rc.className = "accent-cyan-400";
+        rc.onchange = (e) => {
+          const prev = typeof normalizeReleaseMaskBits === "function" ? normalizeReleaseMaskBits(btn.releaseMaskBits) : ATTR_BIT_ALL;
+          btn.releaseMaskBits = e.target.checked ? (prev | rBit) : (prev & ~rBit);
+          persist(); renderCueList();
+        };
+        rl.append(rc, document.createTextNode(rLbl));
+        relRow.appendChild(rl);
+      });
+
+      const visualRow = document.createElement("div");
+      visualRow.className = "flex flex-wrap items-center gap-1.5 pt-1 border-t t-line";
+      const haloLbl = document.createElement("span");
+      haloLbl.className = "font-semibold t-ink shrink-0";
+      haloLbl.textContent = "Halo:";
+      visualRow.appendChild(haloLbl);
+      const curHalo = typeof normalizeHaloColor === "function" ? normalizeHaloColor(btn.haloColor) : "";
+      if (typeof CUSTOM_TILE_COLORS !== "undefined" && Array.isArray(CUSTOM_TILE_COLORS)) {
+        CUSTOM_TILE_COLORS.forEach((cObj) => {
+          const cKey = cObj.key === "default" ? "" : cObj.key;
+          const dot = document.createElement("button");
+          dot.type = "button";
+          dot.className = "cue-halo-dot no-pin" + (curHalo === cKey ? " is-picked" : "");
+          dot.style.backgroundColor = cKey ? cObj.hex : "transparent";
+          dot.title = cKey ? ("Halo " + cObj.label) : "Tanpa Halo";
+          dot.onclick = () => {
+            btn.haloColor = cKey;
+            persist(); renderCueList(); renderCustomBoard();
+          };
+          visualRow.appendChild(dot);
+        });
+      }
+      const icoSel = document.createElement("select");
+      icoSel.className = "inp inp-sm ml-auto";
+      icoSel.style.minHeight = "24px";
+      icoSel.title = "Ikon visual panggung untuk tombol Cue";
+      if (typeof STAGE_TILE_ICONS !== "undefined" && Array.isArray(STAGE_TILE_ICONS)) {
+        STAGE_TILE_ICONS.forEach((ic) => icoSel.add(new Option(ic.glyph ? `${ic.glyph} ${ic.label}` : "Ikon: Polos", ic.key)));
+      }
+      icoSel.value = typeof normalizeStageIconKey === "function" ? normalizeStageIconKey(btn.iconKey) : "";
+      icoSel.onchange = (e) => {
+        btn.iconKey = typeof normalizeStageIconKey === "function" ? normalizeStageIconKey(e.target.value) : "";
+        persist(); renderCueList(); renderCustomBoard();
+      };
+      visualRow.appendChild(icoSel);
+
+      advBody.append(execRow, filtRow, relRow, visualRow, timingRow);
       advDet.append(advSum, advBody);
 
-      rStep.append(chipBar, stepActRow, advDet);
+      // Row 3B: Fase 4 Playback Autoload per Step (picu Cue lain ON/OFF otomatis saat Step aktif)
+      const autoloadRow = document.createElement("div");
+      autoloadRow.className = "flex flex-wrap items-center gap-1 pt-1 border-t t-line text-[10.5px] t-mute";
+      const alTitle = document.createElement("span");
+      alTitle.className = "font-semibold t-ink shrink-0";
+      alTitle.textContent = `🔗 Autoload S${selStepIdx + 1}:`;
+      autoloadRow.appendChild(alTitle);
+      if (!Array.isArray(curStepObj.autoloads)) curStepObj.autoloads = [];
+      curStepObj.autoloads.forEach((alItem, alIdx) => {
+        const fnd = typeof findCueButtonAnywhere === "function" ? findCueButtonAnywhere(alItem.btnId) : null;
+        const tName = (fnd && fnd.btn) ? fnd.btn.name : "(Cue terhapus)";
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "btn btn-xs no-pin " + (alItem.action === "off" ? "btn-danger" : "btn-cyan");
+        chip.style.minHeight = "22px";
+        chip.textContent = `${alItem.action === "off" ? "■" : "▶"} ${tName} ×`;
+        chip.title = "Ketuk untuk menghapus Autoload ini";
+        chip.onclick = () => {
+          pushUndo();
+          curStepObj.autoloads.splice(alIdx, 1);
+          persist(); renderCueList();
+        };
+        autoloadRow.appendChild(chip);
+      });
+
+      const alSel = document.createElement("select");
+      alSel.className = "inp inp-sm text-[10.5px]";
+      alSel.style.cssText = "min-height:22px;max-width:140px;padding:1px 4px";
+      alSel.add(new Option("+ Target Cue...", ""));
+      (state.cueBanks || []).forEach((obk) => {
+        (obk.buttons || []).forEach((obtn) => {
+          if (obtn.id === btn.id) return;
+          alSel.add(new Option(`${obk.name}: ${obtn.name}`, obtn.id));
+        });
+      });
+      const alActSel = document.createElement("select");
+      alActSel.className = "inp inp-sm font-mono text-[10.5px]";
+      alActSel.style.cssText = "min-height:22px;padding:1px 4px";
+      alActSel.add(new Option("ON", "on"));
+      alActSel.add(new Option("OFF", "off"));
+      const alAddBtn = document.createElement("button");
+      alAddBtn.type = "button";
+      alAddBtn.className = "btn btn-xs no-pin";
+      alAddBtn.style.minHeight = "22px";
+      alAddBtn.textContent = "+";
+      alAddBtn.title = "Tambah target Playback Autoload ke step ini";
+      alAddBtn.onclick = () => {
+        const tid = alSel.value;
+        if (!tid) return;
+        if (curStepObj.autoloads.length >= 8) { showToast("Maksimal 8 Autoload per step.", "warn"); return; }
+        pushUndo();
+        const act = alActSel.value === "off" ? "off" : "on";
+        const ex = curStepObj.autoloads.find((x) => x.btnId === tid);
+        if (ex) ex.action = act;
+        else curStepObj.autoloads.push({ btnId: tid, action: act });
+        persist(); renderCueList();
+      };
+      autoloadRow.append(alSel, alActSel, alAddBtn);
+
+      rStep.append(chipBar, stepActRow, autoloadRow, advDet);
 
       // Row 4: Actions (Tes, Panduan Mixer, Ekspor Satuan, Duplikat, Hapus)
       const r4 = document.createElement("div");
@@ -886,13 +1041,17 @@ function captureCurrentDynamicFxRecipe(targetStr = "all") {
   const phActiveNow = !!(typeof phaserRunning !== "undefined" && phaserRunning && state.phaser);
   const phTargets = phActiveNow && typeof resolvePhaserTargetIndices === "function" ? resolvePhaserTargetIndices(state.phaser, false) : [];
   const phOverlaps = phActiveNow && phTargets.some((i) => tgtSet.has(i));
+  const pmActiveNow = !!(typeof pixelMapRunning !== "undefined" && pixelMapRunning && state.pixelMap);
+  const pmTargets = pmActiveNow && typeof resolvePixelMapTargetIndices === "function" ? resolvePixelMapTargetIndices(state.pixelMap, false) : [];
+  const pmOverlaps = pmActiveNow && pmTargets.some((i) => tgtSet.has(i));
 
   const hasBeam = hasBeamUnit && !!(patTargets && patTargets.length);
   const hasPar = hasParUnit && !!parPatActive;
   const hasStr = hasStrUnit && !!strobePatActive;
   const hasCh = chaseRunning && chaseOverlaps;
   const hasPh = phActiveNow && phOverlaps;
-  if (!hasBeam && !hasPar && !hasStr && !hasCh && !hasPh) return null;
+  const hasPm = pmActiveNow && pmOverlaps;
+  if (!hasBeam && !hasPar && !hasStr && !hasCh && !hasPh && !hasPm) return null;
   return {
     patActive: hasBeam,
     pp: hasBeam ? Object.assign({}, state.pp) : null,
@@ -903,7 +1062,18 @@ function captureCurrentDynamicFxRecipe(targetStr = "all") {
     chaseActive: hasCh,
     chase: hasCh ? Object.assign({}, state.chase) : null,
     phaserActive: hasPh,
-    phaser: hasPh && typeof clonePhaserObj === "function" ? clonePhaserObj(state.phaser) : null
+    phaser: hasPh && typeof clonePhaserObj === "function" ? clonePhaserObj(state.phaser) : null,
+    pixelMapActive: hasPm,
+    pixelMap: (() => {
+      if (!hasPm || typeof clonePixelMapObj !== "function") return null;
+      const c = clonePixelMapObj(state.pixelMap);
+      if (Array.isArray(c.layers)) {
+        for (let li = 0; li < c.layers.length; li++) {
+          if (c.layers[li] && c.layers[li].target === "selected") c.layers[li].target = "all";
+        }
+      }
+      return c;
+    })()
   };
 }
 

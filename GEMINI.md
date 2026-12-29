@@ -4,7 +4,7 @@ Dokumen ini adalah panduan permanen untuk setiap sesi ngoding AI di proyek **Zas
 
 ## 1. Alur Kerja AI Wajib (Hemat Token & Anti-Halusinasi)
 1. **Baca kontrak dulu:** Selalu baca `ZASKIA3D_CONTRACTS.md` (terutama Bagian 0 `// GUARD:` dan Bagian 1 `state`) sebelum membuka file kode mana pun.
-2. **Jangan baca file raksasa secara utuh:** Untuk file > 1.000 baris (`02`, `03`, `04`, `05`, `06`, `07`, `08`, `09`, `10`, `11`, `12b`, `13`, `14`, `17`, `18`, `www/index.html`), ambil potongan spesifik saja lewat CLI:
+2. **Jangan baca file raksasa secara utuh:** Untuk file > 1.000 baris (`02`, `03`, `04`, `05`, `06`, `07`, `08`, `09`, `10`, `11`, `12b`, `13`, `14`, `17`, `18`, `19`, `www/index.html`), ambil potongan spesifik saja lewat CLI:
    - Tarik 1 fungsi: `node scripts/gen-contracts.js --fn <namaFungsi>`
    - Cek ID DOM per panel: `node scripts/gen-contracts.js --dom <panelId atau keyword>`
    - Intip 1 modul: `node scripts/gen-contracts.js --list <namaFile>`
@@ -15,7 +15,7 @@ Dokumen ini adalah panduan permanen untuk setiap sesi ngoding AI di proyek **Zas
    ```
 
 ## 2. Arsitektur Global & Konvensi Kode
-- **Classic Non-Module Scripts:** Seluruh `www/js/01..18.js` (termasuk pecahan state `01a..01d`, UI `12a..12g`, dan events/boot `15a..15e`) + `ency/01..14.js` dimuat berurutan via `<script>` biasa di `www/index.html` dan berbagi **global scope**.
+- **Classic Non-Module Scripts:** Seluruh `www/js/01..21.js` (termasuk pecahan state `01a..01d`, UI `12a..12g`, events/boot `15a..15e`, serta modul Pro v14.0.0 `17..21`) + `ency/01..14.js` dimuat berurutan via `<script>` biasa di `www/index.html` dan berbagi **global scope**.
   - **Dilarang** memakai `import`/`export` ES Module.
   - **Tanpa namespace `window.Z3D`:** String `Z3D` hanya dipakai sebagai *magic header* paket UDP ESP32 (`Z3DFSCFG`, `Z3DPING!`, `Z3DWIFIC`, `Z3DSTAT1`).
 - **Entry Point (`window.onload`):** Dipegang oleh `15e-events-system-boot.js`. **Dilarang** menulis `window.onload = ...` di file lain. Untuk modul baru, gunakan IIFE `(function(){ ... })();` + `window.addEventListener("load", ...)` agar tidak menimpa boot utama atau bentrok variabel global.
@@ -28,6 +28,7 @@ Dokumen ini adalah panduan permanen untuk setiap sesi ngoding AI di proyek **Zas
 - **Single-Gate DMX (`11-artnet-dmx.js:computeLiveDmxUniverse`):**
   - **Gate A (`testRaw.active && !liveLocked`):** Bypass 100% mesin Live & DMX Park (gugur otomatis jika `liveLocked`).
   - **Gate A2 (`faderBlind`):** Tahan `blindHoldUniverse`, tetapi **Blackout & DMX Park wajib tetap menembus**.
+  - **Gate A2-SM (`sceneMaster.armed` — Mutex ketat dengan `faderBlind`):** Tahan/crossfade snapshot Scene Master (`20-scene-master.js`) secara zero-allocation + hardware-safe snap untuk channel diskrit & Beam `lockDim255`, sementara **Blackout/BO Hold, Layer 6 Flash, Group Master Scale+Limit, Anti-Reset Nudge & DMX Park wajib tetap menembus**.
   - **Gate B (Live Normal):** Evaluasi 6-Layer -> Anti-Reset Auto-Nudge -> `getFixtureChannels()` -> `applyDmxParkLayer()` paling akhir.
 - **Kontrak Protokol UDP 6454 (`11-artnet-dmx.js` <-> `esp32_artnet_node/esp32_artnet_node.ino`):**
   - `Art-Net\0` (530B, OpDmx `0x5000`): Byte `[13]` = Physical Flag (`0x00` Failsafe OFF, `0x80 | (halfSecs & 0x7F)` Failsafe ON, **`0xFF` Stop Resmi dikirim 3x burst jeda 18ms** agar ESP32 tidak memicu Failsafe).

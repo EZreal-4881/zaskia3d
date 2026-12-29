@@ -408,8 +408,24 @@ function getActiveDelaySweepSec() {
   if (typeof faderBlind !== "undefined" && faderBlind) return 0;
   const mt = (typeof state !== "undefined" && state && state.matricks) ? state.matricks : null;
   if (!mt) return 0;
+  if (mt.timingMode === "overlap") return 0;
   const v = Number(mt.delaySweepSec) || 0;
   return v > 0.02 ? clamp(v, 0, 4) : 0;
+}
+
+function getActiveMatricksOverlapPct() {
+  if (typeof faderBlind !== "undefined" && faderBlind) return 100;
+  const mt = (typeof state !== "undefined" && state && state.matricks) ? state.matricks : null;
+  if (!mt || mt.timingMode !== "overlap") return 100;
+  return Math.round(clamp(Number(mt.overlapPct ?? 100), 0, 100));
+}
+
+function hasActiveMatricksTiming() {
+  if (typeof faderBlind !== "undefined" && faderBlind) return false;
+  const mt = (typeof state !== "undefined" && state && state.matricks) ? state.matricks : null;
+  if (!mt) return false;
+  if (mt.timingMode === "overlap") return getActiveMatricksOverlapPct() < 100;
+  return getActiveDelaySweepSec() > 0.02;
 }
 
 function getActiveSweepMatricksCfg(consumeBounce = false) {
@@ -422,13 +438,16 @@ function getActiveSweepMatricksCfg(consumeBounce = false) {
     }
   }
   return {
+    timingMode: mt.timingMode === "overlap" ? "overlap" : "delay",
     dirMode: effDir,
     block: mt.block || 1,
     group: mt.group || 0,
     wings: resolveMatricksWings(mt),
     shuffle: !!mt.shuffle,
     shuffleSeed: mt.shuffleSeed || 1,
-    delaySweepSec: getActiveDelaySweepSec()
+    delaySweepSec: getActiveDelaySweepSec(),
+    overlapPct: getActiveMatricksOverlapPct(),
+    paletteTiming: mt.paletteTiming !== false
   };
 }
 
@@ -437,8 +456,20 @@ function fillMatricksDelaysByFixture(fixtureIndices, cfg = null, outDelaysArr = 
   const delays = (outDelaysArr && outDelaysArr.length === fxLen) ? outDelaysArr : new Float32Array(fxLen);
   delays.fill(0);
   const c = cfg || getActiveSweepMatricksCfg(false);
-  const dlySec = clamp(Number(c.delaySweepSec) || 0, 0, 10);
-  if (dlySec <= 0.02 || !fxLen) return { delaysByFx: delays, maxDelayMs: 0 };
+  const isOverlap = c && c.timingMode === "overlap";
+  const overlapPct = isOverlap ? clamp(Number(c.overlapPct ?? 100), 0, 100) : 100;
+  const dlySec = isOverlap ? 0 : clamp(Number(c.delaySweepSec) || 0, 0, 10);
+  const rawOptFadeSec = (opts && Number.isFinite(Number(opts.fadeSec)))
+    ? Math.max(0, Number(opts.fadeSec))
+    : ((opts && Number.isFinite(Number(opts.fadeMs))) ? Math.max(0, Number(opts.fadeMs) / 1000) : null);
+  const defaultFadeMs = Math.round((rawOptFadeSec !== null ? rawOptFadeSec : Math.max(0, Number((state && state.buskFadeSec) || 0))) * 1000);
+
+  if (!fxLen) return { delaysByFx: delays, maxDelayMs: 0, perFxFadeMs: defaultFadeMs, fadeDurByFx: null, timingMode: isOverlap ? "overlap" : "delay" };
+  if (isOverlap) {
+    if (overlapPct >= 99.5) return { delaysByFx: delays, maxDelayMs: 0, perFxFadeMs: defaultFadeMs, fadeDurByFx: null, timingMode: "overlap" };
+  } else if (dlySec <= 0.02) {
+    return { delaysByFx: delays, maxDelayMs: 0, perFxFadeMs: defaultFadeMs, fadeDurByFx: null, timingMode: "delay" };
+  }
 
   let list = Array.isArray(fixtureIndices) && fixtureIndices.length ? fixtureIndices : null;
   const preserveOrder = !!(opts && opts.preserveOrder);
@@ -447,7 +478,7 @@ function fillMatricksDelaysByFixture(fixtureIndices, cfg = null, outDelaysArr = 
     for (let i = 0; i < fxLen; i++) list.push(i);
     list.sort((a, b) => (state.fx[a].x - state.fx[b].x) || (a - b));
   }
-  if (list.length <= 1) return { delaysByFx: delays, maxDelayMs: 0 };
+  if (list.length <= 1) return { delaysByFx: delays, maxDelayMs: 0, perFxFadeMs: defaultFadeMs, fadeDurByFx: null, timingMode: isOverlap ? "overlap" : "delay" };
 
   const dir = c.dirMode === "rev" ? "rev" : "fwd";
   const blk = Number(c.block) || 1;
@@ -456,8 +487,60 @@ function fillMatricksDelaysByFixture(fixtureIndices, cfg = null, outDelaysArr = 
   const shuf = !!c.shuffle;
   const seed = Number(c.shuffleSeed) || 1;
 
+  // Avolites Titan Fixture Overlap (%):
+  // Total transition span T = refSpanMs. With M = phaseDenom distinct steps and ov = overlapPct/100:
+  //   perFxFade = T / (1 + (M - 1) * (1 - ov))
+  //   stepOffset = perFxFade * (1 - ov)
+  //   maxDelay = (M - 1) * stepOffset, so maxDelay + perFxFade === T (proportional, never truncated!)
+  //   100% -> 0ms delay (serentak), 50% -> half-fade stagger, 0% -> full sequential domino!
+  const ovFrac = overlapPct / 100;
+  const overlapRefMs = isOverlap
+    ? (defaultFadeMs > 20 ? defaultFadeMs : Math.round(((state && state.buskFadeSec > 0.02) ? state.buskFadeSec : 0.8) * 1000))
+    : 0;
+
+  const applyTableGroup = (subList, tbl, fadeDurArr) => {
+    let grpMaxD = 0;
+    let grpPerFade = defaultFadeMs;
+    if (isOverlap) {
+      const mSteps = Math.max(1, tbl.phaseDenom || 1);
+      if (mSteps <= 1) {
+        grpPerFade = overlapRefMs;
+        for (let k = 0; k < subList.length; k++) {
+          const fi = subList[k];
+          if (fi >= 0 && fi < fxLen) {
+            delays[fi] = 0;
+            if (fadeDurArr) fadeDurArr[fi] = grpPerFade;
+          }
+        }
+        return { maxD: 0, perFade: grpPerFade };
+      }
+      const denom = 1 + (mSteps - 1) * (1 - ovFrac);
+      grpPerFade = overlapRefMs / Math.max(1, denom);
+      const grpSpanD = Math.max(0, overlapRefMs - grpPerFade);
+      for (let k = 0; k < subList.length; k++) {
+        const fi = subList[k];
+        if (fi >= 0 && fi < fxLen) {
+          const d = tbl.sweepNorm[k] * grpSpanD;
+          delays[fi] = d;
+          if (fadeDurArr) fadeDurArr[fi] = grpPerFade;
+          if (d > grpMaxD) grpMaxD = d;
+        }
+      }
+      return { maxD: grpMaxD, perFade: grpPerFade };
+    }
+    for (let k = 0; k < subList.length; k++) {
+      const fi = subList[k];
+      if (fi >= 0 && fi < fxLen) {
+        const d = tbl.delayMs[k];
+        delays[fi] = d;
+        if (d > grpMaxD) grpMaxD = d;
+      }
+    }
+    return { maxD: grpMaxD, perFade: defaultFadeMs };
+  };
+
   // When spatial (not shuffled) and targeting multiple fixture types without custom swipe order,
-  // compute sweep per fixture type so Beam/Par/Strobe rows align horizontally on stage.
+  // compute sweep/overlap per fixture type so Beam/Par/Strobe rows align horizontally on stage.
   let maxD = 0;
   if (!preserveOrder && !shuf && typeof state !== "undefined" && state && Array.isArray(state.fx)) {
     const byType = { beam: [], par: [], strobe: [] };
@@ -470,32 +553,38 @@ function fillMatricksDelaysByFixture(fixtureIndices, cfg = null, outDelaysArr = 
       byType[f.type].push(fi);
     }
     if (typeCount > 1) {
+      const fadeDurByFx = isOverlap ? new Float32Array(fxLen) : null;
+      if (fadeDurByFx) fadeDurByFx.fill(overlapRefMs);
+      let minPerFade = overlapRefMs;
       const keys = ["beam", "par", "strobe"];
       for (let t = 0; t < keys.length; t++) {
         const sub = byType[keys[t]];
         if (sub.length <= 1) continue;
         sub.sort((a, b) => (state.fx[a].x - state.fx[b].x) || (a - b));
-        const tbl = getMatricksTable(sub.length, dir, blk, grp, wg, false, 1, dlySec);
-        for (let k = 0; k < sub.length; k++) {
-          const d = tbl.delayMs[k];
-          delays[sub[k]] = d;
-          if (d > maxD) maxD = d;
-        }
+        const tbl = getMatricksTable(sub.length, dir, blk, grp, wg, false, 1, isOverlap ? 0 : dlySec);
+        const r = applyTableGroup(sub, tbl, fadeDurByFx);
+        if (r.maxD > maxD) maxD = r.maxD;
+        if (isOverlap && r.perFade < minPerFade) minPerFade = r.perFade;
       }
-      return { delaysByFx: delays, maxDelayMs: maxD };
+      return {
+        delaysByFx: delays,
+        maxDelayMs: maxD,
+        perFxFadeMs: isOverlap ? minPerFade : defaultFadeMs,
+        fadeDurByFx,
+        timingMode: isOverlap ? "overlap" : "delay"
+      };
     }
   }
 
-  const tbl = getMatricksTable(list.length, dir, blk, grp, wg, shuf, seed, dlySec);
-  for (let k = 0; k < list.length; k++) {
-    const fi = list[k];
-    if (fi >= 0 && fi < fxLen) {
-      const d = tbl.delayMs[k];
-      delays[fi] = d;
-      if (d > maxD) maxD = d;
-    }
-  }
-  return { delaysByFx: delays, maxDelayMs: maxD };
+  const tbl = getMatricksTable(list.length, dir, blk, grp, wg, shuf, seed, isOverlap ? 0 : dlySec);
+  const res = applyTableGroup(list, tbl, null);
+  return {
+    delaysByFx: delays,
+    maxDelayMs: res.maxD,
+    perFxFadeMs: res.perFade,
+    fadeDurByFx: null,
+    timingMode: isOverlap ? "overlap" : "delay"
+  };
 }
 
 function computeDirectedCyclePos(rawCycles, dirMode, revFallback = false) {
@@ -1723,7 +1812,7 @@ function evalCustomChaseForFixture(fxIdx, tmSec, chCfg, allowMicStep = false, is
    4B. FX MASTER SOFT START/STOP ENVELOPE, ONE-SHOT 1x, STOP ALL & 2D PATH PREVIEW
    ============================================================================ */
 let _inSavedFxTransition = false;
-const FX_STATE_KEY_MAP = { beam: "pp", par: "ppPar", strobe: "ppStrobe", chase: "chase", phaser: "phaser" };
+const FX_STATE_KEY_MAP = { beam: "pp", par: "ppPar", strobe: "ppStrobe", chase: "chase", phaser: "phaser", pixelMap: "pixelMap" };
 
 function isFxKindActiveNow(kind) {
   if (kind === "beam") return !!(patTargets && patTargets.length && !fxStopping.beam);
@@ -1731,6 +1820,7 @@ function isFxKindActiveNow(kind) {
   if (kind === "strobe") return !!(strobePatActive && !fxStopping.strobe);
   if (kind === "chase") return !!(chaseRunning && !fxStopping.chase);
   if (kind === "phaser") return !!(typeof phaserRunning !== "undefined" && phaserRunning && !fxStopping.phaser);
+  if (kind === "pixelMap") return !!(typeof pixelMapRunning !== "undefined" && pixelMapRunning && !fxStopping.pixelMap);
   return false;
 }
 
@@ -1740,6 +1830,7 @@ function isFxKindRenderedNow(kind) {
   if (kind === "strobe") return !!strobePatActive;
   if (kind === "chase") return !!chaseRunning;
   if (kind === "phaser") return !!(typeof phaserRunning !== "undefined" && phaserRunning);
+  if (kind === "pixelMap") return !!(typeof pixelMapRunning !== "undefined" && pixelMapRunning);
   return false;
 }
 
@@ -2097,17 +2188,35 @@ function requestFxStart(kind, isOneShot = false, originSecOverride = null) {
     fxOneShot.phaser = isOneShot && typeof getPhaserEffectivePeriodSec === "function"
       ? { elapsedSec: 0, periodSec: getPhaserEffectivePeriodSec(state.phaser) }
       : null;
+  } else if (kind === "pixelMap") {
+    if (!state.pixelMap && typeof makeDefaultPixelMap === "function") state.pixelMap = makeDefaultPixelMap();
+    const tg = typeof resolvePixelMapTargetIndices === "function" ? resolvePixelMapTargetIndices(state.pixelMap, false) : [];
+    if (!tg.length) { showToast("Tidak ada lampu yang cocok dengan target Pixel Mapper.", "warn"); return false; }
+    if (typeof markPixelMapUvDirty === "function") markPixelMapUvDirty();
+    pixelMapRunning = true;
+    fxStopping.pixelMap = false;
+    const nowS = performance.now() * 0.001;
+    fxKindOriginSec.pixelMap = Number.isFinite(originSecOverride) ? originSecOverride : getFxTimeSec(nowS);
+    if (!fxKindOriginSec.pixelMapByType) fxKindOriginSec.pixelMapByType = { beam: 0, par: 0, strobe: 0 };
+    fxKindOriginSec.pixelMapByType.beam = Number.isFinite(originSecOverride) ? originSecOverride : getFxTimeSecForType(nowS, "beam");
+    fxKindOriginSec.pixelMapByType.par = Number.isFinite(originSecOverride) ? originSecOverride : getFxTimeSecForType(nowS, "par");
+    fxKindOriginSec.pixelMapByType.strobe = Number.isFinite(originSecOverride) ? originSecOverride : getFxTimeSecForType(nowS, "strobe");
+    if (softSec <= 0.02) fxSoftEnv.pixelMap = 1;
+    fxOneShot.pixelMap = isOneShot && typeof getPixelMapEffectivePeriodSec === "function"
+      ? { elapsedSec: 0, periodSec: getPixelMapEffectivePeriodSec(state.pixelMap) }
+      : null;
   } else {
     return false;
   }
   fxPendingRestore[kind] = null;
   if (!_inSavedFxTransition) {
     clearActiveComboIfConflicts(kind);
-    if (kind === "beam" || kind === "par" || kind === "strobe" || kind === "chase" || kind === "phaser") activeSingleFx[kind] = null;
+    if (kind === "beam" || kind === "par" || kind === "strobe" || kind === "chase" || kind === "phaser" || kind === "pixelMap") activeSingleFx[kind] = null;
     captureCueOverlayForKind(kind);
     syncPatternUI();
     syncChaseUI();
     if (typeof syncPhaserUI === "function") syncPhaserUI();
+    if (typeof syncPixelMapUI === "function") syncPixelMapUI();
   }
   return true;
 }
@@ -2134,14 +2243,18 @@ function requestFxStop(kind, instant = false) {
     fxOneShot.phaser = null;
     if (doInstant) { phaserRunning = false; phaserTargets = null; fxStopping.phaser = false; fxSoftEnv.phaser = 0; }
     else if (phaserRunning) { fxStopping.phaser = true; }
+  } else if (kind === "pixelMap") {
+    fxOneShot.pixelMap = null;
+    if (doInstant) { pixelMapRunning = false; fxStopping.pixelMap = false; fxSoftEnv.pixelMap = 0; }
+    else if (pixelMapRunning) { fxStopping.pixelMap = true; }
   }
   if (doInstant || !isFxKindRenderedNow(kind)) {
     fxOverlayCueSlots[kind] = null;
   }
   if (!_inSavedFxTransition) {
-    if (kind === "beam" || kind === "par" || kind === "strobe" || kind === "chase" || kind === "phaser") activeSingleFx[kind] = null;
+    if (kind === "beam" || kind === "par" || kind === "strobe" || kind === "chase" || kind === "phaser" || kind === "pixelMap") activeSingleFx[kind] = null;
     if (activeComboFx) {
-      const allOff = !isFxKindActiveNow("beam") && !isFxKindActiveNow("par") && !isFxKindActiveNow("strobe") && !isFxKindActiveNow("chase") && !isFxKindActiveNow("phaser");
+      const allOff = !isFxKindActiveNow("beam") && !isFxKindActiveNow("par") && !isFxKindActiveNow("strobe") && !isFxKindActiveNow("chase") && !isFxKindActiveNow("phaser") && !isFxKindActiveNow("pixelMap");
       const comboPat = (state.patterns || []).find((x) => x && x.id === activeComboFx.id);
       const kindProp = kind === "beam" ? "beamOn" : (kind === "par" ? "parOn" : (kind === "strobe" ? "strobeOn" : "chaseOn"));
       if (allOff || (comboPat && comboPat[kindProp])) {
@@ -2151,12 +2264,13 @@ function requestFxStop(kind, instant = false) {
     syncPatternUI();
     syncChaseUI();
     if (typeof syncPhaserUI === "function") syncPhaserUI();
+    if (typeof syncPixelMapUI === "function") syncPixelMapUI();
   }
 }
 
 function stopAllFxAndChase(instant = false) {
   activeComboFx = null;
-  activeSingleFx = { beam: null, par: null, strobe: null, chase: null, phaser: null };
+  activeSingleFx = { beam: null, par: null, strobe: null, chase: null, phaser: null, pixelMap: null };
   const prevInTrans = _inSavedFxTransition;
   _inSavedFxTransition = true;
   try {
@@ -2165,12 +2279,14 @@ function stopAllFxAndChase(instant = false) {
     requestFxStop("strobe", instant);
     requestFxStop("chase", instant);
     requestFxStop("phaser", instant);
+    requestFxStop("pixelMap", instant);
   } finally {
     _inSavedFxTransition = prevInTrans;
   }
   syncPatternUI();
   syncChaseUI();
   if (typeof syncPhaserUI === "function") syncPhaserUI();
+  if (typeof syncPixelMapUI === "function") syncPixelMapUI();
   if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
 }
 
@@ -2181,11 +2297,13 @@ function tickFxEnvelopesAndOneShot(tmSec, dtSec) {
   let restoredAny = false;
 
   // Check One-Shot 1x completion
-  ["beam", "par", "strobe", "phaser"].forEach((k) => {
+  ["beam", "par", "strobe", "phaser", "pixelMap"].forEach((k) => {
     const os = fxOneShot[k];
     if (os) {
-      const spdK = k === "phaser"
-        ? (typeof getMasterSpeedForTargetIndices === "function" ? getMasterSpeedForTargetIndices(phaserTargets) : (typeof getMasterSpeedMul === "function" ? getMasterSpeedMul() : fxSpeedMul))
+      const spdK = (k === "phaser" || k === "pixelMap")
+        ? (typeof getMasterSpeedForTargetIndices === "function"
+            ? getMasterSpeedForTargetIndices(k === "phaser" ? phaserTargets : (typeof resolvePixelMapTargetIndices === "function" ? resolvePixelMapTargetIndices(state.pixelMap, false) : null))
+            : (typeof getMasterSpeedMul === "function" ? getMasterSpeedMul() : fxSpeedMul))
         : (typeof getMasterSpeedForType === "function" ? getMasterSpeedForType(k) : fxSpeedMul);
       if (!fxFrozen) os.elapsedSec += dtSec * spdK;
       if (os.elapsedSec >= os.periodSec) {
@@ -2202,9 +2320,10 @@ function tickFxEnvelopesAndOneShot(tmSec, dtSec) {
     par: !!parPatActive,
     strobe: !!strobePatActive,
     chase: !!chaseRunning,
-    phaser: !!(typeof phaserRunning !== "undefined" && phaserRunning)
+    phaser: !!(typeof phaserRunning !== "undefined" && phaserRunning),
+    pixelMap: !!(typeof pixelMapRunning !== "undefined" && pixelMapRunning)
   };
-  ["beam", "par", "strobe", "chase", "phaser"].forEach((k) => {
+  ["beam", "par", "strobe", "chase", "phaser", "pixelMap"].forEach((k) => {
     if (isAct[k] && !fxStopping[k]) {
       fxSoftEnv[k] = Math.min(1, fxSoftEnv[k] + rate);
     } else if (fxSoftEnv[k] > 0 || fxStopping[k]) {
@@ -2217,6 +2336,7 @@ function tickFxEnvelopesAndOneShot(tmSec, dtSec) {
         else if (k === "strobe") { strobePatActive = false; strobePatTargets = null; }
         else if (k === "chase") chaseRunning = false;
         else if (k === "phaser") { phaserRunning = false; phaserTargets = null; }
+        else if (k === "pixelMap") { pixelMapRunning = false; }
         fxOverlayCueSlots[k] = null;
         if (fxPendingRestore[k]) {
           Object.assign(state[FX_STATE_KEY_MAP[k]], fxPendingRestore[k]);
@@ -2233,6 +2353,7 @@ function tickFxEnvelopesAndOneShot(tmSec, dtSec) {
     syncPatternUI();
     syncChaseUI();
     if (typeof syncPhaserUI === "function") syncPhaserUI();
+    if (typeof syncPixelMapUI === "function") syncPixelMapUI();
   }
 }
 
@@ -2247,7 +2368,7 @@ function drawFxMiniPath2D(tmSec) {
   const minInterval = isRunning ? 66 : 250;
   if ((nowMs - fxLast2dDrawMs) < minInterval) return;
 
-  const sizeMaster = clamp(((state.fxMaster && state.fxMaster.sizeMul) ?? 100) / 100, 0, 1);
+  const sizeMaster = clamp(((state.fxMaster && state.fxMaster.sizeMul) ?? 100) / 100, 0, 1.5);
   if (!isRunning) {
     const cfg = tp === "beam" ? state.pp : (tp === "par" ? state.ppPar : state.ppStrobe);
     const sig = tp + "|" + sizeMaster + "|" + (cfg ? `${cfg.type}|${cfg.size}|${cfg.panSize}|${cfg.tiltSize}|${cfg.rotate}|${cfg.spread}|${cfg.dirMode}|${resolveMatricksWings(cfg)}|${cfg.block}|${cfg.group}|${cfg.shuffle ? cfg.shuffleSeed : 0}|${cfg.target}|${cfg.colA}|${cfg.colB}|${cfg.colC}` : "") + "|" + state.fx.length;
@@ -2350,17 +2471,45 @@ function drawFxMiniPath2D(tmSec) {
 
 
 /* ============================================================================
-   4C. TAB FADER PRO HELPERS: FAN/ALIGN FACTOR & FLIP HEAD 180° KINEMATICS (v7.7.0)
+   4C. TAB FADER PRO HELPERS: AVOLITES FAN ENGINE PRO (CURVES + PARTS) & FLIP 180° (v14.0.0)
    ============================================================================ */
-function computeFanAlignFactor(mode, rank, totalCount) {
-  const n = Math.max(1, totalCount);
+function computeFanAlignFactor(mode, rank, totalCount, parts = 1) {
+  const n = Math.max(1, Math.round(Number(totalCount) || 1));
   if (n <= 1 || !mode || mode === "off") return 1;
-  const u = rank / (n - 1);          // 0 .. 1 (left -> right)
-  const norm = u * 2 - 1;            // -1 .. +1
-  if (mode === "out")  return norm;  // < > : center stays, outer spreads symmetrically
-  if (mode === "in")   return -norm; // > < : opposite / cross fan
-  if (mode === "ramp") return u;     // /   : linear ramp left -> right
-  if (mode === "arch") return 1 - Math.abs(norm); // ^ : center moves full, outer stays
+  const r = clamp(Math.round(Number(rank) || 0), 0, n - 1);
+  const p = clamp(Math.round(Number(parts) || 1), 1, Math.min(4, n));
+
+  // Sub-group partition (Avolites Titan Parts 1..4) — zero allocation!
+  let localRank = r;
+  let localCount = n;
+  if (p > 1) {
+    const baseSize = Math.floor(n / p);
+    const rem = n % p;
+    const splitIdx = rem * (baseSize + 1);
+    if (r < splitIdx) {
+      const sz = baseSize + 1;
+      localRank = r % sz;
+      localCount = sz;
+    } else {
+      const off = r - splitIdx;
+      localRank = off % baseSize;
+      localCount = baseSize;
+    }
+  }
+  if (localCount <= 1) return 1;
+
+  const u = localRank / (localCount - 1); // 0 .. 1 dalam sub-grup
+  const norm = u * 2 - 1;                 // -1 .. +1 simetris dari tengah
+
+  // Kurva Avolites Titan (+ alias mundur kompatibel v7.7: out/in/ramp/arch)
+  if (mode === "mirror" || mode === "out") return norm;            // Mekar simetris dari tengah (-1..0..+1)
+  if (mode === "in") return -norm;                                 // Alias mundur: silang ke dalam
+  if (mode === "pull_ends") return Math.abs(norm);                 // Ujung bergerak penuh (1), tengah jangkar (0)
+  if (mode === "arrow" || mode === "arch") {
+    if (localCount === 2) return 1;                                // Hindari faktor 0 mati pada part 2 unit
+    return 1 - Math.abs(norm);                                     // Bentuk V / Panah simetris (tengah 1, ujung 0)
+  }
+  if (mode === "linear" || mode === "ramp") return u;              // Gradasi miring ujung-ke-ujung (0..1)
   return 1;
 }
 

@@ -71,17 +71,26 @@ const FADER_MASTER_ORDER = [
   ["lamp",    "Lamp Control",   "",           "other", "Lamp"]
 ];
 
+function isFanSupportedKey(key) {
+  return key === "pan" || key === "tilt" || key === "dim" || key === "zoom";
+}
+
 function getChannelTargetsSorted(key) {
-  return Array.from(sel)
+  const base = Array.from(sel)
     .filter((idx) => {
       const f = state.fx[idx];
       if (!f) return false;
+      if (!key) return true;
       if ((key === "pan" || key === "tilt") && f.type !== "beam") return false;
       if (key === "dim" || key === "pan" || key === "tilt") return true;
       const p = getFixtureProfile(f);
       return !!(p && p.offs && p.offs[key] > 0);
     })
     .sort((a, b) => (state.fx[a].x - state.fx[b].x) || (a - b));
+  if (typeof hasActiveLayoutOrder === "function" && hasActiveLayoutOrder(false) && typeof orderFixtureIndicesByLayout === "function") {
+    return orderFixtureIndicesByLayout(base, false);
+  }
+  return base;
 }
 
 function getPrimaryFixtureForChannel(key) {
@@ -125,22 +134,24 @@ function applyFaderChannelValue(key, rawVal, forceAbsolute = false) {
   const ordered = (!forceAbsolute && faderDragSnap && faderDragSnap.key === key)
     ? faderDragSnap.ordered
     : getChannelTargetsSorted(key);
-  const useFan = !forceAbsolute && faderFanMode !== "off" && ordered.length > 1;
+  const useFan = !forceAbsolute && faderFanMode !== "off" && isFanSupportedKey(key) && ordered.length > 1;
   const useRel = !forceAbsolute && !useFan && faderRelMode && ordered.length > 1;
 
   if (useFan || useRel) {
     const snap = (faderDragSnap && faderDragSnap.key === key)
       ? faderDragSnap
       : captureFaderDragBaseline(key, refFx ? Number(refFx[key] ?? 0) : val);
+    snap.lastSliderVal = val;
     const delta = val - snap.startSliderVal;
     const n = snap.ordered.length;
+    const fanParts = (typeof faderFanParts === "number") ? faderFanParts : 1;
 
     snap.ordered.forEach((idx, rank) => {
       const f = state.fx[idx];
       if (!f) return;
       const base = snap.baseVals[idx] ?? Number(f[key] ?? 0);
       if (useFan) {
-        const fac = computeFanAlignFactor(faderFanMode, rank, n);
+        const fac = computeFanAlignFactor(faderFanMode, rank, n, fanParts);
         const next = clamp(base + delta * fac, 0, 255);
         f[key] = (key === "pan" || key === "tilt") ? Number(next.toFixed(2)) : Math.round(next);
       } else {
@@ -172,7 +183,12 @@ function applyFaderChannelValue(key, rawVal, forceAbsolute = false) {
   if (key === "strobe" || key === "dim") triggerBeamFxRefresh(null, 175);
   syncFadersAndRig();
   markDmxDirty();
-  persist();
+  if (typeof faderBlind !== "undefined" && faderBlind) {
+    if (typeof syncBlindDirtyChips === "function") syncBlindDirtyChips();
+    if (typeof syncBlindBarUI === "function") syncBlindBarUI();
+  } else {
+    persist();
+  }
 }
 
 function setVerticalTrackVisual(trackEl, val) {
@@ -647,10 +663,11 @@ function buildContextFaders(fxType) {
           (vStart) => {
             pushUndo();
             const fCur = getPrimaryFixtureForChannel(key);
-            captureFaderDragBaseline(key, (faderRelMode || faderFanMode !== "off") ? vStart : (fCur ? Number(fCur[key] ?? 0) : vStart));
+            const useFanKey = faderFanMode !== "off" && isFanSupportedKey(key);
+            captureFaderDragBaseline(key, (faderRelMode || useFanKey) ? vStart : (fCur ? Number(fCur[key] ?? 0) : vStart));
           },
           (v) => applyFaderChannelValue(key, v, false),
-          () => { faderDragSnap = null; }
+          () => { faderDragSnap = null; syncFadersAndRig(); }
         );
 
         strip.append(lbl, track, outBtn);
@@ -734,10 +751,11 @@ function buildContextFaders(fxType) {
           (vStart) => {
             pushUndo();
             const fCur = getPrimaryFixtureForChannel(key);
-            captureFaderDragBaseline(key, (faderRelMode || faderFanMode !== "off") ? vStart : (fCur ? Number(fCur[key] ?? 0) : vStart));
+            const useFanKey = faderFanMode !== "off" && isFanSupportedKey(key);
+            captureFaderDragBaseline(key, (faderRelMode || useFanKey) ? vStart : (fCur ? Number(fCur[key] ?? 0) : vStart));
           },
           (v) => applyFaderChannelValue(key, v, false),
-          () => { faderDragSnap = null; }
+          () => { faderDragSnap = null; syncFadersAndRig(); }
         );
 
         row.append(lbl, track, outBtn);
@@ -826,7 +844,7 @@ function buildContextFaders(fxType) {
       rfRow.className = "flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t t-line";
       const rfHint = document.createElement("span");
       rfHint.className = "text-[10.5px] t-mute";
-      rfHint.textContent = "v13.1.0 · Core Modularization & Architecture Refactor";
+      rfHint.textContent = "v14.0.0 · Avolites Titan & grandMA3 Pro Show Control";
       const rfBtn = document.createElement("button");
       rfBtn.type = "button";
       rfBtn.id = "btnBeamFxRefresh";
@@ -897,9 +915,16 @@ function syncFadersAndRig() {
         if (!ctrl || !out) return;
         const pFx = getPrimaryFixtureForChannel(k);
         const rawVal = pFx ? (pFx[k] ?? 0) : 0;
-        if (ctrl.tagName === "INPUT") ctrl.value = String(rawVal);
-        else if (ctrl.classList.contains("hfader-track")) setHorizontalTrackVisual(ctrl, rawVal, 255);
-        else setVerticalTrackVisual(ctrl, rawVal);
+        const isDragTrackOverride = !!(
+          faderDragSnap &&
+          faderDragSnap.key === k &&
+          faderDragSnap.lastSliderVal !== undefined &&
+          (faderRelMode || (faderFanMode !== "off" && isFanSupportedKey(k)))
+        );
+        const trackVal = isDragTrackOverride ? faderDragSnap.lastSliderVal : rawVal;
+        if (ctrl.tagName === "INPUT") ctrl.value = String(trackVal);
+        else if (ctrl.classList.contains("hfader-track")) setHorizontalTrackVisual(ctrl, trackVal, 255);
+        else setVerticalTrackVisual(ctrl, trackVal);
         const vTxt = (k === "pan" || k === "tilt") ? Number(rawVal).toFixed(1) : String(Math.round(rawVal));
         if (out.textContent !== vTxt) out.textContent = vTxt;
       });

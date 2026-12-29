@@ -1,0 +1,82 @@
+ZASKIA3D — CHANGELOG v14.0.0 (Avolites Titan Core Edition)
+============================================================
+Versi UI       : v14.0.0
+Android Build  : 14.0.0 (140000)
+Tanggal        : 2026-12-29
+
+1. FASE 1 — AVOLITES TITAN CORE (BUSKING, TIMING & STATUS STRIP)
+- Dual-Mode MAtricks (s grandMA3 <-> % Avolites Titan) dengan rumus
+  constant-total-span agar sapuan 100% (serentak), 50% (overlap), hingga
+  0% (domino murni) selesai tepat di akhir durasi fade serta mewarisi
+  wings, block, group, shuffle, dan 2D Swipe-Order.
+- Master FX Size (0%-150%) dengan pemisahan skala gerak Pan/Tilt relatif
+  (0..1.5) dan interpolasi RGBW/Dimmer absolut (0..1) untuk mencegah
+  overflow warna, plus tombol FREEZE yang membekukan FX, Phaser, Pixel
+  Mapper, dan pemicu step eksternal.
+- Mode eksekutor Timed Flash (masuk instan 0ms, lepas dengan ekor fade
+  halus, aman untuk sentuh/keyboard/Super Priority) dan Preload (menyaring
+  keluar dimmer, anti-MIB dark gate, tanpa memutus Quick Look aktif).
+- Release Mask & Clear Mask sadar Blind Mode, Halo Warna & 16 Ikon Panggung
+  bebas TDZ (01c-state-runtime.js), serta Bar Status Dinamis
+  (#activeHoldStatusStrip, tinggi 0px saat normal) dengan chip lepas 1-ketuk.
+
+2. FASE 2 — PROGRAMMER REBUILD, GROUP MASTER, HL+LL & INCLUDE
+- Fan Engine Pro & Align (5 kurva kipas: Off, Mirror, Pull Ends, Arrow,
+  Linear + Parts 1..4) berbasis matematika skalar zero-allocation yang
+  mengikuti urutan 2D Swipe-Order pada fader, 2D XY Pad, dan Align, lengkap
+  dengan UX anti-thumb melawan jari & auto-hide saat 1 lampu terpilih.
+- Group Master Scale & Limit (Inhibitive) untuk grup bawaan (Beam/Par/
+  Strobe) dan seluruh Custom Group memakai LUT Float32Array O(1) zero-alloc;
+  Layer 6 Flash tetap menembus Blackout/BO Hold hingga batas plafon Limit.
+- Highlight + Lowlight non-destruktif sadar hardware: Beam ballast discharge
+  (lockDim255) non-terpilih padam bersih ke 0 + shutter tutup, sementara LED
+  Par/Strobe/Moving Head LED diredupkan halus (biru/warm/cyan/ungu 15-30%).
+- Fitur Avolites Include menyedot isi Cue/Step ke Programmer sesuai target
+  lampu & attrMask, lengkap dengan Undo/Redo dan isolasi penuh Blind Mode.
+
+3. FASE 3 — 2D PIXEL MAPPER (19-pixel-mapper.js)
+- 7 generator spasial deterministik stateless (0 alokasi 60fps): Sweep,
+  Ripple, Radar, Spiral, Matrix, Plasma, dan Fireworks yang stabil di-FREEZE,
+  diubah Master Speed, maupun di-sync BPM.
+- Dual Layer (Add / Over / Mask), 5 mode warna (Statis 2-Tone, Recipe A/B,
+  Recipe A+B Live, Rainbow), 10 preset konser + hingga 32 preset kustom,
+  serta Dual UV LUT terisolasi Blind (0-byte leak ke Art-Net Live).
+- Kanvas 2D interaktif & Live Heatmap (36x20 ~24fps) di mode 2D tanpa tab
+  utama baru (geser pusat/sudut efek langsung di layar), lengkap dengan
+  proteksi ballast lockDim255 (gerbang ambang + roda warna 4-bit) dan kunci
+  keras macro=0 untuk LED Strobe/Bar.
+
+4. FASE 4 — SCENE MASTER, AUDIO 3-BAND, MACROS, AUTOLOAD & SET LIST
+- Scene Master (20-scene-master.js, Gate A2-SM): Arm / Commit / Manual
+  Crossfade 0%-100% / Cancel zero-allocation dengan hardware-safe snap 50%
+  untuk channel diskrit & lockDim255, mutex 2-arah dengan faderBlind, serta
+  bypass penuh untuk Blackout, BO Hold, Layer 6 Flash, Group Limit & Park.
+- Sound-to-Light Multi-Band 3-Band independen (07-audio-mic.js): BASS, MID,
+  dan HIGH dari EQ 16-band (0 alokasi) dengan sensitivitas, cooldown, aksi
+  col_cycle non-destruktif, single-owner mic, dan auto-freeze saat FREEZE/BO.
+- Live Macros (21-macros-setlist.js): 17 aksi Direct Engine API (instan &
+  berjeda) dengan anti-rekursi sinkron/asinkron (MAX_MACRO_DEPTH=4) dan
+  proteksi timer saat stop_all_cues.
+- Playback Autoload (05-cue-engine.js): pemicu Cue anak per step dengan
+  ownership ref-counting (tidak mematikan Cue manual), anti-cycle, anti-
+  patricide, ID remap ekspor/impor, dan isolasi Blind total.
+- Set List Konser (21-macros-setlist.js): urutan lagu 1-ketuk sinkron BPM,
+  Cue Bank, Custom Page, pemicu pembuka Cue/Macro, dan catatan panggung.
+
+5. PERBAIKAN BUG WARISAN, HARDENING & INTEGRITAS KONTRAK
+- Menambal efek samping getActiveIdx() pada ketukan kedua Quick Palette,
+  whitelist resolveCustomCueExecMode() (timed_flash & preload), penguncian
+  onCueExternalBeatHit() saat FREEZE, urutan TDZ customGroups di sanitizer,
+  pratinjau Blind Live-Through untuk Phaser & Pixel Mapper, serta auto-
+  rewrite target Pixel Mapper saat disimpan ke Cue.
+- Skala kode: 35 file JS (48 skrip, 1.034 fungsi global, 1.220 ID HTML),
+  0 error node --check, 0 duplikat ID/fungsi, 48/48 lulus Cold-Boot VM,
+  12/12 // GUARD: hardware utuh, dan 0 perubahan firmware ESP32/Java.
+
+6. KOMPATIBILITAS UPDATE LANGSUNG (TIMPA VERSI LAMA)
+- Menggunakan appId (com.previslampu.pro), keystore stabil
+  (zaskia3d-stable.jks), dan skema penyimpanan localStorage yang sama
+  (100% kompatibel migrasi proyek legacy v1 hingga v13.1.0).
+- Android versionCode naik ke 140000 sehingga APK v14.0.0 bisa langsung
+  diinstal menimpa versi lama tanpa uninstall dan tanpa menghapus proyek,
+  Cue, profil lampu, atau setelan.

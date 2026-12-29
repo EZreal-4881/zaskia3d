@@ -69,6 +69,7 @@ function switchTab(tabName) {
     syncPatternUI();
     syncChaseUI();
     if (typeof syncPhaserUI === "function") syncPhaserUI();
+    if (typeof syncPixelMapUI === "function") syncPixelMapUI();
     if (typeof drawFxMiniPath2D === "function") { fxLast2dDrawMs = 0; drawFxMiniPath2D(activeNowSec); }
   } else if (tabName === "cue") {
     renderCueList();
@@ -190,11 +191,22 @@ function syncSelectionUI() {
         if (state.chase && state.chase.target === delKey) state.chase.target = "beam";
         if (state.phaser && state.phaser.target === delKey) state.phaser.target = "all";
         (state.customPhasers || []).forEach((cp) => { if (cp && cp.target === delKey) cp.target = "all"; });
+        if (state.pixelMap && Array.isArray(state.pixelMap.layers)) {
+          state.pixelMap.layers.forEach((l) => { if (l && l.target === delKey) l.target = "all"; });
+        }
+        (state.customPixelMaps || []).forEach((pm) => {
+          if (pm && Array.isArray(pm.layers)) pm.layers.forEach((l) => { if (l && l.target === delKey) l.target = "all"; });
+        });
         (state.cueBanks || []).forEach((bk) => (bk.buttons || []).forEach((btn) => {
           if (btn.target === delKey) btn.target = "all";
           if (btn.dynamicFx && btn.dynamicFx.phaser && btn.dynamicFx.phaser.target === delKey) btn.dynamicFx.phaser.target = "all";
+          if (btn.dynamicFx && btn.dynamicFx.pixelMap && Array.isArray(btn.dynamicFx.pixelMap.layers)) {
+            btn.dynamicFx.pixelMap.layers.forEach((l) => { if (l && l.target === delKey) l.target = "all"; });
+          }
         }));
         if (typeof reconcilePhaserTargetsAfterRigChange === "function") reconcilePhaserTargetsAfterRigChange();
+        if (typeof reconcilePixelMapTargetsAfterRigChange === "function") reconcilePixelMapTargetsAfterRigChange();
+        if (typeof reconcileGroupMasters === "function") reconcileGroupMasters();
         syncSelectionUI(); syncPatternUI(); syncChaseUI(); renderSplitColorSelects(); renderCueList(); persist();
       };
       wrap.append(b, del);
@@ -235,7 +247,8 @@ function syncSelectionUI() {
   renderChipSet("#fixtureChips", false);
   renderChipSet("#rigChips", true);
   renderSplitColorSelects();
-  if (typeof syncBlindDirtyChips === "function") syncBlindDirtyChips();
+  if (typeof syncFaderProUI === "function") syncFaderProUI();
+  else if (typeof syncBlindDirtyChips === "function") syncBlindDirtyChips();
   syncCustomBoardActiveStates();
 }
 
@@ -344,7 +357,148 @@ function syncMasterBarUI() {
   $$(".univ-btn").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.ch) === state.maxCh)));
   updateHeaderMeta();
   syncCustomBoardActiveStates();
+  syncActiveHoldStatusStrip();
   updateAllFaderTracks();
+}
+
+// Fase 1 v14.0: Bar Status Penahan Dinamis (0px saat normal, event-driven, 0 rebuild DOM di 60fps!)
+let _lastHoldStripSig = "";
+function syncActiveHoldStatusStrip() {
+  const host = $("#activeHoldStatusStrip");
+  if (!host) return;
+  const chips = [];
+
+  if (typeof fxFrozen !== "undefined" && fxFrozen) {
+    chips.push({ id: "freeze", cls: "is-freeze", label: "❄ FREEZE ✕", title: "Ketuk untuk melepas FREEZE (lanjutkan FX & Cue)" });
+  }
+  const szPct = Math.round(clamp(Number((state && state.fxMaster && state.fxMaster.sizeMul) ?? 100), 0, 150));
+  if (szPct !== 100) {
+    chips.push({ id: "fxsize", cls: "is-size", label: `📐 FX ${szPct}% ✕`, title: "Ketuk untuk kembalikan Master FX Size ke 100%" });
+  }
+  if (typeof faderBlind !== "undefined" && faderBlind) {
+    chips.push({ id: "blind", cls: "is-blind", label: "🕶 BLIND ✕", title: "Ketuk untuk keluar/batalkan mode Blind Edit" });
+  }
+  if (typeof isSceneMasterArmed === "function" && isSceneMasterArmed()) {
+    const smPct = Math.round(clamp(((sceneMaster && sceneMaster.xfade) || 0) * 100, 0, 100));
+    chips.push({
+      id: "scenemaster",
+      cls: "is-scene",
+      label: smPct > 0 ? `🎭 XFADE ${smPct}%` : "🎭 SCENE ARMED",
+      title: "Scene Master aktif menahan panggung Art-Net — ketuk untuk buka panel Scene Master"
+    });
+  }
+  if (typeof micBeat !== "undefined" && micBeat && micBeat.active) {
+    const bSum = typeof getStlActiveBandsShortSummary === "function" ? getStlActiveBandsShortSummary() : "ON";
+    chips.push({
+      id: "stl",
+      cls: "is-stl",
+      label: `🎙 S2L ${bSum} ✕`,
+      title: "Ketuk untuk mematikan Sound-to-Light 3-Band"
+    });
+  }
+  const macCnt = typeof getActiveMacroTimerCount === "function" ? getActiveMacroTimerCount() : 0;
+  if (macCnt > 0) {
+    chips.push({
+      id: "macro",
+      cls: "is-macro",
+      label: `⚡ MACRO (${macCnt}) ✕`,
+      title: "Ketuk untuk membatalkan antrean langkah Live Macro"
+    });
+  }
+  if (typeof faderHighlight !== "undefined" && faderHighlight) {
+    const llOn = typeof isFaderLowlightActive === "function" && isFaderLowlightActive();
+    chips.push({
+      id: "hl",
+      cls: "is-hl",
+      label: llOn ? "💡 HL+LL ✕" : "💡 HL ✕",
+      title: "Ketuk untuk mematikan Highlight / Lowlight sebelum acara dimulai"
+    });
+  }
+  const gmSum = typeof getActiveSubDimSummary === "function" ? getActiveSubDimSummary() : null;
+  if (gmSum && gmSum.activeCount > 0) {
+    const limTag = gmSum.limitCount > 0 ? " LIM" : "";
+    chips.push({
+      id: "grpmstr",
+      cls: "is-grpmstr",
+      label: `🎚 GRP MSTR ${gmSum.activeCount}${limTag} ✕`,
+      title: "Ketuk untuk mengembalikan semua Group Master ke 100%"
+    });
+  }
+  const parkCount = (typeof dmxPark === "object" && dmxPark) ? Object.keys(dmxPark).length : 0;
+  if (parkCount > 0) {
+    chips.push({ id: "park", cls: "is-park", label: `🅿 PARK (${parkCount}) ✕`, title: "Ketuk untuk melepas semua channel DMX Park" });
+  }
+  const stompB = (typeof playbackStompBits === "number") ? (playbackStompBits & STOMP_BIT_ALL) : 0;
+  if (stompB > 0) {
+    const sLbl = typeof formatStompBitsShort === "function" ? formatStompBitsShort(stompB) : "ON";
+    chips.push({ id: "stomp", cls: "is-stomp", label: `🛑 STOMP:${sLbl} ✕`, title: "Ketuk untuk melepas Stomp FX" });
+  }
+  const filtB = (typeof playbackAttrFilterBits === "number") ? (playbackAttrFilterBits & ATTR_BIT_ALL) : ATTR_BIT_ALL;
+  if (filtB !== ATTR_BIT_ALL) {
+    const fLbl = typeof formatAttrBitsShort === "function" ? formatAttrBitsShort(filtB) : "CUSTOM";
+    chips.push({ id: "filter", cls: "is-filter", label: `🎛 FILT:${fLbl} ✕`, title: "Ketuk untuk kembalikan Filter Atribut ke SEMUA" });
+  }
+  if (typeof pixelMapRunning !== "undefined" && pixelMapRunning && !(typeof fxStopping !== "undefined" && fxStopping && fxStopping.pixelMap)) {
+    const pmName = (state && state.pixelMap && state.pixelMap.name) ? state.pixelMap.name.replace(/^[^\w]+/, "").trim().slice(0, 12) : "ON";
+    chips.push({ id: "pixelmap", cls: "is-pixel", label: `🎨 PIXEL:${pmName || "ON"} ✕`, title: "Ketuk untuk mematikan 2D Pixel Mapper" });
+  }
+
+  const sig = chips.map((c) => `${c.id}:${c.label}`).join("|");
+  if (sig === _lastHoldStripSig) return;
+  _lastHoldStripSig = sig;
+
+  if (!chips.length) {
+    host.classList.add("hidden");
+    host.innerHTML = "";
+    return;
+  }
+
+  host.classList.remove("hidden");
+  host.innerHTML = "";
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < chips.length; i++) {
+    const c = chips[i];
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `hold-status-chip no-pin ${c.cls}`;
+    b.textContent = c.label;
+    b.title = c.title;
+    b.onclick = () => {
+      if (c.id === "freeze") {
+        if (typeof toggleFxFreeze === "function") toggleFxFreeze(false);
+        else { fxFrozen = false; syncMasterBarUI(); }
+        showToast("❄ FREEZE dilepas — FX & Cue lanjut mulus.");
+      } else if (c.id === "fxsize") {
+        if (typeof setMasterFxSizeMul === "function") setMasterFxSizeMul(100);
+        showToast("📐 Master FX Size dikembalikan ke 100%.");
+      } else if (c.id === "blind") {
+        if (typeof toggleFaderBlind === "function") toggleFaderBlind(false);
+      } else if (c.id === "scenemaster") {
+        if (typeof switchTab === "function") switchTab("live");
+        if (typeof toggleSceneMasterPane === "function") toggleSceneMasterPane(true);
+      } else if (c.id === "stl") {
+        if (typeof stopMicBeat === "function") stopMicBeat(false);
+      } else if (c.id === "macro") {
+        if (typeof cancelAllLiveMacros === "function") cancelAllLiveMacros(false);
+      } else if (c.id === "hl") {
+        if (typeof toggleFaderHighlight === "function") toggleFaderHighlight(false);
+      } else if (c.id === "grpmstr") {
+        if (typeof resetGroupSubDims === "function") resetGroupSubDims(true);
+      } else if (c.id === "park") {
+        if (typeof clearAllDmxParks === "function") clearAllDmxParks(true);
+      } else if (c.id === "stomp") {
+        if (typeof clearPlaybackStomp === "function") clearPlaybackStomp(true);
+      } else if (c.id === "filter") {
+        if (typeof resetPlaybackAttrFilter === "function") resetPlaybackAttrFilter(true);
+      } else if (c.id === "pixelmap") {
+        if (typeof requestFxStop === "function") requestFxStop("pixelMap", false);
+        showToast("🎨 2D Pixel Mapper dimatikan.");
+      }
+      if (typeof flushArtNetNow === "function") flushArtNetNow();
+    };
+    frag.appendChild(b);
+  }
+  host.appendChild(frag);
 }
 
 function updateFaderTrackFill(inp) {

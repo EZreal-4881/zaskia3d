@@ -47,6 +47,13 @@ let blindBasePhaserOrigin = 0;
 let blindBasePhaserOriginByType = null;
 let blindBasePhaserSoftEnv = 1;
 let blindBasePhaserOverlay = null;
+let blindBasePixelMap = null;
+let blindBaseCustomPixelMaps = null;
+let blindBasePixelMapRunning = false;
+let blindBasePixelMapOrigin = 0;
+let blindBasePixelMapOriginByType = null;
+let blindBasePixelMapSoftEnv = 1;
+let blindBasePixelMapOverlay = null;
 let blindPrevHighlight = false;
 let blindEnteredAtMs = 0;
 let blindCueTarget = null;        // { btnId, stepIdx, btnName, target } saat mode BlindEdit Cue (gaya grandMA3)
@@ -71,7 +78,10 @@ function captureBlindFxSnapshot() {
     } : makeDefaultLayout2d(),
     phaser: (state.phaser && typeof clonePhaserObj === "function") ? clonePhaserObj(state.phaser) : null,
     customPhasers: Array.isArray(state.customPhasers) ? JSON.parse(JSON.stringify(state.customPhasers)) : [],
-    phaserRunning: !!(typeof phaserRunning !== "undefined" && phaserRunning)
+    phaserRunning: !!(typeof phaserRunning !== "undefined" && phaserRunning),
+    pixelMap: (state.pixelMap && typeof clonePixelMapObj === "function") ? clonePixelMapObj(state.pixelMap) : null,
+    customPixelMaps: Array.isArray(state.customPixelMaps) ? JSON.parse(JSON.stringify(state.customPixelMaps)) : [],
+    pixelMapRunning: !!(typeof pixelMapRunning !== "undefined" && pixelMapRunning)
   });
 }
 
@@ -116,6 +126,16 @@ function _applyBlindUndoSnapshot(jsonStr, label) {
       }
     }
     if (typeof invalidatePhaserTargetCaches === "function") invalidatePhaserTargetCaches();
+    if (parsed.pixelMap && typeof sanitizePixelMapObj === "function") {
+      state.pixelMap = sanitizePixelMapObj(parsed.pixelMap);
+    }
+    if (Array.isArray(parsed.customPixelMaps) && typeof sanitizePixelMapObj === "function") {
+      state.customPixelMaps = parsed.customPixelMaps.map((p) => sanitizePixelMapObj(p));
+    }
+    if (parsed.pixelMapRunning !== undefined && typeof pixelMapRunning !== "undefined") {
+      pixelMapRunning = !!parsed.pixelMapRunning;
+    }
+    if (typeof markPixelMapUvDirty === "function") markPixelMapUvDirty();
   }
   if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
   if (typeof syncFadersAndRig === "function") syncFadersAndRig();
@@ -123,6 +143,7 @@ function _applyBlindUndoSnapshot(jsonStr, label) {
   if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
   if (typeof syncLayout2dUI === "function") syncLayout2dUI();
   if (typeof syncPhaserUI === "function") syncPhaserUI();
+  if (typeof syncPixelMapUI === "function") syncPixelMapUI();
   if (typeof markDmxDirty === "function") markDmxDirty();
   if (typeof syncUndoButtons === "function") syncUndoButtons();
   showToast(label, "info");
@@ -165,6 +186,13 @@ function resetBlindRuntimeState() {
   blindBasePhaserOriginByType = null;
   blindBasePhaserSoftEnv = 1;
   blindBasePhaserOverlay = null;
+  blindBasePixelMap = null;
+  blindBaseCustomPixelMaps = null;
+  blindBasePixelMapRunning = false;
+  blindBasePixelMapOrigin = 0;
+  blindBasePixelMapOriginByType = null;
+  blindBasePixelMapSoftEnv = 1;
+  blindBasePixelMapOverlay = null;
   blindPrevHighlight = false;
   blindEnteredAtMs = 0;
   blindCueTarget = null;
@@ -230,11 +258,10 @@ function computeBlindFrozenFixtureEff(i, fBase, held) {
   const isBeamHit = isFlashActive("beamhit") && fBase.type === "beam";
   const isFlashingThis = isBlinder || isStrobeFlash || isBeamHit;
   const masterFactor = blackout ? 0 : (masterDim / 100);
-  const subMul = (isFlashingThis)
-    ? 1
-    : clamp(((groupSubDim && groupSubDim[fBase.type] !== undefined ? groupSubDim[fBase.type] : 100) / 100), 0, 1);
+  const gmScale = isFlashingThis ? 1 : (typeof getFixtureGroupMasterScale === "function" ? getFixtureGroupMasterScale(i) : 1);
+  const gmCap = typeof getFixtureGroupMasterCap === "function" ? getFixtureGroupMasterCap(i) : 255;
   const hasSafeCmd = !!(fBase.type === "beam" && safeCmdOverride && safeCmdOverride.active);
-  const needOverride = blackout || isBoHold || isFlashingThis || hasSafeCmd || masterFactor < 0.999 || subMul < 0.999;
+  const needOverride = blackout || isBoHold || isFlashingThis || hasSafeCmd || masterFactor < 0.999 || gmScale < 0.999 || gmCap < 254.999;
 
   if (!needOverride) return held;
 
@@ -252,7 +279,7 @@ function computeBlindFrozenFixtureEff(i, fBase, held) {
   }
 
   if (isFlashingThis) {
-    outEff.dim = 255;
+    outEff.dim = Math.round(clamp(Math.min(255, gmCap), 0, 255));
     if (isBlinder || isStrobeFlash) {
       if (fBase.type === "beam") {
         outEff.col = wheelWhiteDmx;
@@ -262,11 +289,11 @@ function computeBlindFrozenFixtureEff(i, fBase, held) {
       }
     }
     if (isStrobeFlash) {
-      outEff.strobe = 255;
-      outEff.shutterOverride = "fast";
+      outEff.strobe = outEff.dim > 0 ? 255 : 0;
+      outEff.shutterOverride = outEff.dim > 0 ? "fast" : "closed";
     } else {
       outEff.strobe = 0;
-      outEff.shutterOverride = "open";
+      outEff.shutterOverride = outEff.dim > 0 ? "open" : "closed";
     }
   } else if (blackout || isBoHold) {
     // Blackout AMAN saat Freeze: padamkan dimmer/shutter/RGBW/ring, PERTAHANKAN Pan/Tilt agar motor Beam tidak pulang ke 0!
@@ -280,9 +307,9 @@ function computeBlindFrozenFixtureEff(i, fBase, held) {
     }
     outEff.shutterOverride = "closed";
   } else {
-    const scale = clamp(masterFactor * subMul, 0, 1);
-    outEff.dim = Math.round(clamp((held.dim || 0) * scale, 0, 255));
-    outEff.ringDim = Math.round(clamp((held.ringDim || 0) * scale, 0, 255));
+    const scale = clamp(masterFactor * gmScale, 0, 1);
+    outEff.dim = Math.round(clamp(Math.min((held.dim || 0) * scale, gmCap), 0, 255));
+    outEff.ringDim = Math.round(clamp(Math.min((held.ringDim || 0) * scale, gmCap), 0, 255));
     if (outEff.dim <= 0) outEff.strobe = 0;
   }
   return outEff;
@@ -395,6 +422,10 @@ function clearBlindSelectedFixtures() {
 
 function startBlindEditCueStep(btnId, stepIdx = 0) {
   if (typeof guardLiveLocked === "function" && guardLiveLocked("Edit Blind Cue")) return;
+  if (typeof sceneMaster !== "undefined" && sceneMaster && sceneMaster.armed) {
+    showToast("🎭 Scene Master sedang ARMED — Commit atau Batalkan dulu sebelum masuk Blind Edit.", "warn");
+    return;
+  }
   if (testRaw && testRaw.active) {
     showToast("Matikan Output Test Raw dulu sebelum memakai Edit Blind Cue.", "warn");
     return;
@@ -426,6 +457,15 @@ function startBlindEditCueStep(btnId, stepIdx = 0) {
       : { beam: 0, par: 0, strobe: 0 };
     blindBasePhaserSoftEnv = (typeof fxSoftEnv !== "undefined" && fxSoftEnv && Number.isFinite(fxSoftEnv.phaser)) ? fxSoftEnv.phaser : 1;
     blindBasePhaserOverlay = (typeof fxOverlayCueSlots !== "undefined" && fxOverlayCueSlots) ? fxOverlayCueSlots.phaser : null;
+    blindBasePixelMap = (state.pixelMap && typeof clonePixelMapObj === "function") ? clonePixelMapObj(state.pixelMap) : null;
+    blindBaseCustomPixelMaps = Array.isArray(state.customPixelMaps) ? JSON.parse(JSON.stringify(state.customPixelMaps)) : [];
+    blindBasePixelMapRunning = !!(typeof pixelMapRunning !== "undefined" && pixelMapRunning);
+    blindBasePixelMapOrigin = (typeof fxKindOriginSec !== "undefined" && fxKindOriginSec && Number.isFinite(fxKindOriginSec.pixelMap)) ? fxKindOriginSec.pixelMap : 0;
+    blindBasePixelMapOriginByType = (typeof fxKindOriginSec !== "undefined" && fxKindOriginSec && fxKindOriginSec.pixelMapByType)
+      ? Object.assign({}, fxKindOriginSec.pixelMapByType)
+      : { beam: 0, par: 0, strobe: 0 };
+    blindBasePixelMapSoftEnv = (typeof fxSoftEnv !== "undefined" && fxSoftEnv && Number.isFinite(fxSoftEnv.pixelMap)) ? fxSoftEnv.pixelMap : 1;
+    blindBasePixelMapOverlay = (typeof fxOverlayCueSlots !== "undefined" && fxOverlayCueSlots) ? fxOverlayCueSlots.pixelMap : null;
     blindHoldEff = captureBlindStageOutputs(tmSec, true);
     computeLiveDmxUniverse(tmSec);
     blindHoldUniverse.set(dmxUniverse);
@@ -585,6 +625,22 @@ function commitFaderBlind(fadeSecOverride = null) {
       if (typeof fxStopping !== "undefined" && fxStopping) fxStopping.phaser = false;
       if (typeof fxOverlayCueSlots !== "undefined" && fxOverlayCueSlots) fxOverlayCueSlots.phaser = blindBasePhaserOverlay;
     }
+    if (blindBasePixelMap && typeof clonePixelMapObj === "function") {
+      state.pixelMap = clonePixelMapObj(blindBasePixelMap);
+    }
+    if (Array.isArray(blindBaseCustomPixelMaps)) {
+      state.customPixelMaps = JSON.parse(JSON.stringify(blindBaseCustomPixelMaps));
+    }
+    if (typeof pixelMapRunning !== "undefined") {
+      pixelMapRunning = !!blindBasePixelMapRunning;
+      if (typeof fxKindOriginSec !== "undefined" && fxKindOriginSec) {
+        fxKindOriginSec.pixelMap = blindBasePixelMapOrigin;
+        if (blindBasePixelMapOriginByType) fxKindOriginSec.pixelMapByType = Object.assign({}, blindBasePixelMapOriginByType);
+      }
+      if (typeof fxSoftEnv !== "undefined" && fxSoftEnv) fxSoftEnv.pixelMap = blindBasePixelMapSoftEnv;
+      if (typeof fxStopping !== "undefined" && fxStopping) fxStopping.pixelMap = false;
+      if (typeof fxOverlayCueSlots !== "undefined" && fxOverlayCueSlots) fxOverlayCueSlots.pixelMap = blindBasePixelMapOverlay;
+    }
 
     // Simpan ke Cue Step (catat ke undoStack utama karena perubahan Cue bersifat permanen)
     if (typeof pushUndo === "function") pushUndo(true);
@@ -622,6 +678,13 @@ function commitFaderBlind(fadeSecOverride = null) {
     blindBasePhaserOriginByType = null;
     blindBasePhaserSoftEnv = 1;
     blindBasePhaserOverlay = null;
+    blindBasePixelMap = null;
+    blindBaseCustomPixelMaps = null;
+    blindBasePixelMapRunning = false;
+    blindBasePixelMapOrigin = 0;
+    blindBasePixelMapOriginByType = null;
+    blindBasePixelMapSoftEnv = 1;
+    blindBasePixelMapOverlay = null;
     blindPrevHighlight = false;
     blindEnteredAtMs = 0;
     blindCueTarget = null;
@@ -634,12 +697,16 @@ function commitFaderBlind(fadeSecOverride = null) {
 
     if (typeof invalidateRecipeCaches === "function") invalidateRecipeCaches();
     if (typeof invalidateLayout2dCache === "function") invalidateLayout2dCache();
+    if (typeof invalidatePhaserTargetCaches === "function") invalidatePhaserTargetCaches();
+    if (typeof markPixelMapUvDirty === "function") markPixelMapUvDirty();
     if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
     if (typeof syncFaderProUI === "function") syncFaderProUI();
     if (typeof syncFadersAndRig === "function") syncFadersAndRig();
     if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
     if (typeof syncLayout2dUI === "function") syncLayout2dUI();
     if (typeof syncLiveMatricksUI === "function") syncLiveMatricksUI();
+    if (typeof syncPhaserUI === "function") syncPhaserUI();
+    if (typeof syncPixelMapUI === "function") syncPixelMapUI();
     if (typeof syncUndoButtons === "function") syncUndoButtons();
     if (typeof markDmxDirty === "function") markDmxDirty();
     if (typeof persist === "function") persist();
@@ -664,26 +731,33 @@ function commitFaderBlind(fadeSecOverride = null) {
     (Array.isArray(blindBaseCustomPhasers) && JSON.stringify(blindBaseCustomPhasers) !== JSON.stringify(state.customPhasers || [])) ||
     (typeof phaserRunning !== "undefined" && blindBasePhaserRunning !== !!phaserRunning)
   );
+  const pixelMapDirty = !!(
+    (blindBasePixelMap && state.pixelMap && JSON.stringify(blindBasePixelMap) !== JSON.stringify(state.pixelMap)) ||
+    (Array.isArray(blindBaseCustomPixelMaps) && JSON.stringify(blindBaseCustomPixelMaps) !== JSON.stringify(state.customPixelMaps || [])) ||
+    (typeof pixelMapRunning !== "undefined" && blindBasePixelMapRunning !== !!pixelMapRunning)
+  );
   const wasFreeze = faderBlindMode === "freeze";
   const fadeSec = fadeSecOverride !== null ? clamp(Number(fadeSecOverride) || 0, 0, 10) : clamp(Number(faderBlindFadeSec) || 0, 0, 10);
-  const needBlend = fadeSec > 0.02 && (dirtyCnt > 0 || recipeDirty || layoutOrderDirty || phaserDirty || wasFreeze);
+  const needBlend = fadeSec > 0.02 && (dirtyCnt > 0 || recipeDirty || layoutOrderDirty || phaserDirty || pixelMapDirty || wasFreeze);
 
   // Selective Fade (gaya grandMA3): saat mode Live-Through, hanya fixture yang disentuh (dirtyMask[i] === true)
-  // yang ikut crossfade; jika Recipe A/B atau Phaser diubah saat Blind, seluruh fixture ikut fade mulus!
+  // yang ikut crossfade; jika Recipe A/B, Phaser, atau Pixel Map diubah saat Blind, seluruh fixture ikut fade mulus!
   let fromArr = null;
   if (needBlend) {
     const fullFrom = captureBlindStageOutputs(tmSec, true);
-    fromArr = (wasFreeze || recipeDirty || phaserDirty)
+    fromArr = (wasFreeze || recipeDirty || phaserDirty || pixelMapDirty)
       ? fullFrom
       : fullFrom.map((st, idx) => (dirtyMask[idx] ? st : null));
   }
 
-  // Catat 1 titik Undo bersih kondisi pra-Blind ke undoStack utama jika ada perubahan fader / Recipe / Layout 2D / Phaser
-  if ((dirtyCnt > 0 || recipeDirty || layoutOrderDirty || phaserDirty) && Array.isArray(blindBaseFx) && blindBaseFx.length === state.fx.length && typeof pushUndo === "function") {
+  // Catat 1 titik Undo bersih kondisi pra-Blind ke undoStack utama jika ada perubahan fader / Recipe / Layout 2D / Phaser / Pixel Map
+  if ((dirtyCnt > 0 || recipeDirty || layoutOrderDirty || phaserDirty || pixelMapDirty) && Array.isArray(blindBaseFx) && blindBaseFx.length === state.fx.length && typeof pushUndo === "function") {
     pushUndo(true, blindBaseFx, {
       colorRecipes: blindBaseRecipes ? Object.assign({}, blindBaseRecipes) : undefined,
       phaser: (blindBasePhaser && typeof clonePhaserObj === "function") ? clonePhaserObj(blindBasePhaser) : undefined,
       customPhasers: Array.isArray(blindBaseCustomPhasers) ? JSON.parse(JSON.stringify(blindBaseCustomPhasers)) : undefined,
+      pixelMap: (blindBasePixelMap && typeof clonePixelMapObj === "function") ? clonePixelMapObj(blindBasePixelMap) : undefined,
+      customPixelMaps: Array.isArray(blindBaseCustomPixelMaps) ? JSON.parse(JSON.stringify(blindBaseCustomPixelMaps)) : undefined,
       layout2d: Array.isArray(blindBaseLayoutOrder) ? {
         proj: (state.layout2d && state.layout2d.proj) || "front",
         order: blindBaseLayoutOrder.slice(),
@@ -713,6 +787,13 @@ function commitFaderBlind(fadeSecOverride = null) {
   blindBasePhaserOriginByType = null;
   blindBasePhaserSoftEnv = 1;
   blindBasePhaserOverlay = null;
+  blindBasePixelMap = null;
+  blindBaseCustomPixelMaps = null;
+  blindBasePixelMapRunning = false;
+  blindBasePixelMapOrigin = 0;
+  blindBasePixelMapOriginByType = null;
+  blindBasePixelMapSoftEnv = 1;
+  blindBasePixelMapOverlay = null;
   blindPrevHighlight = false;
   blindEnteredAtMs = 0;
   blindCueTarget = null;
@@ -722,23 +803,39 @@ function commitFaderBlind(fadeSecOverride = null) {
   if (typeof invalidateRecipeCaches === "function") invalidateRecipeCaches();
   if (typeof invalidateLayout2dCache === "function") invalidateLayout2dCache();
   if (typeof invalidatePhaserTargetCaches === "function") invalidatePhaserTargetCaches();
+  if (typeof markPixelMapUvDirty === "function") markPixelMapUvDirty();
   if (typeof refreshRunningFxTargetsForLayoutOrder === "function") refreshRunningFxTargetsForLayoutOrder();
 
   if (needBlend && fromArr) {
-    let delaysByFx = null, maxDelayMs = 0;
-    const sweepSec = typeof getActiveDelaySweepSec === "function" ? getActiveDelaySweepSec() : 0;
-    if (sweepSec > 0.02 && typeof fillMatricksDelaysByFixture === "function") {
+    let durMs = Math.round(fadeSec * 1000);
+    let delaysByFx = null, fadeDurByFx = null, maxDelayMs = 0, totalMs = durMs;
+    const hasTiming = typeof hasActiveMatricksTiming === "function"
+      ? hasActiveMatricksTiming()
+      : (typeof getActiveDelaySweepSec === "function" && getActiveDelaySweepSec() > 0.02);
+    if (hasTiming && typeof fillMatricksDelaysByFixture === "function") {
       const cfg = typeof getActiveSweepMatricksCfg === "function" ? getActiveSweepMatricksCfg(true) : null;
       const hasCustomOrd = typeof hasActiveLayoutOrder === "function" && hasActiveLayoutOrder(false);
       const ordAll = typeof getOrderedAllFixtureIndices === "function" ? getOrderedAllFixtureIndices(false) : null;
-      const sw = fillMatricksDelaysByFixture(ordAll, cfg, null, { preserveOrder: hasCustomOrd });
-      if (sw.maxDelayMs > 0) { delaysByFx = sw.delaysByFx; maxDelayMs = sw.maxDelayMs; }
+      const sw = fillMatricksDelaysByFixture(ordAll, cfg, null, { preserveOrder: hasCustomOrd, fadeSec });
+      if (sw.maxDelayMs > 0) {
+        delaysByFx = sw.delaysByFx;
+        maxDelayMs = sw.maxDelayMs;
+        if (sw.timingMode === "overlap") {
+          durMs = Math.round(sw.perFxFadeMs || durMs);
+          fadeDurByFx = sw.fadeDurByFx || null;
+          totalMs = Math.max(Math.round(fadeSec * 1000), durMs + maxDelayMs);
+        } else {
+          totalMs = durMs + maxDelayMs;
+        }
+      }
     }
     liveBuskBlend = {
       t0Ms: nowMs,
-      durMs: Math.round(fadeSec * 1000),
+      durMs,
       maxDelayMs,
+      totalMs,
       delaysByFx,
+      fadeDurByFx,
       fromArr,
       colorOnly: (dirtyCnt === 0 && recipeDirty && !wasFreeze)
     };
@@ -753,6 +850,7 @@ function commitFaderBlind(fadeSecOverride = null) {
   if (typeof syncPatternUI === "function") syncPatternUI();
   if (typeof syncChaseUI === "function") syncChaseUI();
   if (typeof syncPhaserUI === "function") syncPhaserUI();
+  if (typeof syncPixelMapUI === "function") syncPixelMapUI();
   if (typeof syncUndoButtons === "function") syncUndoButtons();
   if (typeof markDmxDirty === "function") markDmxDirty();
   if (typeof persist === "function") persist();
@@ -766,7 +864,7 @@ function commitFaderBlind(fadeSecOverride = null) {
   if (dirtyCnt > 0 && hasUpperLayer && !wasFreeze) extraNotes.push("Look/Cue/AI masih aktif di lapisan atas");
   const suffix = extraNotes.length ? ` (${extraNotes.join(" · ")})` : "";
 
-  const hasAnyBlindChange = dirtyCnt > 0 || recipeDirty || layoutOrderDirty || wasFreeze;
+  const hasAnyBlindChange = dirtyCnt > 0 || recipeDirty || layoutOrderDirty || phaserDirty || pixelMapDirty || wasFreeze;
   if (!hasAnyBlindChange) {
     pushSystemLog("🕶 Blind Edit dimatikan (tidak ada perubahan).");
     showToast("🕶 Blind Edit OFF — kembali ke mode normal." + suffix, "ok");
@@ -809,6 +907,22 @@ function revertFaderBlind() {
     phaserRunning = !!blindBasePhaserRunning;
     phaserTargets = Array.isArray(blindBasePhaserTargets) ? blindBasePhaserTargets.slice() : null;
   }
+  if (blindBasePixelMap && typeof clonePixelMapObj === "function") {
+    state.pixelMap = clonePixelMapObj(blindBasePixelMap);
+  }
+  if (Array.isArray(blindBaseCustomPixelMaps)) {
+    state.customPixelMaps = JSON.parse(JSON.stringify(blindBaseCustomPixelMaps));
+  }
+  if (typeof pixelMapRunning !== "undefined") {
+    pixelMapRunning = !!blindBasePixelMapRunning;
+    if (typeof fxKindOriginSec !== "undefined" && fxKindOriginSec) {
+      fxKindOriginSec.pixelMap = blindBasePixelMapOrigin;
+      if (blindBasePixelMapOriginByType) fxKindOriginSec.pixelMapByType = Object.assign({}, blindBasePixelMapOriginByType);
+    }
+    if (typeof fxSoftEnv !== "undefined" && fxSoftEnv) fxSoftEnv.pixelMap = blindBasePixelMapSoftEnv;
+    if (typeof fxStopping !== "undefined" && fxStopping) fxStopping.pixelMap = false;
+    if (typeof fxOverlayCueSlots !== "undefined" && fxOverlayCueSlots) fxOverlayCueSlots.pixelMap = blindBasePixelMapOverlay;
+  }
 
   let hlAutoCleared = false;
   if (!blindPrevHighlight && typeof faderHighlight !== "undefined" && faderHighlight) {
@@ -831,6 +945,13 @@ function revertFaderBlind() {
   blindBasePhaserOriginByType = null;
   blindBasePhaserSoftEnv = 1;
   blindBasePhaserOverlay = null;
+  blindBasePixelMap = null;
+  blindBaseCustomPixelMaps = null;
+  blindBasePixelMapRunning = false;
+  blindBasePixelMapOrigin = 0;
+  blindBasePixelMapOriginByType = null;
+  blindBasePixelMapSoftEnv = 1;
+  blindBasePixelMapOverlay = null;
   blindPrevHighlight = false;
   blindEnteredAtMs = 0;
   blindCueTarget = null;
@@ -839,12 +960,14 @@ function revertFaderBlind() {
   if (typeof invalidateRecipeCaches === "function") invalidateRecipeCaches();
   if (typeof invalidateLayout2dCache === "function") invalidateLayout2dCache();
   if (typeof invalidatePhaserTargetCaches === "function") invalidatePhaserTargetCaches();
+  if (typeof markPixelMapUvDirty === "function") markPixelMapUvDirty();
   if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
   if (typeof syncLayout2dUI === "function") syncLayout2dUI();
   if (typeof syncLiveMatricksUI === "function") syncLiveMatricksUI();
   if (typeof syncPatternUI === "function") syncPatternUI();
   if (typeof syncChaseUI === "function") syncChaseUI();
   if (typeof syncPhaserUI === "function") syncPhaserUI();
+  if (typeof syncPixelMapUI === "function") syncPixelMapUI();
 
   if (wasFreeze && fromArr) {
     liveBuskBlend = {
@@ -876,6 +999,10 @@ function toggleFaderBlind(forceState = null) {
   const next = forceState !== null ? !!forceState : !faderBlind;
   if (next === faderBlind) return;
   if (next) {
+    if (typeof sceneMaster !== "undefined" && sceneMaster && sceneMaster.armed) {
+      showToast("🎭 Scene Master sedang ARMED — Commit atau Batalkan dulu sebelum masuk Blind Edit.", "warn");
+      return;
+    }
     if (testRaw && testRaw.active) {
       showToast("Matikan Output Test Raw dulu sebelum memakai Blind Edit.", "warn");
       return;
@@ -899,6 +1026,15 @@ function toggleFaderBlind(forceState = null) {
       : { beam: 0, par: 0, strobe: 0 };
     blindBasePhaserSoftEnv = (typeof fxSoftEnv !== "undefined" && fxSoftEnv && Number.isFinite(fxSoftEnv.phaser)) ? fxSoftEnv.phaser : 1;
     blindBasePhaserOverlay = (typeof fxOverlayCueSlots !== "undefined" && fxOverlayCueSlots) ? fxOverlayCueSlots.phaser : null;
+    blindBasePixelMap = (state.pixelMap && typeof clonePixelMapObj === "function") ? clonePixelMapObj(state.pixelMap) : null;
+    blindBaseCustomPixelMaps = Array.isArray(state.customPixelMaps) ? JSON.parse(JSON.stringify(state.customPixelMaps)) : [];
+    blindBasePixelMapRunning = !!(typeof pixelMapRunning !== "undefined" && pixelMapRunning);
+    blindBasePixelMapOrigin = (typeof fxKindOriginSec !== "undefined" && fxKindOriginSec && Number.isFinite(fxKindOriginSec.pixelMap)) ? fxKindOriginSec.pixelMap : 0;
+    blindBasePixelMapOriginByType = (typeof fxKindOriginSec !== "undefined" && fxKindOriginSec && fxKindOriginSec.pixelMapByType)
+      ? Object.assign({}, fxKindOriginSec.pixelMapByType)
+      : { beam: 0, par: 0, strobe: 0 };
+    blindBasePixelMapSoftEnv = (typeof fxSoftEnv !== "undefined" && fxSoftEnv && Number.isFinite(fxSoftEnv.pixelMap)) ? fxSoftEnv.pixelMap : 1;
+    blindBasePixelMapOverlay = (typeof fxOverlayCueSlots !== "undefined" && fxOverlayCueSlots) ? fxOverlayCueSlots.pixelMap : null;
     blindHoldEff = captureBlindStageOutputs(tmSec, true);
     computeLiveDmxUniverse(tmSec);
     blindHoldUniverse.set(dmxUniverse);
@@ -1219,6 +1355,33 @@ function computeLiveDmxUniverse(tmSec) {
     }
     lastActiveChCount = cnt;
     return cnt;
+  }
+
+  // GATE A2-SM: SCENE MASTER (Avolites Titan Arm -> Crossfade 0..100% -> Commit; Mutex ketat dengan Blind,
+  // Blackout/BO Hold, Layer 6 Flash, Group Master Limit, mapBeamDimmerDmx & DMX Park WAJIB tetap tembus!)
+  if (typeof isSceneMasterHoldReady === "function" && isSceneMasterHoldReady() && typeof computeSceneMasterFixtureEff === "function") {
+    const fxTime = getFxTimeSec(tmSec);
+    const nowMs = activeNowMs || performance.now();
+    for (let i = 0; i < state.fx.length; i++) {
+      const f = state.fx[i];
+      if (!f) continue;
+      const prof = getFixtureProfile(f);
+      const eff = computeSceneMasterFixtureEff(i, f, fxTime, nowMs);
+      if (!eff) continue;
+      const sendEff = _applyBeamAntiResetNudge(i, f, prof, eff, tmSec, nowMs);
+      const rows = getFixtureChannels(f, i, sendEff, sendEff.shutterOverride);
+      for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+        const r = rows[rIdx];
+        if (r.ch >= 1 && r.ch <= maxLimit) dmxUniverse[r.ch - 1] = r.v;
+      }
+    }
+    applyDmxParkLayer();
+    let smCnt = 0;
+    for (let k = 0; k < maxLimit; k++) {
+      if (dmxUniverse[k] > 0) smCnt++;
+    }
+    lastActiveChCount = smCnt;
+    return smCnt;
   }
 
   // GATE B: LIVE SHOW ENGINE (Unified Non-Destructive Stack + Anti-Reset Auto-Nudge + Multi-Universe up to 2048 Ch)
@@ -1786,6 +1949,7 @@ function applyDmxPark(ch, val) {
   const v = clamp(Math.round(Number(val) || 0), 0, 255);
   dmxPark[c] = v;
   syncDmxProUI();
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
   renderLiveDmxMonitor();
   renderDMX(true);
   if (activeTab === "indikator" && typeof renderIndikatorTab === "function") renderIndikatorTab(true);
@@ -1798,6 +1962,7 @@ function releaseDmxPark(ch) {
   if (dmxPark[c] !== undefined) {
     delete dmxPark[c];
     syncDmxProUI();
+    if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
     renderLiveDmxMonitor();
     renderDMX(true);
     if (activeTab === "indikator" && typeof renderIndikatorTab === "function") renderIndikatorTab(true);
@@ -1809,6 +1974,7 @@ function clearAllDmxParks(showMsg = true) {
   const cnt = Object.keys(dmxPark || {}).length;
   dmxPark = {};
   syncDmxProUI();
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
   renderLiveDmxMonitor();
   renderDMX(true);
   if (activeTab === "indikator" && typeof renderIndikatorTab === "function") renderIndikatorTab(true);

@@ -41,7 +41,7 @@ tailwind.config = {
       </button>
       <div class="min-w-0">
         <h1 class="text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub ml-0.5">v13.1.0 · by Ipnu</span>
+          Zaskia3D <span class="brand-sub ml-0.5">v14.0.0 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
@@ -70,6 +70,9 @@ tailwind.config = {
     </div>
   </header>
 
+  <!-- BAR STATUS PENAHAN DINAMIS (0px / display:none saat normal · 1-ketuk lepas FREEZE / FX Size / BLIND / PARK / STOMP / FILTER) -->
+  <div id="activeHoldStatusStrip" class="hold-status-strip hidden" role="status" aria-live="polite"></div>
+
   <!-- ==========================================================================
        MAIN LOCKED WORKSPACE (PREVIEW FIXED · ONLY CONTROL PANE SCROLLS)
        ========================================================================== -->
@@ -86,6 +89,7 @@ tailwind.config = {
           <span id="blackoutBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-red-600 text-white shadow">BLACKOUT</span>
           <span id="testRawBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-amber-500 text-slate-950 shadow">TEST RAW 16CH</span>
           <span id="blindBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-violet-600 text-white shadow">🕶 BLIND EDIT</span>
+          <span id="sceneMasterBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-fuchsia-600 text-white shadow">🎭 SCENE ARMED</span>
           <span id="hlBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-amber-200 text-slate-950 shadow">💡 HIGHLIGHT</span>
           <span id="dmxParkBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-rose-600 text-white shadow">🅿 DMX PARK</span>
           <span id="freezeBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-400 text-slate-950 shadow">❄ FREEZE</span>
@@ -104,6 +108,7 @@ tailwind.config = {
           <span id="cueBtnBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-cyan-400 text-slate-950 shadow">CUE</span>
           <span id="artnetBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500 text-slate-950 shadow">ART-NET LIVE</span>
           <span id="layoutOrderBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-cyan-400 text-slate-950 shadow">🔀 URUTAN 2D</span>
+          <span id="pixelMapBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-fuchsia-500 text-white shadow">🎨 PIXEL FX</span>
           <span id="pause3dBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-700 text-white shadow">3D PAUSE (HEMAT BATERAI)</span>
           <span id="motorBadge" class="hidden px-1.5 py-0.5 rounded-md text-[10px] font-mono bg-black/60 text-emerald-300 border border-emerald-500/30">Motor</span>
         </div>
@@ -121,18 +126,29 @@ tailwind.config = {
         <div id="layout2dHost" class="layout2d-host hidden">
           <canvas id="layout2dCanvas" class="layout2d-canvas" aria-label="2D Layout View Swipe-to-Order"></canvas>
           <div id="layout2dBar" class="layout2d-bar">
+            <button id="btnL2dModeOrder" type="button" class="l2d-btn is-toggle-cyan no-pin" aria-pressed="true" title="Mode Urutan Usap 2D (Swipe-to-Order)">🔀 Urutan</button>
+            <button id="btnL2dModePixel" type="button" class="l2d-btn no-pin" aria-pressed="false" title="Mode 2D Pixel Mapper (Proyeksi Efek Spasial 2D)">🎨 Pixel FX</button>
+            <span class="l2d-sep" aria-hidden="true"></span>
             <button id="btnL2dProj" type="button" class="l2d-btn no-pin" title="Ganti proyeksi Depan (X/Y) ↔ Atas (X/Z)">Depan X/Y</button>
-            <button id="btnL2dMove" type="button" class="l2d-btn no-pin" aria-pressed="false" title="Geser manual posisi ikon lampu di 2D">✋ Susun</button>
-            <button id="btnL2dAutoPos" type="button" class="l2d-btn no-pin hidden" title="Kembalikan posisi ikon ke proyeksi otomatis Rig 3D">↺ Auto</button>
-            <span class="l2d-sep" aria-hidden="true"></span>
-            <button type="button" class="l2d-btn l2d-sel-btn no-pin" data-l2dsel="all">Semua</button>
-            <button type="button" class="l2d-btn l2d-sel-btn no-pin" data-l2dsel="beam">Beam</button>
-            <button type="button" class="l2d-btn l2d-sel-btn no-pin" data-l2dsel="par">Par</button>
-            <button type="button" class="l2d-btn l2d-sel-btn no-pin" data-l2dsel="strobe">Strobe</button>
-            <span class="l2d-sep" aria-hidden="true"></span>
-            <button id="btnL2dReverse" type="button" class="l2d-btn no-pin" title="Balik arah urutan seleksi 2D">⇄ Balik</button>
-            <button id="btnL2dResetOrder" type="button" class="l2d-btn is-danger no-pin hidden" title="Reset urutan kembali ke default Rig Kiri→Kanan">↺ Rig</button>
-            <span id="l2dOrderBadge" class="l2d-badge ml-auto">Rig</span>
+            <div id="l2dOrderTools" class="l2d-tool-group">
+              <button id="btnL2dMove" type="button" class="l2d-btn no-pin" aria-pressed="false" title="Geser manual posisi ikon lampu di 2D">✋ Susun</button>
+              <button id="btnL2dAutoPos" type="button" class="l2d-btn no-pin hidden" title="Kembalikan posisi ikon ke proyeksi otomatis Rig 3D">↺ Auto</button>
+              <span class="l2d-sep" aria-hidden="true"></span>
+              <button type="button" class="l2d-btn l2d-sel-btn no-pin" data-l2dsel="all">Semua</button>
+              <button type="button" class="l2d-btn l2d-sel-btn no-pin" data-l2dsel="beam">Beam</button>
+              <button type="button" class="l2d-btn l2d-sel-btn no-pin" data-l2dsel="par">Par</button>
+              <button type="button" class="l2d-btn l2d-sel-btn no-pin" data-l2dsel="strobe">Strobe</button>
+              <span class="l2d-sep" aria-hidden="true"></span>
+              <button id="btnL2dReverse" type="button" class="l2d-btn no-pin" title="Balik arah urutan seleksi 2D">⇄ Balik</button>
+              <button id="btnL2dResetOrder" type="button" class="l2d-btn is-danger no-pin hidden" title="Reset urutan kembali ke default Rig Kiri→Kanan">↺ Rig</button>
+              <span id="l2dOrderBadge" class="l2d-badge ml-auto">Rig</span>
+            </div>
+            <div id="l2dPixelTools" class="l2d-tool-group hidden">
+              <button id="btnL2dPmPlay" type="button" class="l2d-btn" data-pin-key="id:btnL2dPmPlay" data-pin-label="🎨 Pixel Play/Stop" aria-pressed="false" title="Jalankan / Matikan 2D Pixel Mapper">▶ Play</button>
+              <button id="btnL2dPmPreset" type="button" class="l2d-btn no-pin" title="Ganti ke preset Pixel Mapper berikutnya">🌈 Rainbow Sweep ▸</button>
+              <button id="btnL2dPmCue" type="button" class="l2d-btn no-pin" title="Simpan Pixel FX aktif ke tombol Cue">🍰 Cue</button>
+              <button id="btnL2dPmEdit" type="button" class="l2d-btn no-pin ml-auto" title="Buka pengaturan Dual Layer Pixel Mapper di Tab FX">⚙ Atur</button>
+            </div>
           </div>
         </div>
 
@@ -268,6 +284,19 @@ tailwind.config = {
         <div id="pickTargetGroupRow" class="hidden pick-target-row thin-scroll" role="radiogroup" aria-label="Target grup garis pembatas"></div>
       </div>
 
+      <!-- Bar Navigasi Set List Konser (0px saat kosong atau disembunyikan!) -->
+      <div id="setListNavBar" class="hidden setlist-nav-bar px-2.5 py-1.5 border-b t-line">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <button id="btnSetListPrev" type="button" class="btn btn-xs font-bold shrink-0" data-pin-key="setlist:prev" data-pin-label="◀ Lagu Prev" title="Lagu Sebelumnya di Set List">◀</button>
+          <button id="btnSetListOpenFromBar" type="button" class="flex-1 min-w-0 text-left px-1.5 py-0.5 rounded-md hover:bg-white/5 no-pin" title="Ketuk untuk buka Daftar Set List">
+            <div id="setListNavTitle" class="text-[11px] font-bold truncate t-ink">🎵 Set List</div>
+            <div id="setListNavNote" class="hidden text-[10px] t-mute truncate"></div>
+          </button>
+          <button id="btnSetListNext" type="button" class="btn btn-xs btn-cyan font-bold shrink-0" data-pin-key="setlist:next" data-pin-label="▶ Lagu Next" title="Lagu Berikutnya di Set List">▶</button>
+          <button id="btnSetListHideBar" type="button" class="btn btn-xs no-pin shrink-0" title="Sembunyikan Bar Set List">✕</button>
+        </div>
+      </div>
+
       <!-- Scrollable Inner Content Area -->
       <div class="ctrl-body-wrap">
       <div id="ctrlScroll" class="ctrl-scroll thin-scroll p-3 sm:p-4 space-y-4">
@@ -294,6 +323,8 @@ tailwind.config = {
                 <button id="btnCustomPickMode" class="btn btn-xs btn-cyan font-semibold no-pin" aria-pressed="false">🎯 + Pilih Tombol</button>
                 <button id="btnCustomEditMode" class="btn btn-xs no-pin" aria-pressed="false">✎ Atur Susunan</button>
                 <button id="btnCustomAddDivider" type="button" class="btn btn-xs no-pin" title="Tambah garis pemisah kelompok tombol">+ Pemisah</button>
+                <button id="btnCustomMacroMgr" type="button" class="btn btn-xs no-pin font-semibold" title="Kelola Live Macros (rangkaian aksi 1-ketuk via Direct Engine API)">⚡ Macro</button>
+                <button id="btnCustomSetList" type="button" class="btn btn-xs no-pin font-semibold" title="Buka Set List Daftar Lagu Konser">🎵 Set List</button>
               </div>
               <div class="flex flex-wrap items-center justify-between gap-1.5 pt-1.5 border-t t-line">
                 <span class="text-[10.5px] t-mute font-semibold">Wake Key:</span>
@@ -321,23 +352,27 @@ tailwind.config = {
               </button>
             </div>
             <div id="customSubmasterPane" class="hidden p-2 space-y-2 border-t t-line">
-              <div class="grid grid-cols-[68px_1fr_42px] items-center gap-2">
+              <div class="grid grid-cols-[68px_1fr_36px_38px] items-center gap-1.5">
                 <span class="text-[11px] font-semibold">💡 Beam</span>
                 <div id="customSubDimTrack_beam" class="hfader-track" data-val="100"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
                 <output id="customSubDimOut_beam" class="text-[11px] font-mono text-right font-semibold">100%</output>
+                <button id="customSubModeBtn_beam" type="button" class="btn btn-xs font-mono px-1 no-pin gm-mode-btn" aria-pressed="false" title="Ketuk untuk ganti Mode SCALE (proporsional) ↔ LIMIT (inhibitive plafon max)">SCL</button>
               </div>
-              <div class="grid grid-cols-[68px_1fr_42px] items-center gap-2">
+              <div class="grid grid-cols-[68px_1fr_36px_38px] items-center gap-1.5">
                 <span class="text-[11px] font-semibold">🌈 Par</span>
                 <div id="customSubDimTrack_par" class="hfader-track hcol-cyan" data-val="100"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
                 <output id="customSubDimOut_par" class="text-[11px] font-mono text-right font-semibold">100%</output>
+                <button id="customSubModeBtn_par" type="button" class="btn btn-xs font-mono px-1 no-pin gm-mode-btn" aria-pressed="false" title="Ketuk untuk ganti Mode SCALE (proporsional) ↔ LIMIT (inhibitive plafon max)">SCL</button>
               </div>
-              <div class="grid grid-cols-[68px_1fr_42px] items-center gap-2">
+              <div class="grid grid-cols-[68px_1fr_36px_38px] items-center gap-1.5">
                 <span class="text-[11px] font-semibold">⚡ Strobe</span>
                 <div id="customSubDimTrack_strobe" class="hfader-track hcol-cyan" data-val="100"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
                 <output id="customSubDimOut_strobe" class="text-[11px] font-mono text-right font-semibold">100%</output>
+                <button id="customSubModeBtn_strobe" type="button" class="btn btn-xs font-mono px-1 no-pin gm-mode-btn" aria-pressed="false" title="Ketuk untuk ganti Mode SCALE (proporsional) ↔ LIMIT (inhibitive plafon max)">SCL</button>
               </div>
+              <div id="customCustomGroupMastersHost" class="hidden space-y-1.5"></div>
               <div class="flex items-center justify-between pt-1 border-t t-line">
-                <span class="text-[10px] t-mute">Sinkron 2 arah · Tidak merusak Cue/FX/Kombo</span>
+                <span class="text-[10px] t-mute">SCL = Kali · LIM = Plafon Max (Inhibitive)</span>
                 <button id="btnCustomSubmasterReset" type="button" class="btn btn-xs no-pin">↺ Reset 100%</button>
               </div>
             </div>
@@ -361,8 +396,15 @@ tailwind.config = {
                 <output id="masterCrossOut_custom" class="text-[11px] font-mono text-right font-semibold">AUTO</output>
                 <button id="btnMasterCrossReset_custom" type="button" class="btn btn-xs no-pin font-mono px-1" aria-pressed="true" title="Kembalikan Cross ke AUTO">AUTO</button>
               </div>
-              <div class="flex items-center justify-between gap-2 pt-1 border-t t-line">
-                <span id="customSpeedCrossHint" class="text-[10px] t-mute truncate">Target: Semua · 1.0× · Cross AUTO (asli)</span>
+              <div class="grid grid-cols-[56px_1fr_40px_38px] items-center gap-1.5">
+                <span class="text-[11px] font-semibold">📐 Size</span>
+                <div id="masterFxSizeTrack_custom" class="hfader-track" data-val="100"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
+                <output id="masterFxSizeOut_custom" class="text-[11px] font-mono text-right font-semibold">100%</output>
+                <button id="btnMasterFxSizeReset_custom" type="button" class="btn btn-xs no-pin font-mono px-1" aria-pressed="true" title="Reset FX Size ke 100%">100%</button>
+              </div>
+              <div class="flex items-center justify-between gap-1.5 pt-1 border-t t-line">
+                <button id="btnMasterFreeze_custom" type="button" class="btn btn-xs btn-led no-pin shrink-0 font-semibold" aria-pressed="false" title="Bekukan FX, Phaser &amp; auto-step Cue di pose terakhir">❄ Freeze</button>
+                <span id="customSpeedCrossHint" class="text-[10px] t-mute truncate flex-1">Target: Semua · 1.0× · Cross AUTO (asli)</span>
                 <button id="btnMasterSpeedCrossReset_custom" type="button" class="btn btn-xs no-pin shrink-0">↺ Reset</button>
               </div>
             </div>
@@ -746,19 +788,33 @@ tailwind.config = {
               <button id="btnLiveRecipeToggle" type="button" class="btn btn-xs no-pin shrink-0 inline-flex items-center gap-1" aria-expanded="false" aria-pressed="false" title="Dynamic Color Recipes A/B (ubah warna Pola, Chase &amp; Cue terikat secara live)">
                 <span id="liveRecipeDotA" class="recipe-dot" style="background:#ff7a14"></span><span id="liveRecipeDotB" class="recipe-dot" style="background:#00e5ff"></span><span>Recipe</span>
               </button>
+              <button id="btnLiveSceneMasterToggle" type="button" class="btn btn-xs shrink-0 font-semibold" data-pin-key="scene:toggle" data-pin-label="🎭 Scene Master" aria-expanded="false" aria-pressed="false" title="Scene Master Avolites (Arm → rakit tampilan baru di 3D → Crossfade / Commit ke DMX nyata)">🎭 Scene</button>
               <span id="liveBuskSummary" class="text-[10.5px] t-mute truncate flex-1">Siap Live</span>
               <button id="btnLiveReleaseAll" type="button" class="btn btn-xs btn-danger font-bold shrink-0" data-pin-key="id:btnLiveReleaseAll" data-pin-label="✕ Lepas Live" title="Lepas Look Instan, Warna Override &amp; Optik Override sekaligus">✕ Lepas</button>
             </div>
-            <!-- Panel Lipat MAtricks Delay Sweep (0px saat dilipat · Pinnable ke Tab Custom!) -->
+            <!-- Panel Lipat MAtricks Delay Sweep / Overlap % (0px saat dilipat · Pinnable ke Tab Custom!) -->
             <div id="liveMatricksPane" class="hidden pt-1.5 border-t t-line space-y-1.5 text-[10.5px]">
               <div class="flex flex-wrap items-center gap-1">
-                <span class="t-mute font-semibold shrink-0 mr-0.5">Delay:</span>
-                <button type="button" class="btn btn-xs font-mono live-sweep-chip" data-sweep="0" data-pin-key="sweep:0" data-pin-label="🌊 Sweep 0s" aria-pressed="true">0s</button>
-                <button type="button" class="btn btn-xs font-mono live-sweep-chip" data-sweep="0.4" data-pin-key="sweep:0.4" data-pin-label="🌊 Sweep 0.4s" aria-pressed="false">0.4s</button>
-                <button type="button" class="btn btn-xs font-mono live-sweep-chip" data-sweep="0.8" data-pin-key="sweep:0.8" data-pin-label="🌊 Sweep 0.8s" aria-pressed="false">0.8s</button>
-                <button type="button" class="btn btn-xs font-mono live-sweep-chip" data-sweep="1.5" data-pin-key="sweep:1.5" data-pin-label="🌊 Sweep 1.5s" aria-pressed="false">1.5s</button>
-                <button type="button" class="btn btn-xs font-mono live-sweep-chip" data-sweep="2.5" data-pin-key="sweep:2.5" data-pin-label="🌊 Sweep 2.5s" aria-pressed="false">2.5s</button>
-                <button id="btnLiveMatricksReset" type="button" class="btn btn-xs btn-danger no-pin ml-auto hidden" title="Reset MAtricks Sweep ke normal (0s serempak)">↺ Normal</button>
+                <div class="inline-flex rounded-lg border t-line overflow-hidden shrink-0" role="group" aria-label="Mode MAtricks Timing">
+                  <button id="btnMatricksModeDelay" type="button" class="btn btn-xs font-mono no-pin rounded-none border-0 px-1.5" aria-pressed="true" title="Delay Sweep grandMA3 (detik)">s</button>
+                  <button id="btnMatricksModeOverlap" type="button" class="btn btn-xs font-mono no-pin rounded-none border-0 border-l t-line px-1.5" aria-pressed="false" title="Fixture Overlap Avolites (0–100%)">%</button>
+                </div>
+                <div id="liveMatricksDelayRow" class="flex flex-wrap items-center gap-1">
+                  <button type="button" class="btn btn-xs font-mono live-sweep-chip" data-sweep="0" data-pin-key="sweep:0" data-pin-label="🌊 Sweep 0s" aria-pressed="true">0s</button>
+                  <button type="button" class="btn btn-xs font-mono live-sweep-chip" data-sweep="0.4" data-pin-key="sweep:0.4" data-pin-label="🌊 Sweep 0.4s" aria-pressed="false">0.4s</button>
+                  <button type="button" class="btn btn-xs font-mono live-sweep-chip" data-sweep="0.8" data-pin-key="sweep:0.8" data-pin-label="🌊 Sweep 0.8s" aria-pressed="false">0.8s</button>
+                  <button type="button" class="btn btn-xs font-mono live-sweep-chip" data-sweep="1.5" data-pin-key="sweep:1.5" data-pin-label="🌊 Sweep 1.5s" aria-pressed="false">1.5s</button>
+                  <button type="button" class="btn btn-xs font-mono live-sweep-chip" data-sweep="2.5" data-pin-key="sweep:2.5" data-pin-label="🌊 Sweep 2.5s" aria-pressed="false">2.5s</button>
+                </div>
+                <div id="liveMatricksOverlapRow" class="hidden flex flex-wrap items-center gap-1">
+                  <button type="button" class="btn btn-xs font-mono live-overlap-chip" data-overlap="100" data-pin-key="overlap:100" data-pin-label="🌊 Ov 100%" aria-pressed="true">100%</button>
+                  <button type="button" class="btn btn-xs font-mono live-overlap-chip" data-overlap="75" data-pin-key="overlap:75" data-pin-label="🌊 Ov 75%" aria-pressed="false">75%</button>
+                  <button type="button" class="btn btn-xs font-mono live-overlap-chip" data-overlap="50" data-pin-key="overlap:50" data-pin-label="🌊 Ov 50%" aria-pressed="false">50%</button>
+                  <button type="button" class="btn btn-xs font-mono live-overlap-chip" data-overlap="25" data-pin-key="overlap:25" data-pin-label="🌊 Ov 25%" aria-pressed="false">25%</button>
+                  <button type="button" class="btn btn-xs font-mono live-overlap-chip" data-overlap="0" data-pin-key="overlap:0" data-pin-label="🌊 Ov 0%" aria-pressed="false">0%</button>
+                </div>
+                <button id="btnLivePaletteTiming" type="button" class="btn btn-xs btn-led no-pin ml-auto" aria-pressed="true" title="Live Palette Timing: tap Palette otomatis warisi Fade &amp; Delay/Overlap">🎨 Pal</button>
+                <button id="btnLiveMatricksReset" type="button" class="btn btn-xs btn-danger no-pin hidden" title="Reset MAtricks ke normal">↺</button>
               </div>
               <div class="flex flex-wrap items-center gap-1">
                 <span class="t-mute font-semibold shrink-0 mr-0.5">Bentuk:</span>
@@ -803,6 +859,31 @@ tailwind.config = {
                 <span id="liveRecipeBindHint" class="text-[10px] t-mute truncate flex-1 text-right">Siap</span>
               </div>
             </div>
+            <!-- Panel Lipat Scene Master Avolites (0px saat dilipat · Arm → Crossfade 0–100% → Commit/Batal) -->
+            <div id="liveSceneMasterPane" class="hidden pt-1.5 border-t t-line space-y-1.5 text-[10.5px]">
+              <div class="flex flex-wrap items-center gap-1">
+                <button id="btnSceneMasterArm" type="button" class="btn btn-xs btn-cyan font-bold shrink-0" data-pin-key="scene:arm" data-pin-label="🎭 Arm Scene" aria-pressed="false">🎭 ARM SCENE</button>
+                <button id="btnSceneMasterCommit" type="button" class="btn btn-xs btn-acc font-bold shrink-0" data-pin-key="scene:commit" data-pin-label="🚀 Commit Scene" disabled>🚀 COMMIT</button>
+                <button id="btnSceneMasterCancel" type="button" class="btn btn-xs btn-danger shrink-0" data-pin-key="scene:cancel" data-pin-label="↩ Batal Scene" disabled>✕ Batal</button>
+                <select id="sceneMasterFadeSel" class="inp inp-sm font-mono no-pin ml-auto" style="min-height:24px;padding:1px 5px;font-size:10.5px" title="Durasi fade saat klik COMMIT">
+                  <option value="busk" selected>Fade: Busk</option>
+                  <option value="0">0s Snap</option>
+                  <option value="1">1.0s</option>
+                  <option value="2">2.0s</option>
+                  <option value="4">4.0s</option>
+                </select>
+                <label class="inline-flex items-center gap-1 cursor-pointer select-none t-mute shrink-0" title="Auto-Commit otomatis saat fader dilepas di 100%">
+                  <input id="chkSceneMasterAutoCommit" type="checkbox" checked class="accent-amber-400">
+                  <span>Auto100%</span>
+                </label>
+              </div>
+              <div class="grid grid-cols-[62px_1fr_36px] items-center gap-1.5">
+                <span class="font-semibold t-ink">🎚 XFade</span>
+                <div id="sceneMasterXfadeTrack" class="hfader-track hcol-cyan opacity-45 pointer-events-none" data-val="0"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
+                <output id="sceneMasterXfadeOut" class="font-mono text-right font-bold">OFF</output>
+              </div>
+              <div id="sceneMasterHint" class="text-[10px] t-mute truncate">Tahan panggung Art-Net nyata sambil rakit tampilan baru di 3D (Blackout, Flash &amp; Park tetap tembus).</div>
+            </div>
             <div class="grid grid-cols-3 gap-1.5 pt-1 border-t t-line">
               <button id="btnLiveBoHold" type="button" class="btn btn-xs impact-btn" data-impact="bohold" data-pin-key="impact:bohold" data-pin-label="🌑 BO Hold" title="Tekan-tahan: gelap seketika selama ditahan, lepas langsung nyala lagi">🌑 BO Hold</button>
               <button id="btnLiveBuildUp" type="button" class="btn btn-xs impact-btn" data-impact="buildup" data-pin-key="impact:buildup" data-pin-label="📈 Build-Up" title="Tekan-tahan: naikkan dimmer &amp; kedip makin cepat menjelang reff">📈 Build-Up</button>
@@ -844,23 +925,27 @@ tailwind.config = {
                 </button>
               </div>
               <div id="liveSubmasterPane" class="hidden p-2 space-y-2 border-t t-line">
-                <div class="grid grid-cols-[68px_1fr_42px] items-center gap-2">
+                <div class="grid grid-cols-[68px_1fr_36px_38px] items-center gap-1.5">
                   <span class="text-[11px] font-semibold">💡 Beam</span>
                   <div id="subDimTrack_beam" class="hfader-track" data-val="100"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
                   <output id="subDimOut_beam" class="text-[11px] font-mono text-right font-semibold">100%</output>
+                  <button id="subModeBtn_beam" type="button" class="btn btn-xs font-mono px-1 no-pin gm-mode-btn" aria-pressed="false" title="Ketuk untuk ganti Mode SCALE (proporsional) ↔ LIMIT (inhibitive plafon max)">SCL</button>
                 </div>
-                <div class="grid grid-cols-[68px_1fr_42px] items-center gap-2">
+                <div class="grid grid-cols-[68px_1fr_36px_38px] items-center gap-1.5">
                   <span class="text-[11px] font-semibold">🌈 Par</span>
                   <div id="subDimTrack_par" class="hfader-track hcol-cyan" data-val="100"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
                   <output id="subDimOut_par" class="text-[11px] font-mono text-right font-semibold">100%</output>
+                  <button id="subModeBtn_par" type="button" class="btn btn-xs font-mono px-1 no-pin gm-mode-btn" aria-pressed="false" title="Ketuk untuk ganti Mode SCALE (proporsional) ↔ LIMIT (inhibitive plafon max)">SCL</button>
                 </div>
-                <div class="grid grid-cols-[68px_1fr_42px] items-center gap-2">
+                <div class="grid grid-cols-[68px_1fr_36px_38px] items-center gap-1.5">
                   <span class="text-[11px] font-semibold">⚡ Strobe</span>
                   <div id="subDimTrack_strobe" class="hfader-track hcol-cyan" data-val="100"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
                   <output id="subDimOut_strobe" class="text-[11px] font-mono text-right font-semibold">100%</output>
+                  <button id="subModeBtn_strobe" type="button" class="btn btn-xs font-mono px-1 no-pin gm-mode-btn" aria-pressed="false" title="Ketuk untuk ganti Mode SCALE (proporsional) ↔ LIMIT (inhibitive plafon max)">SCL</button>
                 </div>
+                <div id="liveCustomGroupMastersHost" class="hidden space-y-1.5"></div>
                 <div class="flex items-center justify-between pt-1 border-t t-line">
-                  <span class="text-[10px] t-mute">Non-destruktif di atas Cue/FX/Look</span>
+                  <span class="text-[10px] t-mute">SCL = Kali · LIM = Plafon Max (Inhibitive)</span>
                   <button id="btnSubmasterReset" type="button" class="btn btn-xs no-pin">↺ Reset 100%</button>
                 </div>
               </div>
@@ -884,8 +969,15 @@ tailwind.config = {
                   <output id="masterCrossOut_live" class="text-[11px] font-mono text-right font-semibold">AUTO</output>
                   <button id="btnMasterCrossReset_live" type="button" class="btn btn-xs no-pin font-mono px-1" aria-pressed="true" title="Kembalikan Cross ke AUTO">AUTO</button>
                 </div>
-                <div class="flex items-center justify-between gap-2 pt-1 border-t t-line">
-                  <span id="liveSpeedCrossHint" class="text-[10px] t-mute truncate">Target: Semua · 1.0× · Cross AUTO (asli)</span>
+                <div class="grid grid-cols-[56px_1fr_40px_38px] items-center gap-1.5">
+                  <span class="text-[11px] font-semibold">📐 Size</span>
+                  <div id="masterFxSizeTrack_live" class="hfader-track" data-val="100"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
+                  <output id="masterFxSizeOut_live" class="text-[11px] font-mono text-right font-semibold">100%</output>
+                  <button id="btnMasterFxSizeReset_live" type="button" class="btn btn-xs no-pin font-mono px-1" aria-pressed="true" title="Reset FX Size ke 100%">100%</button>
+                </div>
+                <div class="flex items-center justify-between gap-1.5 pt-1 border-t t-line">
+                  <button id="btnMasterFreeze_live" type="button" class="btn btn-xs btn-led no-pin shrink-0 font-semibold" aria-pressed="false" title="Bekukan FX, Phaser &amp; auto-step Cue di pose terakhir">❄ Freeze</button>
+                  <span id="liveSpeedCrossHint" class="text-[10px] t-mute truncate flex-1">Target: Semua · 1.0× · Cross AUTO (asli)</span>
                   <button id="btnMasterSpeedCrossReset_live" type="button" class="btn btn-xs no-pin shrink-0">↺ Reset</button>
                 </div>
               </div>
@@ -1054,39 +1146,72 @@ tailwind.config = {
               </div>
             </div>
 
-            <!-- PANE LIVE MIC BEAT PRO -->
+            <!-- PANE SOUND-TO-LIGHT MULTI-BAND (3 BAND INDEPENDEN: BASS · MID · HIGH) -->
             <div id="liveAutoMicPane" class="hidden space-y-2">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="min-w-0">
                   <div class="flex items-center gap-1.5">
                     <span id="micBeatDot" class="mic-beat-dot"></span>
-                    <span class="text-xs font-bold t-ink">Bass Reactive (40–150Hz)</span>
+                    <span class="text-xs font-bold t-ink">Sound-to-Light 3-Band</span>
                   </div>
-                  <p class="text-[11px] t-mute truncate" id="micBeatStatus">Isolasi bass anti-suara MC + Auto-Gain.</p>
+                  <p class="text-[11px] t-mute truncate" id="micBeatStatus">3-Band Independen (B) · Auto-Gain &amp; Anti-Freeze.</p>
                 </div>
-                <button id="btnMicBeat" type="button" class="btn btn-xs btn-cyan btn-led" aria-pressed="false" data-pin-key="id:btnMicBeat" data-pin-label="🎙 Live Mic Beat">🎙 Aktifkan Mic</button>
+                <button id="btnMicBeat" type="button" class="btn btn-xs btn-cyan btn-led" aria-pressed="false" data-pin-key="id:btnMicBeat" data-pin-label="🎙 Sound-to-Light 3-Band">🎙 Aktifkan S2L</button>
               </div>
-              <div class="mic-meter-track">
+              <!-- 3-Band Independent Live Meters + Selector Tabs -->
+              <div class="grid grid-cols-3 gap-1.5">
+                <button id="stlBandTab_bass" type="button" class="stl-band-tab no-pin is-band-on" data-stlband="bass" aria-pressed="true">
+                  <div class="flex items-center justify-between text-[10px] font-bold"><span>🔊 BASS</span><span id="stlBandDot_bass" class="mic-beat-dot"></span></div>
+                  <div class="mic-meter-track mt-1" style="height:6px"><div id="stlMeterFill_bass" class="mic-meter-fill stl-meter-fill-bass"></div><div id="stlThresh_bass" class="mic-thresh-line" style="left:45%"></div></div>
+                </button>
+                <button id="stlBandTab_mid" type="button" class="stl-band-tab no-pin" data-stlband="mid" aria-pressed="false">
+                  <div class="flex items-center justify-between text-[10px] font-bold"><span>🎸 MID</span><span id="stlBandDot_mid" class="mic-beat-dot"></span></div>
+                  <div class="mic-meter-track mt-1" style="height:6px"><div id="stlMeterFill_mid" class="mic-meter-fill stl-meter-fill-mid"></div><div id="stlThresh_mid" class="mic-thresh-line" style="left:50%"></div></div>
+                </button>
+                <button id="stlBandTab_high" type="button" class="stl-band-tab no-pin" data-stlband="high" aria-pressed="false">
+                  <div class="flex items-center justify-between text-[10px] font-bold"><span>✨ HIGH</span><span id="stlBandDot_high" class="mic-beat-dot"></span></div>
+                  <div class="mic-meter-track mt-1" style="height:6px"><div id="stlMeterFill_high" class="mic-meter-fill stl-meter-fill-high"></div><div id="stlThresh_high" class="mic-thresh-line" style="left:49%"></div></div>
+                </button>
+              </div>
+              <div class="mic-meter-track hidden" aria-hidden="true">
                 <div id="micMeterFill" class="mic-meter-fill"></div>
                 <div id="micThreshLine" class="mic-thresh-line" style="left:45%"></div>
               </div>
+              <div class="flex flex-wrap items-center gap-2 pt-0.5">
+                <label class="inline-flex items-center gap-1.5 text-[11px] font-bold t-ink cursor-pointer select-none">
+                  <input type="checkbox" id="chkStlBandEnabled" checked class="accent-cyan-400">
+                  <span>Aktifkan Band Ini</span>
+                </label>
+                <div id="stlBandCueWrap" class="hidden flex-1 min-w-[140px]">
+                  <select id="stlBandCueSel" class="inp inp-sm w-full text-[11px] no-pin" aria-label="Target Cue Band"></select>
+                </div>
+              </div>
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <label class="flex flex-col gap-1 text-[11px] t-mute">
-                  <span>Aksi Saat Beat</span>
+                  <span>Aksi Pemicu Band</span>
                   <select id="micAction" class="inp inp-sm w-full no-pin">
                     <option value="chase">Step Chase</option>
+                    <option value="strobe_hit">Strobe Hit</option>
+                    <option value="timed_flash">Blinder Flash</option>
+                    <option value="drop_flash">Drop Flash Hit</option>
+                    <option value="beam_hit">Beam Flash Hit</option>
+                    <option value="col_cycle">Cycle Warna</option>
+                    <option value="recipe_swap">Swap Recipe A⇄B</option>
+                    <option value="par_fx">Par FX Pulse</option>
+                    <option value="pixel_ripple">Pixel Ripple</option>
                     <option value="cue">Maju Step Cue</option>
+                    <option value="cue_pin">Trigger Cue Tertentu</option>
                     <option value="snap">Snap Gerak Beam</option>
-                    <option value="color">Ganti Warna</option>
                     <option value="pump">Dimmer Pump</option>
+                    <option value="beat_sync">Beat Sync Saja</option>
                   </select>
                 </label>
                 <label class="flex flex-col gap-1 text-[11px] t-mute">
                   <span>Pembagi Beat</span>
                   <select id="micDivider" class="inp inp-sm w-full font-mono no-pin">
-                    <option value="1" selected>1× (Tiap Bass)</option>
-                    <option value="2">½× (Tiap 2 Bass)</option>
-                    <option value="4">¼× (Tiap 4 Bass)</option>
+                    <option value="1" selected>1× (Tiap Hit)</option>
+                    <option value="2">½× (Tiap 2 Hit)</option>
+                    <option value="4">¼× (Tiap 4 Hit)</option>
                   </select>
                 </label>
                 <label class="flex flex-col gap-1 text-[11px] t-mute">
@@ -1095,7 +1220,7 @@ tailwind.config = {
                 </label>
                 <label class="flex flex-col gap-1 text-[11px] t-mute">
                   <span>Cooldown (<span id="micCoolOut">240ms</span>)</span>
-                  <input id="micCool" type="range" min="100" max="600" step="20" value="240" class="fader fader-cyan">
+                  <input id="micCool" type="range" min="80" max="1500" step="20" value="240" class="fader fader-cyan">
                 </label>
               </div>
               <div class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 border-t t-line text-[11px] t-mute">
@@ -1481,10 +1606,31 @@ tailwind.config = {
             <div class="flex flex-wrap items-center gap-1 pt-1 border-t t-line">
               <button id="btnSelPrev" type="button" class="btn btn-xs font-bold" data-pin-key="id:btnSelPrev" data-pin-label="‹ Lampu Prev" title="Pindah ke lampu sebelumnya">‹</button>
               <button id="btnSelNext" type="button" class="btn btn-xs font-bold" data-pin-key="id:btnSelNext" data-pin-label="› Lampu Next" title="Pindah ke lampu berikutnya">›</button>
-              <button id="btnFaderHighlight" type="button" class="btn btn-xs btn-led font-semibold" aria-pressed="false" data-pin-key="id:btnFaderHighlight" data-pin-label="💡 Highlight (HL)" title="Nyalakan lampu terpilih putih terang &amp; padamkan lainnya sementara (non-destruktif)">💡 HL</button>
+              <button id="btnFaderHighlight" type="button" class="btn btn-xs btn-led font-semibold" aria-pressed="false" data-pin-key="id:btnFaderHighlight" data-pin-label="💡 Highlight (HL)" title="Nyalakan lampu terpilih putih terang &amp; redupkan/padamkan lainnya sementara (non-destruktif)">💡 HL</button>
               <button id="btnFaderBlind" type="button" class="btn btn-xs btn-led font-semibold" aria-pressed="false" data-pin-key="id:btnFaderBlind" data-pin-label="🕶 Blind Edit" title="Mode Blind Pro: edit bebas di 3D sambil panggung tetap Live Jalan (atau Freeze), lalu Terapkan dengan Fade halus atau Batal">🕶 Blind</button>
               <button id="btnLocateSel" type="button" class="btn btn-xs btn-cyan font-semibold" data-pin-key="id:btnLocateSel" data-pin-label="🎯 Locate" title="Reset lampu terpilih ke nilai awal bersih (Locate profil masing-masing)">🎯 Locate</button>
               <button id="btnCopyAttrOpen" type="button" class="btn btn-xs ml-auto no-pin" title="Salin posisi/warna/efek dari lampu lain ke lampu terpilih">📋 Salin</button>
+            </div>
+            <!-- Bar Kontekstual Lowlight (0px saat Highlight OFF · Muncul otomatis saat HL aktif) -->
+            <div id="faderHlLowlightBar" class="hidden flex flex-wrap items-center gap-1 pt-1 border-t t-line">
+              <button id="btnFaderLowlightToggle" type="button" class="btn btn-xs btn-led font-semibold no-pin" aria-pressed="true" title="Redupkan lampu LED non-terpilih saat Highlight (Beam discharge lockDim255 aman tetap padam 0)">🌙 LL 20%</button>
+              <button type="button" class="btn btn-xs fader-ll-col-btn no-pin" data-llcol="blue" aria-pressed="true">Biru</button>
+              <button type="button" class="btn btn-xs fader-ll-col-btn no-pin" data-llcol="warm" aria-pressed="false">Warm</button>
+              <button type="button" class="btn btn-xs fader-ll-col-btn no-pin" data-llcol="cyan" aria-pressed="false">Cyan</button>
+              <button type="button" class="btn btn-xs fader-ll-col-btn no-pin" data-llcol="purple" aria-pressed="false">Ungu</button>
+              <span class="ml-auto inline-flex items-center gap-0.5">
+                <button type="button" class="btn btn-xs font-mono fader-ll-lvl-btn no-pin px-1" data-lllvl="15" aria-pressed="false">15%</button>
+                <button type="button" class="btn btn-xs font-mono fader-ll-lvl-btn no-pin px-1" data-lllvl="20" aria-pressed="true">20%</button>
+                <button type="button" class="btn btn-xs font-mono fader-ll-lvl-btn no-pin px-1" data-lllvl="30" aria-pressed="false">30%</button>
+              </span>
+            </div>
+            <div id="faderClearMaskBar" class="flex flex-wrap items-center gap-1 pt-1 border-t t-line">
+              <span class="text-[10px] font-bold uppercase t-mute shrink-0 mr-0.5">🧹 Clear:</span>
+              <button type="button" class="btn btn-xs font-mono fader-clear-mask-btn no-pin" data-clear-attr="dim" title="Reset Dimmer lampu terpilih ke 0">DIM</button>
+              <button type="button" class="btn btn-xs font-mono fader-clear-mask-btn no-pin" data-clear-attr="pos" title="Reset Pan/Tilt lampu terpilih ke posisi Home">POS</button>
+              <button type="button" class="btn btn-xs font-mono fader-clear-mask-btn no-pin" data-clear-attr="col" title="Reset Warna lampu terpilih ke Open/Putih">COL</button>
+              <button type="button" class="btn btn-xs font-mono fader-clear-mask-btn no-pin" data-clear-attr="beam" title="Reset Gobo/Prisma/Zoom/Strobe lampu terpilih">BEAM</button>
+              <button type="button" class="btn btn-xs font-mono btn-danger fader-clear-mask-btn no-pin ml-auto" data-clear-attr="all" title="Reset seluruh atribut lampu terpilih (Dim 0 + Locate)">ALL</button>
             </div>
           </div>
 
@@ -1591,15 +1737,30 @@ tailwind.config = {
               <button id="btnFaderRel" type="button" class="btn btn-xs btn-led ml-auto" aria-pressed="false" data-pin-key="id:btnFaderRel" data-pin-label="± Fader Relatif" title="Geser fader berdasarkan selisih (±) dari posisi masing-masing lampu agar formasi kipas tetap utuh">± Rel</button>
             </div>
 
-            <!-- Baris 2: Fan / Align Engine (Khusus Multi-Select) -->
-            <div id="faderFanBar" class="flex flex-wrap items-center gap-1 pt-1 border-t t-line">
-              <span class="text-[10px] font-bold uppercase t-mute mr-0.5">Fan:</span>
-              <button type="button" class="btn btn-xs fader-fan-btn no-pin" data-fan="off" aria-pressed="true">Off</button>
-              <button type="button" class="btn btn-xs fader-fan-btn no-pin" data-fan="out" aria-pressed="false" title="Fan Out: sebar simetris keluar dari tengah">&lt; &gt;</button>
-              <button type="button" class="btn btn-xs fader-fan-btn no-pin" data-fan="in" aria-pressed="false" title="Fan In: kumpul/silang ke tengah">&gt; &lt;</button>
-              <button type="button" class="btn btn-xs fader-fan-btn no-pin" data-fan="ramp" aria-pressed="false" title="Linear Ramp: bertingkat kiri ke kanan">/</button>
-              <button type="button" class="btn btn-xs fader-fan-btn no-pin" data-fan="arch" aria-pressed="false" title="Arch / V: tengah naik, pinggir diam">^</button>
-              <span class="text-[10px] t-mute ml-auto">Ketuk angka = Presisi</span>
+            <!-- Baris 2: Avolites Fan Engine Pro + Align 1-Ketuk (Kontekstual: tersembunyi saat hanya 1 lampu terpilih) -->
+            <div id="faderFanBar" class="hidden space-y-1.5 pt-1 border-t t-line">
+              <div class="flex flex-wrap items-center gap-1">
+                <span class="text-[10px] font-bold uppercase t-mute mr-0.5">Fan:</span>
+                <button type="button" class="btn btn-xs fader-fan-btn no-pin" data-fan="off" aria-pressed="true">Off</button>
+                <button type="button" class="btn btn-xs fader-fan-btn no-pin" data-fan="mirror" aria-pressed="false" title="Mirror: mekar simetris dari tengah (-1..0..+1)">⇄ Mirror</button>
+                <button type="button" class="btn btn-xs fader-fan-btn no-pin" data-fan="pull_ends" aria-pressed="false" title="Pull Ends: ujung bergerak penuh, tengah jangkar">⇿ Ends</button>
+                <button type="button" class="btn btn-xs fader-fan-btn no-pin" data-fan="arrow" aria-pressed="false" title="Arrow / V: tengah puncak penuh, ujung jangkar">⋀ Arrow</button>
+                <button type="button" class="btn btn-xs fader-fan-btn no-pin" data-fan="linear" aria-pressed="false" title="Linear: gradasi miring ujung-ke-ujung (0..1)">⟋ Lin</button>
+                <button id="btnFaderFanParts" type="button" class="btn btn-xs font-mono btn-led no-pin ml-auto" aria-pressed="false" title="Parts / Sub-Grup Fan (ketuk untuk ganti 1 · 2 · 3 · 4 kipas berdampingan)">P:1</button>
+              </div>
+              <div class="flex flex-wrap items-center gap-1">
+                <span class="text-[10px] font-bold uppercase t-mute mr-0.5">Align:</span>
+                <select id="faderAlignAttrSel" class="inp inp-sm font-mono no-pin" style="min-height:24px;padding:1px 6px;font-size:10.5px" title="Pilih atribut target untuk Align 1-Ketuk">
+                  <option value="pos">Pan/Tilt</option>
+                  <option value="dim">Dimmer</option>
+                  <option value="zoom">Zoom</option>
+                  <option value="col">Warna</option>
+                </select>
+                <button id="btnAlignFirst" type="button" class="btn btn-xs no-pin" title="Samakan nilai semua lampu terpilih ke lampu pertama">⇤ Awal</button>
+                <button id="btnAlignGrad" type="button" class="btn btn-xs btn-cyan no-pin" title="Buat gradien halus dari lampu pertama ke terakhir">⤢ Grad</button>
+                <button id="btnAlignLast" type="button" class="btn btn-xs no-pin" title="Samakan nilai semua lampu terpilih ke lampu terakhir">Akhir ⇥</button>
+                <span id="faderFanOrderTag" class="text-[9.5px] font-mono px-1.5 py-0.5 rounded border t-line t-mute ml-auto" title="Urutan lampu aktif untuk Fan &amp; Align">L→R</span>
+              </div>
             </div>
 
             <!-- Baris 3: Filter Kategori Atribut (Attribute Bank) -->
@@ -1637,7 +1798,7 @@ tailwind.config = {
           <div class="p-2 rounded-xl border t-panel-2 flex flex-wrap items-center gap-2">
             <div class="flex items-center gap-1.5 flex-1 min-w-[140px]">
               <label for="fxSizeMaster" class="text-[11px] font-bold t-mute shrink-0">Size FX</label>
-              <input id="fxSizeMaster" type="range" min="0" max="100" step="5" value="100" class="fader" style="height:22px" aria-label="FX Size Master">
+              <input id="fxSizeMaster" type="range" min="0" max="150" step="5" value="100" class="fader" style="height:22px" aria-label="FX Size Master">
               <output id="fxSizeMasterOut" class="text-[11px] font-mono font-bold w-9 text-right" style="color:var(--acc)">100%</output>
             </div>
             <select id="fxSoftSec" class="inp inp-sm font-mono" style="min-height:27px;padding:1px 6px;font-size:11px" title="Haluskan masuk &amp; keluar saat FX dinyalakan/dimatikan">
@@ -1851,6 +2012,135 @@ tailwind.config = {
                 </div>
               </div>
             </details>
+          </div>
+
+          <!-- KARTU 0B: 2D PIXEL MAPPER (AVOLITES TITAN CORE · 7 GENERATOR · DUAL LAYER · ZERO-ALLOC) -->
+          <div id="pixelMapCardRoot" class="p-2.5 rounded-xl border t-panel-2 space-y-2" data-card-id="fx_pixelmap" data-card-title="🎨 2D Pixel Mapper (Dual Layer · Avolites)">
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between gap-1.5">
+                <div class="min-w-0 flex-1 flex items-center gap-1.5">
+                  <span id="fxDotPixelMap" class="fx-run-dot hidden shrink-0"></span>
+                  <div id="pmActiveName" class="text-xs font-bold t-ink truncate">🌈 Rainbow Sweep</div>
+                </div>
+                <button id="btnPmOpen2D" type="button" class="btn btn-xs btn-cyan font-bold shrink-0 no-pin" title="Buka Pratinjau Kanvas 2D Pixel Mapper di Layar Atas">⊞ Kanvas 2D</button>
+              </div>
+              <div id="pmTargetInfo" class="text-[10.5px] t-mute truncate">Siap (4 unit · 1 Layer)</div>
+              <div class="flex items-center gap-1.5">
+                <button id="btnPmToggle" type="button" class="btn btn-xs btn-acc btn-led font-bold flex-1" data-pin-key="id:btnPmToggle" data-pin-label="🎨 Pixel FX On/Off" aria-pressed="false">▶ Jalankan Pixel FX</button>
+                <button id="btnPmOneShot" type="button" class="btn btn-xs btn-cyan font-semibold shrink-0" data-pin-key="id:btnPmOneShot" data-pin-label="1× Pixel FX" aria-pressed="false" title="Jalankan Pixel FX 1 siklus lalu berhenti otomatis">1×</button>
+                <button id="btnPmToCue" type="button" class="btn btn-xs btn-cyan font-bold shrink-0 no-pin" title="Simpan Pixel FX ini jadi 1 tombol Cue (siap Toggle / Temp / Timed Flash / Pin Custom)">🍰 Cue</button>
+              </div>
+            </div>
+
+            <!-- Library Preset 1-Ketuk (10 Bawaan + Kustom, bisa di-Pin langsung!) -->
+            <div id="pmPresetGrid" class="ph-preset-grid thin-scroll"></div>
+            <div class="flex items-center gap-1 text-[10.5px]">
+              <button id="btnPmSave" type="button" class="btn btn-xs btn-cyan no-pin" title="Simpan konfigurasi Pixel FX sebagai preset kustom">💾 Simpan Preset</button>
+              <button id="btnPmDelete" type="button" class="btn btn-xs btn-danger no-pin ml-auto hidden" title="Hapus preset Pixel FX kustom ini">🗑 Hapus</button>
+            </div>
+
+            <!-- Blend Mode + Beam Hardware Safety Mode -->
+            <div class="grid grid-cols-2 gap-1.5 text-[10.5px]">
+              <div id="pmBlendRow" class="flex items-center gap-1 flex-wrap">
+                <span class="t-mute font-bold">Campur:</span>
+                <button type="button" class="btn btn-xs btn-led no-pin" data-pm-blend="add" aria-pressed="true">Add</button>
+                <button type="button" class="btn btn-xs btn-led no-pin" data-pm-blend="over" aria-pressed="false">Over</button>
+                <button type="button" class="btn btn-xs btn-led no-pin" data-pm-blend="mask" aria-pressed="false">Mask</button>
+              </div>
+              <div id="pmBeamModeRow" class="flex items-center gap-1 flex-wrap justify-end">
+                <span class="t-mute font-bold">Beam:</span>
+                <button type="button" class="btn btn-xs btn-led no-pin" data-pm-beam="dim_col" aria-pressed="true" title="Beam Dim + Warna Pintar (anti-jitter roda warna)">D+C</button>
+                <button type="button" class="btn btn-xs btn-led no-pin" data-pm-beam="dim_only" aria-pressed="false" title="Beam Dimmer Saja (roda warna tetap diam)">Dim</button>
+                <button type="button" class="btn btn-xs btn-led no-pin" data-pm-beam="skip" aria-pressed="false" title="Lewati Beam (khusus Par &amp; Strobe)">Skip</button>
+              </div>
+            </div>
+
+            <!-- Dual Layer Switcher + Editor -->
+            <div class="p-2 rounded-lg border t-line space-y-2" style="background:color-mix(in srgb,var(--panel) 80%,transparent)">
+              <div class="flex items-center gap-1.5">
+                <button id="btnPmTabL1" type="button" class="btn btn-xs ph-step-tab no-pin" aria-pressed="true">Layer 1 ●</button>
+                <button id="btnPmTabL2" type="button" class="btn btn-xs ph-step-tab no-pin" aria-pressed="false">Layer 2 ○</button>
+                <button id="btnPmL2Enable" type="button" class="btn btn-xs btn-led no-pin ml-auto" aria-pressed="false">+ Aktifkan Layer 2</button>
+              </div>
+
+              <!-- 7 Generator Deterministik -->
+              <div id="pmGenGrid" class="pm-gen-grid">
+                <button type="button" class="btn btn-xs btn-led no-pin" data-pm-gen="sweep" aria-pressed="true">〰 Sapuan</button>
+                <button type="button" class="btn btn-xs btn-led no-pin" data-pm-gen="ripple" aria-pressed="false">◎ Ripple</button>
+                <button type="button" class="btn btn-xs btn-led no-pin" data-pm-gen="radar" aria-pressed="false">📡 Radar</button>
+                <button type="button" class="btn btn-xs btn-led no-pin" data-pm-gen="spiral" aria-pressed="false">🌀 Spiral</button>
+                <button type="button" class="btn btn-xs btn-led no-pin" data-pm-gen="matrix" aria-pressed="false">🌧 Matrix</button>
+                <button type="button" class="btn btn-xs btn-led no-pin" data-pm-gen="plasma" aria-pressed="false">🔥 Plasma</button>
+                <button type="button" class="btn btn-xs btn-led no-pin" data-pm-gen="fireworks" aria-pressed="false">🎆 Kembang</button>
+              </div>
+
+              <!-- Target Filter & Arah -->
+              <div class="flex items-center justify-between gap-1.5 text-[10.5px]">
+                <select id="pmLayerTargetSel" class="inp inp-sm font-semibold flex-1" style="min-height:25px;padding:1px 5px;font-size:10.5px" aria-label="Target Layer Pixel Mapper"></select>
+                <div id="pmDirRow" class="flex items-center gap-1 shrink-0">
+                  <button type="button" class="btn btn-xs btn-led no-pin" data-pm-dir="fwd" aria-pressed="true">→</button>
+                  <button type="button" class="btn btn-xs btn-led no-pin" data-pm-dir="rev" aria-pressed="false">←</button>
+                  <button type="button" class="btn btn-xs btn-led no-pin" data-pm-dir="bounce" aria-pressed="false">⇄</button>
+                </div>
+              </div>
+
+              <!-- Sumber Warna (Statis / Recipe A / Recipe B / A+B Live / Rainbow) -->
+              <div id="pmColorModeRow" class="flex flex-wrap items-center gap-1 text-[10.5px]">
+                <button type="button" class="btn btn-xs btn-led no-pin" data-pm-cm="rainbow" aria-pressed="true">🌈 Pelangi</button>
+                <button type="button" class="btn btn-xs btn-led no-pin" data-pm-cm="recipeAB" aria-pressed="false">🎨 A+B Live</button>
+                <button type="button" class="btn btn-xs btn-led no-pin" data-pm-cm="recipeA" aria-pressed="false">Resep A</button>
+                <button type="button" class="btn btn-xs btn-led no-pin" data-pm-cm="recipeB" aria-pressed="false">Resep B</button>
+                <button type="button" class="btn btn-xs btn-led no-pin" data-pm-cm="static" aria-pressed="false">Statis</button>
+              </div>
+              <div id="pmStaticColorRow" class="hidden flex items-center gap-2 text-[10.5px]">
+                <label class="flex items-center gap-1 t-mute"><span>Warna 1</span><input id="pmColA" type="color" value="#00e5ff" class="w-7 h-6 rounded border t-line bg-transparent cursor-pointer"></label>
+                <label class="flex items-center gap-1 t-mute"><span>Warna 2</span><input id="pmColB" type="color" value="#ff2ea6" class="w-7 h-6 rounded border t-line bg-transparent cursor-pointer"></label>
+              </div>
+
+              <!-- Slider Sentuh Ergonomis (touch-action: pan-y) -->
+              <div class="space-y-1.5 text-[11px]">
+                <div class="ph-slider-row">
+                  <span id="pmSpdLabel" class="t-mute font-medium">Durasi</span>
+                  <div id="pmSpdTrack" class="hfader-track ph-slider" role="slider" aria-label="Kecepatan Layer Pixel"><div class="hfader-rail"><div class="hfader-fill"></div></div><div class="hfader-cap"></div></div>
+                  <output id="pmSpdOut" class="font-mono text-right">3.0s</output>
+                </div>
+                <div class="ph-slider-row">
+                  <span class="t-mute font-medium">Intens</span>
+                  <div id="pmIntTrack" class="hfader-track hcol-cyan ph-slider" role="slider" aria-label="Intensitas Layer Pixel"><div class="hfader-rail"><div class="hfader-fill"></div></div><div class="hfader-cap"></div></div>
+                  <output id="pmIntOut" class="font-mono text-right">100%</output>
+                </div>
+                <div class="ph-slider-row">
+                  <span class="t-mute font-medium">Skala</span>
+                  <div id="pmScaleTrack" class="hfader-track ph-slider" role="slider" aria-label="Skala Lebar Pixel"><div class="hfader-rail"><div class="hfader-fill"></div></div><div class="hfader-cap"></div></div>
+                  <output id="pmScaleOut" class="font-mono text-right">35%</output>
+                </div>
+                <div class="ph-slider-row">
+                  <span class="t-mute font-medium">Halus</span>
+                  <div id="pmSoftTrack" class="hfader-track hcol-cyan ph-slider" role="slider" aria-label="Kehalusan Tepi Pixel"><div class="hfader-rail"><div class="hfader-fill"></div></div><div class="hfader-cap"></div></div>
+                  <output id="pmSoftOut" class="font-mono text-right">45%</output>
+                </div>
+                <div id="pmRowAngle" class="ph-slider-row">
+                  <span class="t-mute font-medium">Sudut</span>
+                  <div id="pmAngTrack" class="hfader-track ph-slider" role="slider" aria-label="Sudut Efek Pixel"><div class="hfader-rail"><div class="hfader-fill"></div></div><div class="hfader-cap"></div></div>
+                  <output id="pmAngOut" class="font-mono text-right">0°</output>
+                </div>
+                <div id="pmRowCx" class="ph-slider-row hidden">
+                  <span class="t-mute font-medium">Pusat X</span>
+                  <div id="pmCxTrack" class="hfader-track hcol-cyan ph-slider" role="slider" aria-label="Pusat X Pixel"><div class="hfader-rail"><div class="hfader-fill"></div></div><div class="hfader-cap"></div></div>
+                  <output id="pmCxOut" class="font-mono text-right">50%</output>
+                </div>
+                <div id="pmRowCy" class="ph-slider-row hidden">
+                  <span class="t-mute font-medium">Pusat Y</span>
+                  <div id="pmCyTrack" class="hfader-track hcol-cyan ph-slider" role="slider" aria-label="Pusat Y Pixel"><div class="hfader-rail"><div class="hfader-fill"></div></div><div class="hfader-cap"></div></div>
+                  <output id="pmCyOut" class="font-mono text-right">50%</output>
+                </div>
+                <div id="pmRowArms" class="ph-slider-row hidden">
+                  <span class="t-mute font-medium">Lengan</span>
+                  <div id="pmArmsTrack" class="hfader-track ph-slider" role="slider" aria-label="Jumlah Lengan atau Ledakan"><div class="hfader-rail"><div class="hfader-fill"></div></div><div class="hfader-cap"></div></div>
+                  <output id="pmArmsOut" class="font-mono text-right">3×</output>
+                </div>
+              </div>
+            </div>
           </div>
 
           <!-- KARTU 1: POLA OTOMATIS 3-TIPE + MINI PREVIEW 2D + MATRICKS LIPAT -->
@@ -2184,9 +2474,10 @@ tailwind.config = {
                 <button id="btnCueViewMode" class="btn btn-xs btn-cyan no-pin" aria-pressed="false" title="Ganti tampilan Live Tombol vs Edit">✎ Edit</button>
               </div>
 
-              <!-- Baris Utilitas: Panduan Mixer, Impor/Ekspor Cue, Template 1-Klik & Fade Massal -->
+              <!-- Baris Utilitas: Panduan Mixer, Set List, Impor/Ekspor Cue, Template 1-Klik & Fade Massal -->
               <div class="flex flex-wrap items-center gap-1.5 pt-1.5 border-t t-line">
                 <button id="btnOpenMixerGuide" type="button" class="btn btn-xs btn-cyan font-bold no-pin" title="Buka panduan input manual ke mixer fisik (Step 1 → Step 2 · SCAN Page A/B)">📋 Panduan Mixer</button>
+                <button id="btnCueSetList" type="button" class="btn btn-xs font-semibold no-pin" title="Buka Set List Daftar Lagu Konser 1-Ketuk">🎵 Set List</button>
                 <label class="btn btn-xs cursor-pointer no-pin cue-edit-ctrl" title="Impor file Cue (.json) — bisa tambah ke Bank tanpa hapus Cue lama, atau langsung buka Panduan Mixer">
                   📥 Impor Cue
                   <input id="impCueFile" type="file" accept=".json,.txt,application/json" class="hidden">
@@ -2282,8 +2573,10 @@ tailwind.config = {
                   <select id="cbPressMode" class="inp inp-sm w-full">
                     <option value="toggle" selected>Toggle (Klik ON/OFF)</option>
                     <option value="flash">⚡ Flash (Tekan-Tahan)</option>
+                    <option value="timed_flash">⚡~ Timed Flash (Punch + Ekor)</option>
                     <option value="swop">☀ Swop (Solo Tahan)</option>
                     <option value="temp">🎚 Temp Fader (0–100%)</option>
+                    <option value="preload">🛡 Preload (Siap Tanpa Dim)</option>
                   </select>
                 </label>
                 <label class="flex items-end pb-1.5 gap-1.5 text-xs cursor-pointer select-none col-span-2 sm:col-span-1">
@@ -3695,6 +3988,14 @@ tailwind.config = {
         <span class="text-[10.5px] font-semibold t-mute block">Warna Aksen</span>
         <div id="customItemEditColors" class="flex flex-wrap items-center gap-2"></div>
       </div>
+      <div id="customItemEditHaloWrap" class="space-y-1.5">
+        <span class="text-[10.5px] font-semibold t-mute block">Ring Halo Panggung</span>
+        <div id="customItemEditHaloColors" class="flex flex-wrap items-center gap-2"></div>
+      </div>
+      <div id="customItemEditIconWrap" class="space-y-1.5">
+        <span class="text-[10.5px] font-semibold t-mute block">Ikon Visual Panggung</span>
+        <div id="customItemEditIcons" class="flex flex-wrap items-center gap-1"></div>
+      </div>
       <div id="customItemEditSizeWrap" class="space-y-1.5">
         <span class="text-[10.5px] font-semibold t-mute block">Ukuran Grid (4 Kolom)</span>
         <div id="customItemEditSizes" class="flex flex-wrap items-center gap-1.5"></div>
@@ -3753,6 +4054,59 @@ tailwind.config = {
   </div>
 </div>
 
+<!-- MODAL LIVE MACROS MANAGER (FASE 4 v14.0.0) -->
+<div id="macroMgrModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3" style="background:rgba(2,6,18,0.82)">
+  <div class="w-full max-w-lg max-h-[88vh] flex flex-col rounded-2xl border t-panel p-3.5 space-y-2.5 shadow-2xl overflow-hidden">
+    <div class="flex items-center justify-between gap-2 border-b t-line pb-2">
+      <h3 class="text-xs font-bold uppercase tracking-wider">⚡ Live Macros — Rangkaian Aksi 1-Ketuk</h3>
+      <div class="flex items-center gap-1.5">
+        <button id="btnMacroCancelAll" type="button" class="btn btn-xs btn-danger no-pin" title="Batalkan semua langkah Macro yang sedang menunggu timer">⏹ Stop Antrean</button>
+        <button id="btnCloseMacroMgr" type="button" class="btn btn-xs no-pin">✕ Tutup</button>
+      </div>
+    </div>
+    <div class="flex-1 overflow-y-auto thin-scroll space-y-2.5 pr-0.5">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[11px] t-mute">Panggil API mesin langsung (bebas .click(), anti-rekursi).</span>
+        <button id="btnMacroMgrNew" type="button" class="btn btn-xs btn-cyan font-semibold no-pin shrink-0">+ Macro Baru</button>
+      </div>
+      <div id="macroMgrList" class="space-y-1.5"></div>
+      <div id="macroMgrEditor" class="p-2.5 rounded-xl border t-panel-2 space-y-2"></div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL CONCERT SET LIST (FASE 4 v14.0.0) -->
+<div id="setListModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3" style="background:rgba(2,6,18,0.82)">
+  <div class="w-full max-w-lg max-h-[88vh] flex flex-col rounded-2xl border t-panel p-3.5 space-y-2.5 shadow-2xl overflow-hidden">
+    <div class="flex items-center justify-between gap-2 border-b t-line pb-2">
+      <h3 class="text-xs font-bold uppercase tracking-wider">🎵 Set List — Daftar Lagu Konser 1-Ketuk</h3>
+      <button id="btnCloseSetList" type="button" class="btn btn-xs no-pin">✕ Tutup</button>
+    </div>
+    <div class="flex-1 overflow-y-auto thin-scroll space-y-2.5 pr-0.5">
+      <div class="p-2.5 rounded-xl border t-panel-2 space-y-2 text-[11px]">
+        <div class="grid grid-cols-3 gap-1.5">
+          <input id="slFormTitle" type="text" maxlength="48" placeholder="Judul lagu (mis: 1. Intro / Pembukaan)" class="inp inp-sm col-span-2 w-full font-semibold">
+          <input id="slFormBpm" type="number" min="40" max="240" placeholder="BPM (ops)" class="inp inp-sm w-full font-mono text-center">
+        </div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <select id="slFormBank" class="inp inp-sm w-full no-pin" aria-label="Cue Bank Lagu"></select>
+          <select id="slFormPage" class="inp inp-sm w-full no-pin" aria-label="Halaman Custom Lagu"></select>
+        </div>
+        <select id="slFormTrigger" class="inp inp-sm w-full no-pin" aria-label="Trigger Pembuka Lagu"></select>
+        <input id="slFormNotes" type="text" maxlength="120" placeholder="Catatan panggung (mis: Intro gelap, masuk strobe pas drum)" class="inp inp-sm w-full">
+        <div class="flex items-center justify-between gap-2 pt-0.5">
+          <label class="inline-flex items-center gap-1.5 cursor-pointer select-none t-mute">
+            <input id="chkSetListShowBar" type="checkbox" class="accent-cyan-400">
+            <span>Tampilkan Bar Navigasi Lagu</span>
+          </label>
+          <button id="btnSlFormSave" type="button" class="btn btn-xs btn-acc font-bold no-pin">+ Tambah ke Set List</button>
+        </div>
+      </div>
+      <div id="setListSongList" class="space-y-1.5"></div>
+    </div>
+  </div>
+</div>
+
 <!-- OFFLINE_THREE_START -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <!-- OFFLINE_THREE_END -->
@@ -3787,6 +4141,9 @@ tailwind.config = {
 <script src="js/16-encyclopedia.js"></script>
 <script src="js/17-recipes-layout2d.js"></script>
 <script src="js/18-phasers.js"></script>
+<script src="js/19-pixel-mapper.js"></script>
+<script src="js/20-scene-master.js"></script>
+<script src="js/21-macros-setlist.js"></script>
 <script src="js/ency/01-setup.js"></script>
 <script src="js/ency/02-solusi.js"></script>
 <script src="js/ency/03-master.js"></script>
