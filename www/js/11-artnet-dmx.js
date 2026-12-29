@@ -258,29 +258,31 @@ function computeBlindFrozenFixtureEff(i, fBase, held) {
   const isBeamHit = isFlashActive("beamhit") && fBase.type === "beam";
   const isFlashingThis = isBlinder || isStrobeFlash || isBeamHit;
   const masterFactor = blackout ? 0 : (masterDim / 100);
-  const gmScale = isFlashingThis ? 1 : (typeof getFixtureGroupMasterScale === "function" ? getFixtureGroupMasterScale(i) : 1);
+  const gmBlinder = !blackout && !isBoHold && !isFlashingThis && typeof getFixtureGroupMasterBlinder === "function" && getFixtureGroupMasterBlinder(i);
+  const gmMute = !isFlashingThis && !gmBlinder && typeof getFixtureGroupMasterMute === "function" && getFixtureGroupMasterMute(i);
+  const gmScale = (isFlashingThis || gmBlinder) ? 1 : (typeof getFixtureGroupMasterScale === "function" ? getFixtureGroupMasterScale(i) : 1);
   const gmCap = typeof getFixtureGroupMasterCap === "function" ? getFixtureGroupMasterCap(i) : 255;
   const hasSafeCmd = !!(fBase.type === "beam" && safeCmdOverride && safeCmdOverride.active);
-  const needOverride = blackout || isBoHold || isFlashingThis || hasSafeCmd || masterFactor < 0.999 || gmScale < 0.999 || gmCap < 254.999;
+  const needOverride = blackout || isBoHold || isFlashingThis || gmBlinder || gmMute || hasSafeCmd || masterFactor < 0.999 || gmScale < 0.999 || gmCap < 254.999;
 
   if (!needOverride) return held;
 
   const prof = getFixtureProfile(fBase);
   const wheelWhiteDmx = (prof && prof.wheel && prof.wheel[0]) ? prof.wheel[0].dmx : 0;
   const outEff = Object.assign({}, held);
-  outEff.isBlinder = isBlinder;
+  outEff.isBlinder = isBlinder || gmBlinder;
   outEff.isStrobeFlash = isStrobeFlash;
   outEff.isBeamHit = isBeamHit;
-  outEff.isFlashingThis = isFlashingThis;
+  outEff.isFlashingThis = isFlashingThis || gmBlinder;
 
   if (hasSafeCmd) {
     if (safeCmdOverride.key === "reset") outEff.reset = safeCmdOverride.value;
     if (safeCmdOverride.key === "lamp") outEff.lamp = safeCmdOverride.value;
   }
 
-  if (isFlashingThis) {
+  if (isFlashingThis || gmBlinder) {
     outEff.dim = Math.round(clamp(Math.min(255, gmCap), 0, 255));
-    if (isBlinder || isStrobeFlash) {
+    if (isBlinder || isStrobeFlash || gmBlinder) {
       if (fBase.type === "beam") {
         outEff.col = wheelWhiteDmx;
         outEff.gobo = 0; outEff.prism = 0; outEff.prot = 0; outEff.prism2 = 0; outEff.fx = 0;
@@ -295,8 +297,8 @@ function computeBlindFrozenFixtureEff(i, fBase, held) {
       outEff.strobe = 0;
       outEff.shutterOverride = outEff.dim > 0 ? "open" : "closed";
     }
-  } else if (blackout || isBoHold) {
-    // Blackout AMAN saat Freeze: padamkan dimmer/shutter/RGBW/ring, PERTAHANKAN Pan/Tilt agar motor Beam tidak pulang ke 0!
+  } else if (blackout || isBoHold || gmMute) {
+    // Blackout/Mute AMAN saat Freeze: padamkan dimmer/shutter/RGBW/ring, PERTAHANKAN Pan/Tilt agar motor Beam tidak pulang ke 0!
     outEff.dim = 0;
     outEff.strobe = 0;
     outEff.ringDim = 0;
@@ -1647,6 +1649,7 @@ function runBackgroundDmxStep() {
   tickAiDirector(nowMs);
   tickMicMonitor(nowMs);
   tickSafeCmd(nowMs);
+  if (typeof tickSuperScene === "function") tickSuperScene(nowMs);
   tickAutoShowPlayback();
   tickCueTimecode();
   tickArtNetOutput(nowMs, true);

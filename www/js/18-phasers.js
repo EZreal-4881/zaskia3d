@@ -434,6 +434,9 @@ const _phaserSlotListScratch = [];
 // Pre-allocated Canvas 2D curve visualizer state & buffers (0 allocations on redraw)
 let _phaserActiveStepIdx = 0;
 let _phaserLastCanvasDrawMs = 0;
+let _phaserViewMode = "curve"; // "curve" | "xy"
+let _phaserXyDragIdx = -1;
+let _phaserXyDragUndoDone = false;
 const _PH_CURVE_SAMPLES = 96;
 const _phCurveDimY = new Float32Array(_PH_CURVE_SAMPLES + 1);
 const _phCurveTiltY = new Float32Array(_PH_CURVE_SAMPLES + 1);
@@ -442,6 +445,16 @@ const _phStepBounds = new Float32Array(PHASER_MAX_STEPS + 1);
 const _phStepRgbKey = new Int32Array(PHASER_MAX_STEPS);
 const _phStepRgbCss = ["rgb(255,255,255)", "rgb(0,229,255)", "rgb(255,179,71)", "rgb(255,46,166)"];
 const _PH_STEP_LABELS = ["S1", "S2", "S3", "S4"];
+
+// Pre-allocated Visual XY Move Path Editor buffers (0 allocations in 60fps render loop!)
+const _PH_XY_SAMPLES = 96;
+const _phXyPanBuf = new Float32Array(_PH_XY_SAMPLES + 1);
+const _phXyTiltBuf = new Float32Array(_PH_XY_SAMPLES + 1);
+const _phXyStepPxX = new Float32Array(PHASER_MAX_STEPS);
+const _phXyStepPxY = new Float32Array(PHASER_MAX_STEPS);
+const _phXyBoundsScratch = { enabled: false, panMin: 0, panMax: 255, tiltMin: 0, tiltMax: 255 };
+const _phXyRefScratch = { pan: 127.5, tilt: 108, tiltDir: -1, fx: null };
+const _PH_XY_WP_LABELS = ["1", "2", "3", "4"];
 
 function invalidatePhaserTargetCaches() {
   _phaserTargetCaches[0].fxRef = null;
@@ -1249,6 +1262,10 @@ function _computePhaserCurveSamples(phCfg) {
 }
 
 function drawPhaserCurveCanvas(tmSec = activeNowSec, force = false) {
+  if (_phaserViewMode === "xy") {
+    drawPhaserXyCanvas(tmSec, force);
+    return;
+  }
   const cvEl = document.getElementById("phaserCurveCanvas");
   if (!cvEl || !state || !state.phaser) return;
   const nowMs = activeNowMs || performance.now();
@@ -1375,6 +1392,567 @@ function drawPhaserCurveCanvas(tmSec = activeNowSec, force = false) {
     ctx.arc(phX, dotY, 3.2, 0, Math.PI * 2);
     ctx.fill();
   }
+}
+
+// ============================================================================
+// VISUAL XY MOVE PATH EDITOR (v15.0.0 FASE 2 — ZERO-ALLOC + FIXTURE LIMITS SAFE ZONE)
+// ============================================================================
+
+function _resolvePhaserXyContext(phCfg, outBounds = _phXyBoundsScratch, outRef = _phXyRefScratch) {
+  outBounds.enabled = false;
+  outBounds.panMin = 0;
+  outBounds.panMax = 255;
+  outBounds.tiltMin = 0;
+  outBounds.tiltMax = 255;
+  outRef.pan = 127.5;
+  outRef.tilt = 108;
+  outRef.tiltDir = -1;
+  outRef.fx = null;
+
+  const fxArr = (typeof state !== "undefined" && state && Array.isArray(state.fx)) ? state.fx : null;
+  if (!fxArr || !fxArr.length) return outBounds;
+
+  const tgs = resolvePhaserTargetIndices(phCfg, false);
+  let beamCount = 0;
+  let sumPan = 0;
+  let sumTilt = 0;
+  let firstBeam = null;
+  let anyLim = false;
+  let pMin = 0, pMax = 255, tMin = 0, tMax = 255;
+
+  const inspectIdx = (idx) => {
+    const f = fxArr[idx];
+    if (!f || f.type !== "beam") return;
+    if (!firstBeam) firstBeam = f;
+    beamCount++;
+    sumPan += clamp(Number(f.pan) || 127.5, 0, 255);
+    sumTilt += clamp(Number(f.tilt) || 108, 0, 255);
+    if (typeof getFixturePanTiltBounds === "function") {
+      const b = getFixturePanTiltBounds(f, idx);
+      if (b && b.enabled) {
+        if (!anyLim) {
+          anyLim = true;
+          pMin = b.panMin; pMax = b.panMax; tMin = b.tiltMin; tMax = b.tiltMax;
+        } else {
+          if (b.panMin > pMin) pMin = b.panMin;
+          if (b.panMax < pMax) pMax = b.panMax;
+          if (b.tiltMin > tMin) tMin = b.tiltMin;
+          if (b.tiltMax < tMax) tMax = b.tiltMax;
+        }
+      }
+    }
+  };
+
+  for (let k = 0; k < tgs.length; k++) inspectIdx(tgs[k]);
+  if (beamCount === 0) {
+    for (let i = 0; i < fxArr.length; i++) {
+      if (fxArr[i] && fxArr[i].type === "beam") inspectIdx(i);
+    }
+  }
+
+  if (beamCount > 0) {
+    outRef.pan = sumPan / beamCount;
+    outRef.tilt = sumTilt / beamCount;
+    outRef.fx = firstBeam;
+    const raised = applyPhaserTiltOffset(firstBeam, outRef.tilt, 1);
+    outRef.tiltDir = raised >= outRef.tilt ? 1 : -1;
+  }
+
+  if (anyLim) {
+    if (pMin > pMax) { const midP = (pMin + pMax) * 0.5; pMin = midP; pMax = midP; }
+    if (tMin > tMax) { const midT = (tMin + tMax) * 0.5; tMin = midT; tMax = midT; }
+    outBounds.enabled = true;
+    outBounds.panMin = clamp(pMin, 0, 255);
+    outBounds.panMax = clamp(pMax, 0, 255);
+    outBounds.tiltMin = clamp(tMin, 0, 255);
+    outBounds.tiltMax = clamp(tMax, 0, 255);
+  }
+  return outBounds;
+}
+
+function clampPhaserStepToSafeBounds(step, phCfg = null) {
+  const ph = phCfg || (state && state.phaser);
+  if (!step || !ph) return step;
+  const isAbs = ph.ptMode === "abs";
+  const b = _resolvePhaserXyContext(ph, _phXyBoundsScratch, _phXyRefScratch);
+  if (isAbs) {
+    let p = clamp(Math.round(Number(step.pan) || 0), 0, 255);
+    let t = clamp(Math.round(Number(step.tilt) || 0), 0, 255);
+    if (b.enabled) {
+      p = clamp(p, Math.ceil(b.panMin), Math.floor(b.panMax));
+      t = clamp(t, Math.ceil(b.tiltMin), Math.floor(b.tiltMax));
+    }
+    step.pan = p;
+    step.tilt = t;
+  } else {
+    let p = clamp(Math.round(Number(step.pan) || 0), -127, 127);
+    let t = clamp(Math.round(Number(step.tilt) || 0), -127, 127);
+    if (b.enabled) {
+      const pLo = clamp(Math.ceil(b.panMin - _phXyRefScratch.pan), -127, 127);
+      const pHi = clamp(Math.floor(b.panMax - _phXyRefScratch.pan), -127, 127);
+      p = clamp(p, Math.min(pLo, pHi), Math.max(pLo, pHi));
+      let tLo, tHi;
+      if (_phXyRefScratch.tiltDir < 0) {
+        tLo = clamp(Math.ceil(_phXyRefScratch.tilt - b.tiltMax), -127, 127);
+        tHi = clamp(Math.floor(_phXyRefScratch.tilt - b.tiltMin), -127, 127);
+      } else {
+        tLo = clamp(Math.ceil(b.tiltMin - _phXyRefScratch.tilt), -127, 127);
+        tHi = clamp(Math.floor(b.tiltMax - _phXyRefScratch.tilt), -127, 127);
+      }
+      t = clamp(t, Math.min(tLo, tHi), Math.max(tLo, tHi));
+    }
+    step.pan = p;
+    step.tilt = t;
+  }
+  return step;
+}
+
+function _phaserStepToDmxPan(stepPan, isAbs) {
+  return isAbs ? clamp(stepPan, 0, 255) : clamp(_phXyRefScratch.pan + stepPan, 0, 255);
+}
+
+function _phaserStepToDmxTilt(stepTilt, isAbs) {
+  if (isAbs) return clamp(stepTilt, 0, 255);
+  return applyPhaserTiltOffset(_phXyRefScratch.fx, _phXyRefScratch.tilt, stepTilt);
+}
+
+function _dmxToPhaserStepPan(dmxPan, isAbs) {
+  return isAbs ? clamp(Math.round(dmxPan), 0, 255) : clamp(Math.round(dmxPan - _phXyRefScratch.pan), -127, 127);
+}
+
+function _dmxToPhaserStepTilt(dmxTilt, isAbs) {
+  if (isAbs) return clamp(Math.round(dmxTilt), 0, 255);
+  const delta = _phXyRefScratch.tiltDir < 0
+    ? (_phXyRefScratch.tilt - dmxTilt)
+    : (dmxTilt - _phXyRefScratch.tilt);
+  return clamp(Math.round(delta), -127, 127);
+}
+
+function _computePhaserXySamples(phCfg) {
+  const steps = (phCfg && Array.isArray(phCfg.steps)) ? phCfg.steps : [];
+  const count = Math.min(PHASER_MAX_STEPS, steps.length);
+  if (count < PHASER_MIN_STEPS) return 0;
+
+  _resolvePhaserXyContext(phCfg, _phXyBoundsScratch, _phXyRefScratch);
+  const mCross = typeof getMasterCrossForType === "function" ? getMasterCrossForType("beam") : null;
+  const isAbs = phCfg.ptMode === "abs";
+  for (let s = 0; s <= _PH_XY_SAMPLES; s++) {
+    const phi = s === _PH_XY_SAMPLES ? 0.9999 : (s / _PH_XY_SAMPLES);
+    const cv = evalPhaserCurveAtPhase(phCfg, phi, mCross, _phaserCurveOut);
+    const sA = steps[cv.stepIdx];
+    const sB = steps[cv.nextIdx];
+    const u = cv.blend;
+    const rawP = sA.pan + (sB.pan - sA.pan) * u;
+    const rawT = sA.tilt + (sB.tilt - sA.tilt) * u;
+    _phXyPanBuf[s] = _phaserStepToDmxPan(rawP, isAbs);
+    _phXyTiltBuf[s] = _phaserStepToDmxTilt(rawT, isAbs);
+  }
+  return count;
+}
+
+function drawPhaserXyCanvas(tmSec = activeNowSec, force = false) {
+  const cvEl = document.getElementById("phaserXyCanvas");
+  if (!cvEl || !state || !state.phaser) return;
+  const nowMs = activeNowMs || performance.now();
+  const isRunning = !!(typeof phaserRunning !== "undefined" && phaserRunning);
+  if (!force && !isRunning && _phaserXyDragIdx < 0 && (nowMs - _phaserLastCanvasDrawMs) < 250) return;
+  if (!force && isRunning && _phaserXyDragIdx < 0 && (nowMs - _phaserLastCanvasDrawMs) < 42) return;
+  _phaserLastCanvasDrawMs = nowMs;
+
+  const ctx = cvEl.getContext("2d");
+  if (!ctx) return;
+  const w = cvEl.width;
+  const h = cvEl.height;
+  const ph = state.phaser;
+  const count = _computePhaserXySamples(ph);
+  if (count < PHASER_MIN_STEPS) return;
+
+  const padL = 14, padR = 14, padT = 14, padB = 14;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const toX = (panDmx) => padL + (clamp(panDmx, 0, 255) / 255) * plotW;
+  const toY = (tiltDmx) => padT + (clamp(tiltDmx, 0, 255) / 255) * plotH;
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = "#090d16";
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle 4x4 grid
+  ctx.strokeStyle = "rgba(148, 163, 184, 0.12)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let g = 0; g <= 4; g++) {
+    const gx = padL + (g / 4) * plotW;
+    const gy = padT + (g / 4) * plotH;
+    ctx.moveTo(gx, padT); ctx.lineTo(gx, padT + plotH);
+    ctx.moveTo(padL, gy); ctx.lineTo(padL + plotW, gy);
+  }
+  ctx.stroke();
+
+  // Reference center crosshair (basePan, baseTilt in Rel mode; 127.5, 127.5 in Abs mode)
+  const isAbs = ph.ptMode === "abs";
+  const cxRef = toX(isAbs ? 127.5 : _phXyRefScratch.pan);
+  const cyRef = toY(isAbs ? 127.5 : _phXyRefScratch.tilt);
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.25)";
+  ctx.setLineDash([3, 3]);
+  ctx.beginPath();
+  ctx.moveTo(cxRef, padT); ctx.lineTo(cxRef, padT + plotH);
+  ctx.moveTo(padL, cyRef); ctx.lineTo(padL + plotW, cyRef);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Safe Zone Overlay from Fixture Limits (getFixturePanTiltBounds)
+  const safeBadge = document.getElementById("phXySafeBadge");
+  if (_phXyBoundsScratch.enabled) {
+    const sx0 = toX(_phXyBoundsScratch.panMin);
+    const sx1 = toX(_phXyBoundsScratch.panMax);
+    const sy0 = toY(_phXyBoundsScratch.tiltMin);
+    const sy1 = toY(_phXyBoundsScratch.tiltMax);
+
+    // Shaded forbidden regions outside safe box
+    ctx.fillStyle = "rgba(239, 68, 68, 0.18)";
+    ctx.fillRect(padL, padT, plotW, Math.max(0, sy0 - padT));
+    ctx.fillRect(padL, sy1, plotW, Math.max(0, padT + plotH - sy1));
+    ctx.fillRect(padL, sy0, Math.max(0, sx0 - padL), Math.max(0, sy1 - sy0));
+    ctx.fillRect(sx1, sy0, Math.max(0, padL + plotW - sx1), Math.max(0, sy1 - sy0));
+
+    // Safe box border
+    ctx.strokeStyle = "rgba(52, 211, 153, 0.85)";
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(sx0, sy0, Math.max(1, sx1 - sx0), Math.max(1, sy1 - sy0));
+    ctx.setLineDash([]);
+    if (safeBadge) safeBadge.classList.remove("hidden");
+  } else if (safeBadge) {
+    safeBadge.classList.add("hidden");
+  }
+
+  // Smooth Hermite closed curve path (0-alloc from Float32Array!)
+  ctx.strokeStyle = "#38bdf8";
+  ctx.lineWidth = 2.1;
+  ctx.beginPath();
+  for (let s = 0; s <= _PH_XY_SAMPLES; s++) {
+    const px = toX(_phXyPanBuf[s]);
+    const py = toY(_phXyTiltBuf[s]);
+    if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.stroke();
+
+  // Direction arrowheads along the curve (3 checkpoints)
+  ctx.fillStyle = "rgba(103, 232, 249, 0.9)";
+  for (let a = 1; a <= 3; a++) {
+    const idxA = Math.floor((a * _PH_XY_SAMPLES) / 4);
+    const idxB = (idxA + 2) % _PH_XY_SAMPLES;
+    const x1 = toX(_phXyPanBuf[idxA]);
+    const y1 = toY(_phXyTiltBuf[idxA]);
+    const x2 = toX(_phXyPanBuf[idxB]);
+    const y2 = toY(_phXyTiltBuf[idxB]);
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    if (len > 1.5) {
+      const ang = Math.atan2(dy, dx);
+      const sz = 5;
+      ctx.beginPath();
+      ctx.moveTo(x2, y2);
+      ctx.lineTo(x2 - sz * Math.cos(ang - 0.55), y2 - sz * Math.sin(ang - 0.55));
+      ctx.lineTo(x2 - sz * Math.cos(ang + 0.55), y2 - sz * Math.sin(ang + 0.55));
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  // Waypoint handles (S1..S4)
+  for (let k = 0; k < count; k++) {
+    const st = ph.steps[k];
+    const wx = toX(_phaserStepToDmxPan(st.pan, isAbs));
+    const wy = toY(_phaserStepToDmxTilt(st.tilt, isAbs));
+    _phXyStepPxX[k] = wx;
+    _phXyStepPxY[k] = wy;
+    const isAct = (k === _phaserActiveStepIdx);
+    if (isAct) {
+      ctx.fillStyle = "rgba(34, 211, 238, 0.25)";
+      ctx.beginPath();
+      ctx.arc(wx, wy, 13, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = isAct ? "#22d3ee" : "#f59e0b";
+    ctx.strokeStyle = "#090d16";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(wx, wy, isAct ? 8.5 : 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#090d16";
+    ctx.font = "bold 9px monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(_PH_XY_WP_LABELS[k], wx, wy + 0.5);
+  }
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+
+  // Real-time Playhead dot when Phaser running
+  if (isRunning) {
+    const refType = ph.target === "par" ? "par" : (ph.target === "strobe" ? "strobe" : "beam");
+    const tType = typeof getFxTimeSecForType === "function"
+      ? getFxTimeSecForType(tmSec, refType)
+      : getFxTimeSec(tmSec);
+    const orig = (fxKindOriginSec && fxKindOriginSec.phaserByType && Number.isFinite(fxKindOriginSec.phaserByType[refType]))
+      ? fxKindOriginSec.phaserByType[refType]
+      : ((fxKindOriginSec && Number.isFinite(fxKindOriginSec.phaser)) ? fxKindOriginSec.phaser : 0);
+    const rel = getFxRelativeTimeSec(tType, orig);
+    const per = getPhaserEffectivePeriodSec(ph);
+    const cyc = _phWrap01(computeDirectedCyclePos(rel / per, ph.dirMode, false));
+    const sIdx = clamp(Math.round(cyc * _PH_XY_SAMPLES), 0, _PH_XY_SAMPLES);
+    const hx = toX(_phXyPanBuf[sIdx]);
+    const hy = toY(_phXyTiltBuf[sIdx]);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.32)";
+    ctx.beginPath();
+    ctx.arc(hx, hy, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(hx, hy, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Axis labels
+  ctx.fillStyle = "rgba(148, 163, 184, 0.72)";
+  ctx.font = "bold 8.5px monospace";
+  ctx.fillText(isAbs ? "PAN 0–255 (ABS)" : "PAN REL", padL + 2, h - 3);
+  ctx.fillText("TILT", padL + 2, padT - 3);
+
+  const coordEl = document.getElementById("phXyCoordOut");
+  if (coordEl && ph.steps[_phaserActiveStepIdx]) {
+    const actS = ph.steps[_phaserActiveStepIdx];
+    const pTxt = isAbs ? String(Math.round(actS.pan)) : ((actS.pan > 0 ? "+" : "") + Math.round(actS.pan));
+    const tTxt = isAbs ? String(Math.round(actS.tilt)) : ((actS.tilt > 0 ? "+" : "") + Math.round(actS.tilt));
+    coordEl.textContent = `S${_phaserActiveStepIdx + 1} · P:${pTxt} T:${tTxt}`;
+  }
+}
+
+function setPhaserViewMode(mode) {
+  _phaserViewMode = (mode === "xy") ? "xy" : "curve";
+  const isXy = _phaserViewMode === "xy";
+  const cWrap = document.getElementById("phaserCurveWrap");
+  const xWrap = document.getElementById("phaserXyWrap");
+  const bCurve = document.getElementById("btnPhViewCurve");
+  const bXy = document.getElementById("btnPhViewXy");
+  const safeBadge = document.getElementById("phXySafeBadge");
+  if (cWrap) cWrap.classList.toggle("hidden", isXy);
+  if (xWrap) xWrap.classList.toggle("hidden", !isXy);
+  if (!isXy && safeBadge) safeBadge.classList.add("hidden");
+  if (bCurve) {
+    bCurve.setAttribute("aria-pressed", String(!isXy));
+    bCurve.classList.toggle("btn-cyan", !isXy);
+  }
+  if (bXy) {
+    bXy.setAttribute("aria-pressed", String(isXy));
+    bXy.classList.toggle("btn-cyan", isXy);
+  }
+  drawPhaserCurveCanvas(activeNowSec, true);
+}
+
+function movePhaserXyWaypoint(stepIdx, panVal, tiltVal, opts = null) {
+  if (typeof guardLiveLocked === "function" && guardLiveLocked("Edit Waypoint XY Phaser")) return false;
+  if (!state || !state.phaser || !Array.isArray(state.phaser.steps)) return false;
+  const idx = clamp(Math.round(Number(stepIdx) || 0), 0, state.phaser.steps.length - 1);
+  const st = state.phaser.steps[idx];
+  if (!st) return false;
+  const o = (opts && typeof opts === "object") ? opts : {};
+  if (o.recordUndo) _recordPhaserUndoPoint();
+  _phaserActiveStepIdx = idx;
+  const ptWasOff = !!(state.phaser.attrs && !state.phaser.attrs.pt);
+  if (state.phaser.attrs) state.phaser.attrs.pt = true;
+  st.pan = panVal;
+  st.tilt = tiltVal;
+  clampPhaserStepToSafeBounds(st, state.phaser);
+  _syncActiveCustomPhaserInPlace();
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+  if (typeof markDmxDirty === "function") markDmxDirty();
+  if (!o.skipUiSync) {
+    if (ptWasOff) {
+      const btnPt = document.getElementById("btnPhAttrPt");
+      if (btnPt) btnPt.setAttribute("aria-pressed", "true");
+    }
+    syncPhaserStepControlsUI();
+    drawPhaserCurveCanvas(activeNowSec, true);
+  }
+  if (!o.skipPersist && typeof persist === "function") persist();
+  return true;
+}
+
+function addPhaserXyWaypoint(panVal = null, tiltVal = null) {
+  if (typeof guardLiveLocked === "function" && guardLiveLocked("Tambah Waypoint XY Phaser")) return false;
+  if (!state || !state.phaser) return false;
+  const ph = state.phaser;
+  if (ph.steps.length >= PHASER_MAX_STEPS) {
+    if (typeof showToast === "function") showToast(`Maksimal ${PHASER_MAX_STEPS} titik waypoint Phaser.`, "warn");
+    return false;
+  }
+  _recordPhaserUndoPoint();
+  if (ph.attrs) ph.attrs.pt = true;
+  const prev = ph.steps[ph.steps.length - 1];
+  const first = ph.steps[0];
+  const nextStep = clonePhaserStep(prev);
+  const isAbs = ph.ptMode === "abs";
+  nextStep.pan = panVal !== null ? Number(panVal) : Math.round((prev.pan + first.pan) * 0.5 + (isAbs ? 18 : 22));
+  nextStep.tilt = tiltVal !== null ? Number(tiltVal) : Math.round((prev.tilt + first.tilt) * 0.5 + (isAbs ? -14 : 18));
+  clampPhaserStepToSafeBounds(nextStep, ph);
+  ph.steps.push(nextStep);
+  _phaserActiveStepIdx = ph.steps.length - 1;
+  _syncActiveCustomPhaserInPlace();
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+  if (typeof markDmxDirty === "function") markDmxDirty();
+  syncPhaserUI();
+  if (typeof persist === "function") persist();
+  return true;
+}
+
+function removePhaserXyWaypoint(stepIdx = null) {
+  if (typeof guardLiveLocked === "function" && guardLiveLocked("Hapus Waypoint XY Phaser")) return false;
+  if (!state || !state.phaser) return false;
+  const ph = state.phaser;
+  if (ph.steps.length <= PHASER_MIN_STEPS) {
+    if (typeof showToast === "function") showToast(`Minimal ${PHASER_MIN_STEPS} titik waypoint Phaser.`, "warn");
+    return false;
+  }
+  _recordPhaserUndoPoint();
+  const idx = stepIdx !== null ? clamp(Math.round(Number(stepIdx)), 0, ph.steps.length - 1) : _phaserActiveStepIdx;
+  ph.steps.splice(idx, 1);
+  _phaserActiveStepIdx = clamp(_phaserActiveStepIdx, 0, ph.steps.length - 1);
+  _syncActiveCustomPhaserInPlace();
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+  if (typeof markDmxDirty === "function") markDmxDirty();
+  syncPhaserUI();
+  if (typeof persist === "function") persist();
+  return true;
+}
+
+function applyPhaserXyShapeStamp(shapeKey) {
+  if (typeof guardLiveLocked === "function" && guardLiveLocked("Stempel Bentuk XY Phaser")) return false;
+  if (!state || !state.phaser) return false;
+  const ph = state.phaser;
+  const shapes = {
+    circle:  { label: "Circle",  trans: 100, accel: -55, decel: 55, pts: [[0, 42], [48, 0], [0, -42], [-48, 0]] },
+    fig8:    { label: "Fig-8",   trans: 100, accel: -45, decel: 45, pts: [[-46, 34], [46, -34], [46, 34], [-46, -34]] },
+    diamond: { label: "Diamond", trans: 90,  accel: 0,   decel: 0,  pts: [[0, 48], [52, 0], [0, -48], [-52, 0]] },
+    zigzag:  { label: "Zigzag",  trans: 80,  accel: 20,  decel: -20, pts: [[-54, 34], [-18, -34], [18, 34], [54, -34]] },
+    arc:     { label: "Arc",     trans: 100, accel: -40, decel: 40, pts: [[-54, -20], [0, 44], [54, -20], [0, 12]] }
+  };
+  const spec = shapes[shapeKey];
+  if (!spec) return false;
+
+  _recordPhaserUndoPoint();
+  _resolvePhaserXyContext(ph, _phXyBoundsScratch, _phXyRefScratch);
+  const isAbs = ph.ptMode === "abs";
+  const centerP = isAbs
+    ? (_phXyBoundsScratch.enabled ? (_phXyBoundsScratch.panMin + _phXyBoundsScratch.panMax) * 0.5 : 128)
+    : 0;
+  const centerT = isAbs
+    ? (_phXyBoundsScratch.enabled ? (_phXyBoundsScratch.tiltMin + _phXyBoundsScratch.tiltMax) * 0.5 : 112)
+    : 0;
+  const scaleP = (_phXyBoundsScratch.enabled)
+    ? Math.min(1, Math.max(0.2, ((_phXyBoundsScratch.panMax - _phXyBoundsScratch.panMin) * 0.42) / 54))
+    : 1;
+  const scaleT = (_phXyBoundsScratch.enabled)
+    ? Math.min(1, Math.max(0.2, ((_phXyBoundsScratch.tiltMax - _phXyBoundsScratch.tiltMin) * 0.42) / 48))
+    : 1;
+
+  if (ph.attrs) ph.attrs.pt = true;
+  const tmpl = ph.steps[0] || makeDefaultPhaserStep();
+  ph.steps = spec.pts.map(([dx, dy], idx) => {
+    const base = ph.steps[idx] ? clonePhaserStep(ph.steps[idx]) : clonePhaserStep(tmpl);
+    base.width = 50;
+    base.transition = spec.trans;
+    base.accel = spec.accel;
+    base.decel = spec.decel;
+    base.pan = Math.round(centerP + dx * scaleP);
+    base.tilt = Math.round(centerT + dy * scaleT);
+    clampPhaserStepToSafeBounds(base, ph);
+    return base;
+  });
+  _phaserActiveStepIdx = 0;
+  _syncActiveCustomPhaserInPlace();
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+  if (typeof markDmxDirty === "function") markDmxDirty();
+  syncPhaserUI();
+  if (typeof persist === "function") persist();
+  if (typeof showToast === "function") showToast(`🎯 Lintasan XY "${spec.label}" diterapkan (${ph.steps.length} waypoint).`, "ok");
+  return true;
+}
+
+function _bindPhaserXyCanvasEvents() {
+  const cvEl = document.getElementById("phaserXyCanvas");
+  if (!cvEl || cvEl.dataset.xyBound === "1") return;
+  cvEl.dataset.xyBound = "1";
+
+  const padL = 14, padR = 14, padT = 14, padB = 14;
+  const clientToCanvas = (e) => {
+    const rect = cvEl.getBoundingClientRect();
+    const sx = rect.width > 0 ? (cvEl.width / rect.width) : 1;
+    const sy = rect.height > 0 ? (cvEl.height / rect.height) : 1;
+    return {
+      x: (e.clientX - rect.left) * sx,
+      y: (e.clientY - rect.top) * sy
+    };
+  };
+
+  const applyDragAt = (cx, cy) => {
+    if (_phaserXyDragIdx < 0 || !state || !state.phaser) return;
+    const plotW = Math.max(1, cvEl.width - padL - padR);
+    const plotH = Math.max(1, cvEl.height - padT - padB);
+    const dmxP = clamp(((cx - padL) / plotW) * 255, 0, 255);
+    const dmxT = clamp(((cy - padT) / plotH) * 255, 0, 255);
+    const isAbs = state.phaser.ptMode === "abs";
+    const stepP = _dmxToPhaserStepPan(dmxP, isAbs);
+    const stepT = _dmxToPhaserStepTilt(dmxT, isAbs);
+    const needUndo = !_phaserXyDragUndoDone;
+    _phaserXyDragUndoDone = true;
+    movePhaserXyWaypoint(_phaserXyDragIdx, stepP, stepT, { recordUndo: needUndo, skipPersist: true });
+  };
+
+  cvEl.addEventListener("touchstart", (e) => { if (e.cancelable) e.preventDefault(); e.stopPropagation(); }, { passive: false });
+  cvEl.addEventListener("touchmove", (e) => { if (e.cancelable) e.preventDefault(); e.stopPropagation(); }, { passive: false });
+
+  cvEl.addEventListener("pointerdown", (e) => {
+    if (!state || !state.phaser) return;
+    if (typeof guardLiveLocked === "function" && guardLiveLocked("Edit Waypoint XY Phaser")) return;
+    const pt = clientToCanvas(e);
+    const count = Math.min(PHASER_MAX_STEPS, state.phaser.steps.length);
+    let bestIdx = -1;
+    let bestDist = 26;
+    for (let k = 0; k < count; k++) {
+      const d = Math.hypot(pt.x - _phXyStepPxX[k], pt.y - _phXyStepPxY[k]);
+      if (d < bestDist) { bestDist = d; bestIdx = k; }
+    }
+    if (bestIdx < 0) bestIdx = _phaserActiveStepIdx;
+    _phaserXyDragIdx = bestIdx;
+    _phaserActiveStepIdx = bestIdx;
+    _phaserXyDragUndoDone = false;
+    try { cvEl.setPointerCapture(e.pointerId); } catch (_) {}
+    applyDragAt(pt.x, pt.y);
+  });
+
+  cvEl.addEventListener("pointermove", (e) => {
+    if (_phaserXyDragIdx < 0) return;
+    const pt = clientToCanvas(e);
+    applyDragAt(pt.x, pt.y);
+  });
+
+  const endDrag = () => {
+    if (_phaserXyDragIdx < 0) return;
+    _phaserXyDragIdx = -1;
+    _phaserXyDragUndoDone = false;
+    syncPhaserStepControlsUI();
+    drawPhaserXyCanvas(activeNowSec, true);
+    if (typeof persist === "function") persist();
+  };
+  cvEl.addEventListener("pointerup", endDrag);
+  cvEl.addEventListener("pointercancel", endDrag);
 }
 
 // ============================================================================
@@ -1675,6 +2253,15 @@ function bindPhaserUIEvents() {
     if (el) el.addEventListener(ev, fn);
   };
 
+  on("btnPhViewCurve", "click", () => setPhaserViewMode("curve"));
+  on("btnPhViewXy", "click", () => setPhaserViewMode("xy"));
+  on("btnPhXyAddWp", "click", () => addPhaserXyWaypoint());
+  on("btnPhXyRemWp", "click", () => removePhaserXyWaypoint());
+  host.querySelectorAll(".ph-xy-stamp").forEach((btn) => {
+    btn.addEventListener("click", () => applyPhaserXyShapeStamp(btn.dataset.shape));
+  });
+  _bindPhaserXyCanvasEvents();
+
   on("btnPhaserToggle", "click", () => {
     if (typeof isFxKindActiveNow === "function" && isFxKindActiveNow("phaser")) {
       requestFxStop("phaser", false);
@@ -1778,6 +2365,7 @@ function bindPhaserUIEvents() {
   }
 
   on("btnPhaserAddStep", "click", () => {
+    if (typeof guardLiveLocked === "function" && guardLiveLocked("Tambah Step Phaser")) return;
     if (state.phaser.steps.length >= PHASER_MAX_STEPS) return;
     _recordPhaserUndoPoint();
     const prev = state.phaser.steps[state.phaser.steps.length - 1];
@@ -1794,6 +2382,7 @@ function bindPhaserUIEvents() {
   });
 
   on("btnPhaserRemStep", "click", () => {
+    if (typeof guardLiveLocked === "function" && guardLiveLocked("Hapus Step Phaser")) return;
     if (state.phaser.steps.length <= PHASER_MIN_STEPS) return;
     _recordPhaserUndoPoint();
     state.phaser.steps.splice(_phaserActiveStepIdx, 1);

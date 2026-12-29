@@ -316,8 +316,11 @@ function bindEventsCue() {
       iconKey: "",
       recipeCol,
       loop: $("#cbLoop").checked,
+      playDir: typeof normalizeCuePlayDir === "function" ? normalizeCuePlayDir($("#cbPlayDir") && $("#cbPlayDir").value) : "fwd",
+      loopCount: Math.round(safeNum($("#cbLoopCount") ? $("#cbLoopCount").value : 0, 0, 16, 0)),
+      jumpToCueId: ($("#cbJumpCue") && $("#cbJumpCue").value) ? String($("#cbJumpCue").value).trim().slice(0, 40) : "",
       trigger: $("#cbTrigger").value || "timer",
-      beats: Number($("#cbBeats").value) || 2,
+      beats: typeof normalizeBeatFraction === "function" ? normalizeBeatFraction($("#cbBeats").value, 2) : (Number($("#cbBeats").value) || 2),
       curve: $("#cbCurve").value || "smooth",
       mib: $("#cbMib").checked,
       snapAt: Number($("#cbSnapAt").value),
@@ -367,35 +370,27 @@ function bindEventsCue() {
     };
   }
 
-  $("#autoShowFileInp").onchange = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; loadAudioFile(f); };
-  $("#btnAnalyzeMusic").onclick = () => { if (guardLiveLocked("Analisa Auto-Show")) return; analyzeLoadedAudioFile(); };
-  const startMusicAutoShow = () => {
+  if ($("#autoShowFileInp")) {
+    $("#autoShowFileInp").onchange = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; loadAudioFile(f); };
+  }
+  if ($("#btnAnalyzeMusic")) {
+    $("#btnAnalyzeMusic").onclick = () => { if (guardLiveLocked("Auto-Isi Super Scene")) return; analyzeLoadedAudioFile(); };
+  }
+  const startMusicSuperScene = () => {
+    if (typeof playSuperScene === "function") {
+      playSuperScene(true);
+      showToast("🎬 Memutar Super Scene Timeline sinkron audio!", "ok");
+      return;
+    }
     if (!audioEl || !audioEl.src) { showToast("Pilih file MP3/WAV dulu.", "warn"); return; }
-    if (!state.autoShow.segments.length) { showToast("Belum ada segmen show. Tekan Analisa dulu.", "warn"); return; }
-    if (typeof aiDir !== "undefined" && aiDir.active && typeof stopAiDirector === "function") stopAiDirector(true);
-    stopPlayback(false, false);
-    if (typeof clearLiveLookOverride === "function") clearLiveLookOverride(false);
-    audioEl.currentTime = 0;
-    if (appPlayerAudioBridge.ctx && appPlayerAudioBridge.ctx.state === "suspended") { try { appPlayerAudioBridge.ctx.resume(); } catch (e) {} }
-    audioEl.play().catch(() => showToast("Gagal memutar lagu.", "bad"));
-    autoShowPlaying = true;
-    autoShowActiveSegIdx = -1;
-    $("#btnAudioPlay").textContent = "⏸ Jeda";
-    $("#btnAudioPlay").setAttribute("aria-pressed", "true");
-    showToast("▶ Memutar lagu sinkron Timeline Auto-Show!", "ok");
   };
-  $("#btnPlayAutoShow").onclick = startMusicAutoShow;
-  $("#btnAudioSyncShow").onclick = startMusicAutoShow;
-  $("#btnAddSegment").onclick = () => {
-    if (guardLiveLocked("Tambah Segmen Auto-Show")) return;
-    const segs = state.autoShow.segments;
-    const lastT = segs.length ? segs[segs.length - 1].tSec + 10 : 0;
-    segs.push({ tSec: lastT, label: "Segmen " + (segs.length + 1), pat: "ballyhoo", col: 0, chase: false, strobe: false, speed: 1 });
-    renderAutoShowTimeline();
-    $("#btnPlayAutoShow").disabled = !(audioEl && audioEl.src);
-    $("#btnAudioSyncShow").disabled = !(audioEl && audioEl.src);
-    persist();
-  };
+  if ($("#btnPlayAutoShow")) $("#btnPlayAutoShow").onclick = startMusicSuperScene;
+  if ($("#btnAudioSyncShow")) $("#btnAudioSyncShow").onclick = startMusicSuperScene;
+  if ($("#btnAddSegment")) {
+    $("#btnAddSegment").onclick = () => {
+      if (typeof addSuperSceneBlock === "function") { addSuperSceneBlock("fx"); return; }
+    };
+  }
 }
 
 function bindEventsTestRaw() {
@@ -516,77 +511,112 @@ function bindEventsRig() {
     };
   });
 
-  const onPtLimChange = () => {
-    if (guardLiveLocked("Pan/Tilt Limiter")) { syncFadersAndRig(); return; }
-    pushUndo();
-    const rawLim = {
+  if ($("#ptLimitScopeSel")) {
+    $("#ptLimitScopeSel").onchange = (e) => {
+      ptLimitEditScope = e.target.value || "global";
+      if (typeof syncPtLimitControlsUI === "function") syncPtLimitControlsUI();
+      drawPtLimiterCanvas();
+    };
+  }
+  const onPtLimChange = (skipUndoPersist = false, changedField = "") => {
+    if (guardLiveLocked("Fixture Limits")) { syncFadersAndRig(); return; }
+    if (!skipUndoPersist) pushUndo();
+    const sc = typeof ptLimitEditScope === "string" ? ptLimitEditScope : "global";
+    let dMin = $("#limDimMin") ? Math.round(safeNum($("#limDimMin").value, 0, 100, 0)) : 0;
+    let dMax = $("#limDimMax") ? Math.round(safeNum($("#limDimMax").value, 0, 100, 100)) : 100;
+    if (changedField === "dimMax" && dMax < dMin) dMin = dMax;
+    else if (changedField === "dimMin" && dMin > dMax) dMax = dMin;
+    const rawPatch = {
       enabled: $("#chkPtLimit").checked,
       panMin: Math.round(safeNum($("#limPanMin").value, 0, 245, 20)),
       panMax: Math.round(safeNum($("#limPanMax").value, 10, 255, 235)),
       tiltMin: Math.round(safeNum($("#limTiltMin").value, 0, 245, 25)),
-      tiltMax: Math.round(safeNum($("#limTiltMax").value, 10, 255, 220))
+      tiltMax: Math.round(safeNum($("#limTiltMax").value, 10, 255, 220)),
+      dimMin: dMin,
+      dimMax: dMax
     };
-    state.ptLimit = typeof sanitizePtLimitObj === "function" ? sanitizePtLimitObj(rawLim) : rawLim;
-    if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
-    syncFadersAndRig();
+    if (typeof setPtLimitEntryForScope === "function") {
+      setPtLimitEntryForScope(sc, rawPatch);
+    } else {
+      state.ptLimit = typeof sanitizePtLimitObj === "function" ? sanitizePtLimitObj(rawPatch) : rawPatch;
+    }
+    if (typeof syncPtLimitControlsUI === "function") syncPtLimitControlsUI();
     drawPtLimiterCanvas();
     markDmxDirty();
-    sendFailsafeConfigToEsp32();
-    persist();
+    if (!skipUndoPersist) {
+      syncFadersAndRig();
+      sendFailsafeConfigToEsp32();
+      persist();
+    }
   };
-  $("#chkPtLimit").onchange = onPtLimChange;
-  $("#limPanMin").onchange = onPtLimChange;
-  $("#limPanMax").onchange = onPtLimChange;
-  $("#limTiltMin").onchange = onPtLimChange;
-  $("#limTiltMax").onchange = onPtLimChange;
+  $("#chkPtLimit").onchange = () => onPtLimChange(false);
+  $("#limPanMin").onchange = () => onPtLimChange(false);
+  $("#limPanMax").onchange = () => onPtLimChange(false);
+  $("#limTiltMin").onchange = () => onPtLimChange(false);
+  $("#limTiltMax").onchange = () => onPtLimChange(false);
+  if ($("#limDimMin")) {
+    $("#limDimMin").oninput = () => onPtLimChange(true, "dimMin");
+    $("#limDimMin").onchange = () => onPtLimChange(false, "dimMin");
+  }
+  if ($("#limDimMax")) {
+    $("#limDimMax").oninput = () => onPtLimChange(true, "dimMax");
+    $("#limDimMax").onchange = () => onPtLimChange(false, "dimMax");
+  }
 
   $$(".ptlim-preset").forEach((b) => {
     b.onclick = () => {
-      if (guardLiveLocked("Pan/Tilt Limiter")) { syncFadersAndRig(); return; }
+      if (guardLiveLocked("Fixture Limits")) { syncFadersAndRig(); return; }
       const k = b.dataset.plim;
       pushUndo();
+      const sc = typeof ptLimitEditScope === "string" ? ptLimitEditScope : "global";
       const actFx = state.fx[getActiveIdx()];
       const beamsAll = state.fx.filter((x) => x && x.type === "beam");
       const standingCnt = beamsAll.filter((x) => x.mount === "standing").length;
       const isStandingRig = (actFx && actFx.type === "beam") ? (actFx.mount === "standing") : (standingCnt > beamsAll.length / 2);
-      if (k === "full")       Object.assign(state.ptLimit, { enabled: true,  panMin: 20,  panMax: 235, tiltMin: 25, tiltMax: 220 });
-      else if (k === "front") Object.assign(state.ptLimit, isStandingRig ? { enabled: true, panMin: 55, panMax: 200, tiltMin: 45, tiltMax: 125 } : { enabled: true, panMin: 55, panMax: 200, tiltMin: 55, tiltMax: 125 });
-      else if (k === "sky")   Object.assign(state.ptLimit, isStandingRig ? { enabled: true, panMin: 30, panMax: 225, tiltMin: 65, tiltMax: 190 } : { enabled: true, panMin: 30, panMax: 225, tiltMin: 10, tiltMax: 115 });
-      else                    Object.assign(state.ptLimit, { enabled: false, panMin: 0,   panMax: 255, tiltMin: 0,  tiltMax: 255 });
-      if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+      let patch;
+      if (k === "full")       patch = { enabled: true,  panMin: 20,  panMax: 235, tiltMin: 25, tiltMax: 220 };
+      else if (k === "front") patch = isStandingRig ? { enabled: true, panMin: 55, panMax: 200, tiltMin: 45, tiltMax: 125 } : { enabled: true, panMin: 55, panMax: 200, tiltMin: 55, tiltMax: 125 };
+      else if (k === "sky")   patch = isStandingRig ? { enabled: true, panMin: 30, panMax: 225, tiltMin: 65, tiltMax: 190 } : { enabled: true, panMin: 30, panMax: 225, tiltMin: 10, tiltMax: 115 };
+      else                    patch = { enabled: false, panMin: 0,   panMax: 255, tiltMin: 0,  tiltMax: 255, dimMin: 0, dimMax: 100 };
+      if (typeof setPtLimitEntryForScope === "function") setPtLimitEntryForScope(sc, patch);
+      else Object.assign(state.ptLimit, patch);
       syncMasterBarUI(); syncFadersAndRig(); drawPtLimiterCanvas(); markDmxDirty(); sendFailsafeConfigToEsp32(); persist(true);
     };
   });
   if ($("#btnPtLimCapMin")) {
     $("#btnPtLimCapMin").onclick = () => {
-      if (guardLiveLocked("Pan/Tilt Limiter")) { syncFadersAndRig(); return; }
+      if (guardLiveLocked("Fixture Limits")) { syncFadersAndRig(); return; }
       const f = state.fx[getActiveIdx()];
       if (!f || f.type !== "beam") { showToast("Pilih 1 lampu Beam dulu.", "warn"); return; }
       pushUndo();
-      state.ptLimit.enabled = true;
-      state.ptLimit.panMin = clamp(Math.round(f.pan), 0, 245);
-      if (state.ptLimit.panMax < state.ptLimit.panMin + 10) state.ptLimit.panMax = clamp(state.ptLimit.panMin + 10, 10, 255);
-      state.ptLimit.tiltMin = clamp(Math.round(f.tilt), 0, 245);
-      if (state.ptLimit.tiltMax < state.ptLimit.tiltMin + 10) state.ptLimit.tiltMax = clamp(state.ptLimit.tiltMin + 10, 10, 255);
-      if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+      const sc = typeof ptLimitEditScope === "string" ? ptLimitEditScope : "global";
+      const cur = typeof getPtLimitEntryForScope === "function" ? getPtLimitEntryForScope(sc, false) : state.ptLimit;
+      const pMin = clamp(Math.round(f.pan), 0, 245);
+      const pMax = cur.panMax < pMin + 10 ? clamp(pMin + 10, 10, 255) : cur.panMax;
+      const tMin = clamp(Math.round(f.tilt), 0, 245);
+      const tMax = cur.tiltMax < tMin + 10 ? clamp(tMin + 10, 10, 255) : cur.tiltMax;
+      if (typeof setPtLimitEntryForScope === "function") setPtLimitEntryForScope(sc, { enabled: true, panMin: pMin, panMax: pMax, tiltMin: tMin, tiltMax: tMax });
+      else Object.assign(state.ptLimit, { enabled: true, panMin: pMin, panMax: pMax, tiltMin: tMin, tiltMax: tMax });
       syncMasterBarUI(); syncFadersAndRig(); drawPtLimiterCanvas(); markDmxDirty(); sendFailsafeConfigToEsp32(); persist(true);
-      showToast(`📍 Batas Min diset dari L${getActiveIdx() + 1} (Pan ${state.ptLimit.panMin} · Tilt ${state.ptLimit.tiltMin}).`, "ok");
+      showToast(`📍 Batas Min diset dari L${getActiveIdx() + 1} (Pan ${pMin} · Tilt ${tMin}).`, "ok");
     };
   }
   if ($("#btnPtLimCapMax")) {
     $("#btnPtLimCapMax").onclick = () => {
-      if (guardLiveLocked("Pan/Tilt Limiter")) { syncFadersAndRig(); return; }
+      if (guardLiveLocked("Fixture Limits")) { syncFadersAndRig(); return; }
       const f = state.fx[getActiveIdx()];
       if (!f || f.type !== "beam") { showToast("Pilih 1 lampu Beam dulu.", "warn"); return; }
       pushUndo();
-      state.ptLimit.enabled = true;
-      state.ptLimit.panMax = clamp(Math.round(f.pan), 10, 255);
-      if (state.ptLimit.panMin > state.ptLimit.panMax - 10) state.ptLimit.panMin = clamp(state.ptLimit.panMax - 10, 0, 245);
-      state.ptLimit.tiltMax = clamp(Math.round(f.tilt), 10, 255);
-      if (state.ptLimit.tiltMin > state.ptLimit.tiltMax - 10) state.ptLimit.tiltMin = clamp(state.ptLimit.tiltMax - 10, 0, 245);
-      if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+      const sc = typeof ptLimitEditScope === "string" ? ptLimitEditScope : "global";
+      const cur = typeof getPtLimitEntryForScope === "function" ? getPtLimitEntryForScope(sc, false) : state.ptLimit;
+      const pMax = clamp(Math.round(f.pan), 10, 255);
+      const pMin = cur.panMin > pMax - 10 ? clamp(pMax - 10, 0, 245) : cur.panMin;
+      const tMax = clamp(Math.round(f.tilt), 10, 255);
+      const tMin = cur.tiltMin > tMax - 10 ? clamp(tMax - 10, 0, 245) : cur.tiltMin;
+      if (typeof setPtLimitEntryForScope === "function") setPtLimitEntryForScope(sc, { enabled: true, panMin: pMin, panMax: pMax, tiltMin: tMin, tiltMax: tMax });
+      else Object.assign(state.ptLimit, { enabled: true, panMin: pMin, panMax: pMax, tiltMin: tMin, tiltMax: tMax });
       syncMasterBarUI(); syncFadersAndRig(); drawPtLimiterCanvas(); markDmxDirty(); sendFailsafeConfigToEsp32(); persist(true);
-      showToast(`📍 Batas Max diset dari L${getActiveIdx() + 1} (Pan ${state.ptLimit.panMax} · Tilt ${state.ptLimit.tiltMax}).`, "ok");
+      showToast(`📍 Batas Max diset dari L${getActiveIdx() + 1} (Pan ${pMax} · Tilt ${tMax}).`, "ok");
     };
   }
 
@@ -616,6 +646,31 @@ function bindEventsRig() {
   if ($("#rigAddModal"))      $("#rigAddModal").onclick = (e) => { if (e.target === $("#rigAddModal")) $("#rigAddModal").classList.add("hidden"); };
   if ($("#rigAddType"))       $("#rigAddType").onchange = populateRigAddProfiles;
   if ($("#rigAddProf"))       $("#rigAddProf").onchange = populateRigAddProfiles;
+  if ($("#btnRigAddTabSingle")) $("#btnRigAddTabSingle").onclick = () => setRigAddModalTab("single");
+  if ($("#btnRigAddTabCell"))   $("#btnRigAddTabCell").onclick = () => setRigAddModalTab("cell");
+  if ($("#rigCellPreset")) {
+    $("#rigCellPreset").onchange = () => {
+      const val = $("#rigCellPreset").value || "1x8";
+      const [r, c] = val.split("x").map((n) => Number(n) || 1);
+      if ($("#rigCellName")) $("#rigCellName").value = (r === 1 ? `LED Bar ${r}×${c}` : `LED Matrix ${r}×${c}`);
+      if (typeof populateRigCellProfiles === "function") populateRigCellProfiles();
+    };
+  }
+  if ($("#rigCellProf")) $("#rigCellProf").onchange = () => { if (typeof populateRigCellProfiles === "function") populateRigCellProfiles(); };
+  if ($("#btnRigCellConfirm")) {
+    $("#btnRigCellConfirm").onclick = () => {
+      const val = ($("#rigCellPreset") && $("#rigCellPreset").value) || "1x8";
+      const [rows, cols] = val.split("x").map((n) => Number(n) || 1);
+      const res = addMultiCellFixtureArray({
+        rows,
+        cols,
+        profileId: $("#rigCellProf") ? $("#rigCellProf").value : "builtin_pixel_rgb3",
+        placement: $("#rigCellPlace") ? $("#rigCellPlace").value : "truss",
+        groupName: $("#rigCellName") ? $("#rigCellName").value : ""
+      });
+      if (res && res.ok) $("#rigAddModal").classList.add("hidden");
+    };
+  }
   if ($("#btnRigAddConfirm")) {
     $("#btnRigAddConfirm").onclick = () => {
       const ok = addMultipleFixtures(

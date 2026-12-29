@@ -74,6 +74,7 @@ function switchTab(tabName) {
   } else if (tabName === "cue") {
     renderCueList();
     syncCueMibUI(false);
+    if (typeof syncSuperSceneUI === "function") syncSuperSceneUI(true);
   } else if (tabName === "rig") {
     if (rigUiDirty) syncFadersAndRig();
     if (typeof syncRigProUI === "function") syncRigProUI();
@@ -85,6 +86,9 @@ function switchTab(tabName) {
     refreshZaskiaFolderList("Proyek", "#folderProyekList");
   } else if (tabName === "test") {
     renderTestRawUI();
+  }
+  if (typeof isOneClickMappingModeActive === "function" && isOneClickMappingModeActive() && typeof refreshMidiMapBadges === "function") {
+    refreshMidiMapBadges();
   }
 }
 
@@ -416,12 +420,34 @@ function syncActiveHoldStatusStrip() {
   }
   const gmSum = typeof getActiveSubDimSummary === "function" ? getActiveSubDimSummary() : null;
   if (gmSum && gmSum.activeCount > 0) {
-    const limTag = gmSum.limitCount > 0 ? " LIM" : "";
+    const tags = [];
+    if (gmSum.muteCount > 0) tags.push(`MUTE(${gmSum.muteCount})`);
+    if (gmSum.hueCount > 0) tags.push("HUE");
+    if (gmSum.satCount > 0) tags.push("SAT");
+    if (gmSum.strobeCount > 0) tags.push("STR");
+    if (gmSum.limitCount > 0) tags.push("LIM");
+    const tagStr = tags.length ? (" " + tags.join("·")) : "";
     chips.push({
       id: "grpmstr",
       cls: "is-grpmstr",
-      label: `🎚 GRP MSTR ${gmSum.activeCount}${limTag} ✕`,
-      title: "Ketuk untuk mengembalikan semua Group Master ke 100%"
+      label: `🎚 MIX ${gmSum.activeCount}${tagStr} ✕`,
+      title: "Ketuk untuk mengembalikan semua Live Mixer Rack (Dimmer, Mute, Hue/Sat & Strobe) ke normal"
+    });
+  }
+  if (typeof lockMode !== "undefined" && lockMode === "partial") {
+    chips.push({
+      id: "lock_partial",
+      cls: "is-lock",
+      label: "🔒 SHOW LOCK",
+      title: "Show Lock (Partial) aktif — Live/Cue bebas, aksi edit dikunci. Tahan tombol 🔒 di header 1.5 dtk untuk membuka."
+    });
+  }
+  if (typeof isOneClickMappingModeActive === "function" && isOneClickMappingModeActive()) {
+    chips.push({
+      id: "midimap",
+      cls: "is-midimap",
+      label: "🎹 MAP MODE ✕",
+      title: "One-Click Mapping Mode aktif (MIDI + Keyboard) — ketuk untuk keluar"
     });
   }
   const parkCount = (typeof dmxPark === "object" && dmxPark) ? Object.keys(dmxPark).length : 0;
@@ -441,6 +467,17 @@ function syncActiveHoldStatusStrip() {
   if (typeof pixelMapRunning !== "undefined" && pixelMapRunning && !(typeof fxStopping !== "undefined" && fxStopping && fxStopping.pixelMap)) {
     const pmName = (state && state.pixelMap && state.pixelMap.name) ? state.pixelMap.name.replace(/^[^\w]+/, "").trim().slice(0, 12) : "ON";
     chips.push({ id: "pixelmap", cls: "is-pixel", label: `🎨 PIXEL:${pmName || "ON"} ✕`, title: "Ketuk untuk mematikan 2D Pixel Mapper" });
+  }
+  if (typeof isSuperScenePlaying === "function" && isSuperScenePlaying()) {
+    const ssSec = typeof getSuperScenePlayheadSec === "function" ? getSuperScenePlayheadSec() : 0;
+    const ssM = Math.floor(ssSec / 60);
+    const ssS = Math.floor(ssSec - ssM * 60);
+    chips.push({
+      id: "superscene",
+      cls: "is-super",
+      label: `🎬 SUPER ${String(ssM).padStart(2, "0")}:${String(ssS).padStart(2, "0")} ✕`,
+      title: "Super Scene Timeline sedang berjalan — ketuk untuk menghentikan"
+    });
   }
 
   const sig = chips.map((c) => `${c.id}:${c.label}`).join("|");
@@ -484,6 +521,10 @@ function syncActiveHoldStatusStrip() {
         if (typeof toggleFaderHighlight === "function") toggleFaderHighlight(false);
       } else if (c.id === "grpmstr") {
         if (typeof resetGroupSubDims === "function") resetGroupSubDims(true);
+      } else if (c.id === "lock_partial") {
+        showToast("🔒 Show Lock aktif — tahan tombol 🔒 di header selama 1.5 dtk untuk membuka kunci.", "info");
+      } else if (c.id === "midimap") {
+        if (typeof setOneClickMappingMode === "function") setOneClickMappingMode(false);
       } else if (c.id === "park") {
         if (typeof clearAllDmxParks === "function") clearAllDmxParks(true);
       } else if (c.id === "stomp") {
@@ -493,6 +534,9 @@ function syncActiveHoldStatusStrip() {
       } else if (c.id === "pixelmap") {
         if (typeof requestFxStop === "function") requestFxStop("pixelMap", false);
         showToast("🎨 2D Pixel Mapper dimatikan.");
+      } else if (c.id === "superscene") {
+        if (typeof stopSuperScene === "function") stopSuperScene(true, false);
+        showToast("🎬 Super Scene dihentikan.");
       }
       if (typeof flushArtNetNow === "function") flushArtNetNow();
     };

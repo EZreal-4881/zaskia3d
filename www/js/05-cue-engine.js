@@ -431,9 +431,16 @@ function syncCueRunnerBadges() {
 
 function stopCueSlotByBtnId(btnId, useSmoothRelease = true, updateStatusMsg = true, opts = null) {
   const fromAutoload = !!(opts && opts.fromAutoload);
-  _manualCueIds.delete(btnId);
-  if (!fromAutoload) {
-    _autoloadOwnersByTarget.delete(btnId);
+  const fromSuperScene = !!(opts && opts.fromSuperScene);
+  if (fromSuperScene) {
+    // Isolasi kepemilikan Super Scene: JANGAN pernah matikan Cue manual operator atau Autoload aktif!
+    const alOwners = _autoloadOwnersByTarget.get(btnId);
+    if (_manualCueIds.has(btnId) || (alOwners && alOwners.size > 0)) return;
+  } else {
+    _manualCueIds.delete(btnId);
+    if (!fromAutoload) {
+      _autoloadOwnersByTarget.delete(btnId);
+    }
   }
   const idx = cueSlots.findIndex((s) => s.btnId === btnId);
   if (idx < 0) {
@@ -758,6 +765,15 @@ function releaseAllMomentaryTouchAndSlots() {
     });
     if (typeof syncMomentaryImpactBadge === "function") syncMomentaryImpactBadge();
   }
+  if (typeof groupBlinderActive === "object" && groupBlinderActive) {
+    const gKeys = Object.keys(groupBlinderActive);
+    if (gKeys.length) {
+      gKeys.forEach((k) => { delete groupBlinderActive[k]; });
+      changed = true;
+      if (typeof markGroupMasterLutDirty === "function") markGroupMasterLutDirty();
+      if (typeof syncLiveDeckProUI === "function") syncLiveDeckProUI();
+    }
+  }
   if (typeof document !== "undefined" && document.querySelectorAll) {
     document.querySelectorAll(".is-flashing").forEach((el) => el.classList.remove("is-flashing"));
   }
@@ -809,9 +825,12 @@ function startCueButton(btnId, mode = "button", bankBtnIdx = 0, carryMs = 0, ref
     if (activeTab === "cue" && cueViewEditMode && typeof renderCueList === "function") renderCueList();
   }
 
-  // Untuk Temp Fader & Timed Flash, step[0] langsung memakai target state agar punch 0ms / temp 0..100% instan tanpa lag fade-in!
+  const initPlayDir = typeof normalizeCuePlayDir === "function" ? normalizeCuePlayDir(btn.playDir) : "fwd";
+  const initStepIdx = (initPlayDir === "rev" && btn.steps.length > 1) ? (btn.steps.length - 1) : 0;
+
+  // Untuk Temp Fader & Timed Flash, step awal langsung memakai target state agar punch 0ms / temp 0..100% instan tanpa lag fade-in!
   const fromSnap = (isTemp || isTimedFlash)
-    ? cloneSnapStateArr((btn.steps[0] && btn.steps[0].state) ? btn.steps[0].state : captureCurrentLiveForCueFrom(targetSet))
+    ? cloneSnapStateArr((btn.steps[initStepIdx] && btn.steps[initStepIdx].state) ? btn.steps[initStepIdx].state : captureCurrentLiveForCueFrom(targetSet))
     : captureCurrentLiveForCueFrom(targetSet);
 
   const wasDarkByFx = {};
@@ -850,9 +869,10 @@ function startCueButton(btnId, mode = "button", bankBtnIdx = 0, carryMs = 0, ref
   }
 
   const isFromAutoload = !!(opts && opts.fromAutoload);
+  const isFromSuperScene = !!(opts && opts.fromSuperScene);
   const autoloadParentId = (opts && typeof opts.autoloadParentId === "string") ? opts.autoloadParentId : "";
   const skipAutoload = !!(opts && opts.skipAutoload);
-  if (!isFromAutoload && !isMomentary) {
+  if (!isFromAutoload && !isFromSuperScene && !isMomentary) {
     _manualCueIds.add(btn.id);
   }
 
@@ -867,6 +887,9 @@ function startCueButton(btnId, mode = "button", bankBtnIdx = 0, carryMs = 0, ref
   cueSlots = cueSlots.filter((sl) => {
     if (!sl || sl.btnId === btn.id) return false;
     if (isFromAutoload && (sl.btnId === autoloadParentId || _autoloadActiveChain.has(sl.btnId) || (existingOwnersOfNew && existingOwnersOfNew.has(sl.btnId)))) {
+      return true;
+    }
+    if (isFromSuperScene && (_manualCueIds.has(sl.btnId) || (_autoloadOwnersByTarget.has(sl.btnId) && _autoloadOwnersByTarget.get(sl.btnId).size > 0))) {
       return true;
     }
     if (mode === "bank" && sl.mode === "bank") {
@@ -905,6 +928,10 @@ function startCueButton(btnId, mode = "button", bankBtnIdx = 0, carryMs = 0, ref
   });
 
   const nowSecRef = Number.isFinite(refNowMs) ? (refNowMs * 0.001) : (performance.now() * 0.001);
+  const initFxOrig = getFxTimeSec(nowSecRef);
+  const initFxOrigBeam = getFxTimeSecForType(nowSecRef, "beam");
+  const initFxOrigPar = getFxTimeSecForType(nowSecRef, "par");
+  const initFxOrigStr = getFxTimeSecForType(nowSecRef, "strobe");
   const newSlot = {
     mode,
     isFlash: !!isFlash,
@@ -921,16 +948,33 @@ function startCueButton(btnId, mode = "button", bankBtnIdx = 0, carryMs = 0, ref
     curBtn: btn,
     targetIndices,
     targetSet,
-    stepIdx: 0,
+    stepIdx: initStepIdx,
+    playDir: initPlayDir,
+    bounceDir: 1,
+    loopsCompleted: 0,
+    speedMul: 1,
+    fxSpeedUsed: false,
+    sizeMul: 1,
+    phaseOffsetDeg: 0,
     stepT0Ms: baseNow - clamp(carryMs, 0, 50),
     lastTickMs: baseNow,
     stepScaledElapsedMs: clamp(carryMs, 0, 50),
     beatScaledElapsedMs: clamp(carryMs, 0, 50),
-    fxOriginSec: getFxTimeSec(nowSecRef),
+    fxOriginSec: initFxOrig,
     fxOriginByType: {
-      beam: getFxTimeSecForType(nowSecRef, "beam"),
-      par: getFxTimeSecForType(nowSecRef, "par"),
-      strobe: getFxTimeSecForType(nowSecRef, "strobe")
+      beam: initFxOrigBeam,
+      par: initFxOrigPar,
+      strobe: initFxOrigStr
+    },
+    fxSpeedAnchorInByType: {
+      beam: initFxOrigBeam,
+      par: initFxOrigPar,
+      strobe: initFxOrigStr
+    },
+    fxSpeedAnchorOutByType: {
+      beam: 0,
+      par: 0,
+      strobe: 0
     },
     paused: false,
     pauseStartMs: 0,
@@ -1118,15 +1162,170 @@ function startCue(index) {
   startCueBank(index || 0);
 }
 
+// Fase 1 v15.0: Per-Scene Live Controls (Speed / Size / Phase / Dir) + Anti-Loop Jump Guard
+let _cueJumpBurstCount = 0;
+let _cueJumpBurstT0Ms = 0;
+const _cueJumpBurstVisited = new Set();
+const MAX_CUE_JUMP_BURST = 12;
+
+function setCueSlotLiveSpeed(btnId, speedMul) {
+  const sl = getCueSlotByBtnId(btnId);
+  if (!sl) return false;
+  const nextMul = clamp(Number(speedMul) || 1, 0.25, 4.0);
+  const prevMul = clamp(sl.speedMul ?? 1, 0.25, 4.0);
+  if (Math.abs(nextMul - prevMul) > 0.0005) {
+    const nowSec = activeNowSec || (performance.now() * 0.001);
+    if (!sl.fxSpeedAnchorInByType) {
+      sl.fxSpeedAnchorInByType = Object.assign({ beam: sl.fxOriginSec || 0, par: sl.fxOriginSec || 0, strobe: sl.fxOriginSec || 0 }, sl.fxOriginByType || {});
+    }
+    if (!sl.fxSpeedAnchorOutByType) {
+      sl.fxSpeedAnchorOutByType = { beam: 0, par: 0, strobe: 0 };
+    }
+    ["beam", "par", "strobe"].forEach((tp) => {
+      const tCur = getFxTimeSecForType(nowSec, tp);
+      const aIn = Number.isFinite(sl.fxSpeedAnchorInByType[tp]) ? sl.fxSpeedAnchorInByType[tp] : tCur;
+      sl.fxSpeedAnchorOutByType[tp] = Math.max(0, (sl.fxSpeedAnchorOutByType[tp] || 0) + (tCur - aIn) * prevMul);
+      sl.fxSpeedAnchorInByType[tp] = tCur;
+    });
+    sl.speedMul = nextMul;
+    sl.fxSpeedUsed = true;
+  }
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+  if (typeof markDmxDirty === "function") markDmxDirty();
+  if (typeof syncCueListRunningStates === "function") syncCueListRunningStates();
+  return true;
+}
+
+function setCueSlotLiveSize(btnId, sizePct) {
+  const sl = getCueSlotByBtnId(btnId);
+  if (!sl) return false;
+  sl.sizeMul = clamp(Number(sizePct) / 100, 0, 1.0);
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+  if (typeof markDmxDirty === "function") markDmxDirty();
+  if (typeof syncCueListRunningStates === "function") syncCueListRunningStates();
+  return true;
+}
+
+function setCueSlotLivePhase(btnId, deg) {
+  const sl = getCueSlotByBtnId(btnId);
+  if (!sl) return false;
+  sl.phaseOffsetDeg = clamp(Math.round(Number(deg) || 0), 0, 360);
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+  if (typeof markDmxDirty === "function") markDmxDirty();
+  if (typeof syncCueListRunningStates === "function") syncCueListRunningStates();
+  return true;
+}
+
+function setCueSlotLiveDir(btnId, dir) {
+  const sl = getCueSlotByBtnId(btnId);
+  if (!sl) return false;
+  const cleanDir = typeof normalizeCuePlayDir === "function" ? normalizeCuePlayDir(dir) : "fwd";
+  sl.playDir = cleanDir;
+  if (cleanDir === "bounce" && sl.bounceDir !== 1 && sl.bounceDir !== -1) sl.bounceDir = 1;
+  if (typeof syncCueListRunningStates === "function") syncCueListRunningStates();
+  return true;
+}
+
+function resetCueSlotLiveControls(btnId) {
+  const sl = getCueSlotByBtnId(btnId);
+  if (!sl) return false;
+  sl.speedMul = 1;
+  sl.fxSpeedUsed = false;
+  if (sl.fxOriginByType) {
+    sl.fxSpeedAnchorInByType = {
+      beam: sl.fxOriginByType.beam ?? sl.fxOriginSec ?? 0,
+      par: sl.fxOriginByType.par ?? sl.fxOriginSec ?? 0,
+      strobe: sl.fxOriginByType.strobe ?? sl.fxOriginSec ?? 0
+    };
+  }
+  sl.fxSpeedAnchorOutByType = { beam: 0, par: 0, strobe: 0 };
+  sl.sizeMul = 1;
+  sl.phaseOffsetDeg = 0;
+  sl.playDir = typeof normalizeCuePlayDir === "function" ? normalizeCuePlayDir(sl.curBtn && sl.curBtn.playDir) : "fwd";
+  sl.bounceDir = 1;
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+  if (typeof markDmxDirty === "function") markDmxDirty();
+  if (typeof syncCueListRunningStates === "function") syncCueListRunningStates();
+  return true;
+}
+
+function _executeCueJumpToTarget(fromBtn, targetId, carryMs, nowMs) {
+  if (!targetId || !fromBtn || targetId === fromBtn.id) return false;
+  const tNow = Number.isFinite(nowMs) ? nowMs : (activeNowMs || performance.now());
+  if (tNow - _cueJumpBurstT0Ms > 400) {
+    _cueJumpBurstT0Ms = tNow;
+    _cueJumpBurstCount = 0;
+    _cueJumpBurstVisited.clear();
+  }
+  if (_cueJumpBurstVisited.has(targetId) || _cueJumpBurstCount >= MAX_CUE_JUMP_BURST) {
+    showToast("🛡 Anti-Loop Guard: rantai Jump-to-Cue dihentikan otomatis agar tidak loop tak terbatas.", "warn");
+    return false;
+  }
+  const tgtFound = findCueButtonAnywhere(targetId);
+  if (!tgtFound || !tgtFound.btn || !Array.isArray(tgtFound.btn.steps) || !tgtFound.btn.steps.length) {
+    // Orphan target safety: 0 crash bila Cue target sudah dihapus!
+    return false;
+  }
+  _cueJumpBurstVisited.add(fromBtn.id);
+  _cueJumpBurstVisited.add(targetId);
+  _cueJumpBurstCount++;
+  return startCueButton(tgtFound.btn.id, "button", tgtFound.idx, carryMs, tNow);
+}
+
 function advanceCueSlotStep(slot, nowMs, carryMs = 0, forceEntryMib = false) {
   if (!slot || !slot.curBtn) return;
   const btn = slot.curBtn;
   const steps = btn.steps || [];
-  const nextStep = slot.stepIdx + 1;
+  const len = steps.length;
+  const dir = typeof normalizeCuePlayDir === "function" ? normalizeCuePlayDir(slot.playDir || btn.playDir) : "fwd";
 
-  if (nextStep < steps.length) {
+  let nextStep = -1;
+  let cycleDone = false;
+  let wrapStep = 0;
+
+  if (len <= 1) {
+    cycleDone = true;
+    wrapStep = 0;
+  } else if (dir === "rev") {
+    if (slot.stepIdx - 1 >= 0) {
+      nextStep = slot.stepIdx - 1;
+    } else {
+      cycleDone = true;
+      wrapStep = len - 1;
+    }
+  } else if (dir === "bounce") {
+    const bDir = slot.bounceDir === -1 ? -1 : 1;
+    if (bDir > 0) {
+      if (slot.stepIdx + 1 < len) {
+        nextStep = slot.stepIdx + 1;
+      } else if (len === 2) {
+        cycleDone = true;
+        wrapStep = 0;
+      } else {
+        slot.bounceDir = -1;
+        nextStep = len - 2;
+      }
+    } else {
+      if (slot.stepIdx > 0) {
+        nextStep = slot.stepIdx - 1;
+      } else {
+        cycleDone = true;
+        slot.bounceDir = 1;
+        wrapStep = 1;
+      }
+    }
+  } else {
+    if (slot.stepIdx + 1 < len) {
+      nextStep = slot.stepIdx + 1;
+    } else {
+      cycleDone = true;
+      wrapStep = 0;
+    }
+  }
+
+  const transitionToStep = (targetStepIdx) => {
     slot.fromSnap = cloneSnapStateArr(slot.curOutput);
-    slot.stepIdx = nextStep;
+    slot.stepIdx = clamp(targetStepIdx, 0, Math.max(0, len - 1));
     slot.stepT0Ms = nowMs - clamp(carryMs, 0, 50);
     slot.lastTickMs = nowMs;
     slot.stepScaledElapsedMs = clamp(carryMs, 0, 50);
@@ -1139,33 +1338,51 @@ function advanceCueSlotStep(slot, nowMs, carryMs = 0, forceEntryMib = false) {
     prepareCueSlotStepMib(slot, !!forceEntryMib);
     syncAutoloadsForParentSlot(slot, nowMs);
     syncCueListRunningStates();
+  };
+
+  if (!cycleDone && nextStep >= 0 && nextStep < len) {
+    transitionToStep(nextStep);
     return;
   }
 
   if (slot.mode === "button") {
-    if (btn.loop && steps.length > 1) {
-      slot.fromSnap = cloneSnapStateArr(slot.curOutput);
-      slot.stepIdx = 0;
-      slot.stepT0Ms = nowMs - clamp(carryMs, 0, 50);
-      slot.lastTickMs = nowMs;
-      slot.stepScaledElapsedMs = clamp(carryMs, 0, 50);
-      slot.beatScaledElapsedMs = clamp(carryMs, 0, 50);
-      slot.waitGo = false;
-      slot.uiDoneAtOne = false;
-      slot.beatAccum = 0;
-      slot.lastBeatTickMs = nowMs;
-      _assignCueSlotSweepDelays(slot);
-      prepareCueSlotStepMib(slot, !!forceEntryMib);
-      syncAutoloadsForParentSlot(slot, nowMs);
+    slot.loopsCompleted = (slot.loopsCompleted || 0) + 1;
+    const maxLoops = Math.round(safeNum(btn.loopCount, 0, 16, 0));
+    const jumpId = (typeof btn.jumpToCueId === "string" && btn.jumpToCueId.trim()) ? btn.jumpToCueId.trim() : "";
+
+    if (maxLoops > 0) {
+      if (slot.loopsCompleted < maxLoops) {
+        transitionToStep(wrapStep);
+        return;
+      }
+      // Selesai N putaran penuh -> hentikan bersih (lepas autoload) + lompat ke jumpToCueId bila ada
+      const doneName = btn.name;
+      stopCueSlotByBtnId(btn.id, true, false);
+      const jumped = jumpId ? _executeCueJumpToTarget(btn, jumpId, carryMs, nowMs) : false;
+      if ($("#cueStatus")) {
+        $("#cueStatus").textContent = jumped
+          ? `Selesai ${maxLoops}× (${doneName}) → Jump Cue`
+          : `Selesai (${maxLoops}×): ${doneName}`;
+      }
       return;
     }
-    if (steps.length === 1) {
+
+    if (btn.loop && len > 1) {
+      transitionToStep(wrapStep);
+      return;
+    }
+    if (len === 1 && !jumpId) {
       slot.waitGo = true;
       return;
     }
     const doneName = btn.name;
     stopCueSlotByBtnId(btn.id, true, false);
-    if ($("#cueStatus")) $("#cueStatus").textContent = `Selesai (1×): ${doneName}`;
+    const jumped = jumpId ? _executeCueJumpToTarget(btn, jumpId, carryMs, nowMs) : false;
+    if ($("#cueStatus")) {
+      $("#cueStatus").textContent = jumped
+        ? `Selesai (${doneName}) → Jump Cue`
+        : `Selesai (1×): ${doneName}`;
+    }
     return;
   }
 
@@ -1237,7 +1454,20 @@ function cueGoNext() {
     return;
   }
   const btn = sl.curBtn;
-  const willStepInternal = !!((btn && btn.steps.length > 1 && sl.stepIdx + 1 < btn.steps.length) || (sl.mode === "button" && btn && btn.loop && btn.steps.length > 1));
+  const stLen = (btn && Array.isArray(btn.steps)) ? btn.steps.length : 0;
+  const slDir = typeof normalizeCuePlayDir === "function" ? normalizeCuePlayDir(sl.playDir || (btn && btn.playDir)) : "fwd";
+  const hasMoreInCycle = stLen > 1 && (
+    slDir === "rev"
+      ? (sl.stepIdx > 0)
+      : (slDir === "bounce"
+          ? ((sl.bounceDir === -1) ? (sl.stepIdx > 0) : (sl.stepIdx + 1 < stLen || stLen > 2))
+          : (sl.stepIdx + 1 < stLen))
+  );
+  const maxLp = Math.round(safeNum(btn && btn.loopCount, 0, 16, 0));
+  const hasMoreLoops = sl.mode === "button" && stLen > 1 && (
+    maxLp > 0 ? ((sl.loopsCompleted || 0) + 1 < maxLp) : !!(btn && btn.loop)
+  );
+  const willStepInternal = hasMoreInCycle || hasMoreLoops;
   if (willStepInternal) {
     const willClearLook = typeof clearLiveLookOverride === "function" && shouldClearLookForTargets(sl.targetIndices, false, normalizeCuePriority(btn && btn.priority));
     const releasingPark = willClearLook && liveOverride.look === "park";
@@ -1284,8 +1514,12 @@ function cueGoBack() {
     startCueButton(bk.buttons[prevIdx].id, "button", prevIdx, 0, nowMs);
     return;
   }
-  if (sl.stepIdx > 0) {
-    const willClearLook = typeof clearLiveLookOverride === "function" && shouldClearLookForTargets(sl.targetIndices, false, normalizeCuePriority(sl.curBtn && sl.curBtn.priority));
+  const slBtnBack = sl.curBtn;
+  const slDirBack = typeof normalizeCuePlayDir === "function" ? normalizeCuePlayDir(sl.playDir || (slBtnBack && slBtnBack.playDir)) : "fwd";
+  const stLenBack = (slBtnBack && Array.isArray(slBtnBack.steps)) ? slBtnBack.steps.length : 0;
+  const canStepBack = (slDirBack === "rev" && stLenBack > 1) ? (sl.stepIdx + 1 < stLenBack) : (sl.stepIdx > 0);
+  if (canStepBack) {
+    const willClearLook = typeof clearLiveLookOverride === "function" && shouldClearLookForTargets(sl.targetIndices, false, normalizeCuePriority(slBtnBack && slBtnBack.priority));
     const releasingPark = willClearLook && liveOverride.look === "park";
     const parkSnap = releasingPark ? captureCurrentLiveForCueFrom(sl.targetSet) : null;
     if (willClearLook) clearLiveLookOverride(false, true, true);
@@ -1300,7 +1534,7 @@ function cueGoBack() {
     } else {
       sl.fromSnap = cloneSnapStateArr(sl.curOutput);
     }
-    sl.stepIdx -= 1;
+    sl.stepIdx += (slDirBack === "rev" ? 1 : -1);
     sl.stepT0Ms = nowMs;
     sl.lastTickMs = nowMs;
     sl.stepScaledElapsedMs = 0;
@@ -1353,7 +1587,8 @@ function onCueExternalBeatHit(nowMs) {
   cueSlots.slice().forEach((sl) => {
     if (!sl || sl.paused || sl.pausedByLook || sl.mibGateActive || !sl.curBtn) return;
     if (sl.curBtn.trigger !== "beat") return;
-    if (sl.curBtn.steps.length === 1 && sl.mode === "button") return;
+    const oneStepFinish = !!(sl.curBtn.steps.length === 1 && sl.mode === "button" && !sl.isFlash && !sl.isSwop && !sl.isTemp && !sl.isTimedFlash && ((sl.curBtn.loopCount || 0) > 0 || (!sl.curBtn.loop && sl.curBtn.jumpToCueId)));
+    if (sl.curBtn.steps.length === 1 && sl.mode === "button" && !oneStepFinish) return;
     sl.beatAccum = (sl.beatAccum || 0) + 1;
     if (sl.beatAccum >= (sl.curBtn.beats || 2)) {
       sl.beatAccum = 0;
@@ -1375,7 +1610,8 @@ function tickSingleCueSlot(sl, nowMs) {
   const rawDtMs = (sl.lastTickMs && sl.lastTickMs > 0) ? clamp(nowMs - sl.lastTickMs, 0, 120) : 0;
   sl.lastTickMs = nowMs;
   const isSlotFrozen = !!(typeof fxFrozen !== "undefined" && fxFrozen && !sl.isFlash && !sl.isSwop && !sl.isTimedFlash && !sl.isTemp);
-  const slotSpeed = typeof getMasterSpeedForTargetIndices === "function" ? getMasterSpeedForTargetIndices(sl.targetIndices) : 1;
+  const masterSlotSpeed = typeof getMasterSpeedForTargetIndices === "function" ? getMasterSpeedForTargetIndices(sl.targetIndices) : 1;
+  const slotSpeed = masterSlotSpeed * clamp(sl.speedMul ?? 1, 0.25, 4.0);
 
   const rawDurMs = (btn.curve === "snap" || (sl.isTimedFlash && sl.stepIdx === 0)) ? 0 : Math.max(0, step.time) * 1000;
   const holdMs = Math.max(0, step.hold ?? 0.3) * 1000;
@@ -1690,8 +1926,10 @@ function tickSingleCueSlot(sl, nowMs) {
     return;
   }
 
+  const hasOneStepAutoFinish = !!(btn.steps.length === 1 && sl.mode === "button" && !sl.isFlash && !sl.isSwop && !sl.isTemp && !sl.isTimedFlash && ((btn.loopCount || 0) > 0 || (!btn.loop && btn.jumpToCueId)));
+
   if (btn.trigger === "beat") {
-    if (btn.steps.length === 1 && sl.mode === "button") return;
+    if (btn.steps.length === 1 && sl.mode === "button" && !hasOneStepAutoFinish) return;
     if (!micBeat.active) {
       if ((sl.beatScaledElapsedMs || 0) >= beatCycleMs) {
         const carry = (sl.beatScaledElapsedMs || 0) - beatCycleMs;
@@ -1703,7 +1941,7 @@ function tickSingleCueSlot(sl, nowMs) {
 
   if (effElapsed >= totalStepMs) {
     const carryMs = effElapsed - totalStepMs;
-    if (btn.steps.length === 1 && sl.mode === "button") return;
+    if (btn.steps.length === 1 && sl.mode === "button" && !hasOneStepAutoFinish) return;
     advanceCueSlotStep(sl, nowMs, carryMs);
   }
 }
@@ -1881,7 +2119,7 @@ function tickPlayback(nowMs) {
 }
 
 function tickCueTimecode() {
-  if (!audioEl || audioEl.paused || autoShowPlaying) return;
+  if (!audioEl || audioEl.paused || autoShowPlaying || (typeof isSuperScenePlaying === "function" && isSuperScenePlaying())) return;
   const cur = audioEl.currentTime;
   if (cur < lastTimecodeSec) lastTimecodeSec = cur - 0.001;
   const bk = getActiveCueBank();
@@ -2193,7 +2431,7 @@ function sanitizeImportedCueButton(rawBtn, fallbackIdx = 0) {
           tiltSize: safeNum(d.pp.tiltSize, 0, 127, ppImpSz),
           rotate: Math.round(safeNum(d.pp.rotate, 0, 360, 0)),
           period: safeNum(d.pp.period, 0.5, 20, 4),
-          beats: safeNum(d.pp.beats, 1, 32, 4),
+          beats: typeof normalizeBeatFraction === "function" ? normalizeBeatFraction(d.pp.beats, 4) : safeNum(d.pp.beats, 0.25, 32, 4),
           spread: safeNum(d.pp.spread, 0, 100, 25),
           rev: cDir(d.pp.dirMode, !!d.pp.rev) === "rev",
           dirMode: cDir(d.pp.dirMode, !!d.pp.rev),
@@ -2209,7 +2447,7 @@ function sanitizeImportedCueButton(rawBtn, fallbackIdx = 0) {
           type: (typeof PAR_PATTERNS_DEF !== "undefined" && PAR_PATTERNS_DEF[d.ppPar.type]) ? d.ppPar.type : "warm_breath",
           intensity: safeNum(d.ppPar.intensity, 10, 100, 100),
           period: safeNum(d.ppPar.period, 0.4, 20, 4),
-          beats: safeNum(d.ppPar.beats, 0.5, 16, 4),
+          beats: typeof normalizeBeatFraction === "function" ? normalizeBeatFraction(d.ppPar.beats, 4) : safeNum(d.ppPar.beats, 0.25, 16, 4),
           spread: safeNum(d.ppPar.spread, 0, 100, 25),
           rev: cDir(d.ppPar.dirMode, !!d.ppPar.rev) === "rev",
           dirMode: cDir(d.ppPar.dirMode, !!d.ppPar.rev),
@@ -2232,7 +2470,7 @@ function sanitizeImportedCueButton(rawBtn, fallbackIdx = 0) {
           type: (typeof STROBE_PATTERNS_DEF !== "undefined" && STROBE_PATTERNS_DEF[d.ppStrobe.type]) ? d.ppStrobe.type : "drop_mgun",
           intensity: safeNum(d.ppStrobe.intensity, 10, 100, 100),
           period: safeNum(d.ppStrobe.period, 0.25, 12, 2),
-          beats: safeNum(d.ppStrobe.beats, 0.5, 16, 2),
+          beats: typeof normalizeBeatFraction === "function" ? normalizeBeatFraction(d.ppStrobe.beats, 2) : safeNum(d.ppStrobe.beats, 0.25, 16, 2),
           spread: safeNum(d.ppStrobe.spread, 0, 100, 25),
           rev: cDir(d.ppStrobe.dirMode, !!d.ppStrobe.rev) === "rev",
           dirMode: cDir(d.ppStrobe.dirMode, !!d.ppStrobe.rev),
@@ -2278,7 +2516,7 @@ function sanitizeImportedCueButton(rawBtn, fallbackIdx = 0) {
           useRecipeA: !!d.chase.useRecipeA,
           useRecipeB: !!d.chase.useRecipeB,
           period: safeNum(d.chase.period, 0.2, 16, 2),
-          beats: safeNum(d.chase.beats, 0.5, 16, 2)
+          beats: typeof normalizeBeatFraction === "function" ? normalizeBeatFraction(d.chase.beats, 2) : safeNum(d.chase.beats, 0.25, 16, 2)
         } : null,
         phaserActive: phOn,
         phaser: phOn ? (typeof sanitizePhaserObj === "function" ? sanitizePhaserObj(d.phaser) : Object.assign({}, d.phaser)) : null,
@@ -2304,8 +2542,11 @@ function sanitizeImportedCueButton(rawBtn, fallbackIdx = 0) {
     phaserPure: !!o.phaserPure,
     pixelMapPure: !!o.pixelMapPure,
     loop: o.loop !== undefined ? !!o.loop : true,
+    playDir: typeof normalizeCuePlayDir === "function" ? normalizeCuePlayDir(o.playDir) : "fwd",
+    loopCount: Math.round(safeNum(o.loopCount, 0, 16, 0)),
+    jumpToCueId: (typeof o.jumpToCueId === "string" && o.jumpToCueId.trim() && o.jumpToCueId.trim() !== o.id) ? o.jumpToCueId.trim().slice(0, 40) : "",
     trigger: ["timer", "beat", "go"].includes(o.trigger) ? o.trigger : "timer",
-    beats: [1, 2, 4, 8].includes(Number(o.beats)) ? Number(o.beats) : 2,
+    beats: typeof normalizeBeatFraction === "function" ? normalizeBeatFraction(o.beats, 2) : safeNum(o.beats, 0.25, 32, 2),
     curve: ["smooth", "linear", "snap"].includes(o.curve) ? o.curve : "smooth",
     mib: !!o.mib,
     snapAt: [0, 0.5, 1].includes(Number(o.snapAt)) ? Number(o.snapAt) : 0.5,

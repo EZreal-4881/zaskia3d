@@ -31,20 +31,32 @@ function hasActiveLiveOptics() {
   return o.gobo !== null || o.prism !== null || !!o.spin || o.frost !== null || o.strobe !== null;
 }
 
+function _normalizeGmEntry(cur, fallbackPct = 100) {
+  if (!cur || typeof cur !== "object") {
+    return { pct: clamp(Math.round(Number(fallbackPct) || 0), 0, 100), mode: "scale", mute: false, hue: 0, sat: 100, strobe: 0 };
+  }
+  cur.pct = clamp(Math.round(Number(cur.pct ?? fallbackPct)), 0, 100);
+  cur.mode = cur.mode === "limit" ? "limit" : "scale";
+  cur.mute = !!cur.mute;
+  cur.hue = clamp(Math.round(Number(cur.hue ?? 0)), -180, 180);
+  cur.sat = clamp(Math.round(Number(cur.sat ?? 100)), 0, 100);
+  cur.strobe = clamp(Math.round(Number(cur.strobe ?? 0)), 0, 255);
+  return cur;
+}
+
 function ensureGroupMastersState() {
   if (!state.groupMasters || typeof state.groupMasters !== "object") {
     state.groupMasters = typeof makeDefaultGroupMasters === "function"
       ? makeDefaultGroupMasters()
-      : { beam: { pct: 100, mode: "scale" }, par: { pct: 100, mode: "scale" }, strobe: { pct: 100, mode: "scale" } };
+      : {
+          beam: { pct: 100, mode: "scale", mute: false, hue: 0, sat: 100, strobe: 0 },
+          par: { pct: 100, mode: "scale", mute: false, hue: 0, sat: 100, strobe: 0 },
+          strobe: { pct: 100, mode: "scale", mute: false, hue: 0, sat: 100, strobe: 0 }
+        };
   }
   ["beam", "par", "strobe"].forEach((t) => {
-    const cur = state.groupMasters[t];
-    if (!cur || typeof cur !== "object") {
-      state.groupMasters[t] = { pct: clamp(Math.round(Number((groupSubDim && groupSubDim[t]) ?? 100)), 0, 100), mode: "scale" };
-    } else {
-      cur.pct = clamp(Math.round(Number(cur.pct ?? 100)), 0, 100);
-      cur.mode = cur.mode === "limit" ? "limit" : "scale";
-    }
+    const fb = (groupSubDim && groupSubDim[t] !== undefined) ? groupSubDim[t] : 100;
+    state.groupMasters[t] = _normalizeGmEntry(state.groupMasters[t], fb);
     if (groupSubDim) groupSubDim[t] = state.groupMasters[t].pct;
   });
   return state.groupMasters;
@@ -54,9 +66,15 @@ function getGroupMasterEntry(key) {
   const gms = ensureGroupMastersState();
   const cur = gms[key];
   if (cur && typeof cur === "object") {
-    return { pct: clamp(Math.round(Number(cur.pct ?? 100)), 0, 100), mode: cur.mode === "limit" ? "limit" : "scale" };
+    const n = _normalizeGmEntry(cur, 100);
+    return { pct: n.pct, mode: n.mode, mute: n.mute, hue: n.hue, sat: n.sat, strobe: n.strobe };
   }
-  return { pct: 100, mode: "scale" };
+  return { pct: 100, mode: "scale", mute: false, hue: 0, sat: 100, strobe: 0 };
+}
+
+function isGroupMixerFxActive(entry) {
+  if (!entry || typeof entry !== "object") return false;
+  return (Math.round(Number(entry.hue || 0)) !== 0) || (Math.round(Number(entry.sat ?? 100)) < 100) || (Math.round(Number(entry.strobe || 0)) > 0);
 }
 
 function getActiveSubDimSummary() {
@@ -65,28 +83,50 @@ function getActiveSubDimSummary() {
   const p = gms.par.pct;
   const s = gms.strobe.pct;
   const items = [];
-  [["beam", "Beam"], ["par", "Par"], ["strobe", "Strobe"]].forEach(([k, lbl]) => {
+  let muteCount = 0, hueCount = 0, satCount = 0, strobeCount = 0, limitCount = 0, customReducedCount = 0;
+
+  const inspectKey = (k, lbl, isCustom) => {
     const e = gms[k];
-    if (e.pct < 100) items.push({ key: k, name: lbl, pct: e.pct, mode: e.mode });
-  });
+    if (!e || typeof e !== "object") return;
+    const dimMod = e.pct < 100;
+    const muteOn = !!e.mute;
+    const hueOn = (e.hue || 0) !== 0;
+    const satOn = (e.sat ?? 100) < 100;
+    const strOn = (e.strobe || 0) > 0;
+    if (muteOn) muteCount++;
+    if (hueOn) hueCount++;
+    if (satOn) satCount++;
+    if (strOn) strobeCount++;
+    if (dimMod || muteOn || hueOn || satOn || strOn) {
+      if (isCustom) customReducedCount++;
+      if (dimMod && e.mode === "limit") limitCount++;
+      items.push({ key: k, name: lbl, pct: e.pct, mode: e.mode === "limit" ? "limit" : "scale", mute: muteOn, hue: e.hue || 0, sat: e.sat ?? 100, strobe: e.strobe || 0 });
+    }
+  };
+  inspectKey("beam", "Beam", false);
+  inspectKey("par", "Par", false);
+  inspectKey("strobe", "Strobe", false);
+
   const grps = Array.isArray(state.customGroups) ? state.customGroups : [];
-  let customReducedCount = 0;
   for (let i = 0; i < grps.length; i++) {
     const g = grps[i];
     if (!g || !g.id) continue;
-    const k = "grp:" + g.id;
-    const e = gms[k];
-    if (e && e.pct < 100) {
-      customReducedCount++;
-      items.push({ key: k, name: g.name || "Grup", pct: e.pct, mode: e.mode === "limit" ? "limit" : "scale" });
-    }
-  }
-  let limitCount = 0;
-  for (let i = 0; i < items.length; i++) {
-    if (items[i].mode === "limit") limitCount++;
+    inspectKey("grp:" + g.id, g.name || "Grup", true);
   }
   const activeCount = items.length;
-  return { b, p, s, activeCount, limitCount, customReducedCount, anyReduced: activeCount > 0, items };
+  return {
+    b, p, s,
+    activeCount,
+    limitCount,
+    muteCount,
+    hueCount,
+    satCount,
+    strobeCount,
+    customReducedCount,
+    anyReduced: activeCount > 0,
+    anyFx: (muteCount + hueCount + satCount + strobeCount) > 0,
+    items
+  };
 }
 
 function captureBuskFadeFrom(targetIndices = null, opts = null) {
@@ -458,19 +498,24 @@ function syncLiveDeckProUI() {
   const optBadge = $("#optOverrideBadge");
   if (optBadge) optBadge.classList.toggle("hidden", !optOn);
 
-  // Group Master (Scale & Limit / Inhibitive) UI & Badge — Built-in + Custom Groups
+  // Live Mixer Rack (Scale/Limit + Mute + Blinder + Hue/Sat/Strobe) UI & Badge — Built-in + Custom Groups
   const sub = getActiveSubDimSummary();
   const gms = ensureGroupMastersState();
   ["beam", "par", "strobe"].forEach((t) => {
     const entry = gms[t];
     const val = entry.pct;
     const isLim = entry.mode === "limit";
+    const isMuted = !!entry.mute;
+    const isBlinding = !!(typeof groupBlinderActive === "object" && groupBlinderActive && groupBlinderActive[t]);
+    const fxOn = isGroupMixerFxActive(entry);
+    const fxOpen = !!(typeof groupMixerExpanded === "object" && groupMixerExpanded && groupMixerExpanded[t]);
     ["", "custom"].forEach((pfx) => {
-      const tr = $("#" + (pfx ? "customSubDimTrack_" : "subDimTrack_") + t);
+      const idBase = pfx ? "customSub" : "sub";
+      const tr = $("#" + idBase + "DimTrack_" + t);
       if (tr && typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(tr, val, 100);
-      const outEl = $("#" + (pfx ? "customSubDimOut_" : "subDimOut_") + t);
-      if (outEl) outEl.textContent = val + "%";
-      const mBtn = $("#" + (pfx ? "customSubModeBtn_" : "subModeBtn_") + t);
+      const outEl = $("#" + idBase + "DimOut_" + t);
+      if (outEl) outEl.textContent = isMuted ? "MUTE" : (val + "%");
+      const mBtn = $("#" + idBase + "ModeBtn_" + t);
       if (mBtn) {
         mBtn.textContent = isLim ? "LIM" : "SCL";
         mBtn.classList.toggle("is-limit", isLim);
@@ -479,14 +524,49 @@ function syncLiveDeckProUI() {
           ? "Mode LIMIT (Inhibitive): menjepit batas maksimal dimmer"
           : "Mode SCALE (Proporsional): mengalikan dimmer";
       }
+      const muteBtn = $("#" + idBase + "MuteBtn_" + t);
+      if (muteBtn) {
+        muteBtn.classList.toggle("is-muted", isMuted);
+        muteBtn.setAttribute("aria-pressed", String(isMuted));
+      }
+      const blBtn = $("#" + idBase + "BlindBtn_" + t);
+      if (blBtn) {
+        blBtn.classList.toggle("is-blinding", isBlinding);
+        blBtn.setAttribute("aria-pressed", String(isBlinding));
+      }
+      const fxTog = $("#" + idBase + "FxToggle_" + t);
+      if (fxTog) {
+        fxTog.classList.toggle("is-fx-on", fxOn);
+        fxTog.setAttribute("aria-pressed", String(fxOpen));
+        fxTog.setAttribute("aria-expanded", String(fxOpen));
+      }
+      const fxPane = $("#" + idBase + "FxPane_" + t);
+      if (fxPane) fxPane.classList.toggle("hidden", !fxOpen);
+      const hInp = $("#" + idBase + "Hue_" + t);
+      const hOut = $("#" + idBase + "HueOut_" + t);
+      if (hInp) { hInp.value = String(entry.hue || 0); if (typeof updateFaderTrackFill === "function") updateFaderTrackFill(hInp); }
+      if (hOut) hOut.textContent = (entry.hue > 0 ? "+" : "") + (entry.hue || 0) + "°";
+      const sInp = $("#" + idBase + "Sat_" + t);
+      const sOut = $("#" + idBase + "SatOut_" + t);
+      if (sInp) { sInp.value = String(entry.sat ?? 100); if (typeof updateFaderTrackFill === "function") updateFaderTrackFill(sInp); }
+      if (sOut) sOut.textContent = (entry.sat ?? 100) + "%";
+      const stInp = $("#" + idBase + "Str_" + t);
+      const stOut = $("#" + idBase + "StrOut_" + t);
+      if (stInp) { stInp.value = String(entry.strobe || 0); if (typeof updateFaderTrackFill === "function") updateFaderTrackFill(stInp); }
+      if (stOut) stOut.textContent = (entry.strobe || 0) > 0 ? String(entry.strobe) : "Off";
     });
   });
   renderCustomGroupMasterRows();
+  const mixTags = [];
+  if (sub.muteCount > 0) mixTags.push(`M${sub.muteCount}`);
+  if (sub.hueCount > 0 || sub.satCount > 0) mixTags.push("COL");
+  if (sub.strobeCount > 0) mixTags.push("STR");
+  if (sub.limitCount > 0) mixTags.push("LIM");
   const subTxt = sub.anyReduced
-    ? (sub.customReducedCount > 0
-        ? `🎚 GrpMstr (${sub.activeCount}${sub.limitCount ? " LIM" : ""})`
-        : `🎚 Sub · B${sub.b} P${sub.p} S${sub.s}${sub.limitCount ? " LIM" : ""}`)
-    : "🎚 Group Master";
+    ? (sub.customReducedCount > 0 || mixTags.length > 0
+        ? `🎚 Mixer (${sub.activeCount}${mixTags.length ? " " + mixTags.join("·") : ""})`
+        : `🎚 Sub · B${sub.b} P${sub.p} S${sub.s}`)
+    : "🎚 Live Mixer";
   const lSubSum = $("#liveSubmasterSummary");
   if (lSubSum) {
     lSubSum.textContent = subTxt;
@@ -501,8 +581,8 @@ function syncLiveDeckProUI() {
   if (subBadge) {
     subBadge.classList.toggle("hidden", !sub.anyReduced);
     if (sub.anyReduced) {
-      subBadge.textContent = sub.customReducedCount > 0
-        ? `GRP MSTR (${sub.activeCount}${sub.limitCount ? " LIM" : ""})`
+      subBadge.textContent = (sub.customReducedCount > 0 || mixTags.length > 0)
+        ? `MIXER (${sub.activeCount}${mixTags.length ? " " + mixTags.join("·") : ""})`
         : `SUB B:${sub.b}% P:${sub.p}% S:${sub.s}%`;
     }
   }
@@ -922,6 +1002,8 @@ function reconcileGroupMasters() {
   Object.keys(gms).forEach((k) => {
     if (k.startsWith("grp:") && !validIds.has(k.slice(4))) {
       delete gms[k];
+      if (typeof groupBlinderActive === "object" && groupBlinderActive) delete groupBlinderActive[k];
+      if (typeof groupMixerExpanded === "object" && groupMixerExpanded) delete groupMixerExpanded[k];
     }
   });
   _lastGmCustomSig = "__dirty__";
@@ -939,15 +1021,70 @@ function setGroupMaster(key, pct = null, mode = null, skipPersist = false) {
     isCustomValid = (state.customGroups || []).some((g) => g && g.id === gid);
   }
   if (!isBuiltin && !isCustomValid) return false;
-  const cur = gms[key] && typeof gms[key] === "object" ? gms[key] : { pct: 100, mode: "scale" };
-  const nextPct = pct !== null && pct !== undefined ? clamp(Math.round(Number(pct) || 0), 0, 100) : clamp(Math.round(Number(cur.pct ?? 100)), 0, 100);
-  const nextMode = (mode === "limit" || mode === "scale") ? mode : (cur.mode === "limit" ? "limit" : "scale");
-  gms[key] = { pct: nextPct, mode: nextMode };
+  const cur = _normalizeGmEntry(gms[key], 100);
+  const nextPct = pct !== null && pct !== undefined ? clamp(Math.round(Number(pct) || 0), 0, 100) : cur.pct;
+  const nextMode = (mode === "limit" || mode === "scale") ? mode : cur.mode;
+  gms[key] = { pct: nextPct, mode: nextMode, mute: cur.mute, hue: cur.hue, sat: cur.sat, strobe: cur.strobe };
   if (isBuiltin && groupSubDim) groupSubDim[key] = nextPct;
   if (typeof markGroupMasterLutDirty === "function") markGroupMasterLutDirty();
   syncLiveDeckProUI();
   if (!skipPersist && typeof persist === "function") persist();
   return true;
+}
+
+function setGroupMasterFx(key, patch, skipPersist = false) {
+  const gms = ensureGroupMastersState();
+  const isBuiltin = key === "beam" || key === "par" || key === "strobe";
+  let isCustomValid = false;
+  if (!isBuiltin && typeof key === "string" && key.startsWith("grp:")) {
+    const gid = key.slice(4);
+    isCustomValid = (state.customGroups || []).some((g) => g && g.id === gid);
+  }
+  if (!isBuiltin && !isCustomValid) return false;
+  const cur = _normalizeGmEntry(gms[key], 100);
+  const p = (patch && typeof patch === "object") ? patch : {};
+  gms[key] = {
+    pct: p.pct !== undefined ? clamp(Math.round(Number(p.pct) || 0), 0, 100) : cur.pct,
+    mode: (p.mode === "limit" || p.mode === "scale") ? p.mode : cur.mode,
+    mute: p.mute !== undefined ? !!p.mute : cur.mute,
+    hue: p.hue !== undefined ? clamp(Math.round(Number(p.hue) || 0), -180, 180) : cur.hue,
+    sat: p.sat !== undefined ? clamp(Math.round(Number(p.sat) || 0), 0, 100) : cur.sat,
+    strobe: p.strobe !== undefined ? clamp(Math.round(Number(p.strobe) || 0), 0, 255) : cur.strobe
+  };
+  if (isBuiltin && groupSubDim) groupSubDim[key] = gms[key].pct;
+  if (typeof markGroupMasterLutDirty === "function") markGroupMasterLutDirty();
+  syncLiveDeckProUI();
+  if (!skipPersist && typeof persist === "function") persist();
+  return true;
+}
+
+function toggleGroupMute(key) {
+  const cur = getGroupMasterEntry(key);
+  const nextMute = !cur.mute;
+  if (!setGroupMasterFx(key, { mute: nextMute }, false)) return false;
+  if (typeof flushArtNetNow === "function") flushArtNetNow();
+  return true;
+}
+
+function setGroupBlinder(key, active) {
+  if (typeof groupBlinderActive !== "object" || !groupBlinderActive) groupBlinderActive = {};
+  const next = !!active;
+  if (!!groupBlinderActive[key] === next) return;
+  if (next) groupBlinderActive[key] = true;
+  else delete groupBlinderActive[key];
+  if (typeof markGroupMasterLutDirty === "function") markGroupMasterLutDirty();
+  syncLiveDeckProUI();
+  if (typeof flushArtNetNow === "function") flushArtNetNow();
+}
+
+function toggleGroupMixerExpand(key) {
+  if (typeof groupMixerExpanded !== "object" || !groupMixerExpanded) groupMixerExpanded = {};
+  groupMixerExpanded[key] = !groupMixerExpanded[key];
+  syncLiveDeckProUI();
+}
+
+function resetSingleGroupMixerFx(key) {
+  return setGroupMasterFx(key, { hue: 0, sat: 100, strobe: 0 }, false);
 }
 
 function toggleGroupMasterMode(key) {
@@ -971,21 +1108,45 @@ function setGroupSubDim(type, pct) {
 function resetGroupSubDims(showMsg = true) {
   const gms = ensureGroupMastersState();
   Object.keys(gms).forEach((k) => {
-    if (gms[k] && typeof gms[k] === "object") gms[k].pct = 100;
+    if (gms[k] && typeof gms[k] === "object") {
+      gms[k].pct = 100;
+      gms[k].mute = false;
+      gms[k].hue = 0;
+      gms[k].sat = 100;
+      gms[k].strobe = 0;
+    }
   });
+  if (typeof groupBlinderActive === "object" && groupBlinderActive) {
+    Object.keys(groupBlinderActive).forEach((k) => { delete groupBlinderActive[k]; });
+  }
   groupSubDim.beam = 100;
   groupSubDim.par = 100;
   groupSubDim.strobe = 100;
   if (typeof markGroupMasterLutDirty === "function") markGroupMasterLutDirty();
   syncLiveDeckProUI();
   if (typeof persist === "function") persist();
-  if (showMsg) showToast("↺ Semua Group Master (Tipe & Grup Bebas) dikembalikan ke 100%.", "ok");
+  if (showMsg) showToast("↺ Semua Live Mixer Rack (Dimmer, Mute, Hue/Sat & Strobe) dikembalikan normal.", "ok");
+}
+
+function _bindGroupBlinderButton(btn, key) {
+  if (!btn) return;
+  btn.style.touchAction = "none";
+  const onDown = (e) => {
+    e.preventDefault();
+    try { if (e.pointerId !== undefined && btn.setPointerCapture) btn.setPointerCapture(e.pointerId); } catch (_) {}
+    setGroupBlinder(key, true);
+  };
+  const onUp = () => setGroupBlinder(key, false);
+  btn.addEventListener("pointerdown", onDown);
+  btn.addEventListener("pointerup", onUp);
+  btn.addEventListener("pointercancel", onUp);
+  btn.addEventListener("lostpointercapture", onUp);
 }
 
 function renderCustomGroupMasterRows() {
   const grps = Array.isArray(state.customGroups) ? state.customGroups : [];
   const sig = grps.map((g) => `${g.id}:${g.name}:${(g.indices || []).length}`).join("|");
-  const gms = ensureGroupMastersState();
+  ensureGroupMastersState();
   const hosts = [
     { el: $("#liveCustomGroupMastersHost"), scope: "live" },
     { el: $("#customCustomGroupMastersHost"), scope: "custom" }
@@ -1004,16 +1165,19 @@ function renderCustomGroupMasterRows() {
       el.innerHTML = "";
       const hdr = document.createElement("div");
       hdr.className = "text-[9.5px] font-bold uppercase tracking-wider t-mute pt-1 border-t t-line";
-      hdr.textContent = "★ Grup Bebas (Custom Groups)";
+      hdr.textContent = "★ Grup Bebas (Live Mixer Rack)";
       el.appendChild(hdr);
       grps.forEach((g) => {
         const key = "grp:" + g.id;
         const entry = getGroupMasterEntry(key);
+        const wrap = document.createElement("div");
+        wrap.className = "space-y-1";
+
         const row = document.createElement("div");
-        row.className = "grid grid-cols-[68px_1fr_36px_38px] items-center gap-1.5";
+        row.className = "grid grid-cols-[54px_1fr_32px_34px_24px_24px_26px] items-center gap-1";
 
         const lbl = document.createElement("span");
-        lbl.className = "text-[11px] font-semibold truncate";
+        lbl.className = "text-[10.5px] font-semibold truncate";
         lbl.textContent = "★ " + g.name;
         lbl.title = `${g.name} (${(g.indices || []).length} lampu)`;
 
@@ -1026,43 +1190,92 @@ function renderCustomGroupMasterRows() {
         if (typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(tr, entry.pct, 100);
         if (typeof bindHorizontalFaderTrack === "function") {
           bindHorizontalFaderTrack(
-            tr,
-            100,
-            false,
-            null,
+            tr, 100, false, null,
             (v) => setGroupMaster(key, v, null, true),
             () => { if (typeof persist === "function") persist(); }
           );
         }
 
         const outEl = document.createElement("output");
-        outEl.className = "text-[11px] font-mono text-right font-semibold gm-custom-out";
+        outEl.className = "text-[10px] font-mono text-right font-semibold gm-custom-out";
         outEl.dataset.gmKey = key;
-        outEl.textContent = entry.pct + "%";
+        outEl.textContent = entry.mute ? "MUTE" : (entry.pct + "%");
 
         const mBtn = document.createElement("button");
         mBtn.type = "button";
-        mBtn.className = "btn btn-xs font-mono px-1 no-pin gm-mode-btn gm-custom-mode" + (entry.mode === "limit" ? " is-limit" : "");
+        mBtn.className = "btn btn-xs font-mono px-0.5 no-pin gm-mode-btn gm-custom-mode" + (entry.mode === "limit" ? " is-limit" : "");
         mBtn.dataset.gmKey = key;
         mBtn.setAttribute("aria-pressed", String(entry.mode === "limit"));
         mBtn.textContent = entry.mode === "limit" ? "LIM" : "SCL";
         mBtn.onclick = () => toggleGroupMasterMode(key);
 
-        row.append(lbl, tr, outEl, mBtn);
-        el.appendChild(row);
+        const muteBtn = document.createElement("button");
+        muteBtn.type = "button";
+        muteBtn.className = "btn btn-xs px-0 no-pin gm-mute-btn gm-custom-mute" + (entry.mute ? " is-muted" : "");
+        muteBtn.dataset.gmKey = key;
+        muteBtn.title = `Group Mute / Blackout (${g.name})`;
+        muteBtn.textContent = "M";
+        muteBtn.onclick = () => toggleGroupMute(key);
+
+        const blBtn = document.createElement("button");
+        blBtn.type = "button";
+        blBtn.className = "btn btn-xs px-0 no-pin gm-blind-btn gm-custom-blind";
+        blBtn.dataset.gmKey = key;
+        blBtn.title = `Group Blinder Momentary Flash (${g.name})`;
+        blBtn.textContent = "⚡";
+        _bindGroupBlinderButton(blBtn, key);
+
+        const fxBtn = document.createElement("button");
+        fxBtn.type = "button";
+        fxBtn.className = "btn btn-xs px-0 no-pin gm-fx-btn gm-custom-fxtog" + (isGroupMixerFxActive(entry) ? " is-fx-on" : "");
+        fxBtn.dataset.gmKey = key;
+        fxBtn.title = `Buka/Tutup Hue Shift, Saturation & Strobe (${g.name})`;
+        fxBtn.textContent = "🎛";
+        fxBtn.onclick = () => toggleGroupMixerExpand(key);
+
+        row.append(lbl, tr, outEl, mBtn, muteBtn, blBtn, fxBtn);
+
+        const fxPane = document.createElement("div");
+        fxPane.className = "gm-fx-subbar grid grid-cols-3 gap-1.5 p-1.5 rounded-lg t-bg border t-line gm-custom-fxpane" + ((groupMixerExpanded && groupMixerExpanded[key]) ? "" : " hidden");
+        fxPane.dataset.gmKey = key;
+        const mkSubSlider = (lblTxt, minV, maxV, valV, unitTxt, clsKey, onCh) => {
+          const box = document.createElement("label");
+          box.className = "flex flex-col gap-0.5 text-[9.5px] t-mute";
+          const top = document.createElement("span");
+          top.className = "flex justify-between font-mono";
+          const sL = document.createElement("span"); sL.textContent = lblTxt;
+          const sO = document.createElement("span"); sO.className = `gm-custom-${clsKey}out font-semibold t-ink`; sO.dataset.gmKey = key; sO.textContent = unitTxt;
+          top.append(sL, sO);
+          const inp = document.createElement("input");
+          inp.type = "range"; inp.min = String(minV); inp.max = String(maxV); inp.value = String(valV);
+          inp.className = `fader fader-cyan gm-custom-${clsKey}inp`;
+          inp.dataset.gmKey = key;
+          inp.oninput = (ev) => onCh(Number(ev.target.value), true);
+          inp.onchange = (ev) => onCh(Number(ev.target.value), false);
+          if (typeof updateFaderTrackFill === "function") updateFaderTrackFill(inp);
+          box.append(top, inp);
+          return box;
+        };
+        fxPane.append(
+          mkSubSlider("Hue", -180, 180, entry.hue || 0, (entry.hue > 0 ? "+" : "") + (entry.hue || 0) + "°", "hue", (v, sk) => setGroupMasterFx(key, { hue: v }, sk)),
+          mkSubSlider("Sat", 0, 100, entry.sat ?? 100, (entry.sat ?? 100) + "%", "sat", (v, sk) => setGroupMasterFx(key, { sat: v }, sk)),
+          mkSubSlider("Str", 0, 255, entry.strobe || 0, (entry.strobe || 0) > 0 ? String(entry.strobe) : "Off", "str", (v, sk) => setGroupMasterFx(key, { strobe: v }, sk))
+        );
+
+        wrap.append(row, fxPane);
+        el.appendChild(wrap);
       });
     });
   } else if (grps.length) {
     hosts.forEach(({ el }) => {
       if (!el) return;
       el.querySelectorAll(".gm-custom-track").forEach((tr) => {
-        const k = tr.dataset.gmKey;
-        const entry = getGroupMasterEntry(k);
+        const entry = getGroupMasterEntry(tr.dataset.gmKey);
         if (typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(tr, entry.pct, 100);
       });
       el.querySelectorAll(".gm-custom-out").forEach((o) => {
         const entry = getGroupMasterEntry(o.dataset.gmKey);
-        o.textContent = entry.pct + "%";
+        o.textContent = entry.mute ? "MUTE" : (entry.pct + "%");
       });
       el.querySelectorAll(".gm-custom-mode").forEach((b) => {
         const entry = getGroupMasterEntry(b.dataset.gmKey);
@@ -1070,6 +1283,54 @@ function renderCustomGroupMasterRows() {
         b.textContent = isLim ? "LIM" : "SCL";
         b.classList.toggle("is-limit", isLim);
         b.setAttribute("aria-pressed", String(isLim));
+      });
+      el.querySelectorAll(".gm-custom-mute").forEach((b) => {
+        const entry = getGroupMasterEntry(b.dataset.gmKey);
+        b.classList.toggle("is-muted", !!entry.mute);
+        b.setAttribute("aria-pressed", String(!!entry.mute));
+      });
+      el.querySelectorAll(".gm-custom-blind").forEach((b) => {
+        const on = !!(typeof groupBlinderActive === "object" && groupBlinderActive && groupBlinderActive[b.dataset.gmKey]);
+        b.classList.toggle("is-blinding", on);
+        b.setAttribute("aria-pressed", String(on));
+      });
+      el.querySelectorAll(".gm-custom-fxtog").forEach((b) => {
+        const k = b.dataset.gmKey;
+        const entry = getGroupMasterEntry(k);
+        const open = !!(groupMixerExpanded && groupMixerExpanded[k]);
+        b.classList.toggle("is-fx-on", isGroupMixerFxActive(entry));
+        b.setAttribute("aria-pressed", String(open));
+      });
+      el.querySelectorAll(".gm-custom-fxpane").forEach((p) => {
+        const open = !!(groupMixerExpanded && groupMixerExpanded[p.dataset.gmKey]);
+        p.classList.toggle("hidden", !open);
+      });
+      el.querySelectorAll(".gm-custom-hueinp").forEach((inp) => {
+        const e = getGroupMasterEntry(inp.dataset.gmKey);
+        inp.value = String(e.hue || 0);
+        if (typeof updateFaderTrackFill === "function") updateFaderTrackFill(inp);
+      });
+      el.querySelectorAll(".gm-custom-hueout").forEach((o) => {
+        const e = getGroupMasterEntry(o.dataset.gmKey);
+        o.textContent = (e.hue > 0 ? "+" : "") + (e.hue || 0) + "°";
+      });
+      el.querySelectorAll(".gm-custom-satinp").forEach((inp) => {
+        const e = getGroupMasterEntry(inp.dataset.gmKey);
+        inp.value = String(e.sat ?? 100);
+        if (typeof updateFaderTrackFill === "function") updateFaderTrackFill(inp);
+      });
+      el.querySelectorAll(".gm-custom-satout").forEach((o) => {
+        const e = getGroupMasterEntry(o.dataset.gmKey);
+        o.textContent = (e.sat ?? 100) + "%";
+      });
+      el.querySelectorAll(".gm-custom-strinp").forEach((inp) => {
+        const e = getGroupMasterEntry(inp.dataset.gmKey);
+        inp.value = String(e.strobe || 0);
+        if (typeof updateFaderTrackFill === "function") updateFaderTrackFill(inp);
+      });
+      el.querySelectorAll(".gm-custom-strout").forEach((o) => {
+        const e = getGroupMasterEntry(o.dataset.gmKey);
+        o.textContent = (e.strobe || 0) > 0 ? String(e.strobe) : "Off";
       });
     });
   }

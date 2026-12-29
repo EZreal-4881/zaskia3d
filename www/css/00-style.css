@@ -4048,3 +4048,222 @@ input[type="range"].fader.eq16-band-slider::-moz-range-track {
 .setlist-nav-bar {
   background: linear-gradient(90deg, rgba(245, 158, 11, 0.10), rgba(34, 211, 238, 0.08));
 }
+
+/* Fase 1 v15.0.0 (DNA Daslight 5): Live Mixer Rack, Per-Scene Live Tray & Partial/Full Lock */
+.gm-mute-btn.is-muted {
+  background: rgba(239, 68, 68, 0.30);
+  border-color: #f87171;
+  color: #fee2e2;
+  font-weight: 800;
+}
+.gm-blind-btn.is-blinding {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #0f172a;
+  font-weight: 800;
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.65);
+}
+.gm-fx-btn.is-fx-on {
+  border-color: var(--cyan);
+  background: rgba(34, 211, 238, 0.20);
+  color: var(--cyan);
+}
+[data-theme="light"] .gm-mute-btn.is-muted { color: #b91c1c; }
+
+.cue-live-fx-tog {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  min-width: 20px;
+  height: 18px;
+  border-radius: 6px;
+  font-size: 10px;
+  border: 1px solid var(--line);
+  background: rgba(15, 23, 42, 0.45);
+  cursor: pointer;
+}
+.cue-live-fx-tog.is-open,
+.cue-live-fx-tog.is-mod {
+  border-color: var(--cyan);
+  background: rgba(34, 211, 238, 0.24);
+  color: var(--cyan);
+}
+.cue-slot-live-tray {
+  border-color: rgba(34, 211, 238, 0.55) !important;
+  background: rgba(15, 23, 42, 0.62);
+}
+[data-theme="light"] .cue-slot-live-tray {
+  background: rgba(241, 245, 249, 0.92);
+}
+
+.hold-status-chip.is-lock {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: #f59e0b;
+  color: #fef3c7;
+}
+[data-theme="light"] .hold-status-chip.is-lock { color: #92400e; }
+
+.lock-btn-full {
+  background: rgba(239, 68, 68, 0.26) !important;
+  border-color: #f87171 !important;
+  color: #fee2e2 !important;
+}
+
+.full-lock-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(7, 5, 14, 0.68);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.full-lock-overlay.hidden {
+  display: none !important;
+}
+.full-lock-card {
+  width: 100%;
+  max-width: 310px;
+  padding: 18px 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  background: var(--panel);
+  text-align: center;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
+}
+.full-lock-unlock-btn {
+  min-height: 44px;
+  touch-action: none;
+}
+
+/* ============================================================================
+   ZASKIA3D v15.0.0 FASE 2: PHASER XY PATH, CUSTOM TOUCH WIDGETS & MIDI MAP MODE
+   ============================================================================ */
+.ph-xy-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 186px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #090d16;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.custom-tile.is-widget-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: stretch;
+  gap: 6px;
+  padding: 8px;
+  cursor: default;
+  touch-action: manipulation;
+}
+.custom-tile.is-widget-vertical {
+  align-items: center;
+}
+.cw-vtrack {
+  width: 34px;
+  height: 112px;
+  flex: 1;
+  min-height: 92px;
+  margin: 0 auto;
+}
+.cw-xy-canvas,
+.cw-color-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 118px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #090d16;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.hold-status-chip.is-midimap {
+  background: rgba(139, 92, 246, 0.28);
+  border-color: #a78bfa;
+  color: #ede9fe;
+}
+[data-theme="light"] .hold-status-chip.is-midimap { color: #5b21b6; }
+
+.midi-map-bar {
+  position: fixed;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: 88;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(167, 139, 250, 0.72);
+  background: rgba(15, 11, 32, 0.94);
+  color: #f5f3ff;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+.midi-map-bar.hidden { display: none !important; }
+
+body.is-map-mode .is-midi-mappable {
+  position: relative;
+  outline: 1.5px dashed rgba(167, 139, 250, 0.78) !important;
+  outline-offset: -1px;
+  cursor: crosshair !important;
+}
+body.is-map-mode .is-midi-mapped {
+  outline: 2px solid #22d3ee !important;
+}
+body.is-map-mode .is-midi-learning {
+  outline: 2px solid #f59e0b !important;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.35) !important;
+}
+body.is-map-mode [data-midi-badge]::after {
+  content: attr(data-midi-badge);
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  padding: 1px 4px;
+  border-radius: 5px;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.2;
+  background: rgba(124, 58, 237, 0.92);
+  color: #ffffff;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.ss-timeline-canvas {
+  display: block;
+  width: 100%;
+  min-height: 120px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #090d16;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
+
+.hold-status-chip.is-super {
+  background: rgba(6, 182, 212, 0.24);
+  border-color: #22d3ee;
+  color: #cffafe;
+}
+[data-theme="light"] .hold-status-chip.is-super { color: #0e7490; }

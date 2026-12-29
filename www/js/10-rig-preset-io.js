@@ -529,16 +529,24 @@ async function refreshZaskiaFolderList(subfolder, containerSel) {
 }
 
 /* ============================================================================
-   11. MANUAL LIVE LOCK & ISOLATED TEST RAW 16CH MODULE
+   11. MANUAL LIVE LOCK (OFF / PARTIAL SHOW LOCK / FULL SCREEN LOCK) & TEST RAW
    ============================================================================ */
+function getLockMode() {
+  return (typeof lockMode === "string" && (lockMode === "partial" || lockMode === "full")) ? lockMode : "off";
+}
+
 function guardLiveLocked(actionName = "Edit ini") {
   if (!liveLocked) return false;
-  showToast(`🔒 Mode Live Terkunci! Tahan tombol 🔒 selama 1.5 dtk untuk membuka ${actionName}.`, "warn");
+  const tag = getLockMode() === "full" ? "Full Lock" : "Show Lock";
+  showToast(`🔒 ${tag} aktif! Tahan tombol 🔒 selama 1.5 dtk untuk membuka ${actionName}.`, "warn");
   return true;
 }
 
-function setLiveLocked(locked) {
-  liveLocked = !!locked;
+function setLockMode(nextMode = "off") {
+  const cleanMode = (nextMode === "full" || nextMode === "partial") ? nextMode : "off";
+  lockMode = cleanMode;
+  liveLocked = (cleanMode !== "off");
+
   if (liveLocked) {
     if (stageMode === "edit" && typeof closeStage3DMode === "function") closeStage3DMode(false);
     testRaw.active = false;
@@ -547,14 +555,25 @@ function setLiveLocked(locked) {
       if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
       if (typeof markDmxDirty === "function") markDmxDirty();
     }
+    if (typeof layout2dMoveMode !== "undefined" && layout2dMoveMode) {
+      layout2dMoveMode = false;
+      if (typeof syncLayout2dUI === "function") syncLayout2dUI();
+    }
     setCustomPickMode(false);
+    if (typeof setOneClickMappingMode === "function") setOneClickMappingMode(false, true);
     customEditMode = false;
     cueViewEditMode = false;
     if (typeof clearEditStepPreview === "function") clearEditStepPreview();
     if (activeTab === "test") switchTab("live");
-    showToast("🔒 Live Lock AKTIF — Tab Test & mode edit Custom/Cue/Rig dikunci aman.", "ok");
+    if (cleanMode === "full") {
+      if (typeof releaseAllMomentaryTouchAndSlots === "function") releaseAllMomentaryTouchAndSlots();
+      if (typeof releaseAllHeldMidiActions === "function") releaseAllHeldMidiActions();
+      showToast("🔐 FULL LOCK AKTIF — Layar terkunci penuh dari sentuhan tak sengaja (Art-Net/Cue tetap jalan). Tahan 1.5 dtk untuk buka.", "ok");
+    } else {
+      showToast("🔒 SHOW LOCK (Partial) AKTIF — Live/Cue/Mixer bebas, edit & Test dikunci aman. Ketuk lagi untuk Full Lock.", "ok");
+    }
   } else {
-    showToast("🔓 Live Lock DIBUKA — Tab Test & pengaturan bebas diakses.", "info");
+    showToast("🔓 Kunci DIBUKA — Semua kontrol, Tab Test & pengaturan bebas diakses.", "info");
   }
   syncLiveLockUI();
   renderTestRawUI();
@@ -565,25 +584,61 @@ function setLiveLocked(locked) {
   if (typeof syncLiveOverrideUI === "function") syncLiveOverrideUI();
   if (typeof syncRigProUI === "function") syncRigProUI();
   if (typeof syncEsp32ControlUI === "function") syncEsp32ControlUI();
+  if (typeof syncSuperSceneUI === "function") syncSuperSceneUI(true);
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
+  return cleanMode;
+}
+
+function setLiveLocked(locked) {
+  if (locked === "full" || locked === "partial" || locked === "off") {
+    return setLockMode(locked);
+  }
+  return setLockMode(locked ? "partial" : "off");
 }
 
 function syncLiveLockUI() {
+  const mode = getLockMode();
+  const isLocked = mode !== "off";
+  const isFull = mode === "full";
+  liveLocked = isLocked;
   const btn = $("#btnLiveLock");
   const lbl = $("#liveLockLabel");
   const testTab = $("#tabBtnTest");
   if (btn) {
-    btn.setAttribute("aria-pressed", String(liveLocked));
-    btn.classList.toggle("lock-btn-on", liveLocked);
+    btn.setAttribute("aria-pressed", String(isLocked));
+    btn.classList.toggle("lock-btn-on", isLocked);
+    btn.classList.toggle("lock-btn-full", isFull);
+    btn.title = isFull
+      ? "Full Screen Lock aktif · Tahan 1.5 dtk untuk Buka Kunci"
+      : (isLocked
+          ? "Show Lock (Partial) aktif · Ketuk: Full Lock · Tahan 1.5 dtk: Buka Kunci"
+          : "Ketuk: Show Lock (Partial) · Ketuk lagi: Full Screen Lock");
   }
-  if (lbl) lbl.textContent = liveLocked ? "🔒 Locked" : "🔓 Bebas";
+  if (lbl) lbl.textContent = isFull ? "🔐 Full" : (isLocked ? "🔒 Show" : "🔓 Bebas");
   if (testTab) {
-    testTab.classList.toggle("is-locked", liveLocked);
-    testTab.textContent = liveLocked ? "🔒 Test" : "🧪 Test";
+    testTab.classList.toggle("is-locked", isLocked);
+    testTab.textContent = isLocked ? "🔒 Test" : "🧪 Test";
   }
   ["#btnOpenEdit3D", "#btnRigOpenEdit3D", "#btnIndOpenEdit3D"].forEach((s) => {
     const el = $(s);
-    if (el) el.disabled = !!liveLocked;
+    if (el) el.disabled = isLocked;
   });
+  const ov = $("#fullScreenLockOverlay");
+  if (ov) {
+    ov.classList.toggle("hidden", !isFull);
+    ov.setAttribute("aria-hidden", String(!isFull));
+    if (isFull) {
+      const stEl = $("#fullLockStatusLine");
+      if (stEl) {
+        const anOn = !!(state && state.artnet && state.artnet.enabled);
+        const runCues = Array.isArray(cueSlots) ? cueSlots.length : 0;
+        const bpmTxt = Math.round(Number((state && state.bpm) || 120)) + " BPM";
+        stEl.textContent = `${anOn ? "📡 Art-Net LIVE" : "📡 Art-Net Standby"} · ${bpmTxt} · ${runCues} Cue aktif`;
+      }
+    }
+  }
+  if (typeof syncUndoButtons === "function") syncUndoButtons();
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
 }
 
 function getTestTargetFixtureSample() {
@@ -978,6 +1033,178 @@ function findNextFreeDmxAddr(fp, align = 1, maxCh = state.maxCh) {
   return clamp(maxEnd + 1, 1, Math.max(1, limit - footprint + 1));
 }
 
+function findNextContiguousDmxRange(totalChannels, align = 1, maxCh = state.maxCh) {
+  const span = Math.max(1, Math.round(Number(totalChannels) || 1));
+  const limit = clamp(Math.round(Number(maxCh) || 256), 1, 2048);
+  if (span > limit) return 0;
+  const usedRanges = (state.fx || []).map((f) => {
+    const s = Math.max(1, Number(f.addr) || 1);
+    const e = s + getFixtureFootprint(f) - 1;
+    return [s, e];
+  });
+  const scan = (step) => {
+    const st = Math.max(1, Math.round(Number(step) || 1));
+    for (let a = 1; a + span - 1 <= limit; a += st) {
+      const b = a + span - 1;
+      let conflict = false;
+      for (let k = 0; k < usedRanges.length; k++) {
+        if (a <= usedRanges[k][1] && b >= usedRanges[k][0]) { conflict = true; break; }
+      }
+      if (!conflict) return a;
+    }
+    return 0;
+  };
+  const hit = scan(align);
+  if (hit > 0) return hit;
+  return align > 1 ? scan(1) : 0;
+}
+
+function addMultiCellFixtureArray(opts = null) {
+  if (guardLiveLocked("Buat Multi-Cell LED")) return { ok: false, reason: "locked" };
+  const o = (opts && typeof opts === "object") ? opts : {};
+  const rows = clamp(Math.round(Number(o.rows) || 1), 1, 4);
+  const cols = clamp(Math.round(Number(o.cols) || 8), 1, 16);
+  const cellCount = rows * cols;
+  if (cellCount < 2 || cellCount > 16) {
+    showToast("Ukuran Multi-Cell harus antara 2 sampai 16 sel (mis. 1×4, 1×8, 1×16, 2×4, 3×4, 4×4).", "warn");
+    return { ok: false, reason: "invalid_size" };
+  }
+
+  let prof = o.profileId ? getProfileById(o.profileId, o.type || "par") : null;
+  if (!prof || (prof.type !== "par" && prof.type !== "strobe") || prof.isRawDirect) {
+    prof = getProfileById("builtin_pixel_rgb3", "par") || getProfileById(defaultProfileIdForType("par"), "par");
+  }
+  const t = (prof && TYPE_META[prof.type]) ? prof.type : "par";
+  const fp = clamp(Math.round(Number(prof && prof.footprint) || 3), 1, 32);
+  const totalCh = cellCount * fp;
+
+  // Strict capacity validation BEFORE mutating state (0 corruption on over-limit!)
+  if (state.fx.length + cellCount > MAX_FIXTURES) {
+    showToast(`Kapasitas lampu penuh (${state.fx.length}/${MAX_FIXTURES} unit). Tidak cukup untuk ${cellCount} sel.`, "warn");
+    return { ok: false, reason: "max_fixtures" };
+  }
+  const startAddr = findNextContiguousDmxRange(totalCh, 1, state.maxCh);
+  if (startAddr <= 0 || (startAddr + totalCh - 1) > state.maxCh) {
+    showToast(`Slot DMX berurutan tidak cukup (${totalCh} Ch untuk ${rows}×${cols} × ${fp}CH, batas ${state.maxCh} Ch). Naikkan batas DMX di Tab DMX.`, "warn");
+    return { ok: false, reason: "max_ch" };
+  }
+
+  const placement = ["truss", "floor", "wall"].includes(o.placement) ? o.placement : "truss";
+  const defaultName = rows === 1 ? `LED Bar ${rows}×${cols}` : `LED Matrix ${rows}×${cols}`;
+  const grpName = (typeof o.groupName === "string" && o.groupName.trim()) ? o.groupName.trim().slice(0, 24) : defaultName;
+  const shortPrefix = grpName.slice(0, 7);
+
+  pushUndo();
+  if (typeof resetSceneMasterRuntimeState === "function" && typeof isSceneMasterArmed === "function" && isSceneMasterArmed()) {
+    resetSceneMasterRuntimeState();
+  }
+  stopPlayback(false);
+
+  const st = state.stage || makeDefaultStage();
+  const halfW = Math.max(1.0, st.width * 0.5 - 0.8);
+  const spanX = Math.min(st.width - 1.6, Math.max(1.6, cols * 0.48));
+  const yTruss = Math.max(0.6, Number((st.trussH - 0.25).toFixed(2)));
+  const yFloor = Number((clamp(Number(st.deckH) || 0, 0, 1.5) + 0.3).toFixed(2));
+  const zBack = Number((-(st.depth * 0.5 - 0.55)).toFixed(2));
+  const zFront = Number(Math.max(0.4, st.depth * 0.5 - 1.1).toFixed(2));
+  const rowStepY = rows > 1 ? Math.min(0.65, Math.max(0.35, (st.trussH - 1.8) / Math.max(1, rows))) : 0;
+  const rowStepZ = rows > 1 ? Math.min(0.85, Math.max(0.4, (st.depth * 0.35) / Math.max(1, rows - 1))) : 0;
+
+  const addedIndices = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const k = r * cols + c;
+      const u = cols === 1 ? 0.5 : (c / (cols - 1));
+      const xVal = clamp(Number(((-spanX * 0.5) + u * spanX).toFixed(2)), -halfW, halfW);
+      let yVal = yTruss;
+      let zVal = zBack;
+      let mnt = "hanging";
+      if (placement === "floor") {
+        yVal = yFloor;
+        zVal = Number(clamp(zFront - r * rowStepZ, -st.depth * 0.5 + 0.4, st.depth * 0.5 - 0.4).toFixed(2));
+        mnt = "standing";
+      } else if (placement === "wall") {
+        const topY = Math.max(1.6, st.trussH - 0.6);
+        yVal = Number(clamp(topY - r * rowStepY, 0.5, st.trussH).toFixed(2));
+        zVal = zBack;
+        mnt = "hanging";
+      } else {
+        // Truss: horizontal bar or tilted matrix grid
+        yVal = Number(clamp(yTruss - r * (rows > 1 ? 0.38 : 0), 0.5, st.trussH).toFixed(2));
+        zVal = Number(clamp(zBack + r * (rows > 1 ? 0.42 : 0), -st.depth * 0.5 + 0.4, st.depth * 0.5 - 0.4).toFixed(2));
+        mnt = "hanging";
+      }
+
+      const cellAddr = startAddr + k * fp;
+      const newFx = makeDefaultFixture(state.fx.length, {
+        type: t,
+        profileId: prof.id,
+        label: `${shortPrefix}#${k + 1}`.slice(0, 18),
+        x: xVal,
+        y: yVal,
+        z: zVal,
+        mount: mnt,
+        addr: cellAddr,
+        beamAngle: (prof && prof.defaultAngle) || TYPE_META[t].defaultAngle,
+        macro: 0 // Kunci macro:0 agar LED Bar/Strobe tidak masuk auto-program pabrik
+      });
+      applyLocateToFixture(newFx);
+      newFx.macro = 0;
+      state.fx.push(newFx);
+      const newIdx = state.fx.length - 1;
+      addedIndices.push(newIdx);
+
+      state.cues.forEach((q) => { if (Array.isArray(q.state)) q.state.push(makeFixtureState(newFx)); });
+      state.cueBanks.forEach((bk) => bk.buttons.forEach((btn) => btn.steps.forEach((step) => {
+        if (Array.isArray(step.state)) step.state.push(makeFixtureState(newFx));
+      })));
+      if (state.customLooks && typeof state.customLooks === "object") {
+        Object.values(state.customLooks).forEach((lk) => {
+          if (lk && Array.isArray(lk.state)) lk.state.push(makeFixtureState(newFx));
+        });
+      }
+      cueDraftSteps.forEach((step) => { if (Array.isArray(step.state)) step.state.push(makeFixtureState(newFx)); });
+    }
+  }
+
+  // Bungkus seluruh sel ke dalam 1 Custom Group baru (siap Pixel Mapper, Live Mixer Rack & Phaser!)
+  if (!Array.isArray(state.customGroups)) state.customGroups = [];
+  let groupId = "";
+  if (state.customGroups.length < 24) {
+    groupId = "grp_cell_" + Date.now() + "_" + Math.floor(Math.random() * 999);
+    state.customGroups.push({
+      id: groupId,
+      name: grpName,
+      indices: addedIndices.slice()
+    });
+  } else {
+    showToast("Batas 24 Grup tercapai — sel tetap dibuat tanpa grup baru.", "warn");
+  }
+
+  sel = new Set(addedIndices);
+  if (typeof reconcileGroupMasters === "function") reconcileGroupMasters();
+  if (typeof markGroupMasterLutDirty === "function") markGroupMasterLutDirty();
+  if (typeof markFixtureLimitsLutDirty === "function") markFixtureLimitsLutDirty();
+  if (typeof reconcileLayout2dAfterRigChange === "function") reconcileLayout2dAfterRigChange("add", addedIndices);
+  if (typeof markPixelMapUvDirty === "function") markPixelMapUvDirty();
+  if (typeof reconcilePhaserTargetsAfterRigChange === "function") reconcilePhaserTargetsAfterRigChange();
+  if (typeof reconcilePixelMapTargetsAfterRigChange === "function") reconcilePixelMapTargetsAfterRigChange();
+  ensureProfileBankIntegrity();
+  rebuild3D();
+  syncSelectionUI();
+  syncFadersAndRig();
+  renderTestRawUI();
+  markDmxDirty();
+  sendFailsafeConfigToEsp32();
+  persist(true);
+  if (typeof syncRigProUI === "function") syncRigProUI();
+  if (typeof syncLiveDeckProUI === "function") syncLiveDeckProUI();
+  if (typeof syncCueBuilderTargetOptions === "function") syncCueBuilderTargetOptions();
+
+  showToast(`▦ ${grpName} (${cellCount} sel · Ch ${startAddr}–${startAddr + totalCh - 1}) siap untuk Pixel Mapper & Live Mixer!`, "ok");
+  return { ok: true, groupId, indices: addedIndices, startAddr, totalCh, rows, cols };
+}
+
 function addFixture(cloneFromActive = false, cloneCueFromIdx = -1) {
   if (guardLiveLocked("Tambah Lampu")) return;
   const refCheckIdx = cloneCueFromIdx >= 0 && state.fx[cloneCueFromIdx] ? cloneCueFromIdx : getActiveIdx();
@@ -1066,6 +1293,7 @@ function deleteActiveFixture() {
     state.customGroups = state.customGroups.filter((g) => g.indices.length > 0);
   }
   if (typeof reconcileGroupMasters === "function") reconcileGroupMasters();
+  if (typeof reconcileFixtureLimitsAfterRigChange === "function") reconcileFixtureLimitsAfterRigChange("delete", idx);
   if (typeof clearEditStepPreview === "function") clearEditStepPreview();
   if (typeof mixerGuide !== "undefined" && mixerGuide.open && typeof closeMixerGuideModal === "function") closeMixerGuideModal();
   state.cues.forEach((q) => { if (Array.isArray(q.state)) q.state.splice(idx, 1); });
@@ -1197,6 +1425,7 @@ function swapFixtures(idxA, idxB, mode = "addr") {
   if (mode === "pos" || mode === "both") {
     ["x", "y", "z", "mount", "baseYaw", "headYaw", "invertPan", "invertTilt", "panRange", "tiltRange", "panTrim", "tiltTrim"].forEach(sw);
     if (typeof reconcileLayout2dAfterRigChange === "function") reconcileLayout2dAfterRigChange("swap", { idxA, idxB });
+    if (typeof reconcileFixtureLimitsAfterRigChange === "function") reconcileFixtureLimitsAfterRigChange("swap", { a: idxA, b: idxB });
     if (typeof reconcilePhaserTargetsAfterRigChange === "function") reconcilePhaserTargetsAfterRigChange();
   if (typeof reconcilePixelMapTargetsAfterRigChange === "function") reconcilePixelMapTargetsAfterRigChange();
   }
@@ -1241,6 +1470,7 @@ function sortFixturesLeftToRight() {
     });
   }
   if (typeof reconcileGroupMasters === "function") reconcileGroupMasters();
+  if (typeof reconcileFixtureLimitsAfterRigChange === "function") reconcileFixtureLimitsAfterRigChange("remap", oldToNew);
   if (state.customLooks && typeof state.customLooks === "object") {
     Object.keys(state.customLooks).forEach((lk) => {
       if (state.customLooks[lk] && Array.isArray(state.customLooks[lk].state)) {
@@ -1272,42 +1502,113 @@ function sortFixturesLeftToRight() {
   showToast("⇅ Urutan L1–Ln dirapikan Kiri → Kanan (Cue, Grup & Palette ikut disinkronkan)!", "ok");
 }
 
-function autoArrangeFixtures(mode) {
-  if (guardLiveLocked("Auto-Susun Rig")) return;
+function autoArrangeFixtures(mode, opts = null) {
+  if (guardLiveLocked("Auto-Susun Rig")) return false;
+  const o = (opts && typeof opts === "object") ? opts : {};
   const act = state.fx[getActiveIdx()];
-  if (!act) return;
-  const idxs = state.fx.map((f, i) => ({ f, i })).filter(({ f }) => f.type === act.type).map((o) => o.i);
-  if (!idxs.length) return;
+  if (!act) return false;
+
+  // Tentukan target lampu: explicit opts.indices -> opts.groupId -> dropdown #rigArrangeScope -> multi-sel -> tipe sama
+  let idxs = [];
+  let scopeLabel = "";
+  if (Array.isArray(o.indices) && o.indices.length) {
+    idxs = Array.from(new Set(o.indices.filter((i) => Number.isInteger(i) && i >= 0 && i < state.fx.length))).sort((a, b) => a - b);
+    scopeLabel = `${idxs.length} unit`;
+  } else if (typeof o.groupId === "string" && o.groupId) {
+    const grp = (state.customGroups || []).find((g) => g && g.id === o.groupId);
+    if (grp && Array.isArray(grp.indices)) {
+      idxs = grp.indices.filter((i) => i >= 0 && i < state.fx.length);
+      scopeLabel = `Grup "${grp.name}"`;
+    }
+  } else {
+    const scopeSel = $("#rigArrangeScope");
+    const scVal = scopeSel ? scopeSel.value : "auto";
+    if (scVal === "sel" || (scVal === "auto" && sel && sel.size >= 2)) {
+      idxs = Array.from(sel).filter((i) => i >= 0 && i < state.fx.length).sort((a, b) => a - b);
+      scopeLabel = `${idxs.length} unit terpilih`;
+    } else if (scVal && scVal.startsWith("grp:")) {
+      const gid = scVal.slice(4);
+      const grp = (state.customGroups || []).find((g) => g && g.id === gid);
+      if (grp && Array.isArray(grp.indices)) {
+        idxs = grp.indices.filter((i) => i >= 0 && i < state.fx.length);
+        scopeLabel = `Grup "${grp.name}"`;
+      }
+    }
+  }
+  if (!idxs.length) {
+    idxs = state.fx.map((f, i) => ({ f, i })).filter(({ f }) => f.type === act.type).map((item) => item.i);
+    scopeLabel = `${idxs.length} ${TYPE_META[act.type].label}`;
+  }
+  if (!idxs.length) return false;
   pushUndo();
 
   const st = state.stage || makeDefaultStage();
+  const halfW = Math.max(1.0, st.width * 0.5 - 0.5);
+  const halfD = Math.max(1.0, st.depth * 0.5 - 0.5);
   const spanX = Math.max(2.0, st.width - 2.0);
-  const yTruss = Math.max(0.5, Number((st.trussH - 0.15).toFixed(1)));
-  const yFloor = Number((clamp(Number(st.deckH) || 0, 0, 1.5) + 0.3).toFixed(1));
-  const zBack = Number((-(st.depth / 2 - 0.5)).toFixed(1));
-  const zFront = Number(Math.max(0.4, st.depth / 2 - 0.8).toFixed(1));
+  const yTruss = Math.max(0.5, Number((st.trussH - 0.15).toFixed(2)));
+  const yFloor = Number((clamp(Number(st.deckH) || 0, 0, 1.5) + 0.3).toFixed(2));
+  const zBack = Number((-(st.depth / 2 - 0.5)).toFixed(2));
+  const zFront = Number(Math.max(0.4, st.depth / 2 - 0.8).toFixed(2));
 
-  if (mode === "truss") {
+  if (mode === "truss" || mode === "line") {
+    const keepCurrentYZ = (mode === "line");
+    const refY = keepCurrentYZ ? Number((idxs.reduce((s, fi) => s + state.fx[fi].y, 0) / idxs.length).toFixed(2)) : yTruss;
+    const refZ = keepCurrentYZ ? Number((idxs.reduce((s, fi) => s + state.fx[fi].z, 0) / idxs.length).toFixed(2)) : zBack;
     idxs.forEach((fi, k) => {
       const u = idxs.length === 1 ? 0.5 : (k / (idxs.length - 1));
-      state.fx[fi].x = Number(((-spanX / 2) + u * spanX).toFixed(1));
-      state.fx[fi].y = yTruss;
-      state.fx[fi].z = zBack;
-      state.fx[fi].mount = "hanging";
+      state.fx[fi].x = Number(clamp((-spanX / 2) + u * spanX, -halfW, halfW).toFixed(2));
+      state.fx[fi].y = clamp(refY, 0.2, st.trussH);
+      state.fx[fi].z = clamp(refZ, -halfD, halfD);
+      if (mode === "truss") state.fx[fi].mount = "hanging";
     });
   } else if (mode === "arc") {
     const arcDepth = Math.min(2.2, st.depth * 0.32);
     idxs.forEach((fi, k) => {
       const u = idxs.length === 1 ? 0.5 : (k / (idxs.length - 1));
-      state.fx[fi].x = Number(((-spanX / 2) + u * spanX).toFixed(1));
-      state.fx[fi].y = Number((yTruss + Math.sin(u * Math.PI) * 0.6).toFixed(1));
-      state.fx[fi].z = Number((zBack + (1 - Math.sin(u * Math.PI)) * arcDepth).toFixed(1));
+      state.fx[fi].x = Number(clamp((-spanX / 2) + u * spanX, -halfW, halfW).toFixed(2));
+      state.fx[fi].y = Number(clamp(yTruss + Math.sin(u * Math.PI) * 0.45, 0.4, st.trussH + 0.5).toFixed(2));
+      state.fx[fi].z = Number(clamp(zBack + (1 - Math.sin(u * Math.PI)) * arcDepth, -halfD, halfD).toFixed(2));
+      state.fx[fi].mount = "hanging";
+    });
+  } else if (mode === "circle") {
+    const radX = Math.min(halfW - 0.3, Math.max(1.4, st.width * 0.32));
+    const radZ = Math.min(halfD - 0.3, Math.max(1.2, st.depth * 0.32));
+    const n = idxs.length;
+    idxs.forEach((fi, k) => {
+      const ang = -Math.PI * 0.5 + (k / Math.max(1, n)) * Math.PI * 2;
+      state.fx[fi].x = Number(clamp(Math.cos(ang) * radX, -halfW, halfW).toFixed(2));
+      state.fx[fi].y = yTruss;
+      state.fx[fi].z = Number(clamp(Math.sin(ang) * radZ, -halfD, halfD).toFixed(2));
+      state.fx[fi].mount = "hanging";
+    });
+  } else if (mode === "grid") {
+    const n = idxs.length;
+    let cols = Number.isInteger(o.cols) && o.cols > 0 ? o.cols : Math.ceil(Math.sqrt(n));
+    let rows = Number.isInteger(o.rows) && o.rows > 0 ? o.rows : Math.ceil(n / cols);
+    if (!o.cols && !o.rows) {
+      if (n === 8) { rows = 2; cols = 4; }
+      else if (n === 12) { rows = 3; cols = 4; }
+      else if (n === 16) { rows = 4; cols = 4; }
+      else if (n === 6) { rows = 2; cols = 3; }
+    }
+    const gridSpanX = Math.min(spanX, Math.max(1.8, (cols - 1) * 0.95));
+    const gridSpanZ = Math.min(st.depth * 0.65, Math.max(1.2, (rows - 1) * 0.95));
+    const startZ = Math.max(-halfD + 0.2, -gridSpanZ * 0.5);
+    idxs.forEach((fi, k) => {
+      const r = Math.floor(k / cols);
+      const c = k % cols;
+      const u = cols <= 1 ? 0.5 : (c / (cols - 1));
+      const v = rows <= 1 ? 0.5 : (r / (rows - 1));
+      state.fx[fi].x = Number(clamp((-gridSpanX * 0.5) + u * gridSpanX, -halfW, halfW).toFixed(2));
+      state.fx[fi].y = yTruss;
+      state.fx[fi].z = Number(clamp(startZ + v * gridSpanZ, -halfD, halfD).toFixed(2));
       state.fx[fi].mount = "hanging";
     });
   } else if (mode === "floor") {
     idxs.forEach((fi, k) => {
       const u = idxs.length === 1 ? 0.5 : (k / (idxs.length - 1));
-      state.fx[fi].x = Number(((-spanX / 2) + u * spanX).toFixed(1));
+      state.fx[fi].x = Number(clamp((-spanX / 2) + u * spanX, -halfW, halfW).toFixed(2));
       state.fx[fi].y = yFloor;
       state.fx[fi].z = zFront;
       state.fx[fi].mount = "standing";
@@ -1318,9 +1619,9 @@ function autoArrangeFixtures(mode) {
     for (let k = 0; k < Math.floor(n / 2); k++) {
       const leftF = state.fx[sorted[k]];
       const rightF = state.fx[sorted[n - 1 - k]];
-      const avgAbsX = Number(((Math.abs(leftF.x) + Math.abs(rightF.x)) * 0.5).toFixed(1));
-      const avgY = Number(((leftF.y + rightF.y) * 0.5).toFixed(1));
-      const avgZ = Number(((leftF.z + rightF.z) * 0.5).toFixed(1));
+      const avgAbsX = Number(((Math.abs(leftF.x) + Math.abs(rightF.x)) * 0.5).toFixed(2));
+      const avgY = Number(((leftF.y + rightF.y) * 0.5).toFixed(2));
+      const avgZ = Number(((leftF.z + rightF.z) * 0.5).toFixed(2));
       leftF.x = -avgAbsX; rightF.x = avgAbsX;
       leftF.y = avgY; rightF.y = avgY;
       leftF.z = avgZ; rightF.z = avgZ;
@@ -1328,10 +1629,29 @@ function autoArrangeFixtures(mode) {
     if (n % 2 === 1) state.fx[sorted[Math.floor(n / 2)]].x = 0;
   }
 
+  // Sinkronkan layout2d (bersihkan manualPos lama untuk unit yang ditata ulang), Pixel Map UV LUT, Group Master & Fixture Limits
+  if (state.layout2d && state.layout2d.manualPos && typeof state.layout2d.manualPos === "object") {
+    idxs.forEach((fi) => { delete state.layout2d.manualPos[String(fi)]; });
+  }
+  if (typeof invalidateLayout2dCache === "function") invalidateLayout2dCache();
+  if (typeof markPixelMapUvDirty === "function") markPixelMapUvDirty();
+  if (typeof markGroupMasterLutDirty === "function") markGroupMasterLutDirty();
+  if (typeof markFixtureLimitsLutDirty === "function") markFixtureLimitsLutDirty();
+
+  rebuild3D();
   syncFadersAndRig();
   persist(true);
-  const lbls = { truss: "Baris Truss", arc: "Lengkung Arc", floor: "Lantai Depan (Berdiri)", mirrorx: "Cermin Simetris X" };
-  showToast(`📐 ${idxs.length} ${TYPE_META[act.type].label} disusun rapi: ${lbls[mode] || mode}.`, "ok");
+  const lbls = {
+    truss: "Baris Truss",
+    line: "Garis Lurus (Line)",
+    arc: "Lengkung Busur (Arc)",
+    circle: "Lingkaran (Circle)",
+    grid: "Matrix Grid",
+    floor: "Lantai Depan (Berdiri)",
+    mirrorx: "Cermin Simetris X"
+  };
+  showToast(`📐 ${scopeLabel} disusun rapi: ${lbls[mode] || mode}.`, "ok");
+  return true;
 }
 
 function applyBatchRigEdit(scope, opts) {
@@ -1398,7 +1718,7 @@ function buildRigTemplatePayload(name) {
   const embeddedCustomProfiles = (state.profileBank || []).filter((p) => !p.builtin && usedProfIds.has(p.id));
   return {
     app: "zaskia3d_rig_template",
-    version: "14.0.0",
+    version: "15.0.0",
     id: "rtpl_" + Date.now(),
     name: String(name || "Rig Pribadi").trim().slice(0, 32) || "Rig Pribadi",
     savedAt: new Date().toISOString().slice(0, 16).replace("T", " "),
@@ -1471,6 +1791,7 @@ function applyRigTemplateObject(tpl, sourceLabel = "") {
     state.customGroups = state.customGroups.filter((g) => Array.isArray(g.indices) && g.indices.length > 0);
   }
   if (typeof reconcileGroupMasters === "function") reconcileGroupMasters();
+  if (typeof reconcileFixtureLimitsAfterRigChange === "function") reconcileFixtureLimitsAfterRigChange("sync");
   if (tpl.ptLimit && typeof tpl.ptLimit === "object") {
     state.ptLimit = typeof sanitizePtLimitObj === "function"
       ? sanitizePtLimitObj(tpl.ptLimit)
@@ -1661,6 +1982,7 @@ function applyStagePreset(presetKey) {
   state.fx = nextFx; state.cues = []; state.cueBanks.forEach((bk) => { bk.buttons = []; });
   state.customGroups = [];
   if (typeof reconcileGroupMasters === "function") reconcileGroupMasters();
+  if (typeof reconcileFixtureLimitsAfterRigChange === "function") reconcileFixtureLimitsAfterRigChange("sync");
   state.customLooks = {};
   liveOverride.color = null;
   liveBuskBlend = null;
@@ -1678,6 +2000,7 @@ function applyStagePreset(presetKey) {
     state.fx = backup.fx; state.cues = backup.cues; state.cueBanks = backup.cueBanks;
     state.customGroups = Array.isArray(backup.customGroups) ? backup.customGroups : [];
     if (typeof reconcileGroupMasters === "function") reconcileGroupMasters();
+    if (typeof reconcileFixtureLimitsAfterRigChange === "function") reconcileFixtureLimitsAfterRigChange("sync");
     state.customLooks = (backup.customLooks && typeof backup.customLooks === "object") ? backup.customLooks : {};
     liveOverride.color = null; liveBuskBlend = null;
     sel = new Set([0]);
@@ -1737,6 +2060,7 @@ function importProjectJson(rawText) {
   if (typeof micBeat !== "undefined" && micBeat.active && typeof stopMicBeat === "function") stopMicBeat(true);
   if (typeof autoBusk !== "undefined") { autoBusk.active = false; autoBusk.lastStepMs = 0; }
   if (typeof autoShowPlaying !== "undefined") { autoShowPlaying = false; autoShowActiveSegIdx = -1; }
+  if (typeof stopSuperScene === "function") stopSuperScene(false, true);
   if (typeof dmxPark !== "undefined") dmxPark = {};
   if (typeof cancelAllLiveMacros === "function") cancelAllLiveMacros(true);
   if (typeof resetSceneMasterRuntimeState === "function") resetSceneMasterRuntimeState();
@@ -1785,6 +2109,7 @@ function importProjectJson(rawText) {
   if (typeof syncFaderProUI === "function") syncFaderProUI();
   if (typeof syncEsp32ControlUI === "function") syncEsp32ControlUI();
   if (typeof syncDmxProUI === "function") syncDmxProUI();
+  if (typeof syncSuperSceneUI === "function") syncSuperSceneUI(true);
   persist(true);
   const totalBtns = state.cueBanks.reduce((a, b) => a + b.buttons.length, 0);
   return { ok: true, msg: `Berhasil diimpor: ${state.fx.length} lampu, ${totalBtns} tombol cue.` };

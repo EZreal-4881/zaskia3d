@@ -486,12 +486,17 @@ function drawFaderXyPad() {
   ctx.moveTo(0, cssH / 2); ctx.lineTo(cssW, cssH / 2);
   ctx.stroke();
 
-  // Pan/Tilt Limiter safe zone box
-  if (state.ptLimit && state.ptLimit.enabled) {
-    const lx0 = (Math.min(state.ptLimit.panMin, state.ptLimit.panMax) / 255) * cssW;
-    const lx1 = (Math.max(state.ptLimit.panMin, state.ptLimit.panMax) / 255) * cssW;
-    const ly0 = (Math.min(state.ptLimit.tiltMin, state.ptLimit.tiltMax) / 255) * cssH;
-    const ly1 = (Math.max(state.ptLimit.tiltMin, state.ptLimit.tiltMax) / 255) * cssH;
+  // Pan/Tilt Limiter safe zone box (Global / Per-Group / Per-Fixture)
+  const actIdxXy = getActiveIdx();
+  const actFxXy = state.fx[actIdxXy];
+  const xyLim = (typeof getFixturePanTiltBounds === "function" && actFxXy)
+    ? getFixturePanTiltBounds(actFxXy, actIdxXy)
+    : (state.ptLimit && state.ptLimit.enabled ? state.ptLimit : null);
+  if (xyLim && xyLim.enabled) {
+    const lx0 = (Math.min(xyLim.panMin, xyLim.panMax) / 255) * cssW;
+    const lx1 = (Math.max(xyLim.panMin, xyLim.panMax) / 255) * cssW;
+    const ly0 = (Math.min(xyLim.tiltMin, xyLim.tiltMax) / 255) * cssH;
+    const ly1 = (Math.max(xyLim.tiltMin, xyLim.tiltMax) / 255) * cssH;
     ctx.save();
     ctx.setLineDash([5, 3]);
     ctx.strokeStyle = "rgba(255, 179, 71, 0.72)";

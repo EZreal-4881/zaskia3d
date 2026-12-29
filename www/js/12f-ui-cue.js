@@ -17,6 +17,19 @@ function syncCueBuilderTargetOptions() {
   ].forEach(([v, t]) => selEl.add(new Option(t, v)));
   (state.customGroups || []).forEach((g) => selEl.add(new Option(`★ Grup: ${g.name} (${g.indices.length})`, "grp:" + g.id)));
   selEl.value = Array.from(selEl.options).some((o) => o.value === prev) ? prev : "all";
+
+  const jmpEl = $("#cbJumpCue");
+  if (jmpEl) {
+    const prevJ = jmpEl.value || "";
+    jmpEl.innerHTML = "";
+    jmpEl.add(new Option("Off", ""));
+    (state.cueBanks || []).forEach((bk) => {
+      (bk.buttons || []).forEach((b) => {
+        if (b && b.id) jmpEl.add(new Option(`↳ ${b.name}`, b.id));
+      });
+    });
+    jmpEl.value = Array.from(jmpEl.options).some((o) => o.value === prevJ) ? prevJ : "";
+  }
 }
 
 function syncCueBuilderTriggerFields() {
@@ -215,7 +228,8 @@ function syncPlaybackExecUI() {
 function syncCueListRunningStates() {
   const host = $("#cueList");
   if (!host) return;
-  // Mode Live: update .is-running & progress bar in-place (NEVER destroys held Flash/Swop/Temp!)
+  let needTrayReconcile = false;
+  // Mode Live: update .is-running, progress bar & Per-Scene Live expand pill in-place (NEVER destroys held Flash/Swop/Temp!)
   host.querySelectorAll(".cue-pad-card[data-cuebtn-id]").forEach((card) => {
     const bid = card.dataset.cuebtnId;
     const slot = getCueSlotByBtnId(bid);
@@ -223,7 +237,39 @@ function syncCueListRunningStates() {
     card.classList.toggle("is-running", isRun);
     const prog = card.querySelector(".cue-pad-prog");
     if (prog) prog.style.width = isRun ? Math.round((slot.progress || 0) * 100) + "%" : "0%";
+    const liveTog = card.querySelector(".cue-live-fx-tog");
+    if (liveTog) {
+      liveTog.classList.toggle("hidden", !isRun);
+      const isMod = isRun && (Math.abs((slot.speedMul ?? 1) - 1) > 0.01 || (slot.sizeMul ?? 1) < 0.99 || (slot.phaseOffsetDeg || 0) > 0 || (slot.playDir && slot.playDir !== (slot.curBtn && slot.curBtn.playDir || "fwd")));
+      liveTog.classList.toggle("is-mod", isMod);
+    }
   });
+  if (typeof cueSlotLiveExpandedId === "string" && cueSlotLiveExpandedId) {
+    const expSlot = getCueSlotByBtnId(cueSlotLiveExpandedId);
+    if (!expSlot) {
+      cueSlotLiveExpandedId = "";
+      needTrayReconcile = true;
+    } else {
+      const tray = host.querySelector(`.cue-slot-live-tray[data-tray-btn="${cueSlotLiveExpandedId}"]`);
+      if (!tray) {
+        needTrayReconcile = true;
+      } else {
+        const spOut = tray.querySelector(".cslt-spd-out");
+        const szOut = tray.querySelector(".cslt-sz-out");
+        const phOut = tray.querySelector(".cslt-ph-out");
+        if (spOut) spOut.textContent = (expSlot.speedMul ?? 1).toFixed(2).replace(/\.00$/, ".0") + "×";
+        if (szOut) szOut.textContent = Math.round((expSlot.sizeMul ?? 1) * 100) + "%";
+        if (phOut) phOut.textContent = Math.round(expSlot.phaseOffsetDeg || 0) + "°";
+        tray.querySelectorAll(".cslt-dir-btn").forEach((b) => {
+          b.setAttribute("aria-pressed", String(b.dataset.dir === (expSlot.playDir || "fwd")));
+        });
+      }
+    }
+  }
+  if (needTrayReconcile && activeTab === "cue" && !cueViewEditMode) {
+    renderCueList();
+    return;
+  }
   host.querySelectorAll(".cue-temp-card[data-cuebtn-id]").forEach((card) => {
     syncCueTempFaderUI(card.dataset.cuebtnId);
   });
@@ -458,7 +504,10 @@ function renderCueList() {
                 : (isPreload
                     ? "🛡NoDim"
                     : (btn.trigger === "go" ? "👆GO" : (btn.trigger === "beat" ? `🎵${btn.beats}B` : `⏱${btn.steps[0].time}s`)))));
-      const loopIcon = btn.steps.length > 1 ? (btn.loop ? "🔁" : "1×") : "";
+      const dirSym = btn.playDir === "rev" ? "◀" : (btn.playDir === "bounce" ? "⇄" : "");
+      const loopTag = (btn.loopCount || 0) > 0
+        ? `${btn.loopCount}×${btn.jumpToCueId ? "→" : ""}`
+        : (btn.steps.length > 1 ? (btn.loop ? "🔁" : (btn.jumpToCueId ? "1×→" : "1×")) : (btn.jumpToCueId ? "→" : ""));
       const dfx = btn.dynamicFx;
       const fxTag = (btn.mask && btn.mask.fx && dfx && (dfx.patActive || dfx.parPatActive || dfx.strobePatActive || dfx.chaseActive || dfx.phaserActive || dfx.pixelMapActive))
         ? (dfx.pixelMapActive ? " · PIXEL" : (dfx.phaserActive ? " · PHASER" : " · FX"))
@@ -478,6 +527,21 @@ function renderCueList() {
       tgtPill.className = "cue-tgt-pill";
       tgtPill.textContent = tgtLbl;
       rightPills.appendChild(tgtPill);
+      if (!isFlash && !isTimedFlash && !isSwop) {
+        const liveTog = document.createElement("span");
+        liveTog.className = "cue-live-fx-tog no-pin" + (isRun ? "" : " hidden") + (cueSlotLiveExpandedId === btn.id ? " is-open" : "");
+        liveTog.textContent = "🎛";
+        liveTog.title = "Kontrol Live Per-Scene (Speed / Size / Phase / Arah)";
+        liveTog.setAttribute("role", "button");
+        liveTog.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); });
+        liveTog.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          cueSlotLiveExpandedId = (cueSlotLiveExpandedId === btn.id) ? "" : btn.id;
+          renderCueList();
+        });
+        rightPills.appendChild(liveTog);
+      }
       topRow.append(led, rightPills);
 
       const titleDiv = document.createElement("div");
@@ -487,7 +551,7 @@ function renderCueList() {
 
       const subDiv = document.createElement("div");
       subDiv.className = "text-[10.5px] t-mute truncate mt-0.5 font-mono w-full";
-      subDiv.textContent = `${loopIcon ? loopIcon + " " : ""}${stepTag} · ${trigIcon}${fxTag}`;
+      subDiv.textContent = `${loopTag ? loopTag + " " : ""}${dirSym ? dirSym + " " : ""}${stepTag} · ${trigIcon}${fxTag}`;
 
       const prog = document.createElement("div");
       prog.className = "cue-pad-prog";
@@ -506,6 +570,85 @@ function renderCueList() {
         card.onclick = () => toggleCueButton(btn.id);
       }
       cueFrag.appendChild(card);
+
+      // Per-Scene Live Control Tray (col-span-2 · hanya tampil saat kartu aktif & dibuka via 🎛!)
+      if (isRun && slot && cueSlotLiveExpandedId === btn.id) {
+        const tray = document.createElement("div");
+        tray.className = "cue-slot-live-tray col-span-2 p-2 rounded-xl border t-panel-2 space-y-2 no-pin";
+        tray.dataset.trayBtn = btn.id;
+
+        const hdr = document.createElement("div");
+        hdr.className = "flex items-center justify-between gap-1.5";
+        const hTit = document.createElement("span");
+        hTit.className = "text-[11px] font-bold truncate";
+        hTit.style.color = "var(--cyan)";
+        hTit.textContent = `🎛 Live Slot: ${btn.name}`;
+        const hActs = document.createElement("div");
+        hActs.className = "flex items-center gap-1 shrink-0";
+        const bRst = document.createElement("button");
+        bRst.type = "button";
+        bRst.className = "btn btn-xs no-pin";
+        bRst.textContent = "↺ Reset";
+        bRst.onclick = () => { resetCueSlotLiveControls(btn.id); renderCueList(); };
+        const bCls = document.createElement("button");
+        bCls.type = "button";
+        bCls.className = "btn btn-xs no-pin";
+        bCls.textContent = "✕";
+        bCls.onclick = () => { cueSlotLiveExpandedId = ""; renderCueList(); };
+        hActs.append(bRst, bCls);
+        hdr.append(hTit, hActs);
+
+        const slGrid = document.createElement("div");
+        slGrid.className = "grid grid-cols-3 gap-1.5 text-[10px] t-mute";
+
+        const mkDial = (lblTxt, minV, maxV, stepV, curV, fmtVal, outCls, onInp) => {
+          const wrap = document.createElement("label");
+          wrap.className = "flex flex-col gap-0.5";
+          const top = document.createElement("span");
+          top.className = "flex justify-between font-mono";
+          const s1 = document.createElement("span"); s1.textContent = lblTxt;
+          const s2 = document.createElement("span"); s2.className = `font-semibold t-ink ${outCls}`; s2.textContent = fmtVal;
+          top.append(s1, s2);
+          const inp = document.createElement("input");
+          inp.type = "range"; inp.min = String(minV); inp.max = String(maxV); inp.step = String(stepV); inp.value = String(curV);
+          inp.className = "fader fader-cyan";
+          inp.oninput = (ev) => {
+            onInp(Number(ev.target.value));
+            if (typeof updateFaderTrackFill === "function") updateFaderTrackFill(inp);
+          };
+          if (typeof updateFaderTrackFill === "function") updateFaderTrackFill(inp);
+          wrap.append(top, inp);
+          return wrap;
+        };
+        const curSpd = clamp(slot.speedMul ?? 1, 0.25, 4.0);
+        const curSz = Math.round(clamp((slot.sizeMul ?? 1) * 100, 0, 100));
+        const curPh = Math.round(clamp(slot.phaseOffsetDeg || 0, 0, 360));
+        slGrid.append(
+          mkDial("⚡ Speed", 0.25, 4, 0.05, curSpd, curSpd.toFixed(2).replace(/\.00$/, ".0") + "×", "cslt-spd-out", (v) => setCueSlotLiveSpeed(btn.id, v)),
+          mkDial("📐 Size", 0, 100, 5, curSz, curSz + "%", "cslt-sz-out", (v) => setCueSlotLiveSize(btn.id, v)),
+          mkDial("⟳ Phase", 0, 360, 15, curPh, curPh + "°", "cslt-ph-out", (v) => setCueSlotLivePhase(btn.id, v))
+        );
+
+        const dirRow = document.createElement("div");
+        dirRow.className = "flex items-center gap-1 pt-1 border-t t-line text-[10.5px]";
+        const dirLbl = document.createElement("span");
+        dirLbl.className = "t-mute font-semibold mr-1";
+        dirLbl.textContent = "Arah:";
+        dirRow.appendChild(dirLbl);
+        [["fwd", "▶ Maju"], ["rev", "◀ Mundur"], ["bounce", "⇄ Bounce"]].forEach(([dk, dl]) => {
+          const db = document.createElement("button");
+          db.type = "button";
+          db.className = "btn btn-xs cslt-dir-btn flex-1 no-pin";
+          db.dataset.dir = dk;
+          db.setAttribute("aria-pressed", String((slot.playDir || "fwd") === dk));
+          db.textContent = dl;
+          db.onclick = () => setCueSlotLiveDir(btn.id, dk);
+          dirRow.appendChild(db);
+        });
+
+        tray.append(hdr, slGrid, dirRow);
+        cueFrag.appendChild(tray);
+      }
     });
     host.appendChild(cueFrag);
   } else {
@@ -594,6 +737,41 @@ function renderCueList() {
       lpBtn.textContent = btn.loop ? "🔁 Loop" : "1×";
       lpBtn.onclick = () => { btn.loop = !btn.loop; persist(); renderCueList(); };
 
+      const dirEditSel = document.createElement("select");
+      dirEditSel.className = "inp inp-sm";
+      dirEditSel.title = "Arah putar step Cue (Maju / Mundur / Ping-Pong)";
+      [["fwd", "▶ Maju"], ["rev", "◀ Mundur"], ["bounce", "⇄ Bounce"]].forEach(([v, t]) => dirEditSel.add(new Option(t, v)));
+      dirEditSel.value = typeof normalizeCuePlayDir === "function" ? normalizeCuePlayDir(btn.playDir) : "fwd";
+      dirEditSel.onchange = (e) => {
+        btn.playDir = typeof normalizeCuePlayDir === "function" ? normalizeCuePlayDir(e.target.value) : "fwd";
+        const sl = getCueSlotByBtnId(btn.id);
+        if (sl) sl.playDir = btn.playDir;
+        persist();
+      };
+
+      const lpCntSel = document.createElement("select");
+      lpCntSel.className = "inp inp-sm font-mono";
+      lpCntSel.title = "Jumlah putaran sebelum berhenti / lompat ke Cue target";
+      lpCntSel.add(new Option("∞ Loop", "0"));
+      for (let lc = 1; lc <= 16; lc++) lpCntSel.add(new Option(`${lc}×`, String(lc)));
+      lpCntSel.value = String(Math.round(safeNum(btn.loopCount, 0, 16, 0)));
+      lpCntSel.onchange = (e) => { btn.loopCount = Math.round(safeNum(e.target.value, 0, 16, 0)); persist(); };
+
+      const jmpSel = document.createElement("select");
+      jmpSel.className = "inp inp-sm";
+      jmpSel.style.maxWidth = "130px";
+      jmpSel.title = "Jump-to-Cue otomatis setelah selesai putaran";
+      jmpSel.add(new Option("↳ Jump: Off", ""));
+      state.cueBanks.forEach((bkIt) => {
+        (bkIt.buttons || []).forEach((cand) => {
+          if (cand && cand.id && cand.id !== btn.id) {
+            jmpSel.add(new Option(`↳ ${cand.name}`, cand.id));
+          }
+        });
+      });
+      jmpSel.value = Array.from(jmpSel.options).some((o) => o.value === (btn.jumpToCueId || "")) ? (btn.jumpToCueId || "") : "";
+      jmpSel.onchange = (e) => { btn.jumpToCueId = e.target.value || ""; persist(); };
+
       const trSel = document.createElement("select");
       trSel.className = "inp inp-sm";
       [["timer","⏱ Timer"],["beat","🎵 Beat"],["go","👆 GO"]].forEach(([v,t]) => trSel.add(new Option(t, v)));
@@ -618,7 +796,7 @@ function renderCueList() {
         persist(); renderCueList();
       };
 
-      r2.append(tgtSel, modeSel, lpBtn, trSel, aiSel, recSel);
+      r2.append(tgtSel, modeSel, lpBtn, dirEditSel, lpCntSel, jmpSel, trSel, aiSel, recSel);
 
       // Row 3: Editor Per-Step (Chip S1, S2, S3... untuk Pratinjau, Timpa Step & Hapus Step!)
       const rStep = document.createElement("div");
@@ -688,9 +866,14 @@ function renderCueList() {
         const bSel = document.createElement("select");
         bSel.className = "inp inp-sm font-mono";
         bSel.style.minHeight = "24px";
-        [1, 2, 4, 8].forEach((n) => bSel.add(new Option(n + "B", String(n))));
-        bSel.value = String(btn.beats || 2);
-        bSel.onchange = (e) => { btn.beats = Number(e.target.value) || 2; persist(); };
+        const bOpts = (typeof BEAT_FRACTION_OPTIONS !== "undefined" && Array.isArray(BEAT_FRACTION_OPTIONS))
+          ? BEAT_FRACTION_OPTIONS
+          : [0.25, 0.5, 1, 1.5, 2, 3, 4, 6, 8, 16];
+        bOpts.forEach((n) => bSel.add(new Option(n + "B", String(n))));
+        const curB = typeof normalizeBeatFraction === "function" ? normalizeBeatFraction(btn.beats, 2) : (Number(btn.beats) || 2);
+        if (!bOpts.includes(curB)) bSel.add(new Option(curB + "B", String(curB)));
+        bSel.value = String(curB);
+        bSel.onchange = (e) => { btn.beats = typeof normalizeBeatFraction === "function" ? normalizeBeatFraction(e.target.value, 2) : (Number(e.target.value) || 2); persist(); };
         stepActRow.append(bSel);
       }
 
@@ -1078,6 +1261,7 @@ function captureCurrentDynamicFxRecipe(targetStr = "all") {
 }
 
 function moveCue(idx, delta) {
+  if (typeof guardLiveLocked === "function" && guardLiveLocked("Ubah Urutan Cue")) return;
   const bk = getActiveCueBank();
   const target = idx + delta;
   if (target < 0 || target >= bk.buttons.length) return;
@@ -1087,6 +1271,7 @@ function moveCue(idx, delta) {
 }
 
 function deleteCue(idx) {
+  if (typeof guardLiveLocked === "function" && guardLiveLocked("Hapus Cue")) return;
   const bk = getActiveCueBank();
   const btn = bk.buttons[idx];
   if (!btn) return;

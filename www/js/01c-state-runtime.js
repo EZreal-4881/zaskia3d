@@ -31,6 +31,11 @@ let fxOverlayCueSlots = { beam: null, par: null, strobe: null, chase: null, phas
 let fxPendingRestore = { beam: null, par: null, strobe: null, chase: null, phaser: null, pixelMap: null }; // tunda pemulihan config sampai Soft Stop selesai
 let fxLast2dDrawMs = 0;
 let liveLocked = false;
+let lockMode = "off"; // "off" | "partial" | "full" (v15.0: liveLocked selalu === (lockMode !== "off"))
+let groupBlinderActive = {}; // { [gmKey]: boolean } runtime-only momentary Group Blinder
+let groupMixerExpanded = {}; // { [gmKey]: boolean } UI-only expand FX sub-bar per grup
+let ptLimitEditScope = "global"; // "global" | "selected" | "beam" | "par" | "strobe" | "grp:<id>"
+let cueSlotLiveExpandedId = ""; // btnId kartu Cue yg sedang membuka tray Speed/Size/Phase/Dir
 let cueSubTab = "main";
 let mibSettingsDirty = false;
 let matricksBounceFlip = false;
@@ -183,6 +188,15 @@ let playbackAttrFilterBits = ATTR_BIT_ALL; // Quick Playback Attribute Filter bi
 let playbackStompBits = 0;          // Global Instant Stomp bitmask (0 = OFF)
 let cueExecToolsOpen = false;       // Lipatan Filter & Stomp di Tab Cue (0px saat dilipat)
 
+const BEAT_FRACTION_OPTIONS = [0.25, 0.5, 1, 1.5, 2, 3, 4, 6, 8, 16];
+function normalizeBeatFraction(v, fallback = 2) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return clamp(Math.round(n * 4) / 4, 0.25, 32);
+}
+function normalizeCuePlayDir(v) {
+  return (v === "rev" || v === "bounce") ? v : "fwd";
+}
 function normalizeCuePriority(v) {
   return (v === "htp" || v === "high" || v === "super") ? v : "ltp";
 }
@@ -854,7 +868,10 @@ function captureUndoSnapshot(fxOverride = null, extraOverrides = null) {
     sceneMaster: state.sceneMaster,
     stlMultiBand: state.stlMultiBand,
     macros: state.macros,
-    setList: state.setList
+    setList: state.setList,
+    midiMap: state.midiMap,
+    superScenes: state.superScenes,
+    activeSuperSceneId: state.activeSuperSceneId
   });
 }
 
@@ -877,6 +894,7 @@ function restoreUndoSnapshot(jsonStr) {
   const data = JSON.parse(jsonStr);
 
   stopPlayback(false, false);
+  if (typeof stopSuperScene === "function") stopSuperScene(false, true);
   if (typeof cancelAllLiveMacros === "function") cancelAllLiveMacros(true);
   if (typeof resetSceneMasterRuntimeState === "function" && sceneMaster && sceneMaster.armed) resetSceneMasterRuntimeState();
   smoothTrans = null;
@@ -902,8 +920,15 @@ function restoreUndoSnapshot(jsonStr) {
   if (!Array.isArray(state.macros)) state.macros = [];
   if (!state.setList || typeof state.setList !== "object") state.setList = makeDefaultSetList();
   if (!Array.isArray(state.setList.songs)) state.setList.songs = [];
+  if (!state.midiMap || typeof state.midiMap !== "object") state.midiMap = makeDefaultMidiMap();
+  if (!Array.isArray(state.midiMap.entries)) state.midiMap.entries = [];
+  if (!Array.isArray(state.superScenes) || !state.superScenes.length) state.superScenes = makeDefaultSuperScenes();
+  if (!state.superScenes.some((s) => s && s.id === state.activeSuperSceneId)) state.activeSuperSceneId = state.superScenes[0].id;
+  if (typeof rebuildMidiLookupTables === "function") rebuildMidiLookupTables();
   if (typeof reconcileGroupMasters === "function") reconcileGroupMasters();
   else if (typeof markGroupMasterLutDirty === "function") markGroupMasterLutDirty();
+  if (typeof sanitizePtLimitObj === "function") state.ptLimit = sanitizePtLimitObj(state.ptLimit, state.customGroups, state.fx.length);
+  if (typeof markFixtureLimitsLutDirty === "function") markFixtureLimitsLutDirty();
   if (!state.matricks || typeof state.matricks !== "object") state.matricks = makeDefaultMatricks();
   else state.matricks = Object.assign(makeDefaultMatricks(), state.matricks);
   if (!state.colorRecipes || typeof state.colorRecipes !== "object") state.colorRecipes = makeDefaultColorRecipes();
@@ -993,6 +1018,7 @@ function restoreUndoSnapshot(jsonStr) {
   if (typeof loadMicConfigIntoRuntime === "function") loadMicConfigIntoRuntime();
   if (typeof syncMicBeatUI === "function") syncMicBeatUI();
   if (typeof syncSetListNavBarUI === "function") syncSetListNavBarUI();
+  if (typeof syncSuperSceneUI === "function") syncSuperSceneUI(true);
   if ($("#macroMgrModal") && !$("#macroMgrModal").classList.contains("hidden") && typeof renderMacroMgrModal === "function") renderMacroMgrModal();
   if ($("#setListModal") && !$("#setListModal").classList.contains("hidden") && typeof renderSetListModal === "function") renderSetListModal();
   if (typeof refreshRunningFxTargetsForLayoutOrder === "function") refreshRunningFxTargetsForLayoutOrder();
@@ -1006,6 +1032,7 @@ function restoreUndoSnapshot(jsonStr) {
 }
 
 function doUndo() {
+  if (typeof guardLiveLocked === "function" && guardLiveLocked("Undo")) return;
   if (typeof faderBlind !== "undefined" && faderBlind && typeof doBlindUndo === "function") {
     doBlindUndo();
     return;
@@ -1017,6 +1044,7 @@ function doUndo() {
 }
 
 function doRedo() {
+  if (typeof guardLiveLocked === "function" && guardLiveLocked("Redo")) return;
   if (typeof faderBlind !== "undefined" && faderBlind && typeof doBlindRedo === "function") {
     doBlindRedo();
     return;
@@ -1030,9 +1058,10 @@ function doRedo() {
 function syncUndoButtons() {
   const bu = $("#btnUndo");
   const br = $("#btnRedo");
+  const locked = !!(typeof liveLocked !== "undefined" && liveLocked);
   const useBlind = !!(typeof faderBlind !== "undefined" && faderBlind && typeof blindUndoStack !== "undefined" && typeof blindRedoStack !== "undefined");
-  if (bu) bu.disabled = (useBlind ? blindUndoStack.length : undoStack.length) === 0;
-  if (br) br.disabled = (useBlind ? blindRedoStack.length : redoStack.length) === 0;
+  if (bu) bu.disabled = locked || (useBlind ? blindUndoStack.length : undoStack.length) === 0;
+  if (br) br.disabled = locked || (useBlind ? blindRedoStack.length : redoStack.length) === 0;
 }
 
 const _fxIdxCache = {

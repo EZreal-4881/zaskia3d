@@ -91,10 +91,10 @@ function bindEventsShell() {
   $("#btnArtNetQuick").onclick = toggleArtNetEnabled;
   $("#btnArtNetToggle").onclick = toggleArtNetEnabled;
 
-  // Header Manual Live Lock (1 click to LOCK, hold 1.5s to UNLOCK!)
+  // Header Live Lock (v15.0: Off -> tap: Partial Show Lock -> tap: Full Screen Lock · hold 1.5s: Unlock!)
   const lockBtn = $("#btnLiveLock");
   const lockFill = $("#liveLockFill");
-  let lockHoldTimer = null, lockHoldRaf = null, lockT0 = 0;
+  let lockHoldTimer = null, lockHoldRaf = null, lockT0 = 0, lockHoldDone = false;
   const cancelLockHold = () => {
     clearTimeout(lockHoldTimer); lockHoldTimer = null;
     if (lockHoldRaf) cancelAnimationFrame(lockHoldRaf); lockHoldRaf = null;
@@ -102,8 +102,12 @@ function bindEventsShell() {
   };
   lockBtn.addEventListener("pointerdown", (e) => {
     e.preventDefault();
-    if (!liveLocked) {
-      setLiveLocked(true);
+    lockHoldDone = false;
+    const curMode = typeof getLockMode === "function" ? getLockMode() : (liveLocked ? "partial" : "off");
+    if (curMode === "off") {
+      if (typeof setLockMode === "function") setLockMode("partial");
+      else setLiveLocked(true);
+      lockHoldDone = true;
       return;
     }
     cancelLockHold();
@@ -114,14 +118,32 @@ function bindEventsShell() {
       if (pct < 100 && lockHoldTimer) lockHoldRaf = requestAnimationFrame(animFill);
     };
     lockHoldTimer = setTimeout(() => {
+      lockHoldDone = true;
       cancelLockHold();
-      setLiveLocked(false);
+      if (typeof setLockMode === "function") setLockMode("off");
+      else setLiveLocked(false);
     }, 1500);
     lockHoldRaf = requestAnimationFrame(animFill);
   });
-  lockBtn.addEventListener("pointerup", cancelLockHold);
+  lockBtn.addEventListener("pointerup", () => {
+    const curMode = typeof getLockMode === "function" ? getLockMode() : (liveLocked ? "partial" : "off");
+    const heldMs = lockT0 > 0 ? (performance.now() - lockT0) : 9999;
+    const wasHeld = !!lockHoldTimer;
+    cancelLockHold();
+    if (!lockHoldDone && wasHeld && curMode === "partial" && heldMs < 420) {
+      if (typeof setLockMode === "function") setLockMode("full");
+    }
+  });
   lockBtn.addEventListener("pointercancel", cancelLockHold);
   lockBtn.addEventListener("pointerleave", cancelLockHold);
+
+  // Full Screen Lock Overlay Unlock Hold Button (Tahan 1.5 detik)
+  if ($("#btnFullLockUnlock")) {
+    bindHoldAction($("#btnFullLockUnlock"), 1500, () => {
+      if (typeof setLockMode === "function") setLockMode("off");
+      else setLiveLocked(false);
+    }, $("#fullLockUnlockFill"));
+  }
 
   // Pause 3D Render (Battery Saver during Live)
   $("#btnPause3D").onclick = () => {
@@ -350,6 +372,7 @@ function bindEventsLive() {
   if ($("#btnL2dProj")) $("#btnL2dProj").onclick = () => { if (typeof toggleLayout2dProjection === "function") toggleLayout2dProjection(); };
   if ($("#btnL2dMove")) {
     $("#btnL2dMove").onclick = () => {
+      if (guardLiveLocked("Geser Posisi 2D")) return;
       layout2dMoveMode = !layout2dMoveMode;
       if (typeof cancelLayout2dGesture === "function") cancelLayout2dGesture();
       if (typeof syncLayout2dUI === "function") syncLayout2dUI();
@@ -400,6 +423,43 @@ function bindEventsLive() {
     ["#subModeBtn_", "#customSubModeBtn_"].forEach((prefix) => {
       const mb = $(prefix + tKey);
       if (mb) mb.onclick = () => { if (typeof toggleGroupMasterMode === "function") toggleGroupMasterMode(tKey); };
+    });
+    ["#subMuteBtn_", "#customSubMuteBtn_"].forEach((prefix) => {
+      const b = $(prefix + tKey);
+      if (b) b.onclick = () => { if (typeof toggleGroupMute === "function") toggleGroupMute(tKey); };
+    });
+    ["#subBlindBtn_", "#customSubBlindBtn_"].forEach((prefix) => {
+      const b = $(prefix + tKey);
+      if (b && typeof _bindGroupBlinderButton === "function") _bindGroupBlinderButton(b, tKey);
+    });
+    ["#subFxToggle_", "#customSubFxToggle_"].forEach((prefix) => {
+      const b = $(prefix + tKey);
+      if (b) b.onclick = () => { if (typeof toggleGroupMixerExpand === "function") toggleGroupMixerExpand(tKey); };
+    });
+    ["#subHue_", "#customSubHue_"].forEach((prefix) => {
+      const inp = $(prefix + tKey);
+      if (inp) {
+        inp.oninput = (e) => { if (typeof setGroupMasterFx === "function") setGroupMasterFx(tKey, { hue: Number(e.target.value) }, true); };
+        inp.onchange = (e) => { if (typeof setGroupMasterFx === "function") setGroupMasterFx(tKey, { hue: Number(e.target.value) }, false); };
+      }
+    });
+    ["#subSat_", "#customSubSat_"].forEach((prefix) => {
+      const inp = $(prefix + tKey);
+      if (inp) {
+        inp.oninput = (e) => { if (typeof setGroupMasterFx === "function") setGroupMasterFx(tKey, { sat: Number(e.target.value) }, true); };
+        inp.onchange = (e) => { if (typeof setGroupMasterFx === "function") setGroupMasterFx(tKey, { sat: Number(e.target.value) }, false); };
+      }
+    });
+    ["#subStr_", "#customSubStr_"].forEach((prefix) => {
+      const inp = $(prefix + tKey);
+      if (inp) {
+        inp.oninput = (e) => { if (typeof setGroupMasterFx === "function") setGroupMasterFx(tKey, { strobe: Number(e.target.value) }, true); };
+        inp.onchange = (e) => { if (typeof setGroupMasterFx === "function") setGroupMasterFx(tKey, { strobe: Number(e.target.value) }, false); };
+      }
+    });
+    ["#subFxReset_", "#customSubFxReset_"].forEach((prefix) => {
+      const b = $(prefix + tKey);
+      if (b) b.onclick = () => { if (typeof resetSingleGroupMixerFx === "function") resetSingleGroupMixerFx(tKey); };
     });
   });
   if ($("#btnSubmasterReset")) $("#btnSubmasterReset").onclick = () => resetGroupSubDims(true);

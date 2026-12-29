@@ -359,9 +359,9 @@ function makeDefaultMibCfg() {
 }
 function makeDefaultGroupMasters() {
   return {
-    beam: { pct: 100, mode: "scale" },
-    par: { pct: 100, mode: "scale" },
-    strobe: { pct: 100, mode: "scale" }
+    beam: { pct: 100, mode: "scale", mute: false, hue: 0, sat: 100, strobe: 0 },
+    par: { pct: 100, mode: "scale", mute: false, hue: 0, sat: 100, strobe: 0 },
+    strobe: { pct: 100, mode: "scale", mute: false, hue: 0, sat: 100, strobe: 0 }
   };
 }
 function makeDefaultLowlightCfg() {
@@ -384,6 +384,32 @@ function makeDefaultStlMultiBand() {
 }
 function makeDefaultSetList() {
   return { visible: false, activeIdx: -1, songs: [] };
+}
+
+function makeDefaultMidiMap() {
+  return { enabled: true, softTakeover: false, ledFeedback: true, entries: [] };
+}
+
+function makeDefaultSuperScene(id = "ss_main", name = "Super Scene 1") {
+  return {
+    id,
+    name,
+    audioName: "",
+    bpm: 120,
+    durationSec: 60,
+    loop: false,
+    snapBeat: true,
+    tracks: [
+      { id: "trk_1", name: "Cue / Scene", muted: false, solo: false, blocks: [] },
+      { id: "trk_2", name: "FX / Visual", muted: false, solo: false, blocks: [] },
+      { id: "trk_3", name: "Color & Mixer", muted: false, solo: false, blocks: [] },
+      { id: "trk_4", name: "Macro / Impact", muted: false, solo: false, blocks: [] }
+    ]
+  };
+}
+
+function makeDefaultSuperScenes() {
+  return [makeDefaultSuperScene("ss_main", "Super Scene 1")];
 }
 
 const _initProfBank = makeDefaultProfileBank();
@@ -414,7 +440,7 @@ let state = {
   colorRecipes: makeDefaultColorRecipes(),
   layout2d: makeDefaultLayout2d(),
   palettes: makeDefaultPalettes(),
-  ptLimit: { enabled: false, panMin: 20, panMax: 235, tiltMin: 25, tiltMax: 220 },
+  ptLimit: { enabled: false, panMin: 20, panMax: 235, tiltMin: 25, tiltMax: 220, dimMin: 0, dimMax: 100, byGroup: {}, byFixture: {} },
   cueBanks: [{ id: "bank_main", name: "Bank 1 · Utama", buttons: [] }],
   activeCueBankId: "bank_main",
   customPages: [{ id: "page_main", name: "Halaman 1 · Show", items: [] }],
@@ -473,5 +499,8 @@ let state = {
   sceneMaster: makeDefaultSceneMaster(),
   stlMultiBand: makeDefaultStlMultiBand(),
   macros: [],
-  setList: makeDefaultSetList()
+  setList: makeDefaultSetList(),
+  midiMap: makeDefaultMidiMap(),
+  superScenes: makeDefaultSuperScenes(),
+  activeSuperSceneId: "ss_main"
 };

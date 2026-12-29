@@ -16,6 +16,8 @@ function getBlockSizeForFootprint(fp) {
 
 function getFixtureBlockSize(f) {
   const fp = (typeof getFixtureFootprint === "function") ? getFixtureFootprint(f) : 16;
+  // Compact pixel cell (3CH RGB / 4CH RGBW) dipacking rapat per sel tanpa inflasi 16CH/blok
+  if (fp > 0 && fp <= 4) return fp;
   return getBlockSizeForFootprint(fp);
 }
 
@@ -192,6 +194,30 @@ const BUILTIN_PRESETS = [
     shutter: { open: 0, closed: 0, slow: 10, fast: 255, invert: false, rawMode: true, softStrobe: false },
     offs: { dim: 0, r: 0, g: 0, b: 0, w: 0, strobe: 0, macro: 0, speed: 0 },
     locate: makeDefaultLocateForType("par")
+  },
+  {
+    id: "builtin_pixel_rgb3",
+    name: "Pixel LED Cell 3CH (RGB)",
+    type: "par",
+    builtin: true,
+    footprint: 3,
+    defaultAngle: 60.0,
+    followLookAi: true,
+    shutter: { open: 0, closed: 0, slow: 10, fast: 255, invert: false, rawMode: false, softStrobe: false },
+    offs: { dim: 0, r: 1, g: 2, b: 3, w: 0, strobe: 0, macro: 0, speed: 0 },
+    locate: makeDefaultLocateForType("par")
+  },
+  {
+    id: "builtin_pixel_rgbw4",
+    name: "Pixel LED Cell 4CH (RGBW)",
+    type: "par",
+    builtin: true,
+    footprint: 4,
+    defaultAngle: 60.0,
+    followLookAi: true,
+    shutter: { open: 0, closed: 0, slow: 10, fast: 255, invert: false, rawMode: false, softStrobe: false },
+    offs: { dim: 0, r: 1, g: 2, b: 3, w: 4, strobe: 0, macro: 0, speed: 0 },
+    locate: makeDefaultLocateForType("par")
   }
 ];
 
@@ -326,6 +352,12 @@ function ensureProfileBankIntegrity() {
   if (!Array.isArray(state.profileBank) || !state.profileBank.length) {
     state.profileBank = makeDefaultProfileBank();
   }
+  // Pastikan seluruh profil bawaan (termasuk Pixel Cell 3CH/4CH baru) selalu tersedia tanpa menimpa profil kustom
+  BUILTIN_PRESETS.forEach((bp) => {
+    if (bp && bp.id && !state.profileBank.some((p) => p && p.id === bp.id)) {
+      state.profileBank.push(cloneProfileObj(bp));
+    }
+  });
   // Pastikan 3 tipe dasar selalu punya minimal 1 profil
   ["beam", "par", "strobe"].forEach((t) => {
     if (!state.profileBank.some((p) => p.type === t)) {
@@ -463,18 +495,240 @@ function mapShutterDmx(typeOrFx, logicalVal, modeOverride = null, nowSec = activ
   return clamp(Math.round(lo + ratio * (hi - lo)), 0, 255);
 }
 
-/**
- * Terapkan Pan/Tilt Limiter (Batas Area Aman) khusus Beam saat mode Live
- */
-function applyPanTiltLimiter(f, panVal, tiltVal) {
-  if (f.type !== "beam" || !state.ptLimit || !state.ptLimit.enabled) {
-    return { pan: clamp(panVal, 0, 255), tilt: clamp(tiltVal, 0, 255) };
+/* ============================================================================
+   FIXTURE LIMITS — GLOBAL, PER-GROUP & PER-FIXTURE O(1) TYPED-ARRAY LUT (v15.0)
+   Zero-allocation di loop 60fps: hanya di-rebuild saat konfigurasi/rig berubah!
+   ============================================================================ */
+const _LIM_MAX = MAX_FIXTURES;
+const _limPanMinLut  = new Float32Array(_LIM_MAX);
+const _limPanMaxLut  = new Float32Array(_LIM_MAX);
+const _limTiltMinLut = new Float32Array(_LIM_MAX);
+const _limTiltMaxLut = new Float32Array(_LIM_MAX);
+const _limDimMinLut  = new Float32Array(_LIM_MAX);
+const _limDimMaxLut  = new Float32Array(_LIM_MAX);
+const _limPtEnLut    = new Uint8Array(_LIM_MAX);
+const _limDimEnLut   = new Uint8Array(_LIM_MAX);
+let _limLutDirty = true;
+let _limLutFxLen = -1;
+let _limLutAnyPt = false;
+let _limLutAnyDim = false;
+const _ptLimRetScratch = { pan: 127.5, tilt: 127.5 };
+const _limPtBoundsScratch = { enabled: false, panMin: 0, panMax: 255, tiltMin: 0, tiltMax: 255 };
+
+function markFixtureLimitsLutDirty() {
+  _limLutDirty = true;
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+  if (typeof markDmxDirty === "function") markDmxDirty();
+}
+
+function _sanitizeSingleLimitEntry(raw, fallback = null) {
+  const src = (raw && typeof raw === "object") ? raw : {};
+  const fb = (fallback && typeof fallback === "object") ? fallback : {};
+  let pMin = Math.round(safeNum(src.panMin, 0, 245, fb.panMin ?? 20));
+  let pMax = Math.round(safeNum(src.panMax, 10, 255, fb.panMax ?? 235));
+  if (pMax < pMin + 10) {
+    if (pMin <= 245) pMax = pMin + 10;
+    else { pMax = 255; pMin = 245; }
   }
-  const lim = state.ptLimit;
+  let tMin = Math.round(safeNum(src.tiltMin, 0, 245, fb.tiltMin ?? 25));
+  let tMax = Math.round(safeNum(src.tiltMax, 10, 255, fb.tiltMax ?? 220));
+  if (tMax < tMin + 10) {
+    if (tMin <= 245) tMax = tMin + 10;
+    else { tMax = 255; tMin = 245; }
+  }
+  let dMin = Math.round(safeNum(src.dimMin, 0, 100, fb.dimMin ?? 0));
+  let dMax = Math.round(safeNum(src.dimMax, 0, 100, fb.dimMax ?? 100));
+  if (dMax < dMin) dMax = dMin;
   return {
-    pan: clamp(panVal, Math.min(lim.panMin, lim.panMax), Math.max(lim.panMin, lim.panMax)),
-    tilt: clamp(tiltVal, Math.min(lim.tiltMin, lim.tiltMax), Math.max(lim.tiltMin, lim.tiltMax))
+    enabled: !!src.enabled,
+    panMin: pMin,
+    panMax: pMax,
+    tiltMin: tMin,
+    tiltMax: tMax,
+    dimMin: dMin,
+    dimMax: dMax
   };
+}
+
+function _ensureFixtureLimitsLut() {
+  const fxList = (typeof state !== "undefined" && state && Array.isArray(state.fx)) ? state.fx : null;
+  const n = fxList ? Math.min(fxList.length, _LIM_MAX) : 0;
+  if (!_limLutDirty && _limLutFxLen === n) return;
+  _limLutDirty = false;
+  _limLutFxLen = n;
+  _limLutAnyPt = false;
+  _limLutAnyDim = false;
+
+  const lim = (typeof state !== "undefined" && state && state.ptLimit && typeof state.ptLimit === "object") ? state.ptLimit : null;
+  const gOn = !!(lim && lim.enabled);
+  const gPMin = gOn ? Math.min(lim.panMin ?? 0, lim.panMax ?? 255) : 0;
+  const gPMax = gOn ? Math.max(lim.panMin ?? 0, lim.panMax ?? 255) : 255;
+  const gTMin = gOn ? Math.min(lim.tiltMin ?? 0, lim.tiltMax ?? 255) : 0;
+  const gTMax = gOn ? Math.max(lim.tiltMin ?? 0, lim.tiltMax ?? 255) : 255;
+  const gDMinPct = gOn ? clamp(Number(lim.dimMin ?? 0), 0, 100) : 0;
+  const gDMaxPct = gOn ? clamp(Number(lim.dimMax ?? 100), gDMinPct, 100) : 100;
+  const gHasDim = gOn && (gDMinPct > 0 || gDMaxPct < 100);
+
+  const byGrp = (lim && lim.byGroup && typeof lim.byGroup === "object") ? lim.byGroup : null;
+  const byFx  = (lim && lim.byFixture && typeof lim.byFixture === "object") ? lim.byFixture : null;
+  const grps  = (typeof state !== "undefined" && state && Array.isArray(state.customGroups)) ? state.customGroups : null;
+
+  for (let i = 0; i < n; i++) {
+    const f = fxList[i];
+    let ptEn = gOn ? 1 : 0;
+    let pMin = gPMin, pMax = gPMax, tMin = gTMin, tMax = gTMax;
+    let dimEn = gHasDim ? 1 : 0;
+    let dMinPct = gDMinPct, dMaxPct = gDMaxPct;
+
+    // Scope 2: Tipe Grup (beam / par / strobe) overrides Global
+    if (byGrp && f && f.type) {
+      const te = byGrp[f.type];
+      if (te && te.enabled) {
+        ptEn = 1;
+        pMin = Math.min(te.panMin ?? 0, te.panMax ?? 255);
+        pMax = Math.max(te.panMin ?? 0, te.panMax ?? 255);
+        tMin = Math.min(te.tiltMin ?? 0, te.tiltMax ?? 255);
+        tMax = Math.max(te.tiltMin ?? 0, te.tiltMax ?? 255);
+        dMinPct = clamp(Number(te.dimMin ?? 0), 0, 100);
+        dMaxPct = clamp(Number(te.dimMax ?? 100), dMinPct, 100);
+        dimEn = (dMinPct > 0 || dMaxPct < 100) ? 1 : 0;
+      }
+    }
+
+    // Scope 3: Custom Groups (jika >1 grup aktif mengenai fixture sama -> irisan terketat yang aman)
+    if (byGrp && grps && grps.length) {
+      let cHit = false;
+      let cPMin = 0, cPMax = 255, cTMin = 0, cTMax = 255, cDMin = 0, cDMax = 100;
+      for (let g = 0; g < grps.length; g++) {
+        const grp = grps[g];
+        if (!grp || !grp.id || !Array.isArray(grp.indices)) continue;
+        const ge = byGrp["grp:" + grp.id];
+        if (!ge || !ge.enabled) continue;
+        if (grp.indices.indexOf(i) < 0) continue;
+        const gp0 = Math.min(ge.panMin ?? 0, ge.panMax ?? 255);
+        const gp1 = Math.max(ge.panMin ?? 0, ge.panMax ?? 255);
+        const gt0 = Math.min(ge.tiltMin ?? 0, ge.tiltMax ?? 255);
+        const gt1 = Math.max(ge.tiltMin ?? 0, ge.tiltMax ?? 255);
+        const gd0 = clamp(Number(ge.dimMin ?? 0), 0, 100);
+        const gd1 = clamp(Number(ge.dimMax ?? 100), gd0, 100);
+        if (!cHit) {
+          cHit = true;
+          cPMin = gp0; cPMax = gp1; cTMin = gt0; cTMax = gt1; cDMin = gd0; cDMax = gd1;
+        } else {
+          if (gp0 > cPMin) cPMin = gp0;
+          if (gp1 < cPMax) cPMax = gp1;
+          if (gt0 > cTMin) cTMin = gt0;
+          if (gt1 < cTMax) cTMax = gt1;
+          if (gd0 > cDMin) cDMin = gd0;
+          if (gd1 < cDMax) cDMax = gd1;
+        }
+      }
+      if (cHit) {
+        if (cPMax < cPMin) { const m = (cPMin + cPMax) * 0.5; cPMin = m; cPMax = m; }
+        if (cTMax < cTMin) { const m = (cTMin + cTMax) * 0.5; cTMin = m; cTMax = m; }
+        if (cDMax < cDMin) cDMax = cDMin;
+        ptEn = 1; pMin = cPMin; pMax = cPMax; tMin = cTMin; tMax = cTMax;
+        dMinPct = cDMin; dMaxPct = cDMax;
+        dimEn = (dMinPct > 0 || dMaxPct < 100) ? 1 : 0;
+      }
+    }
+
+    // Scope 4: Per-Fixture overrides Group & Global
+    if (byFx) {
+      const fe = byFx[String(i)];
+      if (fe && fe.enabled) {
+        ptEn = 1;
+        pMin = Math.min(fe.panMin ?? 0, fe.panMax ?? 255);
+        pMax = Math.max(fe.panMin ?? 0, fe.panMax ?? 255);
+        tMin = Math.min(fe.tiltMin ?? 0, fe.tiltMax ?? 255);
+        tMax = Math.max(fe.tiltMin ?? 0, fe.tiltMax ?? 255);
+        dMinPct = clamp(Number(fe.dimMin ?? 0), 0, 100);
+        dMaxPct = clamp(Number(fe.dimMax ?? 100), dMinPct, 100);
+        dimEn = (dMinPct > 0 || dMaxPct < 100) ? 1 : 0;
+      }
+    }
+
+    _limPtEnLut[i]    = ptEn;
+    _limPanMinLut[i]  = pMin;
+    _limPanMaxLut[i]  = pMax;
+    _limTiltMinLut[i] = tMin;
+    _limTiltMaxLut[i] = tMax;
+    _limDimEnLut[i]   = dimEn;
+    _limDimMinLut[i]  = (dMinPct / 100) * 255;
+    _limDimMaxLut[i]  = (dMaxPct / 100) * 255;
+    if (ptEn) _limLutAnyPt = true;
+    if (dimEn) _limLutAnyDim = true;
+  }
+}
+
+function getFixturePanTiltBounds(f, fxIdx = -1, out = _limPtBoundsScratch) {
+  _ensureFixtureLimitsLut();
+  out.enabled = false;
+  out.panMin = 0; out.panMax = 255; out.tiltMin = 0; out.tiltMax = 255;
+  if (!f || f.type !== "beam" || !_limLutAnyPt) return out;
+  let idx = fxIdx;
+  if (idx < 0 && typeof state !== "undefined" && state && Array.isArray(state.fx)) {
+    idx = state.fx.indexOf(f);
+  }
+  if (idx >= 0 && idx < _limLutFxLen && _limPtEnLut[idx]) {
+    out.enabled = true;
+    out.panMin  = _limPanMinLut[idx];
+    out.panMax  = _limPanMaxLut[idx];
+    out.tiltMin = _limTiltMinLut[idx];
+    out.tiltMax = _limTiltMaxLut[idx];
+  } else if (typeof state !== "undefined" && state && state.ptLimit && state.ptLimit.enabled) {
+    out.enabled = true;
+    out.panMin  = Math.min(state.ptLimit.panMin, state.ptLimit.panMax);
+    out.panMax  = Math.max(state.ptLimit.panMin, state.ptLimit.panMax);
+    out.tiltMin = Math.min(state.ptLimit.tiltMin, state.ptLimit.tiltMax);
+    out.tiltMax = Math.max(state.ptLimit.tiltMin, state.ptLimit.tiltMax);
+  }
+  return out;
+}
+
+function hasFixtureDimLimit(i) {
+  _ensureFixtureLimitsLut();
+  return !!(_limLutAnyDim && i >= 0 && i < _limLutFxLen && _limDimEnLut[i]);
+}
+
+function getFixtureDimLimitMinDmx(i) {
+  _ensureFixtureLimitsLut();
+  return (_limLutAnyDim && i >= 0 && i < _limLutFxLen && _limDimEnLut[i]) ? _limDimMinLut[i] : 0;
+}
+
+function getFixtureDimLimitMaxDmx(i) {
+  _ensureFixtureLimitsLut();
+  return (_limLutAnyDim && i >= 0 && i < _limLutFxLen && _limDimEnLut[i]) ? _limDimMaxLut[i] : 255;
+}
+
+/**
+ * Terapkan Pan/Tilt Limiter (Global / Per-Grup / Per-Fixture) khusus Beam saat mode Live (Zero-Allocation!)
+ */
+function applyPanTiltLimiter(f, panVal, tiltVal, fxIdx = -1) {
+  _ensureFixtureLimitsLut();
+  if (!f || f.type !== "beam" || !_limLutAnyPt) {
+    _ptLimRetScratch.pan = clamp(panVal, 0, 255);
+    _ptLimRetScratch.tilt = clamp(tiltVal, 0, 255);
+    return _ptLimRetScratch;
+  }
+  let idx = fxIdx;
+  if (idx < 0 && typeof state !== "undefined" && state && Array.isArray(state.fx)) {
+    idx = state.fx.indexOf(f);
+  }
+  if (idx >= 0 && idx < _limLutFxLen && _limPtEnLut[idx]) {
+    _ptLimRetScratch.pan = clamp(panVal, _limPanMinLut[idx], _limPanMaxLut[idx]);
+    _ptLimRetScratch.tilt = clamp(tiltVal, _limTiltMinLut[idx], _limTiltMaxLut[idx]);
+    return _ptLimRetScratch;
+  }
+  if (typeof state !== "undefined" && state && state.ptLimit && state.ptLimit.enabled) {
+    const lim = state.ptLimit;
+    _ptLimRetScratch.pan = clamp(panVal, Math.min(lim.panMin, lim.panMax), Math.max(lim.panMin, lim.panMax));
+    _ptLimRetScratch.tilt = clamp(tiltVal, Math.min(lim.tiltMin, lim.tiltMax), Math.max(lim.tiltMin, lim.tiltMax));
+    return _ptLimRetScratch;
+  }
+  _ptLimRetScratch.pan = clamp(panVal, 0, 255);
+  _ptLimRetScratch.tilt = clamp(tiltVal, 0, 255);
+  return _ptLimRetScratch;
 }
 
 function getBeamHeadYawRad(f) {
@@ -492,21 +746,47 @@ function applyTiltRaiseDelta(f, tiltVal, deltaDmx) {
   return cur <= 127.5 ? Math.min(127.5, cur + d) : Math.max(127.5, cur - d);
 }
 
-function sanitizePtLimitObj(rawLim) {
+function sanitizePtLimitObj(rawLim, validCustomGroups = null, maxFxCount = MAX_FIXTURES) {
+  const base = _sanitizeSingleLimitEntry(rawLim);
   const src = (rawLim && typeof rawLim === "object") ? rawLim : {};
-  let pMin = Math.round(safeNum(src.panMin, 0, 245, 20));
-  let pMax = Math.round(safeNum(src.panMax, 10, 255, 235));
-  if (pMax < pMin + 10) {
-    if (pMin <= 245) pMax = pMin + 10;
-    else { pMax = 255; pMin = 245; }
+  const byGroup = {};
+  const rawByGrp = (src.byGroup && typeof src.byGroup === "object") ? src.byGroup : null;
+  if (rawByGrp) {
+    const validGrpSet = Array.isArray(validCustomGroups)
+      ? new Set(validCustomGroups.map((g) => g && g.id).filter(Boolean))
+      : null;
+    Object.keys(rawByGrp).forEach((k) => {
+      const isBuiltin = k === "beam" || k === "par" || k === "strobe";
+      const isCustom = typeof k === "string" && k.startsWith("grp:") && k.length > 4 && (!validGrpSet || validGrpSet.has(k.slice(4)));
+      if (!isBuiltin && !isCustom) return;
+      const ent = rawByGrp[k];
+      if (!ent || typeof ent !== "object") return;
+      byGroup[k] = _sanitizeSingleLimitEntry(ent, base);
+    });
   }
-  let tMin = Math.round(safeNum(src.tiltMin, 0, 245, 25));
-  let tMax = Math.round(safeNum(src.tiltMax, 10, 255, 220));
-  if (tMax < tMin + 10) {
-    if (tMin <= 245) tMax = tMin + 10;
-    else { tMax = 255; tMin = 245; }
+  const byFixture = {};
+  const rawByFx = (src.byFixture && typeof src.byFixture === "object") ? src.byFixture : null;
+  if (rawByFx) {
+    const limN = clamp(Math.round(Number(maxFxCount) || MAX_FIXTURES), 1, MAX_FIXTURES);
+    Object.keys(rawByFx).forEach((k) => {
+      const idx = Number(k);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= limN) return;
+      const ent = rawByFx[k];
+      if (!ent || typeof ent !== "object") return;
+      byFixture[String(idx)] = _sanitizeSingleLimitEntry(ent, base);
+    });
   }
-  return { enabled: !!src.enabled, panMin: pMin, panMax: pMax, tiltMin: tMin, tiltMax: tMax };
+  return {
+    enabled: base.enabled,
+    panMin: base.panMin,
+    panMax: base.panMax,
+    tiltMin: base.tiltMin,
+    tiltMax: base.tiltMax,
+    dimMin: base.dimMin,
+    dimMax: base.dimMax,
+    byGroup,
+    byFixture
+  };
 }
 
 function copyToClipboard(text) {

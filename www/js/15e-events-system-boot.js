@@ -9,9 +9,10 @@ function bindEventsSystem() {
   $("#btnRedo").onclick = doRedo;
 
   const isAnyBlockingOverlayOpen = () => {
+    if (typeof lockMode !== "undefined" && lockMode === "full") return true;
     if ($("#encyOverlay") && $("#encyOverlay").classList.contains("is-open")) return true;
     if (stageMode === "edit") return true;
-    const modalIds = ["#plotModal", "#mixerGuideModal", "#faderPrecModal", "#copyAttrModal", "#rigAddModal", "#rigSwapModal", "#rigBatchModal", "#dmxParkModal", "#customItemEditModal", "#customKbdMapModal"];
+    const modalIds = ["#plotModal", "#mixerGuideModal", "#faderPrecModal", "#copyAttrModal", "#rigAddModal", "#rigSwapModal", "#rigBatchModal", "#dmxParkModal", "#customItemEditModal", "#customWidgetAddModal", "#customKbdMapModal"];
     return modalIds.some((id) => $(id) && !$(id).classList.contains("hidden"));
   };
   const isTypingTarget = (el) => {
@@ -26,6 +27,16 @@ function bindEventsSystem() {
   };
 
   window.addEventListener("keydown", (e) => {
+    // 0. Full Screen Lock memblokir seluruh pintasan keyboard sampai kunci dibuka
+    if (typeof lockMode !== "undefined" && lockMode === "full") {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    // 0.5 One-Click Mapping Mode (MIDI + Keyboard) menangkap tombol 1-ketuk
+    if (typeof handleMidiMapModeKeyDown === "function" && handleMidiMapModeKeyDown(e)) {
+      return;
+    }
     // 1. Mode Rekam (Learn) Keyboard Custom
     if (typeof kbdRuntime !== "undefined" && kbdRuntime.learnTarget) {
       e.preventDefault();
@@ -44,6 +55,11 @@ function bindEventsSystem() {
 
     // 2. Escape menutup modal / overlay / mode stage
     if (e.key === "Escape") {
+      if ($("#customWidgetAddModal") && !$("#customWidgetAddModal").classList.contains("hidden")) {
+        e.preventDefault();
+        if (typeof closeCustomWidgetAddModal === "function") closeCustomWidgetAddModal();
+        return;
+      }
       if ($("#customItemEditModal") && !$("#customItemEditModal").classList.contains("hidden")) {
         e.preventDefault();
         if (typeof closeCustomItemEditModal === "function") closeCustomItemEditModal();
@@ -144,6 +160,12 @@ function bindEventsSystem() {
         e.preventDefault();
         if (e.repeat) return;
         executeCustomPinKeyDown(code);
+        return;
+      }
+      if (code && typeof executeMidiKbdKeyDown === "function") {
+        if (!e.repeat && executeMidiKbdKeyDown(code)) {
+          e.preventDefault();
+        }
       }
     }
   });
@@ -152,13 +174,16 @@ function bindEventsSystem() {
     if (typeof kbdRuntime !== "undefined" && kbdRuntime.testerMounted && typeof handleKeyboardTesterEvent === "function") {
       handleKeyboardTesterEvent(e, false);
     }
-    if (typeof executeCustomPinKeyUp === "function" && typeof normalizeKbdCode === "function") {
-      executeCustomPinKeyUp(normalizeKbdCode(e));
+    if (typeof normalizeKbdCode === "function") {
+      const upCode = normalizeKbdCode(e);
+      if (typeof executeCustomPinKeyUp === "function") executeCustomPinKeyUp(upCode);
+      if (typeof executeMidiKbdKeyUp === "function") executeMidiKbdKeyUp(upCode);
     }
   });
 
   window.addEventListener("blur", () => {
     if (typeof releaseAllHeldKeyboardPins === "function") releaseAllHeldKeyboardPins();
+    if (typeof releaseAllHeldMidiActions === "function") releaseAllHeldMidiActions();
     if (typeof releaseAllMomentaryTouchAndSlots === "function") releaseAllMomentaryTouchAndSlots();
   });
 
@@ -180,6 +205,7 @@ function bindEventsSystem() {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       if (typeof releaseAllHeldKeyboardPins === "function") releaseAllHeldKeyboardPins();
+      if (typeof releaseAllHeldMidiActions === "function") releaseAllHeldMidiActions();
       if (typeof releaseAllMomentaryTouchAndSlots === "function") releaseAllMomentaryTouchAndSlots();
       if (state.artnet.enabled) startBackgroundJsFallback();
     } else {
@@ -317,6 +343,7 @@ function animateLoop(nowMs) {
     prevFrameSec = activeNowSec;
 
     if (typeof tickFxEnvelopesAndOneShot === "function") tickFxEnvelopesAndOneShot(activeNowSec, dtSec);
+    if (typeof tickMidiEngine === "function") tickMidiEngine(nowMs);
     if (typeof tickSceneMaster === "function") tickSceneMaster(nowMs);
     if (cueSlots.length || cueReleaseTransitions.length) tickPlayback(nowMs);
     if (smoothTrans) tickSmoothTransition(nowMs);
@@ -325,6 +352,7 @@ function animateLoop(nowMs) {
     tickAiDirector(nowMs);
     tickMicMonitor(nowMs);
     tickSafeCmd(nowMs);
+    if (typeof tickSuperScene === "function") tickSuperScene(nowMs);
     tickAutoShowPlayback();
     tickCueTimecode();
 
@@ -460,6 +488,8 @@ window.onload = function () {
   if (typeof initPixelMapUI === "function") initPixelMapUI();
   if (typeof initSceneMasterUI === "function") initSceneMasterUI();
   if (typeof initFase4MacroSetListUI === "function") initFase4MacroSetListUI();
+  if (typeof initMidiEngine === "function") initMidiEngine(false);
+  if (typeof initSuperSceneUI === "function") initSuperSceneUI();
   if (typeof syncDmxProUI === "function") syncDmxProUI();
   if (typeof syncIndHealthFlipUI === "function") syncIndHealthFlipUI();
   if (typeof checkAppPermissionsUI === "function") checkAppPermissionsUI(false);
@@ -467,7 +497,7 @@ window.onload = function () {
   if (typeof initCustomKeyboardBridge === "function") initCustomKeyboardBridge();
   if (typeof syncCustomKbdStatusUI === "function") syncCustomKbdStatusUI();
   if (typeof syncIndLogErrBadge === "function") syncIndLogErrBadge();
-  pushSystemLog("Zaskia3D v14.0.0 (Titan & grandMA3 Pro Show Control) siap digunakan.");
+  pushSystemLog("Zaskia3D v15.0.0 (grandMA3 × Avolites × Daslight 5 Pro Show Control) siap digunakan.");
   if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {
     setTimeout(() => {
       if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {

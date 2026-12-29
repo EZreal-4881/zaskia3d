@@ -313,8 +313,12 @@ function bindEventsAuxAndNet() {
   };
   $("#audioSeek").oninput = (e) => {
     if (audioEl && audioEl.duration) {
-      audioEl.currentTime = Number(e.target.value);
-      lastTimecodeSec = audioEl.currentTime;
+      const nextT = Number(e.target.value);
+      audioEl.currentTime = nextT;
+      lastTimecodeSec = nextT;
+      if (typeof isSuperScenePlaying === "function" && isSuperScenePlaying() && typeof scrubSuperSceneTo === "function") {
+        scrubSuperSceneTo(nextT);
+      }
     }
   };
   $("#audioVol").oninput = (e) => { if (audioEl) audioEl.volume = clamp(Number(e.target.value) / 100, 0, 1); };

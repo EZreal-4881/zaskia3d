@@ -97,6 +97,49 @@ function bindEventsCustom() {
       if (typeof setCustomLayerDrawerOpen === "function") setCustomLayerDrawerOpen(false);
     };
   }
+  if ($("#btnCustomAddWidget")) {
+    $("#btnCustomAddWidget").onclick = () => {
+      if (typeof openCustomWidgetAddModal === "function") openCustomWidgetAddModal();
+    };
+  }
+  if ($("#btnCustomWidgetAddClose")) $("#btnCustomWidgetAddClose").onclick = () => { if (typeof closeCustomWidgetAddModal === "function") closeCustomWidgetAddModal(); };
+  if ($("#customWidgetAddModal")) {
+    $("#customWidgetAddModal").onclick = (e) => {
+      if (e.target === $("#customWidgetAddModal") && typeof closeCustomWidgetAddModal === "function") closeCustomWidgetAddModal();
+    };
+  }
+  $$(".custom-widget-kind-btn").forEach((btn) => {
+    btn.onclick = () => {
+      if (typeof populateCustomWidgetAddModal === "function") populateCustomWidgetAddModal(btn.dataset.wkind);
+    };
+  });
+  if ($("#customWidgetTargetSel")) {
+    $("#customWidgetTargetSel").onchange = () => {
+      const k = typeof _customWidgetAddKind === "string" ? _customWidgetAddKind : "fader";
+      if ($("#customWidgetLabelInp") && typeof getDefaultCustomWidgetLabel === "function") {
+        $("#customWidgetLabelInp").value = getDefaultCustomWidgetLabel(k, $("#customWidgetTargetSel").value);
+      }
+    };
+  }
+  if ($("#customWidgetOrientSel")) {
+    $("#customWidgetOrientSel").onchange = () => {
+      if ($("#customWidgetSizeSel")) {
+        $("#customWidgetSizeSel").value = $("#customWidgetOrientSel").value === "v" ? "1x2" : "4x1";
+      }
+    };
+  }
+  if ($("#btnCustomWidgetAddConfirm")) {
+    $("#btnCustomWidgetAddConfirm").onclick = () => {
+      const k = typeof _customWidgetAddKind === "string" ? _customWidgetAddKind : "fader";
+      const created = addCustomWidgetItem(k, {
+        target: $("#customWidgetTargetSel") ? $("#customWidgetTargetSel").value : "",
+        orient: $("#customWidgetOrientSel") ? $("#customWidgetOrientSel").value : "h",
+        size: $("#customWidgetSizeSel") ? $("#customWidgetSizeSel").value : "",
+        label: $("#customWidgetLabelInp") ? $("#customWidgetLabelInp").value : ""
+      });
+      if (created && typeof closeCustomWidgetAddModal === "function") closeCustomWidgetAddModal();
+    };
+  }
   if ($("#btnCustomAddDivider")) {
     $("#btnCustomAddDivider").onclick = () => {
       if (guardLiveLocked("Tambah Pemisah")) return;
@@ -535,7 +578,7 @@ function bindEventsFxChase() {
   $("#patPeriod").oninput = (e) => {
     const v = Number(e.target.value);
     const cfg = getActiveFxCfg();
-    if (state.bpmSync) cfg.beats = clamp(Math.round(v), 1, 16);
+    if (state.bpmSync) cfg.beats = typeof normalizeBeatFraction === "function" ? normalizeBeatFraction(v, 4) : clamp(v, 0.25, 16);
     else cfg.period = clamp(v, fxActiveTab === "strobe" ? 0.25 : 0.5, 20);
     syncPatternUI(); persist();
   };
@@ -972,7 +1015,7 @@ function bindEventsFxChase() {
   if ($("#chaseColD")) $("#chaseColD").oninput = (e) => { state.chase.colD = e.target.value; persist(); };
   $("#chaseSpeed").oninput = (e) => {
     const v = Number(e.target.value);
-    if (state.bpmSync) state.chase.beats = clamp(v, 0.5, 8);
+    if (state.bpmSync) state.chase.beats = typeof normalizeBeatFraction === "function" ? normalizeBeatFraction(v, 2) : clamp(v, 0.25, 16);
     else state.chase.period = clamp(v, 0.2, 8);
     syncChaseUI(); persist();
   };

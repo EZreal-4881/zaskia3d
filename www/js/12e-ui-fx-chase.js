@@ -228,10 +228,11 @@ function syncPatternUI() {
   if (perInp) {
     if (state.bpmSync) {
       $("#patPeriodLabel").textContent = "Siklus (ketukan)";
-      perInp.min = "1"; perInp.max = "16"; perInp.step = "1";
-      perInp.value = String(clamp(Math.round(curCfg.beats || 4), 1, 16));
+      perInp.min = "0.25"; perInp.max = "16"; perInp.step = "0.25";
+      const curB = typeof normalizeBeatFraction === "function" ? normalizeBeatFraction(curCfg.beats, 4) : clamp(Number(curCfg.beats || 4), 0.25, 16);
+      perInp.value = String(clamp(curB, 0.25, 16));
       const effSec = tp === "beam" ? getEffectivePeriodSec() : (tp === "par" ? getParEffectivePeriodSec() : getStrobeEffectivePeriodSec());
-      $("#patPeriodOut").textContent = `${perInp.value} beat (${effSec.toFixed(1)}s)`;
+      $("#patPeriodOut").textContent = `${perInp.value} beat (${effSec.toFixed(2)}s)`;
     } else {
       $("#patPeriodLabel").textContent = "Siklus (detik)";
       perInp.min = tp === "strobe" ? "0.25" : "0.5";
@@ -557,8 +558,10 @@ function syncChaseUI() {
   if (sp) {
     if (state.bpmSync) {
       $("#chaseSpeedLabel").textContent = "Siklus (ketukan)";
-      sp.min = "0.5"; sp.max = "8"; sp.step = "0.5"; sp.value = String(ch.beats);
-      $("#chaseSpeedOut").textContent = `${ch.beats} beat`;
+      sp.min = "0.25"; sp.max = "16"; sp.step = "0.25";
+      const curChB = typeof normalizeBeatFraction === "function" ? normalizeBeatFraction(ch.beats, 2) : clamp(Number(ch.beats || 2), 0.25, 16);
+      sp.value = String(clamp(curChB, 0.25, 16));
+      $("#chaseSpeedOut").textContent = `${sp.value} beat`;
     } else {
       $("#chaseSpeedLabel").textContent = "Siklus (detik)";
       sp.min = "0.2"; sp.max = "8"; sp.step = "0.2"; sp.value = String(ch.period);

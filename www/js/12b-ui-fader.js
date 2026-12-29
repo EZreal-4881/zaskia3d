@@ -844,7 +844,7 @@ function buildContextFaders(fxType) {
       rfRow.className = "flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t t-line";
       const rfHint = document.createElement("span");
       rfHint.className = "text-[10.5px] t-mute";
-      rfHint.textContent = "v14.0.0 · Avolites Titan & grandMA3 Pro Show Control";
+      rfHint.textContent = "v15.0.0 · Daslight 5 × Avolites × grandMA3 Pro Show Control";
       const rfBtn = document.createElement("button");
       rfBtn.type = "button";
       rfBtn.id = "btnBeamFxRefresh";
@@ -983,8 +983,10 @@ function syncFadersAndRig() {
     const actProf = getFixtureProfile(f);
     syncRigStageSummaryUI();
 
-    // Pan/Tilt Limiter inputs
-    if ($("#chkPtLimit")) {
+    // Fixture Limits (Global / Per-Fixture / Per-Group + Dimmer Floor/Ceiling)
+    if (typeof syncPtLimitControlsUI === "function") {
+      syncPtLimitControlsUI();
+    } else if ($("#chkPtLimit")) {
       $("#chkPtLimit").checked = !!state.ptLimit.enabled;
       $("#limPanMin").value = String(state.ptLimit.panMin);
       $("#limPanMax").value = String(state.ptLimit.panMax);

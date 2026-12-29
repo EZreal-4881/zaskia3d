@@ -1,0 +1,79 @@
+ZASKIA3D — CHANGELOG v15.0.0 (Daslight 5 x Avolites x grandMA3 Edition)
+============================================================
+Versi UI       : v15.0.0
+Android Build  : 15.0.0 (150000)
+Tanggal        : 2026-12-30
+
+1. FASE 1 — LIVE MIXER RACK, FIXTURE LIMITS, PER-SCENE LIVE & 3-MODE LOCK
+- Live Mixer Rack per Grup (Layer 6, O(1) Typed-Array LUT, 0 alokasi 60fps):
+  • Kontrol lengkap Dimmer Scale/Limit, Hue Shift (-180..+180 deg),
+    Saturation (0-100%), Group Strobe, Group Mute, dan Group Blinder tanpa
+    memutasi state.fx[] maupun state.colorRecipes.
+  • Menjaga out.macro=0 pada LED Bar, pemetaan roda warna Beam cached, serta
+    anti-nyangkut saat blur, pindah tab, atau Full Lock.
+- Fixture Limits Multi-Scope (Layer 4.75 — Global, Per-Grup & Per-Fixture):
+  • Kotak batas Pan/Tilt 2D dan Dimmer Floor/Ceiling via Float32Array LUT
+    O(1) sebelum Highlight/Lowlight, Blackout, BO Hold, dan DMX Park.
+  • Ballast Guard: Beam discharge lockDim255 kebal dari Dimmer Floor agar
+    tidak loncat ke 255, sementara Ceiling 0% tetap memadamkan dengan aman;
+    auto-remap byFixture saat Rig diurutkan, ditukar, atau dihapus.
+- Per-Scene Live Controls (Phase-Continuous, Tanpa Loncat):
+  • Kontrol langsung Speed (0.25x-4.0x) berbasis anchor fase, Size (0-100%)
+    di atas Master FX Size tanpa double-scaling, dan Phase (0-360 deg),
+    tunduk penuh pada FREEZE.
+  • Arah Fwd / Rev / Bounce (ping-pong bebas duplikat ujung + sinkron GO &
+    BACK), Loop Nx -> Jump-to-Cue dengan anti-infinite-loop guard & orphan
+    safety, serta pecahan beat fleksibel (0.25 s/d 16 beat).
+- Locking 3-Mode (Off -> Partial Show Lock -> Full Screen Lock):
+  • Mode Partial mengizinkan busking Live/Cue/Mixer, Custom Interactive
+    Widgets, transport Super Scene, dan USB MIDI sambil memblokir semua
+    aksi edit, Undo/Redo, Waypoint XY, Mapping Mode, & Gate A testRaw.
+  • Mode Full memasang overlay layar penuh (#fullScreenLockOverlay, tahan
+    1.5 dtk untuk buka) yang memblokir sentuh, Keyboard, & MIDI sementara
+    Art-Net/Cue/Super Scene tetap berjalan mulus.
+
+2. FASE 2 — XY PATH PHASER, MULTI-CELL RIG, TOUCH WIDGETS & USB MIDI OTG
+- Visual XY Move Path Editor (18-phasers.js):
+  • Editor jalur gerak 2D berbasis waypoint untuk Phaser dengan Intersection
+    Safe Zone (irisan kotak aman seluruh Beam target) & sadar arah motor.
+- Multi-Cell Strip/Matrix Builder & Auto-Arrange Geometri (12d, 10-rig):
+  • Pembangkit cepat LED Pixel Strip/Matrix (termasuk cell 3CH/4CH tanpa
+    inflasi blok 16CH) serta penyusunan posisi geometri otomatis di Rig 3D.
+- Interactive Touch Widgets di Tab Custom (13-custom-board.js):
+  • Tambah widget interaktif langsung (Fader vertikal/horizontal, XY Pad,
+    Color/Live controls) berbasis Direct Engine API tanpa simulasi .click().
+- USB MIDI OTG Controller & One-Click Mapping Mode (22-midi-mapping.js):
+  • Modul mandiri Web MIDI (hingga 128 entri, omni/channel 1-16) dengan
+    zero-allocation lookup table, CC coalescing 60fps, soft-takeover pickup,
+    delta LED feedback ke controller, dan graceful fallback WebView.
+  • One-Click Mapping Mode melayang (0px saat idle) dengan deteksi bentrok
+    otomatis, anti-nyangkut MIDI momentary saat Full Lock atau cabut OTG.
+
+3. FASE 3 — SUPER SCENE MULTI-TRACK TIMELINE & AUDIO WAVEFORM SYNC
+- Modul mandiri 23-super-scene.js (pengganti state.autoShow non-destruktif
+  dengan auto-migrasi 1-arah dari proyek lama):
+  • Mendukung hingga 16 Super Scene x 8 track x 120 blok lintas 8 tipe blok
+    (Cue, FX, Phaser, PixelMap, Recipe, Mixer, Look, Macro).
+  • Single-Clock Master Timebase sinkron audioEl.currentTime (fallback clock
+    monotonic tanpa audio), Overview Scrub Bar (#ssScrubTrack) yang juga
+    dapat di-map ke USB MIDI (super_scrub), serta loop 60fps zero-allocation.
+  • Audio Waveform RAM-only memakai 2x Float32Array(2048) (~16 KB RAM murni,
+    0 byte masuk ke state/JSON/Undo/localStorage).
+  • Ownership tracking terisolasi (Cue manual, Autoload, Park, Scene Master,
+    Blackout, BO Hold, & Layer 6 Flash tidak pernah dirusak), Blind Mode
+    Workspace Seal, anti-double-fire Macro saat Pause->Resume, anti-leak
+    scrub preview, serta Live Inspector invalidation.
+
+4. INTEGRITAS KONTRAK, AUDIT MANDIRI & KEAMANAN HARDWARE
+- Seluruh 37 file JS (50 tag <script>, 1.206 fungsi global) & index.html
+  (1.376 ID) lulus node --check 0 error, 0 duplikat ID HTML, 0 regresi
+  v14.0.0, dan seluruh 12/12 // GUARD: hardware tetap utuh.
+- Tidak ada perubahan firmware ESP32 maupun kode Java Android.
+
+5. KOMPATIBILITAS UPDATE LANGSUNG (TIMPA VERSI LAMA)
+- Menggunakan appId (com.previslampu.pro), keystore stabil
+  (zaskia3d-stable.jks), dan skema penyimpanan localStorage yang sama
+  (100% kompatibel migrasi proyek legacy v1 hingga v14.0.0).
+- Android versionCode naik ke 150000 sehingga APK v15.0.0 bisa langsung
+  diinstal menimpa versi lama tanpa uninstall dan tanpa menghapus proyek,
+  Cue, profil lampu, atau setelan.

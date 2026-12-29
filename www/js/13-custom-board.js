@@ -829,10 +829,519 @@ function syncCustomBoardActiveStates() {
       if (typeof syncCueTempFaderUI === "function") syncCueTempFaderUI(tile.dataset.tempBtn);
       return;
     }
+    if (tile.classList.contains("is-widget-tile")) {
+      syncSingleCustomWidgetTile(tile);
+      return;
+    }
     const on = isCustomPinActive(tile.dataset.pinKey);
     tile.classList.toggle("is-active", on);
     tile.setAttribute("aria-pressed", String(on));
   });
+}
+
+// ============================================================================
+// 13B-W. INTERACTIVE TOUCH WIDGETS ENGINE (v15.0.0 FASE 2 — DIRECT ENGINE API)
+// ============================================================================
+
+let _customWidgetAddKind = "fader";
+
+function isCustomWidgetItem(item) {
+  return !!(item && typeof item.pinKey === "string" && (item.pinKey === "widget:fader" || item.pinKey === "widget:xy" || item.pinKey === "widget:color"));
+}
+
+function getCustomWidgetTargetOptions(kind) {
+  const opts = [];
+  if (kind === "xy") {
+    opts.push({ value: "sel", label: "🎯 Lampu Terpilih (Beam)" });
+    opts.push({ value: "beam", label: "💡 Semua Beam" });
+    (state.customGroups || []).forEach((g) => {
+      if (g && g.id) opts.push({ value: "grp:" + g.id, label: `👥 Grup: ${g.name}` });
+    });
+    return opts;
+  }
+  if (kind === "color") {
+    opts.push({ value: "live_color", label: "🎨 Live Color Override (Semua)" });
+    opts.push({ value: "recipe_a", label: "🎨 Recipe A (Dinamis)" });
+    opts.push({ value: "recipe_b", label: "🎨 Recipe B (Dinamis)" });
+    opts.push({ value: "sel_rgbw", label: "💡 Warna Lampu Terpilih" });
+    opts.push({ value: "gm_color:beam", label: "🎚 Group Hue/Sat: Beam" });
+    opts.push({ value: "gm_color:par", label: "🎚 Group Hue/Sat: Par" });
+    opts.push({ value: "gm_color:strobe", label: "🎚 Group Hue/Sat: Strobe" });
+    (state.customGroups || []).forEach((g) => {
+      if (g && g.id) opts.push({ value: "gm_color:grp:" + g.id, label: `🎚 Group Hue/Sat: ${g.name}` });
+    });
+    return opts;
+  }
+  // Default: widget:fader
+  opts.push({ value: "master_dim", label: "☀ Master Dimmer" });
+  opts.push({ value: "gm_dim:beam", label: "💡 Group Dimmer: Beam" });
+  opts.push({ value: "gm_dim:par", label: "🌈 Group Dimmer: Par" });
+  opts.push({ value: "gm_dim:strobe", label: "⚡ Group Dimmer: Strobe" });
+  (state.customGroups || []).forEach((g) => {
+    if (g && g.id) opts.push({ value: "gm_dim:grp:" + g.id, label: `👥 Group Dimmer: ${g.name}` });
+  });
+  ["beam", "par", "strobe"].forEach((gk) => {
+    const lbl = gk === "beam" ? "Beam" : (gk === "par" ? "Par" : "Strobe");
+    opts.push({ value: "gm_hue:" + gk, label: `🎨 Group Hue: ${lbl}` });
+    opts.push({ value: "gm_sat:" + gk, label: `💧 Group Sat: ${lbl}` });
+    opts.push({ value: "gm_strobe:" + gk, label: `⚡ Group Strobe: ${lbl}` });
+  });
+  opts.push({ value: "fx_size", label: "📐 Master FX Size" });
+  opts.push({ value: "master_speed", label: "⚡ Master Speed" });
+  opts.push({ value: "scene_xfade", label: "🎭 Scene Master Crossfade" });
+  const bk = typeof getActiveCueBank === "function" ? getActiveCueBank() : null;
+  if (bk && Array.isArray(bk.buttons)) {
+    bk.buttons.slice(0, 16).forEach((btn) => {
+      if (!btn || !btn.id) return;
+      opts.push({ value: "cue_temp:" + btn.id, label: `🎚 Cue Temp: ${btn.name}` });
+      opts.push({ value: "cue_speed:" + btn.id, label: `⚡ Cue Speed: ${btn.name}` });
+      opts.push({ value: "cue_size:" + btn.id, label: `📐 Cue Size: ${btn.name}` });
+      opts.push({ value: "cue_phase:" + btn.id, label: `🌀 Cue Phase: ${btn.name}` });
+    });
+  }
+  return opts;
+}
+
+function getDefaultCustomWidgetLabel(kind, targetStr) {
+  const list = getCustomWidgetTargetOptions(kind);
+  const found = list.find((o) => o.value === targetStr);
+  if (found) return found.label.replace(/^[^\w]+/, "").trim().slice(0, 28);
+  if (kind === "xy") return "XY Pan/Tilt";
+  if (kind === "color") return "Color Wheel";
+  return "Live Fader";
+}
+
+function readCustomWidgetFaderState(targetStr) {
+  const t = String(targetStr || "master_dim");
+  if (t === "master_dim") {
+    const v = clamp(Math.round(Number(masterDim) || 0), 0, 100);
+    return { norm: v / 100, text: v + "%" };
+  }
+  if (t === "fx_size") {
+    const v = clamp(Math.round(Number((state && state.fxMaster && state.fxMaster.sizeMul) ?? 100)), 0, 150);
+    return { norm: v / 150, text: v + "%" };
+  }
+  if (t === "master_speed") {
+    const mul = typeof getMasterSpeedMul === "function" ? getMasterSpeedMul() : 1;
+    const pos = typeof speedMulToSliderPos === "function" ? speedMulToSliderPos(mul) : 50;
+    return { norm: clamp(pos / 100, 0, 1), text: mul.toFixed(2) + "×" };
+  }
+  if (t === "scene_xfade") {
+    const xf = clamp(Number((typeof sceneMaster !== "undefined" && sceneMaster && sceneMaster.xfade) || 0), 0, 1);
+    return { norm: xf, text: Math.round(xf * 100) + "%" };
+  }
+  if (t.startsWith("gm_dim:")) {
+    const key = t.slice(7);
+    const entry = typeof getGroupMasterEntry === "function" ? getGroupMasterEntry(key) : null;
+    const v = entry ? clamp(Math.round(entry.pct), 0, 100) : 100;
+    return { norm: v / 100, text: v + "%" };
+  }
+  if (t.startsWith("gm_hue:")) {
+    const key = t.slice(7);
+    const entry = typeof getGroupMasterEntry === "function" ? getGroupMasterEntry(key) : null;
+    const h = entry ? clamp(Math.round(entry.hue || 0), -180, 180) : 0;
+    return { norm: (h + 180) / 360, text: (h > 0 ? "+" : "") + h + "°" };
+  }
+  if (t.startsWith("gm_sat:")) {
+    const key = t.slice(7);
+    const entry = typeof getGroupMasterEntry === "function" ? getGroupMasterEntry(key) : null;
+    const s = entry ? clamp(Math.round(entry.sat ?? 100), 0, 100) : 100;
+    return { norm: s / 100, text: s + "%" };
+  }
+  if (t.startsWith("gm_strobe:")) {
+    const key = t.slice(10);
+    const entry = typeof getGroupMasterEntry === "function" ? getGroupMasterEntry(key) : null;
+    const st = entry ? clamp(Math.round(entry.strobe || 0), 0, 255) : 0;
+    return { norm: st / 255, text: st <= 0 ? "Off" : String(st) };
+  }
+  if (t.startsWith("cue_temp:")) {
+    const bid = t.slice(9);
+    const pct = clamp(Math.round((typeof cueTempValues !== "undefined" && cueTempValues && cueTempValues[bid]) || 0), 0, 100);
+    return { norm: pct / 100, text: pct + "%" };
+  }
+  if (t.startsWith("cue_speed:")) {
+    const bid = t.slice(10);
+    const sl = typeof getCueSlotByBtnId === "function" ? getCueSlotByBtnId(bid) : null;
+    const sp = sl ? clamp(Number(sl.speedMul ?? 1), 0.25, 4) : 1;
+    return { norm: clamp((sp - 0.25) / 3.75, 0, 1), text: sp.toFixed(2) + "×" };
+  }
+  if (t.startsWith("cue_size:")) {
+    const bid = t.slice(9);
+    const sl = typeof getCueSlotByBtnId === "function" ? getCueSlotByBtnId(bid) : null;
+    const sz = sl ? clamp(Math.round(Number(sl.sizeMul ?? 1) * 100), 0, 100) : 100;
+    return { norm: sz / 100, text: sz + "%" };
+  }
+  if (t.startsWith("cue_phase:")) {
+    const bid = t.slice(10);
+    const sl = typeof getCueSlotByBtnId === "function" ? getCueSlotByBtnId(bid) : null;
+    const ph = sl ? clamp(Math.round(Number(sl.phaseOffsetDeg || 0)), 0, 360) : 0;
+    return { norm: ph / 360, text: ph + "°" };
+  }
+  return { norm: 0, text: "0%" };
+}
+
+function applyCustomWidgetFaderValue(targetStr, norm01, opts = null) {
+  // Full Lock memblokir seluruh kontrol; Partial Lock tetap membolehkan busking live!
+  if (typeof lockMode !== "undefined" && lockMode === "full") return false;
+  const n = clamp(Number(norm01) || 0, 0, 1);
+  const o = (opts && typeof opts === "object") ? opts : {};
+  const skipPersist = !o.isEnd;
+  const t = String(targetStr || "master_dim");
+
+  if (t === "master_dim") {
+    masterDim = Math.round(n * 100);
+    if (typeof syncMasterBarUI === "function") syncMasterBarUI();
+    if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+    if (typeof markDmxDirty === "function") markDmxDirty();
+  } else if (t === "fx_size") {
+    if (typeof setMasterFxSizeMul === "function") setMasterFxSizeMul(Math.round(n * 150), skipPersist);
+  } else if (t === "master_speed") {
+    if (typeof setMasterSpeedFromSlider === "function") setMasterSpeedFromSlider(Math.round(n * 100));
+  } else if (t === "scene_xfade") {
+    if (typeof setSceneMasterXfade === "function") setSceneMasterXfade(Math.round(n * 100), !!o.isEnd);
+  } else if (t.startsWith("gm_dim:")) {
+    if (typeof setGroupMaster === "function") setGroupMaster(t.slice(7), Math.round(n * 100), null, skipPersist);
+  } else if (t.startsWith("gm_hue:")) {
+    if (typeof setGroupMasterFx === "function") setGroupMasterFx(t.slice(7), { hue: Math.round(-180 + n * 360) }, skipPersist);
+  } else if (t.startsWith("gm_sat:")) {
+    if (typeof setGroupMasterFx === "function") setGroupMasterFx(t.slice(7), { sat: Math.round(n * 100) }, skipPersist);
+  } else if (t.startsWith("gm_strobe:")) {
+    if (typeof setGroupMasterFx === "function") setGroupMasterFx(t.slice(10), { strobe: Math.round(n * 255) }, skipPersist);
+  } else if (t.startsWith("cue_temp:")) {
+    if (typeof setCueTempFader === "function") setCueTempFader(t.slice(9), Math.round(n * 100));
+  } else if (t.startsWith("cue_speed:")) {
+    if (typeof setCueSlotLiveSpeed === "function") setCueSlotLiveSpeed(t.slice(10), Number((0.25 + n * 3.75).toFixed(2)));
+  } else if (t.startsWith("cue_size:")) {
+    if (typeof setCueSlotLiveSize === "function") setCueSlotLiveSize(t.slice(9), Math.round(n * 100));
+  } else if (t.startsWith("cue_phase:")) {
+    if (typeof setCueSlotLivePhase === "function") setCueSlotLivePhase(t.slice(10), Math.round(n * 360));
+  } else {
+    return false;
+  }
+  if (typeof flushArtNetNow === "function") flushArtNetNow();
+  return true;
+}
+
+function _resolveCustomWidgetXyTargets(targetStr) {
+  const t = String(targetStr || "sel");
+  const out = [];
+  if (t === "beam") {
+    (state.fx || []).forEach((f, i) => { if (f && f.type === "beam") out.push(i); });
+  } else if (t.startsWith("grp:")) {
+    const gid = t.slice(4);
+    const grp = (state.customGroups || []).find((g) => g && g.id === gid);
+    if (grp && Array.isArray(grp.indices)) {
+      grp.indices.forEach((i) => { if (state.fx[i] && state.fx[i].type === "beam") out.push(i); });
+    }
+  } else {
+    Array.from(sel || []).forEach((i) => { if (state.fx[i] && state.fx[i].type === "beam") out.push(i); });
+    if (!out.length) {
+      const act = typeof getActiveIdx === "function" ? getActiveIdx() : 0;
+      if (state.fx[act] && state.fx[act].type === "beam") out.push(act);
+      else {
+        const firstBeam = (state.fx || []).findIndex((f) => f && f.type === "beam");
+        if (firstBeam >= 0) out.push(firstBeam);
+      }
+    }
+  }
+  return out;
+}
+
+function applyCustomWidgetXyValue(targetStr, panDmx, tiltDmx, opts = null) {
+  if (typeof lockMode !== "undefined" && lockMode === "full") return false;
+  const targets = _resolveCustomWidgetXyTargets(targetStr);
+  if (!targets.length) return false;
+  const o = (opts && typeof opts === "object") ? opts : {};
+  if (o.recordUndo && typeof pushUndo === "function") pushUndo();
+  const rawP = clamp(Number(panDmx) || 0, 0, 255);
+  const rawT = clamp(Number(tiltDmx) || 0, 0, 255);
+  for (let k = 0; k < targets.length; k++) {
+    const idx = targets[k];
+    const f = state.fx[idx];
+    if (!f) continue;
+    let p = rawP;
+    let t = rawT;
+    if (typeof getFixturePanTiltBounds === "function") {
+      const b = getFixturePanTiltBounds(f, idx);
+      if (b && b.enabled) {
+        p = clamp(p, b.panMin, b.panMax);
+        t = clamp(t, b.tiltMin, b.tiltMax);
+      }
+    }
+    f.pan = Number(p.toFixed(1));
+    f.tilt = Number(t.toFixed(1));
+  }
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+  if (typeof markDmxDirty === "function") markDmxDirty();
+  if (typeof flushArtNetNow === "function") flushArtNetNow();
+  if (o.isEnd) {
+    if (typeof syncFadersAndRig === "function") syncFadersAndRig();
+    if (typeof persist === "function") persist();
+  }
+  return true;
+}
+
+function drawCustomWidgetXyCanvas(cvEl, targetStr) {
+  if (!cvEl) return;
+  const ctx = cvEl.getContext("2d");
+  if (!ctx) return;
+  const w = cvEl.width;
+  const h = cvEl.height;
+  const pad = 8;
+  const pw = Math.max(1, w - pad * 2);
+  const ph = Math.max(1, h - pad * 2);
+  const toX = (p) => pad + (clamp(p, 0, 255) / 255) * pw;
+  const toY = (t) => pad + (clamp(t, 0, 255) / 255) * ph;
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = "#090d16";
+  ctx.fillRect(0, 0, w, h);
+
+  // Grid crosshair
+  ctx.strokeStyle = "rgba(148, 163, 184, 0.16)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(pad + pw * 0.5, pad); ctx.lineTo(pad + pw * 0.5, pad + ph);
+  ctx.moveTo(pad, pad + ph * 0.5); ctx.lineTo(pad + pw, pad + ph * 0.5);
+  ctx.stroke();
+
+  const targets = _resolveCustomWidgetXyTargets(targetStr);
+  let anyLim = false, pMin = 0, pMax = 255, tMin = 0, tMax = 255;
+  for (let k = 0; k < targets.length; k++) {
+    const idx = targets[k];
+    const f = state.fx[idx];
+    if (f && typeof getFixturePanTiltBounds === "function") {
+      const b = getFixturePanTiltBounds(f, idx);
+      if (b && b.enabled) {
+        if (!anyLim) { anyLim = true; pMin = b.panMin; pMax = b.panMax; tMin = b.tiltMin; tMax = b.tiltMax; }
+        else { pMin = Math.max(pMin, b.panMin); pMax = Math.min(pMax, b.panMax); tMin = Math.max(tMin, b.tiltMin); tMax = Math.min(tMax, b.tiltMax); }
+      }
+    }
+  }
+  if (anyLim && pMin <= pMax && tMin <= tMax) {
+    const sx0 = toX(pMin), sx1 = toX(pMax), sy0 = toY(tMin), sy1 = toY(tMax);
+    ctx.fillStyle = "rgba(239, 68, 68, 0.18)";
+    ctx.fillRect(pad, pad, pw, Math.max(0, sy0 - pad));
+    ctx.fillRect(pad, sy1, pw, Math.max(0, pad + ph - sy1));
+    ctx.fillRect(pad, sy0, Math.max(0, sx0 - pad), Math.max(0, sy1 - sy0));
+    ctx.fillRect(sx1, sy0, Math.max(0, pad + pw - sx1), Math.max(0, sy1 - sy0));
+    ctx.strokeStyle = "rgba(52, 211, 153, 0.85)";
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([3, 2]);
+    ctx.strokeRect(sx0, sy0, Math.max(1, sx1 - sx0), Math.max(1, sy1 - sy0));
+    ctx.setLineDash([]);
+  }
+
+  for (let k = 0; k < targets.length; k++) {
+    const f = state.fx[targets[k]];
+    if (!f) continue;
+    const dx = toX(f.pan);
+    const dy = toY(f.tilt);
+    ctx.fillStyle = k === 0 ? "#22d3ee" : "rgba(245, 158, 11, 0.78)";
+    ctx.beginPath();
+    ctx.arc(dx, dy, k === 0 ? 5.5 : 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function _rgbToHexStr(r, g, b) {
+  const h = (v) => clamp(Math.round(v), 0, 255).toString(16).padStart(2, "0");
+  return "#" + h(r) + h(g) + h(b);
+}
+
+function applyCustomWidgetColorValue(targetStr, hueDeg, satPct, lightPct = 50, opts = null) {
+  if (typeof lockMode !== "undefined" && lockMode === "full") return false;
+  const o = (opts && typeof opts === "object") ? opts : {};
+  const hue = ((Number(hueDeg) || 0) % 360 + 360) % 360;
+  const sat = clamp(Number(satPct) || 0, 0, 100);
+  const lig = clamp(Number(lightPct ?? 50), 10, 100);
+  const rgb = typeof hslToRgb255 === "function" ? hslToRgb255(hue / 360, sat / 100, lig / 100) : [255, 255, 255];
+  const r = clamp(Math.round(rgb[0]), 0, 255);
+  const g = clamp(Math.round(rgb[1]), 0, 255);
+  const b = clamp(Math.round(rgb[2]), 0, 255);
+  const wVal = sat < 14 ? 255 : 0;
+  const hex = _rgbToHexStr(r, g, b);
+  const t = String(targetStr || "live_color");
+
+  if (t === "live_color") {
+    const cols = {};
+    (state.fx || []).forEach((_, i) => {
+      cols[i] = { name: "", rgb: [r, g, b], w: wVal };
+    });
+    liveOverride.color = { kind: "widget", key: hex, targetMode: "all", cols };
+    if (typeof syncLiveOverrideUI === "function") syncLiveOverrideUI();
+  } else if (t === "recipe_a") {
+    if (typeof setLiveRecipeColors === "function") setLiveRecipeColors(hex, null, { skipPersist: !o.isEnd });
+  } else if (t === "recipe_b") {
+    if (typeof setLiveRecipeColors === "function") setLiveRecipeColors(null, hex, { skipPersist: !o.isEnd });
+  } else if (t === "sel_rgbw") {
+    if (typeof applyRgbwToSelectedFixtures === "function") applyRgbwToSelectedFixtures(r, g, b, wVal);
+  } else if (t.startsWith("gm_color:")) {
+    const key = t.slice(9);
+    const signedHue = hue > 180 ? Math.round(hue - 360) : Math.round(hue);
+    if (typeof setGroupMasterFx === "function") setGroupMasterFx(key, { hue: signedHue, sat: Math.round(sat) }, !o.isEnd);
+  } else {
+    return false;
+  }
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+  if (typeof markDmxDirty === "function") markDmxDirty();
+  if (typeof flushArtNetNow === "function") flushArtNetNow();
+  return true;
+}
+
+function drawCustomWidgetColorCanvas(cvEl, selX = -1, selY = -1) {
+  if (!cvEl) return;
+  const ctx = cvEl.getContext("2d");
+  if (!ctx) return;
+  const w = cvEl.width;
+  const h = cvEl.height;
+  const cx = w * 0.5;
+  const cy = h * 0.5;
+  const rad = Math.max(12, Math.min(cx, cy) - 5);
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = "#090d16";
+  ctx.fillRect(0, 0, w, h);
+
+  // Draw 36-segment HSL color wheel (fast & crisp on mobile WebView)
+  for (let deg = 0; deg < 360; deg += 10) {
+    const a0 = (deg - 0.8) * Math.PI / 180;
+    const a1 = (deg + 10.8) * Math.PI / 180;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, rad, a0, a1);
+    ctx.closePath();
+    ctx.fillStyle = `hsl(${deg}, 100%, 50%)`;
+    ctx.fill();
+  }
+  const wg = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
+  wg.addColorStop(0, "rgba(255,255,255,1)");
+  wg.addColorStop(0.28, "rgba(255,255,255,0.65)");
+  wg.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = wg;
+  ctx.beginPath();
+  ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = "rgba(148, 163, 184, 0.45)";
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+  ctx.stroke();
+
+  if (selX >= 0 && selY >= 0) {
+    ctx.strokeStyle = "#090d16";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(selX, selY, 6, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(selX, selY, 6, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}
+
+function syncSingleCustomWidgetTile(tile) {
+  if (!tile) return;
+  const wKind = tile.dataset.widgetKind;
+  const wTarget = tile.dataset.widgetTarget || "";
+  if (wKind === "fader") {
+    const st = readCustomWidgetFaderState(wTarget);
+    const outEl = tile.querySelector(".cw-fader-val");
+    if (outEl) outEl.textContent = st.text;
+    const hTrack = tile.querySelector(".hfader-track");
+    if (hTrack && typeof setHorizontalTrackVisual === "function") {
+      setHorizontalTrackVisual(hTrack, st.norm * 1000, 1000);
+    }
+    const vTrack = tile.querySelector(".vfader-track");
+    if (vTrack && typeof setVerticalTrackVisual === "function") {
+      setVerticalTrackVisual(vTrack, Math.round(st.norm * 255));
+    }
+  } else if (wKind === "xy") {
+    const cv = tile.querySelector("canvas");
+    if (cv) drawCustomWidgetXyCanvas(cv, wTarget);
+  }
+}
+
+function addCustomWidgetItem(kind, opts = null) {
+  if (guardLiveLocked("Tambah Widget Custom")) return null;
+  const pg = getActiveCustomPage();
+  if ((pg.items || []).length >= 60) {
+    showToast("Halaman Custom penuh (maks 60 item).", "warn");
+    return null;
+  }
+  const o = (opts && typeof opts === "object") ? opts : {};
+  const cleanKind = (kind === "xy" || kind === "color") ? kind : "fader";
+  const target = (typeof o.target === "string" && o.target.trim())
+    ? o.target.trim().slice(0, 64)
+    : (cleanKind === "xy" ? "sel" : (cleanKind === "color" ? "live_color" : "master_dim"));
+  const orient = (cleanKind === "fader" && o.orient === "v") ? "v" : "h";
+  const defaultSz = cleanKind === "fader" ? (orient === "v" ? "1x2" : "4x1") : "2x2";
+  const sz = ["1x1", "2x1", "2x2", "1x2", "4x1", "4x2"].includes(o.size) ? o.size : defaultSz;
+  const lbl = (typeof o.label === "string" && o.label.trim())
+    ? o.label.trim().slice(0, 34)
+    : getDefaultCustomWidgetLabel(cleanKind, target);
+
+  pushUndo();
+  const newItem = {
+    id: "wid_" + Date.now() + "_" + Math.floor(Math.random() * 999),
+    pinKey: "widget:" + cleanKind,
+    label: lbl,
+    sub: "",
+    color: "default",
+    haloColor: "",
+    iconKey: "",
+    size: sz,
+    span2: (sz === "4x1" || sz === "4x2"),
+    customLabel: true,
+    execMode: "",
+    hotkeyCode: "",
+    hotkeyLabel: "",
+    widget: { kind: cleanKind, target, orient }
+  };
+  pg.items.push(newItem);
+  persist();
+  renderCustomBoard();
+  showToast(`🎛 Widget "${lbl}" ditambahkan ke Tab Custom.`, "ok");
+  return newItem;
+}
+
+function populateCustomWidgetAddModal(kind = null) {
+  if (kind) _customWidgetAddKind = (kind === "xy" || kind === "color") ? kind : "fader";
+  const k = _customWidgetAddKind;
+  $$(".custom-widget-kind-btn").forEach((b) => {
+    const on = b.dataset.wkind === k;
+    b.setAttribute("aria-pressed", String(on));
+    b.classList.toggle("btn-cyan", on);
+  });
+  const tSel = $("#customWidgetTargetSel");
+  if (tSel) {
+    tSel.innerHTML = "";
+    getCustomWidgetTargetOptions(k).forEach((o) => tSel.add(new Option(o.label, o.value)));
+  }
+  const oWrap = $("#customWidgetOrientWrap");
+  const oSel = $("#customWidgetOrientSel");
+  const sSel = $("#customWidgetSizeSel");
+  if (oWrap) oWrap.classList.toggle("hidden", k !== "fader");
+  if (sSel) sSel.value = k === "fader" ? ((oSel && oSel.value === "v") ? "1x2" : "4x1") : "2x2";
+  if ($("#customWidgetLabelInp") && tSel) {
+    $("#customWidgetLabelInp").value = getDefaultCustomWidgetLabel(k, tSel.value);
+  }
+}
+
+function openCustomWidgetAddModal() {
+  if (guardLiveLocked("Tambah Widget")) return;
+  const m = $("#customWidgetAddModal");
+  if (!m) return;
+  populateCustomWidgetAddModal("fader");
+  m.classList.remove("hidden");
+}
+
+function closeCustomWidgetAddModal() {
+  const m = $("#customWidgetAddModal");
+  if (m) m.classList.add("hidden");
 }
 
 // CUSTOM_TILE_COLORS & STAGE_TILE_ICONS sekarang didefinisikan di 01c-state-runtime.js (anti-TDZ lintas 01d/05/12f/13)
@@ -950,10 +1459,11 @@ function syncCustomEditFloatingBar() {
     if (moveRow) moveRow.classList.add("hidden");
     if (selRow) selRow.classList.remove("hidden");
     const isDiv = isCustomDividerItem(selItem);
+    const isWid = isCustomWidgetItem(selItem);
     const actNm = $("#customEditActName");
     if (actNm) actNm.textContent = (isDiv ? "── " : "") + getCustomItemDisplayLabel(selItem);
     const btnMap = $("#btnCustomActMap");
-    if (btnMap) btnMap.classList.toggle("hidden", isDiv);
+    if (btnMap) btnMap.classList.toggle("hidden", isDiv || isWid);
   }
 }
 
@@ -1182,7 +1692,8 @@ function openCustomItemEditModal(itemId) {
 
   const execWrap = $("#customItemEditExecWrap");
   const execHost = $("#customItemEditExecModes");
-  const isCueTile = !isDiv && item.pinKey && item.pinKey.startsWith("cuebtn:");
+  const isWidgetTile = !isDiv && isCustomWidgetItem(item);
+  const isCueTile = !isDiv && !isWidgetTile && item.pinKey && item.pinKey.startsWith("cuebtn:");
   if (execWrap) execWrap.classList.toggle("hidden", !isCueTile);
   if (isCueTile && execHost) {
     const curExec = item.execMode || "";
@@ -1212,7 +1723,51 @@ function openCustomItemEditModal(itemId) {
     });
   }
 
-  if (kbdWrap) kbdWrap.classList.toggle("hidden", isDiv);
+  const widWrap = $("#customItemEditWidgetWrap");
+  const widTargetSel = $("#customItemEditWidgetTarget");
+  const widOrientRow = $("#customItemEditWidgetOrientRow");
+  if (widWrap) widWrap.classList.toggle("hidden", !isWidgetTile);
+  if (isWidgetTile && widTargetSel) {
+    const wCfg = item.widget || { kind: item.pinKey.slice(7), target: "", orient: "h" };
+    item.widget = wCfg;
+    widTargetSel.innerHTML = "";
+    getCustomWidgetTargetOptions(wCfg.kind).forEach((o) => widTargetSel.add(new Option(o.label, o.value)));
+    if (Array.from(widTargetSel.options).some((o) => o.value === wCfg.target)) widTargetSel.value = wCfg.target;
+    widTargetSel.onchange = () => {
+      saveCustomItemEditModalName();
+      pushUndo();
+      item.widget.target = widTargetSel.value;
+      persist();
+      renderCustomBoard();
+    };
+    if (widOrientRow) widOrientRow.classList.toggle("hidden", wCfg.kind !== "fader");
+    if (wCfg.kind === "fader") {
+      const btnH = $("#btnCustomEditWidgetH");
+      const btnV = $("#btnCustomEditWidgetV");
+      if (btnH) {
+        btnH.setAttribute("aria-pressed", String(wCfg.orient !== "v"));
+        btnH.classList.toggle("btn-cyan", wCfg.orient !== "v");
+        btnH.onclick = () => {
+          pushUndo();
+          item.widget.orient = "h";
+          if (item.size === "1x2") item.size = "4x1";
+          persist(); renderCustomBoard(); openCustomItemEditModal(item.id);
+        };
+      }
+      if (btnV) {
+        btnV.setAttribute("aria-pressed", String(wCfg.orient === "v"));
+        btnV.classList.toggle("btn-cyan", wCfg.orient === "v");
+        btnV.onclick = () => {
+          pushUndo();
+          item.widget.orient = "v";
+          if (item.size === "4x1" || item.size === "2x1") item.size = "1x2";
+          persist(); renderCustomBoard(); openCustomItemEditModal(item.id);
+        };
+      }
+    }
+  }
+
+  if (kbdWrap) kbdWrap.classList.toggle("hidden", isDiv || isWidgetTile);
   if (!isDiv) {
     if (kbdLbl) {
       kbdLbl.textContent = item.hotkeyLabel ? `⌨️ Shortcut: [${item.hotkeyLabel}]` : "⌨️ Belum ada shortcut";
@@ -1362,6 +1917,195 @@ function renderCustomBoard() {
       ? getStageIconGlyph(item.iconKey || (cueFound && cueFound.btn && cueFound.btn.iconKey) || (macFound && macFound.iconKey) || "")
       : "";
 
+    // Interactive Touch Widgets (Live Fader / XY Pad 2D / Color Wheel — Direct Engine API!)
+    if (!isEdit && isCustomWidgetItem(item)) {
+      const wCfg = item.widget || { kind: item.pinKey.slice(7), target: "master_dim", orient: "h" };
+      const wKind = wCfg.kind || item.pinKey.slice(7);
+      const wTarget = wCfg.target || (wKind === "xy" ? "sel" : (wKind === "color" ? "live_color" : "master_dim"));
+      const tile = document.createElement("div");
+      tile.className = `custom-tile is-widget-tile is-widget-${wKind} sz-${szKey}${tintCls}${tileHaloHex ? " has-halo" : ""}`;
+      if (tileHaloHex) tile.style.setProperty("--tile-halo", tileHaloHex);
+      tile.dataset.pinKey = item.pinKey;
+      tile.dataset.itemId = item.id;
+      tile.dataset.widgetKind = wKind;
+      tile.dataset.widgetTarget = wTarget;
+      if (wKind === "fader") tile.dataset.midiTarget = wTarget;
+
+      const hdr = document.createElement("div");
+      hdr.className = "flex items-center justify-between gap-1 w-full";
+      const lblSpan = document.createElement("span");
+      lblSpan.className = "text-[10.5px] font-bold leading-tight truncate flex-1 text-left";
+      const wIcon = tileIconGlyph || (wKind === "xy" ? "🎯" : (wKind === "color" ? "🎨" : "🎚"));
+      lblSpan.textContent = `${wIcon} ${displayLabel}`;
+      hdr.appendChild(lblSpan);
+
+      if (wKind === "fader") {
+        const st = readCustomWidgetFaderState(wTarget);
+        const valSpan = document.createElement("span");
+        valSpan.className = "cw-fader-val text-[10px] font-mono font-bold shrink-0";
+        valSpan.textContent = st.text;
+        hdr.appendChild(valSpan);
+        tile.appendChild(hdr);
+
+        if (wCfg.orient === "v") {
+          tile.classList.add("is-widget-vertical");
+          const vTrack = document.createElement("div");
+          vTrack.className = "vfader-track cw-vtrack no-pin";
+          vTrack.innerHTML = '<div class="vfader-groove"></div><div class="vfader-fill"></div><div class="vfader-cap"></div>';
+          if (typeof setVerticalTrackVisual === "function") setVerticalTrackVisual(vTrack, Math.round(st.norm * 255));
+          if (typeof bindVerticalFaderTrack === "function") {
+            let lastNorm = st.norm;
+            bindVerticalFaderTrack(vTrack, 0, null, (v) => {
+              if (typeof isOneClickMappingModeActive === "function" && isOneClickMappingModeActive()) return;
+              if (typeof lockMode !== "undefined" && lockMode === "full") return;
+              const norm = clamp(v / 255, 0, 1);
+              lastNorm = norm;
+              if (typeof setVerticalTrackVisual === "function") setVerticalTrackVisual(vTrack, v);
+              applyCustomWidgetFaderValue(wTarget, norm, { isEnd: false });
+              valSpan.textContent = readCustomWidgetFaderState(wTarget).text;
+            }, () => {
+              if (typeof isOneClickMappingModeActive === "function" && isOneClickMappingModeActive()) return;
+              if (typeof lockMode !== "undefined" && lockMode === "full") return;
+              applyCustomWidgetFaderValue(wTarget, lastNorm, { isEnd: true });
+              valSpan.textContent = readCustomWidgetFaderState(wTarget).text;
+            });
+          }
+          tile.appendChild(vTrack);
+        } else {
+          const hTrack = document.createElement("div");
+          hTrack.className = "hfader-track hcol-cyan cw-htrack no-pin w-full";
+          hTrack.innerHTML = '<div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div>';
+          if (typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(hTrack, st.norm * 1000, 1000);
+          if (typeof bindHorizontalFaderTrack === "function") {
+            let lastNorm = st.norm;
+            bindHorizontalFaderTrack(hTrack, 1000, 0, null, (v) => {
+              if (typeof isOneClickMappingModeActive === "function" && isOneClickMappingModeActive()) return;
+              if (typeof lockMode !== "undefined" && lockMode === "full") return;
+              const norm = clamp(v / 1000, 0, 1);
+              lastNorm = norm;
+              if (typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(hTrack, v, 1000);
+              applyCustomWidgetFaderValue(wTarget, norm, { isEnd: false });
+              valSpan.textContent = readCustomWidgetFaderState(wTarget).text;
+            }, () => {
+              if (typeof isOneClickMappingModeActive === "function" && isOneClickMappingModeActive()) return;
+              if (typeof lockMode !== "undefined" && lockMode === "full") return;
+              applyCustomWidgetFaderValue(wTarget, lastNorm, { isEnd: true });
+              valSpan.textContent = readCustomWidgetFaderState(wTarget).text;
+            }, { noTapJump: true });
+          }
+          tile.appendChild(hTrack);
+        }
+      } else if (wKind === "xy") {
+        const homeBtn = document.createElement("button");
+        homeBtn.type = "button";
+        homeBtn.className = "btn btn-xs px-1 py-0 no-pin text-[9.5px] shrink-0";
+        homeBtn.textContent = "⌖";
+        homeBtn.title = "Kembalikan ke Tengah (128, 108)";
+        homeBtn.onclick = (e) => {
+          e.stopPropagation();
+          applyCustomWidgetXyValue(wTarget, 127.5, 108, { recordUndo: true, isEnd: true });
+          drawCustomWidgetXyCanvas(cv, wTarget);
+        };
+        hdr.appendChild(homeBtn);
+        tile.appendChild(hdr);
+
+        const cv = document.createElement("canvas");
+        cv.width = 160;
+        cv.height = 110;
+        cv.className = "cw-xy-canvas no-pin";
+        drawCustomWidgetXyCanvas(cv, wTarget);
+        let dragging = false;
+        let undoDone = false;
+        const handlePtr = (e, isEnd) => {
+          const rect = cv.getBoundingClientRect();
+          const pad = 8;
+          const sx = rect.width > 0 ? (cv.width / rect.width) : 1;
+          const sy = rect.height > 0 ? (cv.height / rect.height) : 1;
+          const cx = (e.clientX - rect.left) * sx;
+          const cy = (e.clientY - rect.top) * sy;
+          const pw = Math.max(1, cv.width - pad * 2);
+          const ph = Math.max(1, cv.height - pad * 2);
+          const pan = clamp(((cx - pad) / pw) * 255, 0, 255);
+          const tilt = clamp(((cy - pad) / ph) * 255, 0, 255);
+          applyCustomWidgetXyValue(wTarget, pan, tilt, { recordUndo: !undoDone, isEnd });
+          undoDone = true;
+          drawCustomWidgetXyCanvas(cv, wTarget);
+        };
+        cv.addEventListener("touchstart", (e) => { if (e.cancelable) e.preventDefault(); e.stopPropagation(); }, { passive: false });
+        cv.addEventListener("touchmove", (e) => { if (e.cancelable) e.preventDefault(); e.stopPropagation(); }, { passive: false });
+        cv.addEventListener("pointerdown", (e) => {
+          if (typeof lockMode !== "undefined" && lockMode === "full") return;
+          if (typeof isOneClickMappingModeActive === "function" && isOneClickMappingModeActive()) return;
+          dragging = true;
+          undoDone = false;
+          try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+          handlePtr(e, false);
+        });
+        cv.addEventListener("pointermove", (e) => { if (dragging) handlePtr(e, false); });
+        const stopPtr = (e) => { if (!dragging) return; dragging = false; handlePtr(e, true); };
+        cv.addEventListener("pointerup", stopPtr);
+        cv.addEventListener("pointercancel", () => { dragging = false; });
+        tile.appendChild(cv);
+      } else {
+        // widget:color
+        const clrBtn = document.createElement("button");
+        clrBtn.type = "button";
+        clrBtn.className = "btn btn-xs px-1 py-0 no-pin text-[9.5px] shrink-0";
+        clrBtn.textContent = "⚪";
+        clrBtn.title = "Putih / Reset Warna";
+        clrBtn.onclick = (e) => {
+          e.stopPropagation();
+          applyCustomWidgetColorValue(wTarget, 0, 0, 100, { isEnd: true });
+          drawCustomWidgetColorCanvas(cv, cv.width * 0.5, cv.height * 0.5);
+        };
+        hdr.appendChild(clrBtn);
+        tile.appendChild(hdr);
+
+        const cv = document.createElement("canvas");
+        cv.width = 128;
+        cv.height = 110;
+        cv.className = "cw-color-canvas no-pin";
+        drawCustomWidgetColorCanvas(cv, -1, -1);
+        let dragging = false;
+        const handleColorPtr = (e, isEnd) => {
+          const rect = cv.getBoundingClientRect();
+          const sx = rect.width > 0 ? (cv.width / rect.width) : 1;
+          const sy = rect.height > 0 ? (cv.height / rect.height) : 1;
+          const cx = (e.clientX - rect.left) * sx;
+          const cy = (e.clientY - rect.top) * sy;
+          const midX = cv.width * 0.5;
+          const midY = cv.height * 0.5;
+          const rad = Math.max(12, Math.min(midX, midY) - 5);
+          const dx = cx - midX;
+          const dy = cy - midY;
+          const dist = Math.hypot(dx, dy);
+          const clampDist = Math.min(dist, rad);
+          const ang = Math.atan2(dy, dx);
+          const hueDeg = ((ang * 180 / Math.PI) + 360) % 360;
+          const satPct = clamp((clampDist / rad) * 100, 0, 100);
+          applyCustomWidgetColorValue(wTarget, hueDeg, satPct, 50, { isEnd });
+          drawCustomWidgetColorCanvas(cv, midX + Math.cos(ang) * clampDist, midY + Math.sin(ang) * clampDist);
+        };
+        cv.addEventListener("touchstart", (e) => { if (e.cancelable) e.preventDefault(); e.stopPropagation(); }, { passive: false });
+        cv.addEventListener("touchmove", (e) => { if (e.cancelable) e.preventDefault(); e.stopPropagation(); }, { passive: false });
+        cv.addEventListener("pointerdown", (e) => {
+          if (typeof lockMode !== "undefined" && lockMode === "full") return;
+          if (typeof isOneClickMappingModeActive === "function" && isOneClickMappingModeActive()) return;
+          dragging = true;
+          try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+          handleColorPtr(e, false);
+        });
+        cv.addEventListener("pointermove", (e) => { if (dragging) handleColorPtr(e, false); });
+        const stopCol = (e) => { if (!dragging) return; dragging = false; handleColorPtr(e, true); };
+        cv.addEventListener("pointerup", stopCol);
+        cv.addEventListener("pointercancel", () => { dragging = false; });
+        tile.appendChild(cv);
+      }
+
+      ensureSubGrid().appendChild(tile);
+      return;
+    }
+
     // Inline Temp Fader Tile di Tab Custom (nyaman digeser langsung di layar HP 6 inci!)
     if (!isEdit && cueFound && cueFound.btn && cueExecMode === "temp") {
       const btnId = cueFound.btn.id;
@@ -1508,6 +2252,9 @@ function renderCustomBoard() {
   }
   syncCustomEditFloatingBar();
   if (customPickMode) renderCustomPickTargetChips();
+  if (typeof isOneClickMappingModeActive === "function" && isOneClickMappingModeActive() && typeof refreshMidiMapBadges === "function") {
+    refreshMidiMapBadges();
+  }
 }
 
 /* ============================================================================

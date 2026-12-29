@@ -449,12 +449,29 @@ function renderProfileEditor() {
 /* ============================================================================
    TAB RIG PRO FINAL BUILD UI (v8.0.0 — Flip 3-in-1 · Visual 2D Limiter · Modals)
    ============================================================================ */
+function syncRigArrangeScopeOptions() {
+  const scEl = $("#rigArrangeScope");
+  if (!scEl) return;
+  const prev = scEl.value || "auto";
+  scEl.innerHTML = "";
+  scEl.add(new Option("Auto (Terpilih / Tipe Sama)", "auto"));
+  scEl.add(new Option(`Lampu Terpilih (${sel ? sel.size : 0})`, "sel"));
+  scEl.add(new Option("Semua Tipe Sama", "type"));
+  (state.customGroups || []).forEach((g) => {
+    if (g && g.id && Array.isArray(g.indices) && g.indices.length) {
+      scEl.add(new Option(`Grup: ${g.name} (${g.indices.length})`, "grp:" + g.id));
+    }
+  });
+  if (Array.from(scEl.options).some((o) => o.value === prev)) scEl.value = prev;
+}
+
 function syncRigProUI() {
   $$(".rig-edit-tab").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.retab === rigEditTab)));
   if ($("#rigPaneInfo")) $("#rigPaneInfo").classList.toggle("hidden", rigEditTab !== "info");
   if ($("#rigPanePos"))  $("#rigPanePos").classList.toggle("hidden", rigEditTab !== "pos");
   if ($("#rigPaneCal"))  $("#rigPaneCal").classList.toggle("hidden", rigEditTab !== "cal");
   $$(".rig-edit-ctrl").forEach((el) => el.classList.toggle("hidden", !!liveLocked));
+  syncRigArrangeScopeOptions();
   if (activeTab === "rig") {
     renderRigTemplatesUI();
     drawPtLimiterCanvas();
@@ -498,16 +515,215 @@ function renderRigTemplatesUI() {
   });
 }
 
+function _ensurePtLimitMaps() {
+  if (!state.ptLimit || typeof state.ptLimit !== "object") {
+    state.ptLimit = { enabled: false, panMin: 20, panMax: 235, tiltMin: 25, tiltMax: 220, dimMin: 0, dimMax: 100, byGroup: {}, byFixture: {} };
+  }
+  if (!state.ptLimit.byGroup || typeof state.ptLimit.byGroup !== "object") state.ptLimit.byGroup = {};
+  if (!state.ptLimit.byFixture || typeof state.ptLimit.byFixture !== "object") state.ptLimit.byFixture = {};
+  if (state.ptLimit.dimMin === undefined) state.ptLimit.dimMin = 0;
+  if (state.ptLimit.dimMax === undefined) state.ptLimit.dimMax = 100;
+  return state.ptLimit;
+}
+
+function getPtLimitEntryForScope(scopeKey = null, createIfMissing = false) {
+  const lim = _ensurePtLimitMaps();
+  const sc = scopeKey || (typeof ptLimitEditScope === "string" ? ptLimitEditScope : "global");
+  if (sc === "global") {
+    return {
+      enabled: !!lim.enabled,
+      panMin: lim.panMin ?? 20,
+      panMax: lim.panMax ?? 235,
+      tiltMin: lim.tiltMin ?? 25,
+      tiltMax: lim.tiltMax ?? 220,
+      dimMin: lim.dimMin ?? 0,
+      dimMax: lim.dimMax ?? 100
+    };
+  }
+  if (sc === "selected") {
+    const idxKey = String(getActiveIdx());
+    if (!lim.byFixture[idxKey] && createIfMissing) {
+      lim.byFixture[idxKey] = {
+        enabled: false,
+        panMin: lim.panMin ?? 20, panMax: lim.panMax ?? 235,
+        tiltMin: lim.tiltMin ?? 25, tiltMax: lim.tiltMax ?? 220,
+        dimMin: lim.dimMin ?? 0, dimMax: lim.dimMax ?? 100
+      };
+    }
+    return lim.byFixture[idxKey] || {
+      enabled: false,
+      panMin: lim.panMin ?? 20, panMax: lim.panMax ?? 235,
+      tiltMin: lim.tiltMin ?? 25, tiltMax: lim.tiltMax ?? 220,
+      dimMin: lim.dimMin ?? 0, dimMax: lim.dimMax ?? 100
+    };
+  }
+  if (!lim.byGroup[sc] && createIfMissing) {
+    lim.byGroup[sc] = {
+      enabled: false,
+      panMin: lim.panMin ?? 20, panMax: lim.panMax ?? 235,
+      tiltMin: lim.tiltMin ?? 25, tiltMax: lim.tiltMax ?? 220,
+      dimMin: lim.dimMin ?? 0, dimMax: lim.dimMax ?? 100
+    };
+  }
+  return lim.byGroup[sc] || {
+    enabled: false,
+    panMin: lim.panMin ?? 20, panMax: lim.panMax ?? 235,
+    tiltMin: lim.tiltMin ?? 25, tiltMax: lim.tiltMax ?? 220,
+    dimMin: lim.dimMin ?? 0, dimMax: lim.dimMax ?? 100
+  };
+}
+
+function setPtLimitEntryForScope(scopeKey, patch) {
+  const lim = _ensurePtLimitMaps();
+  const sc = scopeKey || (typeof ptLimitEditScope === "string" ? ptLimitEditScope : "global");
+  const cur = getPtLimitEntryForScope(sc, false);
+  const merged = Object.assign({}, cur, patch || {});
+  const clean = typeof _sanitizeSingleLimitEntry === "function" ? _sanitizeSingleLimitEntry(merged, lim) : merged;
+
+  if (sc === "global") {
+    lim.enabled = clean.enabled;
+    lim.panMin  = clean.panMin;
+    lim.panMax  = clean.panMax;
+    lim.tiltMin = clean.tiltMin;
+    lim.tiltMax = clean.tiltMax;
+    lim.dimMin  = clean.dimMin;
+    lim.dimMax  = clean.dimMax;
+  } else if (sc === "selected") {
+    const idxKey = String(getActiveIdx());
+    if (!clean.enabled && clean.dimMin === 0 && clean.dimMax === 100 && clean.panMin === lim.panMin && clean.panMax === lim.panMax && clean.tiltMin === lim.tiltMin && clean.tiltMax === lim.tiltMax) {
+      delete lim.byFixture[idxKey];
+    } else {
+      lim.byFixture[idxKey] = clean;
+    }
+  } else {
+    if (!clean.enabled && clean.dimMin === 0 && clean.dimMax === 100 && clean.panMin === lim.panMin && clean.panMax === lim.panMax && clean.tiltMin === lim.tiltMin && clean.tiltMax === lim.tiltMax) {
+      delete lim.byGroup[sc];
+    } else {
+      lim.byGroup[sc] = clean;
+    }
+  }
+  if (typeof markFixtureLimitsLutDirty === "function") markFixtureLimitsLutDirty();
+  return clean;
+}
+
+function reconcileFixtureLimitsAfterRigChange(op = "sync", payload = null) {
+  const lim = _ensurePtLimitMaps();
+  if (op === "delete" && Number.isInteger(payload)) {
+    const delIdx = payload;
+    const nextByFx = {};
+    Object.keys(lim.byFixture).forEach((k) => {
+      const n = Number(k);
+      if (!Number.isInteger(n) || n === delIdx || n < 0) return;
+      const shifted = n > delIdx ? (n - 1) : n;
+      if (shifted < state.fx.length) nextByFx[String(shifted)] = lim.byFixture[k];
+    });
+    lim.byFixture = nextByFx;
+  } else if (op === "swap" && payload && Number.isInteger(payload.a) && Number.isInteger(payload.b)) {
+    const ka = String(payload.a), kb = String(payload.b);
+    const va = lim.byFixture[ka], vb = lim.byFixture[kb];
+    if (vb) lim.byFixture[ka] = vb; else delete lim.byFixture[ka];
+    if (va) lim.byFixture[kb] = va; else delete lim.byFixture[kb];
+  } else if (op === "remap" && Array.isArray(payload)) {
+    const nextByFx = {};
+    Object.keys(lim.byFixture).forEach((k) => {
+      const oldIdx = Number(k);
+      if (!Number.isInteger(oldIdx) || oldIdx < 0 || oldIdx >= payload.length) return;
+      const newIdx = payload[oldIdx];
+      if (Number.isInteger(newIdx) && newIdx >= 0 && newIdx < state.fx.length) {
+        nextByFx[String(newIdx)] = lim.byFixture[k];
+      }
+    });
+    lim.byFixture = nextByFx;
+  }
+  const validGrps = new Set((Array.isArray(state.customGroups) ? state.customGroups : []).map((g) => g && g.id).filter(Boolean));
+  Object.keys(lim.byGroup).forEach((k) => {
+    if (k.startsWith("grp:") && !validGrps.has(k.slice(4))) delete lim.byGroup[k];
+  });
+  Object.keys(lim.byFixture).forEach((k) => {
+    const n = Number(k);
+    if (!Number.isInteger(n) || n < 0 || n >= state.fx.length) delete lim.byFixture[k];
+  });
+  if (typeof markFixtureLimitsLutDirty === "function") markFixtureLimitsLutDirty();
+}
+
+function countActiveFixtureLimitScopes() {
+  const lim = _ensurePtLimitMaps();
+  let cnt = lim.enabled ? 1 : 0;
+  Object.keys(lim.byGroup).forEach((k) => { if (lim.byGroup[k] && lim.byGroup[k].enabled) cnt++; });
+  Object.keys(lim.byFixture).forEach((k) => { if (lim.byFixture[k] && lim.byFixture[k].enabled) cnt++; });
+  return cnt;
+}
+
+function syncPtLimitControlsUI() {
+  const lim = _ensurePtLimitMaps();
+  const scopeSel = $("#ptLimitScopeSel");
+  const actIdx = getActiveIdx();
+  const actFx = state.fx[actIdx];
+  if (scopeSel) {
+    const grps = Array.isArray(state.customGroups) ? state.customGroups : [];
+    const fxLabel = actFx ? `L${actIdx + 1} (${getFixtureDisplayName(actFx, actIdx)})` : `L${actIdx + 1}`;
+    const sig = `${actIdx}:${fxLabel}|${grps.map((g) => g.id + ":" + g.name).join(",")}`;
+    if (scopeSel.dataset.sig !== sig) {
+      scopeSel.dataset.sig = sig;
+      scopeSel.innerHTML = "";
+      scopeSel.add(new Option("🌐 Global (Semua Lampu)", "global"));
+      scopeSel.add(new Option("💡 Lampu Terpilih: " + fxLabel, "selected"));
+      scopeSel.add(new Option("🎯 Grup: Beam", "beam"));
+      scopeSel.add(new Option("🎯 Grup: Par LED", "par"));
+      scopeSel.add(new Option("🎯 Grup: Strobe", "strobe"));
+      grps.forEach((g) => {
+        if (g && g.id) scopeSel.add(new Option("★ Grup: " + g.name, "grp:" + g.id));
+      });
+    }
+    const validOpt = Array.from(scopeSel.options).some((o) => o.value === ptLimitEditScope);
+    if (!validOpt) ptLimitEditScope = "global";
+    scopeSel.value = ptLimitEditScope;
+  }
+
+  const ent = getPtLimitEntryForScope(ptLimitEditScope, false);
+  if ($("#chkPtLimit")) $("#chkPtLimit").checked = !!ent.enabled;
+  if ($("#limPanMin"))  $("#limPanMin").value  = String(ent.panMin);
+  if ($("#limPanMax"))  $("#limPanMax").value  = String(ent.panMax);
+  if ($("#limTiltMin")) $("#limTiltMin").value = String(ent.tiltMin);
+  if ($("#limTiltMax")) $("#limTiltMax").value = String(ent.tiltMax);
+  if ($("#limDimMin")) {
+    $("#limDimMin").value = String(ent.dimMin ?? 0);
+    if (typeof updateFaderTrackFill === "function") updateFaderTrackFill($("#limDimMin"));
+  }
+  if ($("#limDimMax")) {
+    $("#limDimMax").value = String(ent.dimMax ?? 100);
+    if (typeof updateFaderTrackFill === "function") updateFaderTrackFill($("#limDimMax"));
+  }
+  if ($("#limDimMinOut")) $("#limDimMinOut").textContent = (ent.dimMin ?? 0) + "%";
+  if ($("#limDimMaxOut")) $("#limDimMaxOut").textContent = (ent.dimMax ?? 100) + "%";
+
+  const actCnt = countActiveFixtureLimitScopes();
+  if ($("#ptLimitScopeBadge")) {
+    $("#ptLimitScopeBadge").textContent = actCnt > 0 ? `${actCnt} aktif` : "OFF";
+    $("#ptLimitScopeBadge").classList.toggle("text-emerald-400", actCnt > 0);
+  }
+  if ($("#ptLimitBallastHint")) {
+    const isDischargeSelected = ptLimitEditScope === "selected" && actFx && actFx.type === "beam" && getFixtureProfile(actFx).lockDim255;
+    const isBeamGroup = ptLimitEditScope === "beam" || ptLimitEditScope === "global";
+    const showHint = (ent.dimMin ?? 0) > 0 && (isDischargeSelected || isBeamGroup);
+    $("#ptLimitBallastHint").classList.toggle("hidden", !showHint);
+  }
+}
+
 function drawPtLimiterCanvas() {
   const cv = $("#ptLimitCanvas");
   if (!cv) return;
   const ctx = cv.getContext("2d");
   if (!ctx) return;
   const W = cv.width, H = cv.height;
-  const lim = state.ptLimit || { enabled: false, panMin: 20, panMax: 235, tiltMin: 25, tiltMax: 220 };
+  const gLim = _ensurePtLimitMaps();
+  const sc = typeof ptLimitEditScope === "string" ? ptLimitEditScope : "global";
+  const lim = getPtLimitEntryForScope(sc, false);
 
   if ($("#ptLimitSummary")) {
-    $("#ptLimitSummary").textContent = `${lim.enabled ? "AKTIF · " : "OFF · "}Pan ${lim.panMin}–${lim.panMax} · Tilt ${lim.tiltMin}–${lim.tiltMax}`;
+    const dimTag = (lim.dimMin > 0 || lim.dimMax < 100) ? ` · Dim ${lim.dimMin}–${lim.dimMax}%` : "";
+    const scLbl = sc === "global" ? "" : (sc === "selected" ? `L${getActiveIdx() + 1} · ` : `${sc.replace(/^grp:/, "★")} · `);
+    $("#ptLimitSummary").textContent = `${scLbl}${lim.enabled ? "AKTIF · " : "OFF · "}P:${lim.panMin}–${lim.panMax} T:${lim.tiltMin}–${lim.tiltMax}${dimTag}`;
   }
 
   ctx.clearRect(0, 0, W, H);
@@ -521,6 +737,18 @@ function drawPtLimiterCanvas() {
   ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H);
   ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2);
   ctx.stroke();
+
+  // Ghost global safe box when editing non-global scope
+  if (sc !== "global" && gLim.enabled) {
+    const gx0 = (gLim.panMin / 255) * W, gx1 = (gLim.panMax / 255) * W;
+    const gy0 = (gLim.tiltMin / 255) * H, gy1 = (gLim.tiltMax / 255) * H;
+    ctx.save();
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = "rgba(255,179,71,0.45)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(gx0, gy0, Math.max(2, gx1 - gx0), Math.max(2, gy1 - gy0));
+    ctx.restore();
+  }
 
   const x0 = (lim.panMin / 255) * W;
   const x1 = (lim.panMax / 255) * W;
@@ -582,11 +810,61 @@ function populateRigAddProfiles() {
   if (info) info.textContent = `Terpakai ${cap.usedCh}/${cap.maxCh} Ch · Bisa tambah hingga ${canAdd} unit (${blk}Ch/blok)`;
 }
 
+function setRigAddModalTab(tabKey = "single") {
+  const isCell = tabKey === "cell";
+  if ($("#rigAddSinglePane")) $("#rigAddSinglePane").classList.toggle("hidden", isCell);
+  if ($("#rigAddCellPane")) $("#rigAddCellPane").classList.toggle("hidden", !isCell);
+  if ($("#btnRigAddTabSingle")) {
+    $("#btnRigAddTabSingle").setAttribute("aria-pressed", String(!isCell));
+    $("#btnRigAddTabSingle").classList.toggle("btn-cyan", !isCell);
+  }
+  if ($("#btnRigAddTabCell")) {
+    $("#btnRigAddTabCell").setAttribute("aria-pressed", String(isCell));
+    $("#btnRigAddTabCell").classList.toggle("btn-cyan", isCell);
+  }
+  if (isCell) populateRigCellProfiles();
+  else populateRigAddProfiles();
+}
+
+function populateRigCellProfiles() {
+  const pSel = $("#rigCellProf");
+  const presetEl = $("#rigCellPreset");
+  const infoEl = $("#rigCellCapInfo");
+  if (!pSel) return;
+  const profs = (state.profileBank || []).filter((p) => p && (p.type === "par" || p.type === "strobe") && !p.isRawDirect);
+  const prevId = pSel.value;
+  pSel.innerHTML = "";
+  profs.forEach((p) => pSel.add(new Option(`${p.name} (${p.footprint}CH)`, p.id)));
+  if (prevId && profs.some((p) => p.id === prevId)) pSel.value = prevId;
+  else if (profs.some((p) => p.id === "builtin_pixel_rgb3")) pSel.value = "builtin_pixel_rgb3";
+
+  const presetVal = (presetEl && presetEl.value) || "1x8";
+  const parts = presetVal.split("x");
+  const rows = clamp(Number(parts[0]) || 1, 1, 4);
+  const cols = clamp(Number(parts[1]) || 8, 1, 16);
+  const cellCount = rows * cols;
+  const selProf = getProfileById(pSel.value, "par");
+  const fp = clamp(Number(selProf && selProf.footprint) || 3, 1, 32);
+  const totalCh = cellCount * fp;
+  const nextStart = typeof findNextContiguousDmxRange === "function" ? findNextContiguousDmxRange(totalCh, 1, state.maxCh) : 0;
+  const fitsCount = (state.fx.length + cellCount) <= MAX_FIXTURES;
+  const fitsDmx = nextStart > 0 && (nextStart + totalCh - 1) <= state.maxCh;
+  if (infoEl) {
+    if (!fitsCount) {
+      infoEl.textContent = `⚠ Lampu penuh: butuh ${cellCount} unit, sisa ${Math.max(0, MAX_FIXTURES - state.fx.length)}/${MAX_FIXTURES}.`;
+    } else if (!fitsDmx) {
+      infoEl.textContent = `⚠ DMX penuh: butuh ${totalCh} Ch berurutan (${cellCount}×${fp}CH), batas ${state.maxCh} Ch.`;
+    } else {
+      infoEl.textContent = `✓ ${cellCount} sel × ${fp}CH = ${totalCh} Ch (Ch ${nextStart}–${nextStart + totalCh - 1}) + 1 Grup baru`;
+    }
+  }
+}
+
 function openRigAddModal() {
   if (guardLiveLocked("Tambah Lampu")) return;
   const m = $("#rigAddModal");
   if (!m) return;
-  populateRigAddProfiles();
+  setRigAddModalTab("single");
   if ($("#rigAddQty")) $("#rigAddQty").value = "1";
   m.classList.remove("hidden");
 }

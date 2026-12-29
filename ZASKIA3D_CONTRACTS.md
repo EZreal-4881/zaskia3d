@@ -1,26 +1,26 @@
 # ZASKIA3D — AUTO-GENERATED CODE CONTRACTS (AI LIGHTWEIGHT INDEX)
 
-> **Generated:** 2026-12-29T16:47:54.162Z | **Scanned:** 35 file JS (46,427 baris, 1034 fungsi) + `index.html` (4163 baris, 1220 ID)
+> **Generated:** 2026-12-29T20:32:21.401Z | **Scanned:** 37 file JS (53,861 baris, 1206 fungsi) + `index.html` (4567 baris, 1376 ID)
 > **Aturan AI:** Gunakan file ini + `GEMINI.md` tanpa membaca file JS/HTML ribuan baris utuh. Tarik potongan kode lewat `node scripts/gen-contracts.js --fn <namaFungsi>` atau `node scripts/gen-contracts.js --dom <panelId>`.
 
 ## 0. Hardware & Safety Guards (`// GUARD:`)
 
-- `01a-state-profiles.js:L434` — Soft-strobe memotong shutter via software (1.5-11.5Hz, 45/55) agar stepper shutter fisik Beam tidak aus/macet.
+- `01a-state-profiles.js:L466` — Soft-strobe memotong shutter via software (1.5-11.5Hz, 45/55) agar stepper shutter fisik Beam tidak aus/macet.
 - `02-patterns.js:L1018` — Wajib kunci macro:0 agar LED Bar tidak masuk auto-program pabrik, dan w:0 pada pola warna pekat.
 - `04-dmx-layers.js:L9` — Dimmer 255-Lock ballast discharge (Redsun 271): jika lockDim255 aktif, <15 wajib 0 dan >=15 wajib 255.
-- `04-dmx-layers.js:L1466` — 6-Layer non-destructive (jangan mutasi state.fx); Layer 6 Flash & AI Drop Flash wajib tembus Blackout/BO Hold.
-- `04-dmx-layers.js:L1997` — Beam discharge (lockDim255 === true) TIDAK bisa diredupkan 20% fisik (>=15 = 255),
+- `04-dmx-layers.js:L1601` — 6-Layer non-destructive (jangan mutasi state.fx); Layer 6 Flash & AI Drop Flash wajib tembus Blackout/BO Hold.
+- `04-dmx-layers.js:L2146` — Beam discharge (lockDim255 === true) TIDAK bisa diredupkan 20% fisik (>=15 = 255),
 - `05-cue-engine.js:L249` — saat faderBlind === true, tulis ke blindBaseFx (bukan state.fx) agar staging Blind tidak korup!
-- `06-live-deck.js:L1482` — Safe Beam Command wajib pulsa 5 dtk lalu auto-zero ke 0 agar Beam discharge tidak reset berulang.
-- `07-audio-mic.js:L447` — Matikan AEC/NS/AGC dan pertahankan silentGain->destination agar audio musik tidak dibungkam/dibekukan Android WebView.
+- `06-live-deck.js:L1743` — Safe Beam Command wajib pulsa 5 dtk lalu auto-zero ke 0 agar Beam discharge tidak reset berulang.
+- `07-audio-mic.js:L471` — Matikan AEC/NS/AGC dan pertahankan silentGain->destination agar audio musik tidak dibungkam/dibekukan Android WebView.
 - `11-artnet-dmx.js:L10` — Anti-Reset Auto-Nudge geser col(+-3)/gobo/prism(+-4) 115ms hanya di DMX fisik agar MCU Beam tidak reset.
-- `11-artnet-dmx.js:L1106` — Byte[13]=0xFF adalah Stop Resmi (kirim burst 3x jeda 18ms) agar ESP32 tidak salah menyalakan Failsafe.
-- `11-artnet-dmx.js:L1227` — DMX Park ditulis paling akhir langsung ke dmxUniverse[] agar Hazer/Worklight tidak mati saat Blackout/Blind.
-- `11-artnet-dmx.js:L1286` — Single-Gate: Gate A testRaw blokir Live/Park (gugur jika liveLocked); Gate A2 Blind tetap ditembus Blackout & Park.
+- `11-artnet-dmx.js:L1108` — Byte[13]=0xFF adalah Stop Resmi (kirim burst 3x jeda 18ms) agar ESP32 tidak salah menyalakan Failsafe.
+- `11-artnet-dmx.js:L1229` — DMX Park ditulis paling akhir langsung ke dmxUniverse[] agar Hazer/Worklight tidak mati saat Blackout/Blind.
+- `11-artnet-dmx.js:L1288` — Single-Gate: Gate A testRaw blokir Live/Park (gugur jika liveLocked); Gate A2 Blind tetap ditembus Blackout & Park.
 
 ## 1. Skema Objek `state` Utama
 
-Sumber terdeteksi: `01b-state-defaults.js:state [L390]`
+Sumber terdeteksi: `01b-state-defaults.js:state [L416]`
 
 ```text
 state.stage: call:makeDefaultStage()
@@ -45,7 +45,7 @@ state.matricks: call:makeDefaultMatricks()
 state.colorRecipes: call:makeDefaultColorRecipes()
 state.layout2d: call:makeDefaultLayout2d()
 state.palettes: call:makeDefaultPalettes()
-state.ptLimit: { enabled: boolean, panMin: number, panMax: number, tiltMin: number, tiltMax: number }
+state.ptLimit: { enabled: boolean, panMin: number, panMax: number, tiltMin: number, tiltMax: number, dimMin: number, dimMax: number, byGroup: Object {}, byFixture: Object {} }
 state.cueBanks: Array<{ id, name, buttons }>
 state.activeCueBankId: string
 state.customPages: Array<{ id, name, items }>
@@ -78,6 +78,9 @@ state.sceneMaster: call:makeDefaultSceneMaster()
 state.stlMultiBand: call:makeDefaultStlMultiBand()
 state.macros: Array<empty>
 state.setList: call:makeDefaultSetList()
+state.midiMap: call:makeDefaultMidiMap()
+state.superScenes: call:makeDefaultSuperScenes()
+state.activeSuperSceneId: string
 ```
 
 ### Sub-Skema Factory (`01b-state-defaults.js`)
@@ -92,11 +95,13 @@ makeDefaultMibCfg() -> { enabled: boolean, scope: string, mode: string, timeMode
 makeDefaultMatricks() -> { timingMode: string, delaySweepSec: number, overlapPct: number, paletteTiming: boolean, wings: number, dirMode: string, block: number, group: number, shuffle: boolean, shuffleSeed: number }
 makeDefaultColorRecipes() -> { colA: string, colB: string, presetKey: string }
 makeDefaultLayout2d() -> { proj: string, order: Array<empty>, manualPos: Object {} }
-makeDefaultGroupMasters() -> { beam: { pct: number, mode: string }, par: { pct: number, mode: string }, strobe: { pct: number, mode: string } }
+makeDefaultGroupMasters() -> { beam: { pct: number, mode: string, mute: boolean, hue: number, sat: number, strobe: number }, par: { pct: number, mode: string, mute: boolean, hue: number, sat: number, strobe: number }, strobe: { pct: number, mode: string, mute: boolean, hue: number, sat: number, strobe: number } }
 makeDefaultLowlightCfg() -> { enabled: boolean, levelPct: number, colorKey: string }
 makeDefaultSceneMaster() -> { fadeSec: null, autoCommit: boolean, snapAt: number }
 makeDefaultStlMultiBand() -> { autoGain: boolean, silentHold: boolean, autoBpm: boolean, bands: { bass: { enabled: boolean, sens: number, cooldownMs: number, divider: number, action: string, cueId: string }, mid: { enabled: boolean, sens: number, cooldownMs: number, divider: number, action: string, cueId: string }, high: { enabled: boolean, sens: number, cooldownMs: number, divider: number, action: string, cueId: string } } }
 makeDefaultSetList() -> { visible: boolean, activeIdx: number, songs: Array<empty> }
+makeDefaultMidiMap() -> { enabled: boolean, softTakeover: boolean, ledFeedback: boolean, entries: Array<empty> }
+makeDefaultSuperScene() -> { id: var, name: var, audioName: string, bpm: number, durationSec: number, loop: boolean, snapBeat: boolean, tracks: Array<{ id, name, muted, solo, blocks }> }
 ```
 
 ## 2. Kontrak DOM, Native Android, ESP32 & Storage
@@ -104,86 +109,94 @@ makeDefaultSetList() -> { visible: boolean, activeIdx: number, songs: Array<empt
 - **localStorage Keys (11):** `STORAGE_KEY="previs3d"`, `THEME_KEY="previs3d_theme"`, `ACCENT_KEY="zaskia3d_accent"`, `GEMINI_KEY_STORAGE="zaskia3d_gemini_key"`, `OPENROUTER_KEY_STORAGE="zaskia3d_openrouter_key"`, `GEMINI_MODELS_CACHE_KEY="zaskia3d_gemini_models_cache"`, `OPENROUTER_MODELS_CACHE_KEY="zaskia3d_openrouter_models_cache"`, `CARD_COLLAPSE_KEY="zaskia3d_cards_v65"`, `ENCY_FAV_KEY="zaskia3d_ency_favs"`, `ENCY_COLLAPSE_KEY="zaskia3d_ency_collapsed"`, `ENCY_SPLIT_KEY="zaskia3d_ency_list_mode"`
 - **Android Native `window.Capacitor.Plugins.ArtNet` (`android-overlay/ArtNetPlugin.java`, 18 methods):** `getKeyboardStatus`, `getStatus`, `startBackground`, `requestNotifPermission`, `stopBackground`, `sendRaw`, `queryEsp32`, `openExternalUrl`, `send`, `setWakeLock`, `requestMicPermission`, `checkAppPermissions`, `requestAppPermission`, `openAppSettings`, `saveFile`, `listFiles`, `readFile`, `getMemoryStats`
 - **ESP32 UDP 6454 (`esp32_artnet_node/esp32_artnet_node.ino`, 1128 baris):** Headers `Z3DSTAT1`, `Z3DPING!`, `Z3DWIFIC`, `Z3DFSCFG`
-- **Peta Seksi `www/index.html` (4163 baris, 1220 ID — gunakan `--dom <nama>` untuk cek ID detail):**
+- **Peta Seksi `www/index.html` (4567 baris, 1376 ID — gunakan `--dom <nama>` untuk cek ID detail):**
   - `#header-viewport` `[L1-L158]` (73 ID)
   - `#stage3DOverlayHost` `[L159-L306]` (50 ID)
-  - `#panel-custom` `[L307-L424]` (52 ID)
-  - `#panel-ai` `[L425-L773]` (92 ID)
-  - `#panel-live` `[L774-L1258]` (148 ID)
-  - `#panel-indikator` `[L1259-L1597]` (108 ID)
-  - `#panel-ctrl` `[L1598-L1795]` (56 ID)
-  - `#panel-fx` `[L1796-L2459]` (202 ID)
-  - `#panel-cue` `[L2460-L2787]` (82 ID)
-  - `#panel-test` `[L2788-L2846]` (15 ID)
-  - `#panel-rig` `[L2847-L3125]` (70 ID)
-  - `#panel-dmx` `[L3126-L3573]` (101 ID)
-  - `#toastHost` `[L3574-L3576]` (1 ID)
-  - `#plotModal` `[L3577-L3595]` (4 ID)
-  - `#mixerGuideModal` `[L3596-L3669]` (19 ID)
-  - `#encyOverlay` `[L3670-L3755]` (38 ID)
-  - `#faderPrecModal` `[L3756-L3785]` (6 ID)
-  - `#copyAttrModal` `[L3786-L3816]` (11 ID)
-  - `#rigAddModal` `[L3817-L3856]` (8 ID)
-  - `#rigSwapModal` `[L3857-L3887]` (6 ID)
-  - `#rigBatchModal` `[L3888-L3921]` (9 ID)
-  - `#dmxParkModal` `[L3922-L3972]` (20 ID)
-  - `#customItemEditModal` `[L3973-L4021]` (19 ID)
-  - `#customKbdMapModal` `[L4022-L4057]` (13 ID)
-  - `#macroMgrModal` `[L4058-L4078]` (6 ID)
-  - `#setListModal` `[L4079-L4163]` (11 ID)
+  - `#panel-custom` `[L307-L476]` (92 ID)
+  - `#panel-ai` `[L477-L825]` (92 ID)
+  - `#panel-live` `[L826-L1343]` (181 ID)
+  - `#panel-indikator` `[L1344-L1682]` (108 ID)
+  - `#panel-ctrl` `[L1683-L1880]` (56 ID)
+  - `#panel-fx` `[L1881-L2572]` (211 ID)
+  - `#panel-cue` `[L2573-L3022]` (112 ID)
+  - `#panel-test` `[L3023-L3081]` (15 ID)
+  - `#panel-rig` `[L3082-L3394]` (78 ID)
+  - `#panel-dmx` `[L3395-L3842]` (101 ID)
+  - `#toastHost` `[L3843-L3845]` (1 ID)
+  - `#plotModal` `[L3846-L3864]` (4 ID)
+  - `#mixerGuideModal` `[L3865-L3938]` (19 ID)
+  - `#encyOverlay` `[L3939-L4024]` (38 ID)
+  - `#faderPrecModal` `[L4025-L4054]` (6 ID)
+  - `#copyAttrModal` `[L4055-L4085]` (11 ID)
+  - `#rigAddModal` `[L4086-L4166]` (18 ID)
+  - `#rigSwapModal` `[L4167-L4197]` (6 ID)
+  - `#rigBatchModal` `[L4198-L4231]` (9 ID)
+  - `#dmxParkModal` `[L4232-L4282]` (20 ID)
+  - `#customItemEditModal` `[L4283-L4344]` (24 ID)
+  - `#customWidgetAddModal` `[L4345-L4392]` (8 ID)
+  - `#customKbdMapModal` `[L4393-L4428]` (13 ID)
+  - `#macroMgrModal` `[L4429-L4449]` (6 ID)
+  - `#setListModal` `[L4450-L4567]` (24 ID)
 
 ## 3. Kontrak Global & Fungsi Publik per Modul JS
 
-### `www/js/01a-state-profiles.js` (728 baris)
-- **Globals (12):** `STORAGE_KEY` (string), `THEME_KEY` (string), `ACCENT_KEY` (string), `MAX_FIXTURES` (number), `MAX_TRUSSES` (number), `DEG2RAD` (number), `RAD2DEG` (number), `TYPE_META` ({ beam: { label, short, defaultAngle }, par: { label, short, defaultAngle }, strobe: { label, short, defaultAngle } }), `DEFAULT_BEAM_WHEEL` (Array<{ name, dmx, css, rgb }>), `GOBO_SLOTS` (Array<{ name, dmx }>), `BUILTIN_PRESETS` (Array<{ id, name, type, builtin, footprint, defaultAngle, useColorWheel, lockDim255, ... }>), `CHANNEL_LABELS` ({ pan: string, panFine: string, tilt: string, tiltFine: string, col: string, dim: string, strobe: string, gobo: string, prism: string, prot: string, ...(+17) })
-- **Functions (43):**
+### `www/js/01a-state-profiles.js` (1008 baris)
+- **Globals (27):** `STORAGE_KEY` (string), `THEME_KEY` (string), `ACCENT_KEY` (string), `MAX_FIXTURES` (number), `MAX_TRUSSES` (number), `DEG2RAD` (number), `RAD2DEG` (number), `TYPE_META` ({ beam: { label, short, defaultAngle }, par: { label, short, defaultAngle }, strobe: { label, short, defaultAngle } }), `DEFAULT_BEAM_WHEEL` (Array<{ name, dmx, css, rgb }>), `GOBO_SLOTS` (Array<{ name, dmx }>), `BUILTIN_PRESETS` (Array<{ id, name, type, builtin, footprint, defaultAngle, useColorWheel, lockDim255, ... }>), `CHANNEL_LABELS` ({ pan: string, panFine: string, tilt: string, tiltFine: string, col: string, dim: string, strobe: string, gobo: string, prism: string, prot: string, ...(+17) }), `_LIM_MAX` (MAX_FIXTURES), `_limPanMinLut` (Float32Array), `_limPanMaxLut` (Float32Array), `_limTiltMinLut` (Float32Array), `_limTiltMaxLut` (Float32Array), `_limDimMinLut` (Float32Array), `_limDimMaxLut` (Float32Array), `_limPtEnLut` (Uint8Array), `_limDimEnLut` (Uint8Array), `_limLutDirty` (boolean), `_limLutFxLen` (number), `_limLutAnyPt` (boolean), `_limLutAnyDim` (boolean), `_ptLimRetScratch` ({ pan: number, tilt: number }), `_limPtBoundsScratch` ({ enabled: boolean, panMin: number, panMax: number, tiltMin: number, tiltMax: number })
+- **Functions (50):**
   - `getBlockSizeForFootprint(fp)` `[L13-L15]`
-  - `getFixtureBlockSize(f)` `[L17-L20]`
-  - `getUsedBlockChannels(fxList)` `[L22-L25]`
-  - `getRigCapacitySummary(fxList)` `[L27-L33]`
-  - `getFixtureDisplayName(f, idx)` `[L35-L42]`
-  - `makeDefaultOffsForType(type)` `[L76-L88]`
-  - `makeDefaultLocateForType(type)` `[L90-L102]`
-  - `shouldCustomChannelBlackout(name)` `[L198-L204]`
-  - `normalizeCustomChMap(raw)` `[L206-L218]`
-  - `cloneProfileObj(src)` `[L220-L264]`
-  - `makeDefaultProfileBank()` `[L266-L268]`
-  - `defaultProfileIdForType(type)` `[L270-L274]`
-  - `resolveBeamGoboIndex(goboVal)` `[L276-L285]`
-  - `makeDefaultProfiles()` `[L288-L295]` — Default Profiles: Redsun Beam 271 (Sharpy 16CH) ready out of the box!
-  - `getProfileById(id, fallbackType = "beam")` `[L297-L310]`
-  - `getFixtureProfile(f)` `[L312-L317]`
-  - `getProfileShortName(prof)` `[L319-L323]`
-  - `ensureProfileBankIntegrity()` `[L325-L350]`
-  - `applyLocateToFixture(f)` `[L352-L383]`
-  - `$(sel)` `[L415-L415]`
-  - `$$(sel)` `[L416-L416]`
-  - `clamp(v, min, max)` `[L417-L417]`
-  - `safeNum(v, min, max, fallback)` `[L418-L421]`
-  - `getSoftStrobeHz(logicalVal)` `[L427-L432]` — Konversi nilai Strobe logis (0 = diam/open, 1..255 = pelan..cepat)
-  - `evalSoftStrobeOpen(logicalVal, nowSec = activeNowSec)` `[L435-L441]` — GUARD: Soft-strobe memotong shutter via software (1.5-11.5Hz, 45/55) agar stepper shutter fi...
-  - `mapShutterDmx(typeOrFx, logicalVal, modeOverride = null, nowSec = activeNowSec)` `[L443-L464]`
-  - `applyPanTiltLimiter(f, panVal, tiltVal)` `[L469-L478]` — Terapkan Pan/Tilt Limiter (Batas Area Aman) khusus Beam saat mode Live
-  - `getBeamHeadYawRad(f)` `[L480-L484]`
-  - `applyTiltRaiseDelta(f, tiltVal, deltaDmx)` `[L486-L493]`
-  - `sanitizePtLimitObj(rawLim)` `[L495-L510]`
-  - `copyToClipboard(text)` `[L512-L532]`
-  - `showToast(message, type = "info", undoCb = null)` `[L534-L553]`
-  - `escapeCsvCell(val)` `[L555-L559]`
-  - `legacyColToRgbw(colVal)` `[L561-L576]`
-  - `resolveBeamWheelSlot(colVal, profOrFx = null)` `[L578-L589]`
-  - `rgbToNearestBeamWheelDmx(r, g, b, profOrFx = null)` `[L591-L602]`
-  - `mapColorNameToFixtureDmx(name, profOrFx = null, fallback = 0)` `[L604-L619]`
-  - `mapColorNameToRgbw(name)` `[L621-L632]`
-  - `mapColorDmxBetweenProfiles(srcColDmx, srcProf, dstProf)` `[L634-L642]`
-  - `applyFixtureColor(f, targetThreeColor, lightnessBoost = 0)` `[L644-L679]`
-  - `fixtureColorToCss(f)` `[L681-L695]`
-  - `computePhysicalDmxPanTilt(f, panLogical, tiltLogical)` `[L697-L713]`
-  - `sanitizeShutter(raw, fallback)` `[L716-L727]`
+  - `getFixtureBlockSize(f)` `[L17-L22]`
+  - `getUsedBlockChannels(fxList)` `[L24-L27]`
+  - `getRigCapacitySummary(fxList)` `[L29-L35]`
+  - `getFixtureDisplayName(f, idx)` `[L37-L44]`
+  - `makeDefaultOffsForType(type)` `[L78-L90]`
+  - `makeDefaultLocateForType(type)` `[L92-L104]`
+  - `shouldCustomChannelBlackout(name)` `[L224-L230]`
+  - `normalizeCustomChMap(raw)` `[L232-L244]`
+  - `cloneProfileObj(src)` `[L246-L290]`
+  - `makeDefaultProfileBank()` `[L292-L294]`
+  - `defaultProfileIdForType(type)` `[L296-L300]`
+  - `resolveBeamGoboIndex(goboVal)` `[L302-L311]`
+  - `makeDefaultProfiles()` `[L314-L321]` — Default Profiles: Redsun Beam 271 (Sharpy 16CH) ready out of the box!
+  - `getProfileById(id, fallbackType = "beam")` `[L323-L336]`
+  - `getFixtureProfile(f)` `[L338-L343]`
+  - `getProfileShortName(prof)` `[L345-L349]`
+  - `ensureProfileBankIntegrity()` `[L351-L382]`
+  - `applyLocateToFixture(f)` `[L384-L415]`
+  - `$(sel)` `[L447-L447]`
+  - `$$(sel)` `[L448-L448]`
+  - `clamp(v, min, max)` `[L449-L449]`
+  - `safeNum(v, min, max, fallback)` `[L450-L453]`
+  - `getSoftStrobeHz(logicalVal)` `[L459-L464]` — Konversi nilai Strobe logis (0 = diam/open, 1..255 = pelan..cepat)
+  - `evalSoftStrobeOpen(logicalVal, nowSec = activeNowSec)` `[L467-L473]` — GUARD: Soft-strobe memotong shutter via software (1.5-11.5Hz, 45/55) agar stepper shutter fi...
+  - `mapShutterDmx(typeOrFx, logicalVal, modeOverride = null, nowSec = activeNowSec)` `[L475-L496]`
+  - `markFixtureLimitsLutDirty()` `[L518-L522]`
+  - `_sanitizeSingleLimitEntry(raw, fallback = null)` `[L524-L551]`
+  - `_ensureFixtureLimitsLut()` `[L553-L662]`
+  - `getFixturePanTiltBounds(f, fxIdx = -1, out = _limPtBoundsScratch)` `[L664-L687]`
+  - `hasFixtureDimLimit(i)` `[L689-L692]`
+  - `getFixtureDimLimitMinDmx(i)` `[L694-L697]`
+  - `getFixtureDimLimitMaxDmx(i)` `[L699-L702]`
+  - `applyPanTiltLimiter(f, panVal, tiltVal, fxIdx = -1)` `[L707-L732]` — Terapkan Pan/Tilt Limiter (Global / Per-Grup / Per-Fixture) khusus Beam saat mode Live (Zero...
+  - `getBeamHeadYawRad(f)` `[L734-L738]`
+  - `applyTiltRaiseDelta(f, tiltVal, deltaDmx)` `[L740-L747]`
+  - `sanitizePtLimitObj(rawLim, validCustomGroups = null, maxFxCount = MAX_FIXTURES)` `[L749-L790]`
+  - `copyToClipboard(text)` `[L792-L812]`
+  - `showToast(message, type = "info", undoCb = null)` `[L814-L833]`
+  - `escapeCsvCell(val)` `[L835-L839]`
+  - `legacyColToRgbw(colVal)` `[L841-L856]`
+  - `resolveBeamWheelSlot(colVal, profOrFx = null)` `[L858-L869]`
+  - `rgbToNearestBeamWheelDmx(r, g, b, profOrFx = null)` `[L871-L882]`
+  - `mapColorNameToFixtureDmx(name, profOrFx = null, fallback = 0)` `[L884-L899]`
+  - `mapColorNameToRgbw(name)` `[L901-L912]`
+  - `mapColorDmxBetweenProfiles(srcColDmx, srcProf, dstProf)` `[L914-L922]`
+  - `applyFixtureColor(f, targetThreeColor, lightnessBoost = 0)` `[L924-L959]`
+  - `fixtureColorToCss(f)` `[L961-L975]`
+  - `computePhysicalDmxPanTilt(f, panLogical, tiltLogical)` `[L977-L993]`
+  - `sanitizeShutter(raw, fallback)` `[L996-L1007]`
 
-### `www/js/01b-state-defaults.js` (478 baris)
+### `www/js/01b-state-defaults.js` (507 baris)
 - **Globals (2):** `_initProfBank` (call:makeDefaultProfileBank()), `state` (lihat Bagian 1)
-- **Functions (21):**
+- **Functions (24):**
   - `makeDefaultFixture(i, overrides = {})` `[L8-L67]` — 3. APPLICATION STATE & DATA SANITIZATION (V1, V2, V3 & ZASKIA3D V4)
   - `makeFixtureState(f)` `[L69-L98]`
   - `makeDefaultChase()` `[L100-L122]`
@@ -205,66 +218,71 @@ makeDefaultSetList() -> { visible: boolean, activeIdx: number, songs: Array<empt
   - `makeDefaultSceneMaster()` `[L370-L372]`
   - `makeDefaultStlMultiBand()` `[L373-L384]`
   - `makeDefaultSetList()` `[L385-L387]`
+  - `makeDefaultMidiMap()` `[L389-L391]`
+  - `makeDefaultSuperScene(id = "ss_main", name = "Super Scene 1")` `[L393-L409]`
+  - `makeDefaultSuperScenes()` `[L411-L413]`
 
-### `www/js/01c-state-runtime.js` (1145 baris)
-- **Globals (170):** `sel` (Set), `blackout` (boolean), `masterDim` (number), `aimMode` (boolean), `activeTab` (string), `activeProfTab` (string), `activeProfEditId` (string), `patTargets` (null), `parPatActive` (boolean), `parPatTargets` (null), `strobePatActive` (boolean), `strobePatTargets` (null), `fxActiveTab` (string), `fxSubCat` ({ beam: string, par: string, strobe: string }), `chaseRunning` (boolean), `phaserRunning` (boolean), `phaserTargets` (null), `pixelMapRunning` (boolean), `fxSoftEnv` ({ beam: number, par: number, strobe: number, chase: number, phaser: number, pixelMap: number }), `fxStopping` ({ beam: boolean, par: boolean, strobe: boolean, chase: boolean, phaser: boolean, pixelMap: boolean }), `fxOneShot` ({ beam: null, par: null, strobe: null, phaser: null, pixelMap: null }), `fxKindOriginSec` ({ par: number, strobe: number, chase: number, phaser: number, pixelMap: number, chaseByType: { beam, par, strobe }, phaserByType: { beam, par, strobe }, pixelMapByType: { beam, par, strobe } }), `activeComboFx` (null), `activeSingleFx` ({ beam: null, par: null, strobe: null, chase: null, phaser: null, pixelMap: null }), `fxOverlayCueSlots` ({ beam: null, par: null, strobe: null, chase: null, phaser: null, pixelMap: null }), `fxPendingRestore` ({ beam: null, par: null, strobe: null, chase: null, phaser: null, pixelMap: null }), `fxLast2dDrawMs` (number), `liveLocked` (boolean), `cueSubTab` (string), `mibSettingsDirty` (boolean), `matricksBounceFlip` (boolean), `liveMatricksPaneOpen` (boolean), `liveRecipePaneOpen` (boolean), `liveRecipeEditSlot` (string), `layout2dActive` (boolean), `layout2dMoveMode` (boolean), `layout2dSubMode` (string), `parkMibState` ({ active: boolean, t0Ms: number, padMs: number, holdPtByFx: Object {} }), `pause3D` (boolean), `stageMode` (string), `monitorAutoOrbit` (boolean), `monitorLabelsOn` (boolean), `monitorCleanView` (boolean), `edit3dTab` (string), `edit3dDrawerFolded` (boolean), `edit3dSelectedTrussIdx` (number), `edit3dWorklight` (boolean), `edit3dSnap` (boolean), `edit3dBackupSnapshot` (null), `fxSpeedMul` (number), `masterSpeedCross` ({ speedMul: number, crossPct: null, targets: { beam, par, strobe } }), `subSpeedDrawerTab` (null), `fxFrozen` (boolean), `fxPhaseBaseSec` (number), `fxFrozenAtSec` (number), `fxAccumSec` (number), `fxTypeAccumSec` ({ beam: number, par: number, strobe: number, all: number }), `fxClockLastSec` (number), `fxLastAppliedBpm` (number), `fxLastAppliedBpmSync` (boolean), `faderHighlight` (boolean), `LOWLIGHT_PRESETS` ({ blue: { label, r, g, b, w }, warm: { label, r, g, b, w }, cyan: { label, r, g, b, w }, purple: { label, r, g, b, w }, off: { label, r, g, b, w } }), `faderBlind` (boolean), `faderBlindMode` (string), `faderBlindView` (string), `faderBlindFadeSec` (number), `faderRelMode` (boolean), `faderFanMode` (string), `faderFanParts` (number), `faderAlignAttr` (string), `faderViewMode` (string), `faderAttrBank` (string), `faderDeckTab` (string), `faderColorSub` (string), `faderXyFine` (boolean), `faderDragSnap` (null), `faderPrecTarget` (null), `rigCalTest` ({ active: boolean, mode: string }), `testRaw` ({ active: boolean, targetMode: string, scanFootprint: number, customScanMode: boolean, mappedOffs: Object {}, customNames: Object {}, customBo: Object {}, customBoManual: Object {}, mappedSampleSig: string, values: Array<number> }), `flashState` ({ blinder: boolean, strobe: boolean, beamhit: boolean }), `flashHoldUntilMs` ({ blinder: number, strobe: number, beamhit: number }), `smoothTrans` (null), `safeCmdOverride` ({ active: boolean, key: string, value: number, untilMs: number, label: string }), `autoBusk` ({ active: boolean, mood: string, beats: number, lastStepMs: number, stepIdx: number }), `liveImpact` ({ bohold: boolean, buildup: boolean, drophit: boolean }), `liveImpactHoldUntilMs` ({ bohold: number, buildup: number, drophit: number }), `liveImpactStartMs` ({ bohold: number, buildup: number, drophit: number }), `liveOverride` ({ look: null, lookT0Sec: number, color: null, optics: { gobo, prism, spin, frost, strobe } }), `liveBuskBlend` (null), `groupSubDim` ({ beam: number, par: number, strobe: number }), `liveDeckTab` (string), `liveColorSub` (string), `liveAutoTab` (string), `lookRecMode` (boolean), `dmxPark` (Object {}), `dmxParkEditCh` (number), `dmxIdentify` ({ active: boolean, fxIdx: number, untilMs: number }), `dmxPatchSelectedFx` (number), `dmxNetTab` (string), `dmxPatchTab` (string), `dmxProfTab` (string), `dmxMonUniv` (number), `dmxMonShowLabels` (boolean), `indHealthTab` (string), `appPermsCache` (null), `rigEditTab` (string), `cueRunner` (null), `cueSlots` (Array<empty>), `cueReleaseTransitions` (Array<empty>), `mixerPreviewSnap` (null), `cueViewEditMode` (boolean), `cueDraftSteps` (Array<empty>), `lastTimecodeSec` (number), `ATTR_BIT_DIM` (number), `ATTR_BIT_POS` (number), `ATTR_BIT_COL` (number), `ATTR_BIT_BEAM` (number), `ATTR_BIT_FX` (number), `ATTR_BIT_ALL` (number), `STOMP_BIT_MOTION` (number), `STOMP_BIT_COLOR` (number), `STOMP_BIT_DIM` (number), `STOMP_BIT_ALL` (number), `CUE_PRIORITY_RANK` ({ ltp: number, htp: number, high: number, super: number }), `cueSlotSeqCounter` (number), `cueTempValues` (Object {}), `playbackAttrFilterBits` (ATTR_BIT_ALL), `playbackStompBits` (number), `cueExecToolsOpen` (boolean), `CUSTOM_TILE_COLORS` (Array<{ key, hex, label }>), `STAGE_TILE_ICONS` (Array<{ key, glyph, label }>), `customPickMode` (boolean), `customEditMode` (boolean), `GEMINI_KEY_STORAGE` (string), `OPENROUTER_KEY_STORAGE` (string), `GEMINI_MODELS_CACHE_KEY` (string), `OPENROUTER_MODELS_CACHE_KEY` (string), `appPlayerAudioBridge` ({ ctx: null, src: null, gainNode: null, eqFilters: null, analyser: null, connected: boolean }), `aiDir` ({ active: boolean, isAppPlayer: boolean, isPhoneSpeaker: boolean, ctx: null, stream: null, gainNode: null, eqFilters: null, analyser: null, freqBuf: null, timeBuf: null, ...(+77) }), `stlActiveBandTab` (string), `micBeat` ({ active: boolean, action: string, sens: number, cooldownMs: number, divider: number, bassIso: boolean, autoGain: boolean, autoBpm: boolean, silentHold: boolean, lastTriggerMs: number, ...(+15) }), `sceneMaster` ({ armed: boolean, xfade: number, committing: boolean, commitStartMs: number, commitFromXfade: number, commitDurMs: number, armedAtMs: number, drawerOpen: boolean }), `autoShowPlaying` (boolean), `autoShowActiveSegIdx` (number), `audioDecodedFile` (null), `undoStack` (Array<empty>), `redoStack` (Array<empty>), `MAX_UNDO` (number), `audioEl` (null), `audioObjectUrl` (null), `play` (null), `lastCueIdx` (number), `dmxTxtCache` (string), `tapTimes` (Array<empty>), `lastUiTick` (number), `lastDmxSignature` (string), `activeNowMs` (number), `activeNowSec` (number), `prevFrameSec` (number), `motorState` (Array<empty>), `_fxIdxCache` ({ fxRef: null, len: number, types: Array<empty>, xs: Array<empty>, beam: Array<empty>, par: Array<empty>, strobe: Array<empty> }), `CARD_COLLAPSE_KEY` (string), `lastBeamNudgeFireMs` (number), `artNetLastOkMs` (number), `artNetFailCount` (number), `batteryLevelPct` (null), `batteryCharging` (boolean), `systemEventLogs` (Array<empty>), `esp32Monitor` ({ enabled: boolean, busy: boolean, lastPollMs: number, lastReplyMs: number, lastErr: string, rttMs: number, status: null }), `aiTelemetry` ({ lastStatus: string, lastProvider: string, lastModel: string, lastFeature: string, lastLatencyMs: number, totalLatencyMs: number, latencyCount: number, okCount: number, failCount: number, fallbackCount: number, ...(+5) })
-- **Functions (44):**
-  - `normalizeCuePriority(v)` `[L186-L188]`
-  - `getCuePriorityRank(v)` `[L189-L191]`
-  - `normalizeCuePressMode(v)` `[L192-L194]`
-  - `normalizeReleaseMaskBits(v)` `[L195-L199]`
-  - `normalizeHaloColor(v)` `[L234-L241]`
-  - `resolveHaloColorHex(v)` `[L243-L249]`
-  - `normalizeStageIconKey(v)` `[L251-L257]`
-  - `getStageIconGlyph(iconKey)` `[L259-L263]`
-  - `normalizeCueStompMode(v)` `[L264-L266]`
-  - `stompModeToBits(mode)` `[L267-L274]`
-  - `attrMaskObjToBits(mk)` `[L275-L284]`
-  - `attrBitsToMaskObj(bits)` `[L285-L294]`
-  - `resolveEffectiveAttrBits(mk, filterBits = ATTR_BIT_ALL)` `[L295-L297]`
-  - `formatAttrBitsShort(bits)` `[L298-L309]`
-  - `formatStompBitsShort(bits)` `[L310-L319]`
-  - `isFlashActive(key)` `[L490-L492]`
-  - `isLiveImpactActive(key)` `[L494-L496]`
-  - `isMasterTargetTypeEnabled(typeKey)` `[L498-L504]`
-  - `isMasterTargetAllEnabled()` `[L506-L509]`
-  - `getMasterSpeedMul()` `[L511-L513]`
-  - `getMasterSpeedForType(typeKey)` `[L515-L517]`
-  - `getMasterCrossPct()` `[L519-L522]`
-  - `getMasterCrossForType(typeKey)` `[L524-L526]`
-  - `speedMulToSliderPos(mul)` `[L528-L531]`
-  - `sliderPosToSpeedMul(pos)` `[L533-L537]`
-  - `getMasterSpeedForTargetIndices(indices)` `[L539-L546]`
-  - `getFxRelativeTimeSec(fxTime, originSec)` `[L548-L552]`
-  - `resetFxPhaseToBeat1(nowSec = activeNowSec)` `[L554-L598]`
-  - `nudgeFxPhaseSec(deltaFxSec)` `[L600-L639]`
-  - `getFxTimeSec(tmSec)` `[L641-L697]`
-  - `getFxTimeSecForType(tmSec, typeKey)` `[L699-L705]`
-  - `getActiveIdx()` `[L707-L711]`
-  - `snapAll(includeFx = false, sampleSec = activeNowSec, overrideBeamTargets = null, overrideChase = false, overrideParFx = false, overrideStrobeFx = false)` `[L713-L807]`
-  - `captureUndoSnapshot(fxOverride = null, extraOverrides = null)` `[L812-L859]` — UNDO / REDO ENGINE
-  - `pushUndo(forceMain = false, fxOverride = null, extraOverrides = null)` `[L861-L872]`
-  - `restoreUndoSnapshot(jsonStr)` `[L874-L1006]`
-  - `doUndo()` `[L1008-L1017]`
-  - `doRedo()` `[L1019-L1028]`
-  - `syncUndoButtons()` `[L1030-L1036]`
-  - `_ensureFxIdxCache()` `[L1047-L1084]`
-  - `getBeamIndicesSorted()` `[L1086-L1086]`
-  - `getParIndicesSorted()` `[L1087-L1087]`
-  - `getStrobeIndicesSorted()` `[L1088-L1088]`
-  - `pushSystemLog(msg, level = "", code = "")` `[L1099-L1116]`
+### `www/js/01c-state-runtime.js` (1174 baris)
+- **Globals (176):** `sel` (Set), `blackout` (boolean), `masterDim` (number), `aimMode` (boolean), `activeTab` (string), `activeProfTab` (string), `activeProfEditId` (string), `patTargets` (null), `parPatActive` (boolean), `parPatTargets` (null), `strobePatActive` (boolean), `strobePatTargets` (null), `fxActiveTab` (string), `fxSubCat` ({ beam: string, par: string, strobe: string }), `chaseRunning` (boolean), `phaserRunning` (boolean), `phaserTargets` (null), `pixelMapRunning` (boolean), `fxSoftEnv` ({ beam: number, par: number, strobe: number, chase: number, phaser: number, pixelMap: number }), `fxStopping` ({ beam: boolean, par: boolean, strobe: boolean, chase: boolean, phaser: boolean, pixelMap: boolean }), `fxOneShot` ({ beam: null, par: null, strobe: null, phaser: null, pixelMap: null }), `fxKindOriginSec` ({ par: number, strobe: number, chase: number, phaser: number, pixelMap: number, chaseByType: { beam, par, strobe }, phaserByType: { beam, par, strobe }, pixelMapByType: { beam, par, strobe } }), `activeComboFx` (null), `activeSingleFx` ({ beam: null, par: null, strobe: null, chase: null, phaser: null, pixelMap: null }), `fxOverlayCueSlots` ({ beam: null, par: null, strobe: null, chase: null, phaser: null, pixelMap: null }), `fxPendingRestore` ({ beam: null, par: null, strobe: null, chase: null, phaser: null, pixelMap: null }), `fxLast2dDrawMs` (number), `liveLocked` (boolean), `lockMode` (string), `groupBlinderActive` (Object {}), `groupMixerExpanded` (Object {}), `ptLimitEditScope` (string), `cueSlotLiveExpandedId` (string), `cueSubTab` (string), `mibSettingsDirty` (boolean), `matricksBounceFlip` (boolean), `liveMatricksPaneOpen` (boolean), `liveRecipePaneOpen` (boolean), `liveRecipeEditSlot` (string), `layout2dActive` (boolean), `layout2dMoveMode` (boolean), `layout2dSubMode` (string), `parkMibState` ({ active: boolean, t0Ms: number, padMs: number, holdPtByFx: Object {} }), `pause3D` (boolean), `stageMode` (string), `monitorAutoOrbit` (boolean), `monitorLabelsOn` (boolean), `monitorCleanView` (boolean), `edit3dTab` (string), `edit3dDrawerFolded` (boolean), `edit3dSelectedTrussIdx` (number), `edit3dWorklight` (boolean), `edit3dSnap` (boolean), `edit3dBackupSnapshot` (null), `fxSpeedMul` (number), `masterSpeedCross` ({ speedMul: number, crossPct: null, targets: { beam, par, strobe } }), `subSpeedDrawerTab` (null), `fxFrozen` (boolean), `fxPhaseBaseSec` (number), `fxFrozenAtSec` (number), `fxAccumSec` (number), `fxTypeAccumSec` ({ beam: number, par: number, strobe: number, all: number }), `fxClockLastSec` (number), `fxLastAppliedBpm` (number), `fxLastAppliedBpmSync` (boolean), `faderHighlight` (boolean), `LOWLIGHT_PRESETS` ({ blue: { label, r, g, b, w }, warm: { label, r, g, b, w }, cyan: { label, r, g, b, w }, purple: { label, r, g, b, w }, off: { label, r, g, b, w } }), `faderBlind` (boolean), `faderBlindMode` (string), `faderBlindView` (string), `faderBlindFadeSec` (number), `faderRelMode` (boolean), `faderFanMode` (string), `faderFanParts` (number), `faderAlignAttr` (string), `faderViewMode` (string), `faderAttrBank` (string), `faderDeckTab` (string), `faderColorSub` (string), `faderXyFine` (boolean), `faderDragSnap` (null), `faderPrecTarget` (null), `rigCalTest` ({ active: boolean, mode: string }), `testRaw` ({ active: boolean, targetMode: string, scanFootprint: number, customScanMode: boolean, mappedOffs: Object {}, customNames: Object {}, customBo: Object {}, customBoManual: Object {}, mappedSampleSig: string, values: Array<number> }), `flashState` ({ blinder: boolean, strobe: boolean, beamhit: boolean }), `flashHoldUntilMs` ({ blinder: number, strobe: number, beamhit: number }), `smoothTrans` (null), `safeCmdOverride` ({ active: boolean, key: string, value: number, untilMs: number, label: string }), `autoBusk` ({ active: boolean, mood: string, beats: number, lastStepMs: number, stepIdx: number }), `liveImpact` ({ bohold: boolean, buildup: boolean, drophit: boolean }), `liveImpactHoldUntilMs` ({ bohold: number, buildup: number, drophit: number }), `liveImpactStartMs` ({ bohold: number, buildup: number, drophit: number }), `liveOverride` ({ look: null, lookT0Sec: number, color: null, optics: { gobo, prism, spin, frost, strobe } }), `liveBuskBlend` (null), `groupSubDim` ({ beam: number, par: number, strobe: number }), `liveDeckTab` (string), `liveColorSub` (string), `liveAutoTab` (string), `lookRecMode` (boolean), `dmxPark` (Object {}), `dmxParkEditCh` (number), `dmxIdentify` ({ active: boolean, fxIdx: number, untilMs: number }), `dmxPatchSelectedFx` (number), `dmxNetTab` (string), `dmxPatchTab` (string), `dmxProfTab` (string), `dmxMonUniv` (number), `dmxMonShowLabels` (boolean), `indHealthTab` (string), `appPermsCache` (null), `rigEditTab` (string), `cueRunner` (null), `cueSlots` (Array<empty>), `cueReleaseTransitions` (Array<empty>), `mixerPreviewSnap` (null), `cueViewEditMode` (boolean), `cueDraftSteps` (Array<empty>), `lastTimecodeSec` (number), `ATTR_BIT_DIM` (number), `ATTR_BIT_POS` (number), `ATTR_BIT_COL` (number), `ATTR_BIT_BEAM` (number), `ATTR_BIT_FX` (number), `ATTR_BIT_ALL` (number), `STOMP_BIT_MOTION` (number), `STOMP_BIT_COLOR` (number), `STOMP_BIT_DIM` (number), `STOMP_BIT_ALL` (number), `CUE_PRIORITY_RANK` ({ ltp: number, htp: number, high: number, super: number }), `cueSlotSeqCounter` (number), `cueTempValues` (Object {}), `playbackAttrFilterBits` (ATTR_BIT_ALL), `playbackStompBits` (number), `cueExecToolsOpen` (boolean), `BEAT_FRACTION_OPTIONS` (Array<number>), `CUSTOM_TILE_COLORS` (Array<{ key, hex, label }>), `STAGE_TILE_ICONS` (Array<{ key, glyph, label }>), `customPickMode` (boolean), `customEditMode` (boolean), `GEMINI_KEY_STORAGE` (string), `OPENROUTER_KEY_STORAGE` (string), `GEMINI_MODELS_CACHE_KEY` (string), `OPENROUTER_MODELS_CACHE_KEY` (string), `appPlayerAudioBridge` ({ ctx: null, src: null, gainNode: null, eqFilters: null, analyser: null, connected: boolean }), `aiDir` ({ active: boolean, isAppPlayer: boolean, isPhoneSpeaker: boolean, ctx: null, stream: null, gainNode: null, eqFilters: null, analyser: null, freqBuf: null, timeBuf: null, ...(+77) }), `stlActiveBandTab` (string), `micBeat` ({ active: boolean, action: string, sens: number, cooldownMs: number, divider: number, bassIso: boolean, autoGain: boolean, autoBpm: boolean, silentHold: boolean, lastTriggerMs: number, ...(+15) }), `sceneMaster` ({ armed: boolean, xfade: number, committing: boolean, commitStartMs: number, commitFromXfade: number, commitDurMs: number, armedAtMs: number, drawerOpen: boolean }), `autoShowPlaying` (boolean), `autoShowActiveSegIdx` (number), `audioDecodedFile` (null), `undoStack` (Array<empty>), `redoStack` (Array<empty>), `MAX_UNDO` (number), `audioEl` (null), `audioObjectUrl` (null), `play` (null), `lastCueIdx` (number), `dmxTxtCache` (string), `tapTimes` (Array<empty>), `lastUiTick` (number), `lastDmxSignature` (string), `activeNowMs` (number), `activeNowSec` (number), `prevFrameSec` (number), `motorState` (Array<empty>), `_fxIdxCache` ({ fxRef: null, len: number, types: Array<empty>, xs: Array<empty>, beam: Array<empty>, par: Array<empty>, strobe: Array<empty> }), `CARD_COLLAPSE_KEY` (string), `lastBeamNudgeFireMs` (number), `artNetLastOkMs` (number), `artNetFailCount` (number), `batteryLevelPct` (null), `batteryCharging` (boolean), `systemEventLogs` (Array<empty>), `esp32Monitor` ({ enabled: boolean, busy: boolean, lastPollMs: number, lastReplyMs: number, lastErr: string, rttMs: number, status: null }), `aiTelemetry` ({ lastStatus: string, lastProvider: string, lastModel: string, lastFeature: string, lastLatencyMs: number, totalLatencyMs: number, latencyCount: number, okCount: number, failCount: number, fallbackCount: number, ...(+5) })
+- **Functions (46):**
+  - `normalizeBeatFraction(v, fallback = 2)` `[L192-L196]`
+  - `normalizeCuePlayDir(v)` `[L197-L199]`
+  - `normalizeCuePriority(v)` `[L200-L202]`
+  - `getCuePriorityRank(v)` `[L203-L205]`
+  - `normalizeCuePressMode(v)` `[L206-L208]`
+  - `normalizeReleaseMaskBits(v)` `[L209-L213]`
+  - `normalizeHaloColor(v)` `[L248-L255]`
+  - `resolveHaloColorHex(v)` `[L257-L263]`
+  - `normalizeStageIconKey(v)` `[L265-L271]`
+  - `getStageIconGlyph(iconKey)` `[L273-L277]`
+  - `normalizeCueStompMode(v)` `[L278-L280]`
+  - `stompModeToBits(mode)` `[L281-L288]`
+  - `attrMaskObjToBits(mk)` `[L289-L298]`
+  - `attrBitsToMaskObj(bits)` `[L299-L308]`
+  - `resolveEffectiveAttrBits(mk, filterBits = ATTR_BIT_ALL)` `[L309-L311]`
+  - `formatAttrBitsShort(bits)` `[L312-L323]`
+  - `formatStompBitsShort(bits)` `[L324-L333]`
+  - `isFlashActive(key)` `[L504-L506]`
+  - `isLiveImpactActive(key)` `[L508-L510]`
+  - `isMasterTargetTypeEnabled(typeKey)` `[L512-L518]`
+  - `isMasterTargetAllEnabled()` `[L520-L523]`
+  - `getMasterSpeedMul()` `[L525-L527]`
+  - `getMasterSpeedForType(typeKey)` `[L529-L531]`
+  - `getMasterCrossPct()` `[L533-L536]`
+  - `getMasterCrossForType(typeKey)` `[L538-L540]`
+  - `speedMulToSliderPos(mul)` `[L542-L545]`
+  - `sliderPosToSpeedMul(pos)` `[L547-L551]`
+  - `getMasterSpeedForTargetIndices(indices)` `[L553-L560]`
+  - `getFxRelativeTimeSec(fxTime, originSec)` `[L562-L566]`
+  - `resetFxPhaseToBeat1(nowSec = activeNowSec)` `[L568-L612]`
+  - `nudgeFxPhaseSec(deltaFxSec)` `[L614-L653]`
+  - `getFxTimeSec(tmSec)` `[L655-L711]`
+  - `getFxTimeSecForType(tmSec, typeKey)` `[L713-L719]`
+  - `getActiveIdx()` `[L721-L725]`
+  - `snapAll(includeFx = false, sampleSec = activeNowSec, overrideBeamTargets = null, overrideChase = false, overrideParFx = false, overrideStrobeFx = false)` `[L727-L821]`
+  - `captureUndoSnapshot(fxOverride = null, extraOverrides = null)` `[L826-L876]` — UNDO / REDO ENGINE
+  - `pushUndo(forceMain = false, fxOverride = null, extraOverrides = null)` `[L878-L889]`
+  - `restoreUndoSnapshot(jsonStr)` `[L891-L1032]`
+  - `doUndo()` `[L1034-L1044]`
+  - `doRedo()` `[L1046-L1056]`
+  - `syncUndoButtons()` `[L1058-L1065]`
+  - `_ensureFxIdxCache()` `[L1076-L1113]`
+  - `getBeamIndicesSorted()` `[L1115-L1115]`
+  - `getParIndicesSorted()` `[L1116-L1116]`
+  - `getStrobeIndicesSorted()` `[L1117-L1117]`
+  - `pushSystemLog(msg, level = "", code = "")` `[L1128-L1145]`
 
-### `www/js/01d-state-sanitizer.js` (1212 baris)
+### `www/js/01d-state-sanitizer.js` (1498 baris)
 - **Globals (3):** `persistTimer` (null), `persistPending` (boolean), `isFactoryResetting` (boolean)
 - **Functions (6):**
   - `sanitizeFixture(raw, i, maxCh, stage)` `[L5-L72]` — Zaskia3D — 01d-state-sanitizer.js: Legacy/v13 Project Data Sanitizer, Fixture/Profile Migrat...
   - `sanitizeProfiles(rawProf, legacyOffs)` `[L74-L126]`
-  - `sanitizeProjectData(d)` `[L128-L1135]`
-  - `loadLocalStorage()` `[L1137-L1145]`
-  - `flushPersistNow()` `[L1150-L1200]`
-  - `persist(immediate = false)` `[L1201-L1211]`
+  - `sanitizeProjectData(d)` `[L128-L1410]`
+  - `loadLocalStorage()` `[L1412-L1420]`
+  - `flushPersistNow()` `[L1425-L1486]`
+  - `persist(immediate = false)` `[L1487-L1497]`
 
-### `www/js/02-patterns.js` (2548 baris)
+### `www/js/02-patterns.js` (2550 baris)
 - **Globals (18):** `PATTERNS_DEF` ({ ballyhoo: Array<string>, crowdscan: Array<string>, skysearch: Array<string>, fansweep: Array<string>, crossx: Array<string>, tiltwave: Array<string>, vwing: Array<string>, fig8tilt: Array<string>, beatkick: Array<string>, helix: Array<string>, ...(+50) }), `BEAM_PAT_GROUPS` ({ pop: Array<string>, hype: Array<string>, slow: Array<string>, geo: Array<string> }), `PAR_PATTERNS_DEF` ({ warm_breath: { name, cat }, sunset_fade: { name, cat }, ocean_wave: { name, cat }, pastel_dream: { name, cat }, fire_flicker: { name, cat }, gold_shimmer: { name, cat }, center_pulse: { name, cat }, koplo_bounce: { name, cat }, odd_even_pun: { name, cat }, wings_in: { name, cat }, ...(+35) }), `_matricksTableCache` (Map), `_MATRICKS_CACHE_MAX` (number), `_matricksScratch` ({ phaseRank: number, phaseDenom: number, phaseNorm: number, sweepNorm: number, delayMs: number, wingIdx: number, wingFlip: boolean, panSign: number, wings: number }), `_chaseTargetCache` ({ fxRef: null, fxLen: number, target: string, grpSig: string, types: Array<empty>, profIds: Array<empty>, xs: Array<empty>, list: Array<empty> }), `_patColABuf` (Array<number>), `_patColBBuf` (Array<number>), `_parRetObj` ({ dimMul: number, r: number, g: number, b: number, w: number }), `_strRetObj` ({ dimMul: number, r: number, g: number, b: number, w: number, strobe: number, macro: number }), `_chaseRgbBuf` (Array<number>), `_chaseRgbwOut` (Array<number>), `_chaseRetObj` ({ dimMul: number, rgbw: null, beamCol: null }), `STROBE_PATTERNS_DEF` ({ drop_mgun: { name, cat }, buildup_rise: { name, cat }, oddeven_can: { name, cat }, qbeat_hit: { name, cat }, sync_koplo: { name, cat }, halfbar_stut: { name, cat }, heartbeat2: { name, cat }, wings_out: { name, cat }, wings_in: { name, cat }, bolt_lr: { name, cat }, ...(+35) }), `_inSavedFxTransition` (boolean), `FX_STATE_KEY_MAP` ({ beam: string, par: string, strobe: string, chase: string, phaser: string, pixelMap: string }), `fxLast2dStaticSig` (string)
 - **Functions (56):**
   - `tri(x)` `[L9-L9]` — 2. 40 MOVEMENT PATTERNS (30 ORIGINAL + 10 POPULAR CONCERT PATTERNS)
@@ -302,27 +320,27 @@ makeDefaultSetList() -> { visible: boolean, activeIdx: number, songs: Array<empt
   - `evalChaseForFixture(fxIdx, tmSec, forceActive = false, isLiveBase = false)` `[L1426-L1429]`
   - `strobeMod(val, tmSec, idx)` `[L1431-L1444]`
   - `fillBaseQuaternion(f, outQuat, tmpQuat)` `[L1446-L1453]`
-  - `aimFixtureAtPoint(f, tx, ty, tz)` `[L1455-L1579]`
-  - `evalCustomPatternForFixture(fxIdx, rank, totalCount, tmSec, ppCfg)` `[L1581-L1630]`
-  - `_getChaseTargetListCached(targetStr, isLiveBase = false)` `[L1632-L1687]`
-  - `evalCustomChaseForFixture(fxIdx, tmSec, chCfg, allowMicStep = false, isLiveBase = false)` `[L1689-L1809]`
-  - `isFxKindActiveNow(kind)` `[L1817-L1825]`
-  - `isFxKindRenderedNow(kind)` `[L1827-L1835]`
-  - `captureCueOverlayForKind(kind)` `[L1837-L1843]`
-  - `clearActiveComboIfConflicts(kind)` `[L1845-L1850]`
-  - `isSavedFxPresetActive(patId)` `[L1852-L1874]`
-  - `captureFullFxSnapshot()` `[L1876-L1894]`
-  - `captureSingleFxSnapshot(fk)` `[L1896-L1902]`
-  - `applyOrDeferCfgRestore(kind, cfgObj, willRun)` `[L1904-L1914]`
-  - `restoreFullFxSnapshot(snap, skipKinds = null)` `[L1916-L1945]`
-  - `toggleSavedFxPreset(p, autoStart = true)` `[L1947-L2134]`
-  - `requestFxStart(kind, isOneShot = false, originSecOverride = null)` `[L2136-L2222]`
-  - `requestFxStop(kind, instant = false)` `[L2224-L2269]`
-  - `stopAllFxAndChase(instant = false)` `[L2271-L2291]`
-  - `tickFxEnvelopesAndOneShot(tmSec, dtSec)` `[L2293-L2358]`
-  - `drawFxMiniPath2D(tmSec)` `[L2361-L2470]`
-  - `computeFanAlignFactor(mode, rank, totalCount, parts = 1)` `[L2476-L2514]` — 4C. TAB FADER PRO HELPERS: AVOLITES FAN ENGINE PRO (CURVES + PARTS) & FLIP 180° (v14.0.0)
-  - `flipBeamHead180(f)` `[L2516-L2547]`
+  - `aimFixtureAtPoint(f, tx, ty, tz)` `[L1455-L1580]`
+  - `evalCustomPatternForFixture(fxIdx, rank, totalCount, tmSec, ppCfg)` `[L1582-L1631]`
+  - `_getChaseTargetListCached(targetStr, isLiveBase = false)` `[L1633-L1688]`
+  - `evalCustomChaseForFixture(fxIdx, tmSec, chCfg, allowMicStep = false, isLiveBase = false)` `[L1690-L1810]`
+  - `isFxKindActiveNow(kind)` `[L1818-L1826]`
+  - `isFxKindRenderedNow(kind)` `[L1828-L1836]`
+  - `captureCueOverlayForKind(kind)` `[L1838-L1844]`
+  - `clearActiveComboIfConflicts(kind)` `[L1846-L1851]`
+  - `isSavedFxPresetActive(patId)` `[L1853-L1875]`
+  - `captureFullFxSnapshot()` `[L1877-L1895]`
+  - `captureSingleFxSnapshot(fk)` `[L1897-L1903]`
+  - `applyOrDeferCfgRestore(kind, cfgObj, willRun)` `[L1905-L1915]`
+  - `restoreFullFxSnapshot(snap, skipKinds = null)` `[L1917-L1946]`
+  - `toggleSavedFxPreset(p, autoStart = true)` `[L1948-L2135]`
+  - `requestFxStart(kind, isOneShot = false, originSecOverride = null)` `[L2137-L2223]`
+  - `requestFxStop(kind, instant = false)` `[L2225-L2270]`
+  - `stopAllFxAndChase(instant = false)` `[L2272-L2292]`
+  - `tickFxEnvelopesAndOneShot(tmSec, dtSec)` `[L2294-L2359]`
+  - `drawFxMiniPath2D(tmSec)` `[L2362-L2471]`
+  - `computeFanAlignFactor(mode, rank, totalCount, parts = 1)` `[L2477-L2515]` — 4C. TAB FADER PRO HELPERS: AVOLITES FAN ENGINE PRO (CURVES + PARTS) & FLIP 180° (v14.0.0)
+  - `flipBeamHead180(f)` `[L2517-L2549]`
 
 ### `www/js/03-stage3d.js` (1981 baris)
 - **Globals (40):** `hasWebGL` (boolean), `renderer` (null), `scene` (null), `camera` (null), `stageFog` (null), `stageEnvGroup` (null), `trussHitMeshes` (Array<empty>), `aimReticleGroup` (null), `aimReticleRing` (null), `aimReticleStem` (null), `aimReticleAlpha` (number), `sharedGeo` (null), `sharedTex` (null), `fixtureObjs` (Array<empty>), `activeTelemetry` ({ dist: number, diam: number, hitFloor: boolean }), `_euler` (null), `_vec` (null), `_dirWorld` (null), `_headPos` (null), `_col` (null), `_qBase` (null), `_qTmp` (null), `_qLocal` (null), `_axisY` (null), `_axisZ` (null), `_raycaster` (null), `_ndc` (null), `_aimPlane` (null), `_hitPt` (null), `_camTarget` (null), `_spotMat` (null), `_spotQuat` (null), `_vNorm` (null), `_vMaj` (null), `_vMin` (null), `_camRight` (null), `_camUp` (null), `_rayHit` ({ hit: boolean, dist: number, x: number, y: number, z: number, nx: number, ny: number, nz: number, surface: string }), `_rayHit2` ({ hit: boolean, dist: number, x: number, y: number, z: number, nx: number, ny: number, nz: number, surface: string }), `cam` ({ th: number, ph: number, r: number, targetTh: number, targetPh: number, targetR: number, lookX: number, lookY: number, lookZ: number, targetLookX: number, ...(+2) })
@@ -362,44 +380,51 @@ makeDefaultSetList() -> { visible: boolean, activeIdx: number, songs: Array<empt
   - `setupCanvasInteractions()` `[L1724-L1822]` — CANVAS POINTER / TOUCH INTERACTIONS (ORBIT, PINCH ZOOM, PICK FIXTURE/TRUSS & AIM)
   - `handleStageTap(e)` `[L1824-L1980]`
 
-### `www/js/04-dmx-layers.js` (2186 baris)
-- **Globals (21):** `_effFrameMs` (number), `_effFrameFxTime` (number), `_effFrameCache` (Array<empty>), `_fxCrossBuf` (Array<empty>), `_fxLayerMeta` ({ hit: boolean, refPeriod: number }), `_kindMaskScratch` ({ beam: boolean, par: boolean, strobe: boolean, chase: boolean, phaser: boolean, pixelMap: boolean }), `_GM_MAX` (expr), `_gmScaleLut` (Float32Array), `_gmCapLut` (Float32Array), `_LL_FALLBACK_BLUE` ({ r: number, g: number, b: number, w: number }), `_gmLutDirty` (boolean), `_gmLutFxLen` (number), `_gmLutAnyActive` (boolean), `_gmLutAnyLimit` (boolean), `lastDmxTableSignature` (string), `_aimScratch` ({ type: string, x: number, y: number, z: number, mount: string, baseYaw: number, headYaw: number, panRange: number, tiltRange: number, pan: number, ...(+1) }), `_normCueBuf` (Array<empty>), `_superCueBuf` (Array<empty>), `_rawChPool` (Array<empty>), `_rankCountScratch` ({ rank: number, count: number }), `_mibFlagScratch` ({ dark: boolean })
-- **Functions (31):**
+### `www/js/04-dmx-layers.js` (2373 baris)
+- **Globals (31):** `_effFrameMs` (number), `_effFrameFxTime` (number), `_effFrameCache` (Array<empty>), `_fxCrossBuf` (Array<empty>), `_fxLayerMeta` ({ hit: boolean, refPeriod: number }), `_kindMaskScratch` ({ beam: boolean, par: boolean, strobe: boolean, chase: boolean, phaser: boolean, pixelMap: boolean }), `_GM_MAX` (expr), `_gmScaleLut` (Float32Array), `_gmCapLut` (Float32Array), `_gmMuteLut` (Uint8Array), `_gmHueLut` (Float32Array), `_gmSatLut` (Float32Array), `_gmStrobeLut` (Uint8Array), `_gmBlinderLut` (Uint8Array), `_gmRgbTmp` (Int16Array), `_LL_FALLBACK_BLUE` ({ r: number, g: number, b: number, w: number }), `_gmLutDirty` (boolean), `_gmLutFxLen` (number), `_gmLutAnyActive` (boolean), `_gmLutAnyLimit` (boolean), `_gmLutAnyMute` (boolean), `_gmLutAnyColor` (boolean), `_gmLutAnyStrobe` (boolean), `_gmLutAnyBlinder` (boolean), `lastDmxTableSignature` (string), `_aimScratch` ({ type: string, x: number, y: number, z: number, mount: string, baseYaw: number, headYaw: number, panRange: number, tiltRange: number, pan: number, ...(+1) }), `_normCueBuf` (Array<empty>), `_superCueBuf` (Array<empty>), `_rawChPool` (Array<empty>), `_rankCountScratch` ({ rank: number, count: number }), `_mibFlagScratch` ({ dark: boolean })
+- **Functions (38):**
   - `mapBeamDimmerDmx(rawDim, fxOrProf = null)` `[L10-L17]` — GUARD: Dimmer 255-Lock ballast discharge (Redsun 271): jika lockDim255 aktif, <15 wajib 0 da...
   - `getFixtureChannels(f, fxIdx, srcState, shutterOverrideMode = null)` `[L19-L159]`
   - `getFixtureFootprint(typeOrFx)` `[L161-L166]`
   - `analyzeDmxChannels(srcArr)` `[L168-L192]`
   - `formatDmxChShort(ch)` `[L194-L200]`
   - `autoPatchDmx(mode = "block16")` `[L202-L258]`
-  - `markGroupMasterLutDirty()` `[L277-L282]`
-  - `_ensureGroupMasterLut()` `[L284-L354]`
-  - `getFixtureGroupMasterScale(i)` `[L356-L359]`
-  - `getFixtureGroupMasterCap(i)` `[L361-L364]`
-  - `resetFxCrossSmoother(fxIdx = -1)` `[L366-L380]`
-  - `_resolveTypeFxTime(fxTime, typeKey)` `[L382-L389]`
-  - `applyFxCrossSmootherForFixture(i, f, out, dimMul, refPeriodSec, allowSmooth)` `[L391-L464]`
-  - `invalidateEffFrameCache()` `[L466-L469]`
-  - `markDmxDirty()` `[L471-L477]`
-  - `renderDMX(force = false, needTxtOnly = false, skipPatchMap = false)` `[L480-L610]`
-  - `calcAimScratch(f, tx, ty, tz)` `[L621-L635]`
-  - `evalLookOverrideForFixture(fxIdx, f, lookKey, fxTime, mScale = 1, cScale = 1, dScale = 1)` `[L637-L745]`
-  - `evalLookOverrideForBeam(fxIdx, f, lookKey, fxTime)` `[L747-L749]`
-  - `resolveCueTargetIndices(targetStr)` `[L755-L778]` — Resolves the final non-destructive live output for fixture i (shared by 3D & DMX).
-  - `getCueTargetShortLabel(targetStr)` `[L780-L796]`
-  - `getSlotEffectiveAttrBits(sl)` `[L804-L808]`
-  - `getSlotStompBits(sl)` `[L810-L813]`
-  - `_compareSlotPriorityOrder(a, b)` `[L815-L823]`
-  - `_insertSlotSorted(buf, sl)` `[L825-L833]`
-  - `_getFilteredRankCount(sortedArr, targetSet, fxIdx, skipRaw, isLiveBase = false)` `[L835-L881]`
-  - `findActiveCueSlotForFixture(fxIdx)` `[L883-L892]`
-  - `getActiveCueSlotsForFixture(fxIdx)` `[L894-L901]`
-  - `applyBaseFxAndChaseLayer(i, f, fxTime, out, dimMul, aiHasMotion, aiControlsParStr, aiHasDim, kindMask, mScale = 1, cScale = 1, dScale = 1, isLiveBase = false)` `[L903-L1118]`
-  - `_applyCueSlotToOutput(i, f, prof, hasRawOrCustom, fxTime, out, dimMul, sl, mScale, cScale, dScale, ovBeam, ovPar, ovStrobe, ovChase, mibOutFlag, isLiveBase = false, isBlindPreview = false, ovPhaser = false, ovPixelMap = false)` `[L1122-L1463]` — Zero-allocation di loop DMX 60fps
-  - `computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipBuskBlend = false, ignoreTempLayers = false, blindModeOpt = null)` `[L1467-L2184]` — GUARD: 6-Layer non-destructive (jangan mutasi state.fx); Layer 6 Flash & AI Drop Flash wajib...
+  - `markGroupMasterLutDirty()` `[L287-L292]`
+  - `_applyGmEntryToIdx(idx, entry, blinderOn)` `[L294-L332]`
+  - `_ensureGroupMasterLut()` `[L334-L391]`
+  - `_applyHueSatToRgbScratch(rIn, gIn, bIn, hueDeg, satFac)` `[L393-L435]`
+  - `getFixtureGroupMasterScale(i)` `[L437-L440]`
+  - `getFixtureGroupMasterCap(i)` `[L442-L445]`
+  - `getFixtureGroupMasterMute(i)` `[L447-L450]`
+  - `getFixtureGroupMasterHue(i)` `[L452-L455]`
+  - `getFixtureGroupMasterSat(i)` `[L457-L460]`
+  - `getFixtureGroupMasterStrobe(i)` `[L462-L465]`
+  - `getFixtureGroupMasterBlinder(i)` `[L467-L470]`
+  - `resetFxCrossSmoother(fxIdx = -1)` `[L472-L486]`
+  - `_resolveTypeFxTime(fxTime, typeKey)` `[L488-L495]`
+  - `applyFxCrossSmootherForFixture(i, f, out, dimMul, refPeriodSec, allowSmooth)` `[L497-L570]`
+  - `invalidateEffFrameCache()` `[L572-L575]`
+  - `markDmxDirty()` `[L577-L583]`
+  - `renderDMX(force = false, needTxtOnly = false, skipPatchMap = false)` `[L586-L716]`
+  - `calcAimScratch(f, tx, ty, tz)` `[L727-L741]`
+  - `evalLookOverrideForFixture(fxIdx, f, lookKey, fxTime, mScale = 1, cScale = 1, dScale = 1)` `[L743-L851]`
+  - `evalLookOverrideForBeam(fxIdx, f, lookKey, fxTime)` `[L853-L855]`
+  - `resolveCueTargetIndices(targetStr)` `[L861-L884]` — Resolves the final non-destructive live output for fixture i (shared by 3D & DMX).
+  - `getCueTargetShortLabel(targetStr)` `[L886-L902]`
+  - `getSlotEffectiveAttrBits(sl)` `[L910-L914]`
+  - `getSlotStompBits(sl)` `[L916-L919]`
+  - `_compareSlotPriorityOrder(a, b)` `[L921-L929]`
+  - `_insertSlotSorted(buf, sl)` `[L931-L939]`
+  - `_getFilteredRankCount(sortedArr, targetSet, fxIdx, skipRaw, isLiveBase = false)` `[L941-L987]`
+  - `findActiveCueSlotForFixture(fxIdx)` `[L989-L998]`
+  - `getActiveCueSlotsForFixture(fxIdx)` `[L1000-L1007]`
+  - `applyBaseFxAndChaseLayer(i, f, fxTime, out, dimMul, aiHasMotion, aiControlsParStr, aiHasDim, kindMask, mScale = 1, cScale = 1, dScale = 1, isLiveBase = false)` `[L1009-L1224]`
+  - `_applyCueSlotToOutput(i, f, prof, hasRawOrCustom, fxTime, out, dimMul, sl, mScale, cScale, dScale, ovBeam, ovPar, ovStrobe, ovChase, mibOutFlag, isLiveBase = false, isBlindPreview = false, ovPhaser = false, ovPixelMap = false)` `[L1228-L1598]` — Zero-allocation di loop DMX 60fps
+  - `computeEffectiveFixtureOutput(i, f, fxTime, ignoreMaster = false, skipBuskBlend = false, ignoreTempLayers = false, blindModeOpt = null)` `[L1602-L2371]` — GUARD: 6-Layer non-destructive (jangan mutasi state.fx); Layer 6 Flash & AI Drop Flash wajib...
 
-### `www/js/05-cue-engine.js` (2970 baris)
-- **Globals (9):** `_momentaryTouchReleaseSet` (Set), `lastCueBarSig` (string), `_autoloadOwnersByTarget` (Map), `_manualCueIds` (Set), `_autoloadActiveChain` (Set), `_autoloadDepth` (number), `MAX_AUTOLOAD_DEPTH` (number), `mixerGuide` ({ open: boolean, sourceButtons: Array<empty>, isExternalImport: boolean, selectedIdx: number, stepIdx: number, format: string, hideZero: boolean, deltaOnly: boolean, preview3d: boolean, bakedStepsOverride: null, ...(+1) }), `editStepPreviewKey` (string)
-- **Functions (70):**
+### `www/js/05-cue-engine.js` (3211 baris)
+- **Globals (13):** `_momentaryTouchReleaseSet` (Set), `_cueJumpBurstCount` (number), `_cueJumpBurstT0Ms` (number), `_cueJumpBurstVisited` (Set), `MAX_CUE_JUMP_BURST` (number), `lastCueBarSig` (string), `_autoloadOwnersByTarget` (Map), `_manualCueIds` (Set), `_autoloadActiveChain` (Set), `_autoloadDepth` (number), `MAX_AUTOLOAD_DEPTH` (number), `mixerGuide` ({ open: boolean, sourceButtons: Array<empty>, isExternalImport: boolean, selectedIdx: number, stepIdx: number, format: string, hideZero: boolean, deltaOnly: boolean, preview3d: boolean, bakedStepsOverride: null, ...(+1) }), `editStepPreviewKey` (string)
+- **Functions (76):**
   - `getActiveCueBank()` `[L11-L21]`
   - `findCueButtonAnywhere(btnId)` `[L23-L30]`
   - `isCueBtnRunning(btnId)` `[L32-L34]`
@@ -415,163 +440,177 @@ makeDefaultSetList() -> { visible: boolean, activeIdx: number, songs: Array<empt
   - `latchUnmaskedAttributesOnSlotRelease(slot)` `[L250-L333]` — Blind Guard: saat faderBlind === true, tulis ke blindBaseFx (bukan state.fx) agar staging Bl...
   - `queueSmoothReleaseForSlot(slot, opts = null)` `[L335-L408]`
   - `syncCueRunnerBadges()` `[L410-L430]`
-  - `stopCueSlotByBtnId(btnId, useSmoothRelease = true, updateStatusMsg = true, opts = null)` `[L432-L471]`
-  - `stopPlayback(updateStatusMsg = true, useSmoothRelease = true)` `[L473-L508]`
-  - `includeCueToProgrammer(btnId, stepIdx = 0, opts = null)` `[L512-L718]` — Berbeda dengan BlindEdit: TIDAK mengikat / mengubah Cue sumber, menghormati target & attrMask!
-  - `releaseAllMomentaryTouchAndSlots()` `[L724-L769]`
-  - `startCueButton(btnId, mode = "button", bankBtnIdx = 0, carryMs = 0, refNowMs = null, isFlashOrOpts = false)` `[L771-L980]`
-  - `setCueTempFader(btnId, pct, refNowMs = null)` `[L982-L1002]`
-  - `togglePlaybackAttrFilterBit(bit)` `[L1004-L1012]`
-  - `resetPlaybackAttrFilter(showMsg = false)` `[L1014-L1019]`
-  - `togglePlaybackStompMode(mode)` `[L1021-L1037]`
-  - `clearPlaybackStomp(showMsg = false)` `[L1039-L1046]`
-  - `toggleCueButton(btnId, execModeOverride = null)` `[L1048-L1067]`
-  - `findNextPlayableBankBtnIdx(bk, startFromIdx, allowWrap = false)` `[L1069-L1083]`
-  - `findPrevPlayableBankBtnIdx(bk, startFromIdx, allowWrap = true)` `[L1085-L1099]`
-  - `startCueBank(startIdx = 0)` `[L1101-L1114]`
-  - `startCue(index)` `[L1117-L1119]` — Kompatibilitas pemanggil lama (misal AudioSyncCue)
-  - `advanceCueSlotStep(slot, nowMs, carryMs = 0, forceEntryMib = false)` `[L1121-L1184]`
-  - `advanceCueRunnerStep(nowMs, carryMs = 0)` `[L1187-L1190]` — Kompatibilitas untuk Live Mic Beat (memajukan semua slot aktif)
-  - `pickPreferredCueSlotForGo(bk)` `[L1192-L1219]`
-  - `cueGoNext()` `[L1221-L1270]`
-  - `cueGoBack()` `[L1272-L1329]`
-  - `toggleCuePause()` `[L1331-L1349]`
-  - `onCueExternalBeatHit(nowMs)` `[L1351-L1363]`
-  - `tickSingleCueSlot(sl, nowMs)` `[L1365-L1709]`
-  - `clearAutoloadRuntimeTracking()` `[L1720-L1725]`
-  - `exportAutoloadOwnershipSnapshot()` `[L1727-L1736]`
-  - `restoreAutoloadOwnershipSnapshot(snap)` `[L1738-L1750]`
-  - `isCueOwnedOnlyByAutoload(btnId)` `[L1752-L1755]`
-  - `releaseAutoloadsForParent(parentBtnId, useSmoothRelease = true)` `[L1757-L1773]`
-  - `syncAutoloadsForParentSlot(slot, nowMs = null)` `[L1775-L1850]`
-  - `tickPlayback(nowMs)` `[L1851-L1881]`
-  - `tickCueTimecode()` `[L1883-L1895]`
-  - `transitionFixturesTo(targetsMap, orderedTargets = null)` `[L1897-L1950]`
-  - `tickSmoothTransition(nowMs)` `[L1952-L1982]`
-  - `buildParStrobeStepState(parRgbw, parDim, strRgbw, strDim, strSpeed = 0)` `[L1987-L2003]` — 8B. TEMPLATE BANK 1-KLIK & EKSPOR / IMPOR FILE CUE (.JSON · APPEND SAFE)
-  - `applyCueTemplatePack(packKey)` `[L2005-L2059]`
-  - `exportCueJson(scope = "bank", singleBtnId = null)` `[L2061-L2094]`
-  - `sanitizeImportedCueButton(rawBtn, fallbackIdx = 0)` `[L2096-L2324]`
-  - `parseImportedCueJson(rawText)` `[L2326-L2343]`
-  - `appendImportedCueButtonsToActiveBank(buttons)` `[L2345-L2368]`
-  - `getMixerGuideActiveCue()` `[L2387-L2389]`
-  - `getMixerGuideSteps(btn)` `[L2391-L2397]`
-  - `bakeDynamicFxForMixerPreview(btn, stepCount = 8)` `[L2399-L2501]`
-  - `getEffectiveMixerCueMask(btn, isBaked = false)` `[L2503-L2514]`
-  - `isChannelAllowedByCueMask(f, rowKey, mask, prof)` `[L2516-L2531]`
-  - `getMixerChannelHint(f, row, stepState = null)` `[L2533-L2558]`
-  - `clearEditStepPreview()` `[L2562-L2566]`
-  - `toggleEditStepPreview(btnId, stepIdx)` `[L2568-L2586]`
-  - `computeMixerFixtureStepRows(f, fxIdx, stepState, prevStepState, cueMask = null)` `[L2588-L2637]`
-  - `filterMixerGuideItems(items, f, stepDim, isDelta)` `[L2639-L2648]`
-  - `formatMixerTimingHint(btn, step, totalSteps = 1, isBakedFx = false)` `[L2650-L2664]`
-  - `syncMixerPreviewTo3D()` `[L2666-L2685]`
-  - `openMixerGuideModal(initialBtnId = null, externalButtons = null)` `[L2687-L2717]`
-  - `closeMixerGuideModal()` `[L2719-L2730]`
-  - `buildMixerGuideTextExport()` `[L2732-L2793]`
-  - `renderMixerGuideModal()` `[L2795-L2969]`
+  - `stopCueSlotByBtnId(btnId, useSmoothRelease = true, updateStatusMsg = true, opts = null)` `[L432-L478]`
+  - `stopPlayback(updateStatusMsg = true, useSmoothRelease = true)` `[L480-L515]`
+  - `includeCueToProgrammer(btnId, stepIdx = 0, opts = null)` `[L519-L725]` — Berbeda dengan BlindEdit: TIDAK mengikat / mengubah Cue sumber, menghormati target & attrMask!
+  - `releaseAllMomentaryTouchAndSlots()` `[L731-L785]`
+  - `startCueButton(btnId, mode = "button", bankBtnIdx = 0, carryMs = 0, refNowMs = null, isFlashOrOpts = false)` `[L787-L1024]`
+  - `setCueTempFader(btnId, pct, refNowMs = null)` `[L1026-L1046]`
+  - `togglePlaybackAttrFilterBit(bit)` `[L1048-L1056]`
+  - `resetPlaybackAttrFilter(showMsg = false)` `[L1058-L1063]`
+  - `togglePlaybackStompMode(mode)` `[L1065-L1081]`
+  - `clearPlaybackStomp(showMsg = false)` `[L1083-L1090]`
+  - `toggleCueButton(btnId, execModeOverride = null)` `[L1092-L1111]`
+  - `findNextPlayableBankBtnIdx(bk, startFromIdx, allowWrap = false)` `[L1113-L1127]`
+  - `findPrevPlayableBankBtnIdx(bk, startFromIdx, allowWrap = true)` `[L1129-L1143]`
+  - `startCueBank(startIdx = 0)` `[L1145-L1158]`
+  - `startCue(index)` `[L1161-L1163]` — Kompatibilitas pemanggil lama (misal AudioSyncCue)
+  - `setCueSlotLiveSpeed(btnId, speedMul)` `[L1171-L1197]`
+  - `setCueSlotLiveSize(btnId, sizePct)` `[L1199-L1207]`
+  - `setCueSlotLivePhase(btnId, deg)` `[L1209-L1217]`
+  - `setCueSlotLiveDir(btnId, dir)` `[L1219-L1227]`
+  - `resetCueSlotLiveControls(btnId)` `[L1229-L1250]`
+  - `_executeCueJumpToTarget(fromBtn, targetId, carryMs, nowMs)` `[L1252-L1273]`
+  - `advanceCueSlotStep(slot, nowMs, carryMs = 0, forceEntryMib = false)` `[L1275-L1401]`
+  - `advanceCueRunnerStep(nowMs, carryMs = 0)` `[L1404-L1407]` — Kompatibilitas untuk Live Mic Beat (memajukan semua slot aktif)
+  - `pickPreferredCueSlotForGo(bk)` `[L1409-L1436]`
+  - `cueGoNext()` `[L1438-L1500]`
+  - `cueGoBack()` `[L1502-L1563]`
+  - `toggleCuePause()` `[L1565-L1583]`
+  - `onCueExternalBeatHit(nowMs)` `[L1585-L1598]`
+  - `tickSingleCueSlot(sl, nowMs)` `[L1600-L1947]`
+  - `clearAutoloadRuntimeTracking()` `[L1958-L1963]`
+  - `exportAutoloadOwnershipSnapshot()` `[L1965-L1974]`
+  - `restoreAutoloadOwnershipSnapshot(snap)` `[L1976-L1988]`
+  - `isCueOwnedOnlyByAutoload(btnId)` `[L1990-L1993]`
+  - `releaseAutoloadsForParent(parentBtnId, useSmoothRelease = true)` `[L1995-L2011]`
+  - `syncAutoloadsForParentSlot(slot, nowMs = null)` `[L2013-L2088]`
+  - `tickPlayback(nowMs)` `[L2089-L2119]`
+  - `tickCueTimecode()` `[L2121-L2133]`
+  - `transitionFixturesTo(targetsMap, orderedTargets = null)` `[L2135-L2188]`
+  - `tickSmoothTransition(nowMs)` `[L2190-L2220]`
+  - `buildParStrobeStepState(parRgbw, parDim, strRgbw, strDim, strSpeed = 0)` `[L2225-L2241]` — 8B. TEMPLATE BANK 1-KLIK & EKSPOR / IMPOR FILE CUE (.JSON · APPEND SAFE)
+  - `applyCueTemplatePack(packKey)` `[L2243-L2297]`
+  - `exportCueJson(scope = "bank", singleBtnId = null)` `[L2299-L2332]`
+  - `sanitizeImportedCueButton(rawBtn, fallbackIdx = 0)` `[L2334-L2565]`
+  - `parseImportedCueJson(rawText)` `[L2567-L2584]`
+  - `appendImportedCueButtonsToActiveBank(buttons)` `[L2586-L2609]`
+  - `getMixerGuideActiveCue()` `[L2628-L2630]`
+  - `getMixerGuideSteps(btn)` `[L2632-L2638]`
+  - `bakeDynamicFxForMixerPreview(btn, stepCount = 8)` `[L2640-L2742]`
+  - `getEffectiveMixerCueMask(btn, isBaked = false)` `[L2744-L2755]`
+  - `isChannelAllowedByCueMask(f, rowKey, mask, prof)` `[L2757-L2772]`
+  - `getMixerChannelHint(f, row, stepState = null)` `[L2774-L2799]`
+  - `clearEditStepPreview()` `[L2803-L2807]`
+  - `toggleEditStepPreview(btnId, stepIdx)` `[L2809-L2827]`
+  - `computeMixerFixtureStepRows(f, fxIdx, stepState, prevStepState, cueMask = null)` `[L2829-L2878]`
+  - `filterMixerGuideItems(items, f, stepDim, isDelta)` `[L2880-L2889]`
+  - `formatMixerTimingHint(btn, step, totalSteps = 1, isBakedFx = false)` `[L2891-L2905]`
+  - `syncMixerPreviewTo3D()` `[L2907-L2926]`
+  - `openMixerGuideModal(initialBtnId = null, externalButtons = null)` `[L2928-L2958]`
+  - `closeMixerGuideModal()` `[L2960-L2971]`
+  - `buildMixerGuideTextExport()` `[L2973-L3034]`
+  - `renderMixerGuideModal()` `[L3036-L3210]`
 
-### `www/js/06-live-deck.js` (1519 baris)
+### `www/js/06-live-deck.js` (1780 baris)
 - **Globals (3):** `LOOK_LABELS` ({ mc: string, foto: string, slow: string, mid: string, hype: string, park: string }), `LOOK_DEFAULT_SUBS` ({ mc: string, foto: string, slow: string, mid: string, hype: string, park: string }), `_lastGmCustomSig` (string)
-- **Functions (54):**
+- **Functions (62):**
   - `hasActiveLiveOptics()` `[L28-L32]`
-  - `ensureGroupMastersState()` `[L34-L51]`
-  - `getGroupMasterEntry(key)` `[L53-L60]`
-  - `getActiveSubDimSummary()` `[L62-L90]`
-  - `captureBuskFadeFrom(targetIndices = null, opts = null)` `[L92-L152]`
-  - `setLiveMatricksTimingMode(mode, showFeedback = false)` `[L154-L165]`
-  - `setLiveDelaySweepSec(sec, showFeedback = false)` `[L167-L178]`
-  - `setLiveMatricksOverlapPct(pct, showFeedback = false)` `[L180-L191]`
-  - `toggleLivePaletteTiming()` `[L193-L201]`
-  - `setLiveMatricksWings(wingsVal, showFeedback = false)` `[L203-L213]`
-  - `toggleLiveMatricksShuffle()` `[L215-L222]`
-  - `reshuffleLiveMatricks()` `[L224-L230]`
-  - `cycleLiveMatricksDir()` `[L232-L239]`
-  - `resetLiveMatricks(showMsg = true)` `[L241-L248]`
-  - `toggleLiveMatricksPane(forceOpen = null)` `[L250-L253]`
-  - `syncLiveMatricksUI()` `[L255-L365]`
-  - `syncMomentaryImpactBadge()` `[L367-L379]`
-  - `syncLiveDeckProUI()` `[L381-L533]`
-  - `syncLiveOverrideUI()` `[L535-L583]`
-  - `clearLiveLookOverride(showMsg = false, skipBuskCapture = false, skipParkRearm = false)` `[L585-L621]`
-  - `applyQuickLook(lookKey)` `[L623-L719]`
-  - `resetAllCustomLooks()` `[L721-L731]`
-  - `renderLiveColorGrid()` `[L733-L750]`
-  - `applyLiveSingleColor(colorName)` `[L752-L772]`
-  - `applyContrastPair(pairKey)` `[L774-L802]`
-  - `getSplitTargetIndices()` `[L804-L821]`
-  - `applyBeamColorSplit(splitMode)` `[L823-L855]`
-  - `applyLiveOpticOverride(kind, val = null)` `[L858-L884]` — Live Non-Destructive Optics Override (Gobo, Prisma, Spin, Frost, Strobe Rate)
-  - `clearLiveOpticsOverride(skipSweep = false)` `[L886-L897]`
-  - `releaseAllLiveOverrides()` `[L899-L914]`
-  - `reconcileGroupMasters()` `[L919-L931]`
-  - `setGroupMaster(key, pct = null, mode = null, skipPersist = false)` `[L933-L951]`
-  - `toggleGroupMasterMode(key)` `[L953-L964]`
-  - `setGroupSubDim(type, pct)` `[L966-L969]`
-  - `resetGroupSubDims(showMsg = true)` `[L971-L983]`
-  - `renderCustomGroupMasterRows()` `[L985-L1076]`
-  - `formatMasterSpeedLabel(mul)` `[L1079-L1083]` — Master Speed & Master Cross (Gaya Mixer DMX Fisik · Runtime Persisten Non-Destruktif)
-  - `getMasterSpeedCrossSummary()` `[L1085-L1114]`
-  - `syncSubSpeedDrawerUI()` `[L1116-L1130]`
-  - `toggleSubSpeedDrawer(tabKey)` `[L1132-L1141]`
-  - `syncMasterSpeedCrossUI()` `[L1143-L1221]`
-  - `setMasterFxSizeMul(pct, skipPersist = false)` `[L1223-L1241]`
-  - `toggleFxFreeze(forceState = null)` `[L1243-L1254]`
-  - `setMasterSpeedMul(mul)` `[L1256-L1265]`
-  - `setMasterSpeedFromSlider(pos)` `[L1267-L1270]`
-  - `setMasterCrossPct(pct)` `[L1272-L1285]`
-  - `toggleMasterSpeedCrossTarget(tgtKey)` `[L1287-L1302]`
-  - `resetMasterSpeedCross(showMsg = true)` `[L1304-L1327]`
-  - `renderSplitColorSelects()` `[L1329-L1353]`
-  - `syncAutoBuskUI()` `[L1356-L1366]` — Auto-Busk Pro Engine (4 Filter Elemen + Ganti Sekarang)
-  - `triggerAutoBuskNextNow()` `[L1368-L1372]`
-  - `tickAutoBusk(nowMs, forceNow = false)` `[L1374-L1479]`
-  - `triggerSafeBeamCmd(cmd)` `[L1483-L1502]` — GUARD: Safe Beam Command wajib pulsa 5 dtk lalu auto-zero ke 0 agar Beam discharge tidak res...
-  - `tickSafeCmd(nowMs)` `[L1504-L1518]`
+  - `_normalizeGmEntry(cur, fallbackPct = 100)` `[L34-L45]`
+  - `ensureGroupMastersState()` `[L47-L63]`
+  - `getGroupMasterEntry(key)` `[L65-L73]`
+  - `isGroupMixerFxActive(entry)` `[L75-L78]`
+  - `getActiveSubDimSummary()` `[L80-L130]`
+  - `captureBuskFadeFrom(targetIndices = null, opts = null)` `[L132-L192]`
+  - `setLiveMatricksTimingMode(mode, showFeedback = false)` `[L194-L205]`
+  - `setLiveDelaySweepSec(sec, showFeedback = false)` `[L207-L218]`
+  - `setLiveMatricksOverlapPct(pct, showFeedback = false)` `[L220-L231]`
+  - `toggleLivePaletteTiming()` `[L233-L241]`
+  - `setLiveMatricksWings(wingsVal, showFeedback = false)` `[L243-L253]`
+  - `toggleLiveMatricksShuffle()` `[L255-L262]`
+  - `reshuffleLiveMatricks()` `[L264-L270]`
+  - `cycleLiveMatricksDir()` `[L272-L279]`
+  - `resetLiveMatricks(showMsg = true)` `[L281-L288]`
+  - `toggleLiveMatricksPane(forceOpen = null)` `[L290-L293]`
+  - `syncLiveMatricksUI()` `[L295-L405]`
+  - `syncMomentaryImpactBadge()` `[L407-L419]`
+  - `syncLiveDeckProUI()` `[L421-L613]`
+  - `syncLiveOverrideUI()` `[L615-L663]`
+  - `clearLiveLookOverride(showMsg = false, skipBuskCapture = false, skipParkRearm = false)` `[L665-L701]`
+  - `applyQuickLook(lookKey)` `[L703-L799]`
+  - `resetAllCustomLooks()` `[L801-L811]`
+  - `renderLiveColorGrid()` `[L813-L830]`
+  - `applyLiveSingleColor(colorName)` `[L832-L852]`
+  - `applyContrastPair(pairKey)` `[L854-L882]`
+  - `getSplitTargetIndices()` `[L884-L901]`
+  - `applyBeamColorSplit(splitMode)` `[L903-L935]`
+  - `applyLiveOpticOverride(kind, val = null)` `[L938-L964]` — Live Non-Destructive Optics Override (Gobo, Prisma, Spin, Frost, Strobe Rate)
+  - `clearLiveOpticsOverride(skipSweep = false)` `[L966-L977]`
+  - `releaseAllLiveOverrides()` `[L979-L994]`
+  - `reconcileGroupMasters()` `[L999-L1013]`
+  - `setGroupMaster(key, pct = null, mode = null, skipPersist = false)` `[L1015-L1033]`
+  - `setGroupMasterFx(key, patch, skipPersist = false)` `[L1035-L1059]`
+  - `toggleGroupMute(key)` `[L1061-L1067]`
+  - `setGroupBlinder(key, active)` `[L1069-L1078]`
+  - `toggleGroupMixerExpand(key)` `[L1080-L1084]`
+  - `resetSingleGroupMixerFx(key)` `[L1086-L1088]`
+  - `toggleGroupMasterMode(key)` `[L1090-L1101]`
+  - `setGroupSubDim(type, pct)` `[L1103-L1106]`
+  - `resetGroupSubDims(showMsg = true)` `[L1108-L1129]`
+  - `_bindGroupBlinderButton(btn, key)` `[L1131-L1144]`
+  - `renderCustomGroupMasterRows()` `[L1146-L1337]`
+  - `formatMasterSpeedLabel(mul)` `[L1340-L1344]` — Master Speed & Master Cross (Gaya Mixer DMX Fisik · Runtime Persisten Non-Destruktif)
+  - `getMasterSpeedCrossSummary()` `[L1346-L1375]`
+  - `syncSubSpeedDrawerUI()` `[L1377-L1391]`
+  - `toggleSubSpeedDrawer(tabKey)` `[L1393-L1402]`
+  - `syncMasterSpeedCrossUI()` `[L1404-L1482]`
+  - `setMasterFxSizeMul(pct, skipPersist = false)` `[L1484-L1502]`
+  - `toggleFxFreeze(forceState = null)` `[L1504-L1515]`
+  - `setMasterSpeedMul(mul)` `[L1517-L1526]`
+  - `setMasterSpeedFromSlider(pos)` `[L1528-L1531]`
+  - `setMasterCrossPct(pct)` `[L1533-L1546]`
+  - `toggleMasterSpeedCrossTarget(tgtKey)` `[L1548-L1563]`
+  - `resetMasterSpeedCross(showMsg = true)` `[L1565-L1588]`
+  - `renderSplitColorSelects()` `[L1590-L1614]`
+  - `syncAutoBuskUI()` `[L1617-L1627]` — Auto-Busk Pro Engine (4 Filter Elemen + Ganti Sekarang)
+  - `triggerAutoBuskNextNow()` `[L1629-L1633]`
+  - `tickAutoBusk(nowMs, forceNow = false)` `[L1635-L1740]`
+  - `triggerSafeBeamCmd(cmd)` `[L1744-L1763]` — GUARD: Safe Beam Command wajib pulsa 5 dtk lalu auto-zero ke 0 agar Beam discharge tidak res...
+  - `tickSafeCmd(nowMs)` `[L1765-L1779]`
 
-### `www/js/07-audio-mic.js` (1493 baris)
+### `www/js/07-audio-mic.js` (1528 baris)
 - **Globals (22):** `micLiveStats` ({ owner: string, active: boolean, isPhoneSpeaker: boolean, ctxState: string, deviceLabel: string, volume: number, bass: number, mid: number, high: number, eqBands: Float32Array, ...(+3) }), `EQ16_EDGES_HZ` (Array<number>), `EQ16_CENTERS_HZ` (Array<number>), `EQ16_LABELS` (Array<string>), `EQ16_PRESETS` ({ flat: { label, gains }, kick: { label, gains }, cut50: { label, gains }, speaker: { label, gains } }), `micMonitor` ({ active: boolean, isAppPlayer: boolean, ctx: null, stream: null, gainNode: null, eqFilters: null, analyser: null, silentGain: null, freqBuf: null, timeBuf: null }), `micMonitorStarting` (boolean), `micBeatStarting` (boolean), `_STL_BAND_KEYS` (Array<string>), `_stlRaw` (Float32Array), `_stlNorm` (Float32Array), `_stlAvg` (Float32Array), `_stlPeak` (Float32Array), `_stlEnv` (Float32Array), `_stlLastTrigMs` (Float64Array), `_stlFlashUntilMs` (Float64Array), `_stlHitCount` (Int32Array), `_stlBpmRing` (Float64Array), `_stlBpmSort` (Float64Array), `_stlBpmLen` (number), `_stlBpmHead` (number), `_stlMidColIdx` (number)
 - **Functions (40):**
   - `fmtAudioSec(sec)` `[L6-L10]`
-  - `loadAudioFile(file)` `[L12-L37]`
-  - `initAudioPlayer()` `[L39-L75]`
-  - `ensureAppPlayerAudioGraph()` `[L78-L115]`
-  - `ensureStlMultiBandState()` `[L118-L132]`
-  - `loadMicConfigIntoRuntime()` `[L134-L146]`
-  - `saveMicConfigFromRuntime()` `[L148-L173]`
-  - `updateMicFilterRouting()` `[L175-L180]`
-  - `getEq16GainsArray()` `[L222-L228]`
-  - `buildEq16FilterChain(ctx, inputNode)` `[L230-L245]`
-  - `syncFilterChainGains(filters, ctx)` `[L247-L258]`
-  - `syncAllActiveEq16Filters()` `[L260-L265]`
-  - `formatEqDb(v)` `[L267-L271]`
-  - `syncEq16ControlsUI()` `[L273-L296]`
-  - `setEq16BandGainRealtime(bandIdx, dbVal, skipPersist = false)` `[L298-L307]`
-  - `applyEq16Preset(presetKey, silent = false)` `[L309-L317]`
-  - `renderEq16ControlsUI()` `[L319-L361]`
-  - `extractEq16Bands(freqBuf, sr, fftSize, outArr)` `[L363-L383]`
-  - `applyAudioInputGainRealtime(rawVal)` `[L385-L397]`
-  - `resetMicLiveStatsIfIdle()` `[L412-L426]`
-  - `acquireMicOwner(nextOwner)` `[L428-L445]`
-  - `async openWebViewMicAudio(deviceId = "")` `[L448-L520]` — GUARD: Matikan AEC/NS/AGC dan pertahankan silentGain->destination agar audio musik tidak dib...
-  - `updateSpectrumToMicStats(analyser, freqBuf, timeBuf, ctx, owner, nowMs, bpmVal = 0)` `[L522-L568]`
-  - `async toggleMicMonitor()` `[L571-L635]`
-  - `stopMicMonitor(silent = false)` `[L637-L650]`
-  - `tickMicMonitor(nowMs)` `[L652-L656]`
-  - `syncIndikatorMicButtons()` `[L658-L664]`
-  - `resetStlBandTrackers()` `[L684-L697]`
-  - `getStlActiveBandsShortSummary()` `[L699-L706]`
-  - `executeStlBandAction(bandIdx, action, cueId, nowMs)` `[L708-L854]`
-  - `evaluateStlBandsFromEq(eqBands, nowMs, isPhoneSpk = false)` `[L860-L971]` — ZERO-ALLOCATION 3-Band Sound-to-Light Evaluator dari micLiveStats.eqBands (Float32Array 16-b...
-  - `populateStlCueSelectOptions()` `[L973-L988]`
-  - `async toggleMicBeat()` `[L990-L1096]`
-  - `stopMicBeat(silent = false)` `[L1098-L1134]`
-  - `syncMicBeatUI()` `[L1136-L1198]`
-  - `tickMicBeat(nowMs)` `[L1200-L1246]`
-  - `async analyzeLoadedAudioFile()` `[L1250-L1349]` — Music Analyzer -> Auto-Generate Timeline Show (Editable Tipis-Tipis!)
-  - `renderAutoShowTimeline()` `[L1351-L1429]`
-  - `applyAutoShowSegment(seg)` `[L1431-L1475]`
-  - `tickAutoShowPlayback()` `[L1477-L1491]`
+  - `loadAudioFile(file)` `[L12-L42]`
+  - `initAudioPlayer()` `[L44-L99]`
+  - `ensureAppPlayerAudioGraph()` `[L102-L139]`
+  - `ensureStlMultiBandState()` `[L142-L156]`
+  - `loadMicConfigIntoRuntime()` `[L158-L170]`
+  - `saveMicConfigFromRuntime()` `[L172-L197]`
+  - `updateMicFilterRouting()` `[L199-L204]`
+  - `getEq16GainsArray()` `[L246-L252]`
+  - `buildEq16FilterChain(ctx, inputNode)` `[L254-L269]`
+  - `syncFilterChainGains(filters, ctx)` `[L271-L282]`
+  - `syncAllActiveEq16Filters()` `[L284-L289]`
+  - `formatEqDb(v)` `[L291-L295]`
+  - `syncEq16ControlsUI()` `[L297-L320]`
+  - `setEq16BandGainRealtime(bandIdx, dbVal, skipPersist = false)` `[L322-L331]`
+  - `applyEq16Preset(presetKey, silent = false)` `[L333-L341]`
+  - `renderEq16ControlsUI()` `[L343-L385]`
+  - `extractEq16Bands(freqBuf, sr, fftSize, outArr)` `[L387-L407]`
+  - `applyAudioInputGainRealtime(rawVal)` `[L409-L421]`
+  - `resetMicLiveStatsIfIdle()` `[L436-L450]`
+  - `acquireMicOwner(nextOwner)` `[L452-L469]`
+  - `async openWebViewMicAudio(deviceId = "")` `[L472-L544]` — GUARD: Matikan AEC/NS/AGC dan pertahankan silentGain->destination agar audio musik tidak dib...
+  - `updateSpectrumToMicStats(analyser, freqBuf, timeBuf, ctx, owner, nowMs, bpmVal = 0)` `[L546-L592]`
+  - `async toggleMicMonitor()` `[L595-L659]`
+  - `stopMicMonitor(silent = false)` `[L661-L674]`
+  - `tickMicMonitor(nowMs)` `[L676-L680]`
+  - `syncIndikatorMicButtons()` `[L682-L688]`
+  - `resetStlBandTrackers()` `[L708-L721]`
+  - `getStlActiveBandsShortSummary()` `[L723-L730]`
+  - `executeStlBandAction(bandIdx, action, cueId, nowMs)` `[L732-L878]`
+  - `evaluateStlBandsFromEq(eqBands, nowMs, isPhoneSpk = false)` `[L884-L995]` — ZERO-ALLOCATION 3-Band Sound-to-Light Evaluator dari micLiveStats.eqBands (Float32Array 16-b...
+  - `populateStlCueSelectOptions()` `[L997-L1012]`
+  - `async toggleMicBeat()` `[L1014-L1120]`
+  - `stopMicBeat(silent = false)` `[L1122-L1158]`
+  - `syncMicBeatUI()` `[L1160-L1222]`
+  - `tickMicBeat(nowMs)` `[L1224-L1270]`
+  - `async analyzeLoadedAudioFile()` `[L1274-L1380]` — Music Analyzer -> Auto-Generate Timeline Show (Editable Tipis-Tipis!)
+  - `renderAutoShowTimeline()` `[L1382-L1464]`
+  - `applyAutoShowSegment(seg)` `[L1466-L1510]`
+  - `tickAutoShowPlayback()` `[L1512-L1526]`
 
 ### `www/js/08-ai-director.js` (1795 baris)
 - **Globals (5):** `HYBRID_HINT_TTL_MS` (number), `AI_TUNING_PRESETS` ({ indoor: { label, audioGain, dropBassMin, dropRatio, calmRelease, phaseLockSec, patternLockSec, standbySec, ... }, lapangan: { label, audioGain, dropBassMin, dropRatio, calmRelease, phaseLockSec, patternLockSec, standbySec, ... }, mp3: { label, audioGain, dropBassMin, dropRatio, calmRelease, phaseLockSec, patternLockSec, standbySec, ... } }), `AI_DNA_PROFILES` ({ formal: { label, speedMul, sizeScale, allowStrobe, allowDropFlash, prismChance, mcHoldMs, mcRatioMul, ... }, akustik: { label, speedMul, sizeScale, allowStrobe, allowDropFlash, prismChance, mcHoldMs, mcRatioMul, ... }, koplo: { label, speedMul, sizeScale, allowStrobe, allowDropFlash, prismChance, mcHoldMs, mcRatioMul, ... }, party: { label, speedMul, sizeScale, allowStrobe, allowDropFlash, prismChance, mcHoldMs, mcRatioMul, ... } }), `AI_MARKOV_MAP` ({ tiltwave: { fansweep, skysearch, circle }, skysearch: { tiltwave, fansweep, circle }, fansweep: { ballyhoo, fig8tilt, tiltwave }, circle: { fansweep, helix, ballyhoo }, helix: { vwing, crossx, crowdscan }, crossx: { fansweep, fig8tilt, vwing }, vwing: { ballyhoo, flyout, crossx }, ballyhoo: { flyout, fig8tilt, cancan }, fig8tilt: { ballyhoo, dropslam, crowdscan }, flyout: { dropslam, cancan, beatkick }, ...(+5) }), `aiDirStarting` (boolean)
@@ -655,9 +694,9 @@ makeDefaultSetList() -> { visible: boolean, activeIdx: number, songs: Array<empt
   - `syncAiGenUI()` `[L1218-L1257]`
   - `async runAiCueGenerator()` `[L1259-L1315]`
 
-### `www/js/10-rig-preset-io.js` (2117 baris)
+### `www/js/10-rig-preset-io.js` (2442 baris)
 - **Globals (1):** `testRawUiDirty` (boolean)
-- **Functions (49):**
+- **Functions (53):**
   - `getAllPresets()` `[L9-L12]` — 9. PRESET LIBRARY & OFFLINE PARSER (.R20 AVOLITES / .QXF QLC+ / .JSON OFL)
   - `addProfileToBank(rawProf)` `[L14-L23]`
   - `mergeProfileIntoBankNonDestructive(rawProf)` `[L25-L43]`
@@ -675,40 +714,44 @@ makeDefaultSetList() -> { visible: boolean, activeIdx: number, songs: Array<empt
   - `async saveToZaskiaFolder(subfolder, filename, content, mimeType, isBase64 = false)` `[L434-L458]` — 10. DEDICATED FOLDER STORAGE (Documents/Zaskia3D/Proyek | Preset | Denah)
   - `downloadBlob(blob, filename)` `[L460-L474]`
   - `async refreshZaskiaFolderList(subfolder, containerSel)` `[L476-L529]`
-  - `guardLiveLocked(actionName = "Edit ini")` `[L534-L538]` — 11. MANUAL LIVE LOCK & ISOLATED TEST RAW 16CH MODULE
-  - `setLiveLocked(locked)` `[L540-L568]`
-  - `syncLiveLockUI()` `[L570-L587]`
-  - `getTestTargetFixtureSample()` `[L589-L593]`
-  - `getTestTargetIndices()` `[L595-L601]`
-  - `getTestScanFootprint(sampleFx)` `[L603-L606]`
-  - `syncTestMapperFromSample(sampleFx, force = false)` `[L608-L630]`
-  - `saveLiveMappedProfileFromTest()` `[L632-L709]`
-  - `syncTestRawValuesUI()` `[L712-L746]`
-  - `renderTestRawUI()` `[L748-L945]`
-  - `findNextFreeDmxAddr(fp, align = 1, maxCh = state.maxCh)` `[L951-L979]` — 14. RIG OPERATIONS, PALETTES, CHASE, AUDIO, 2D PLOT & EXPORT/IMPORT
-  - `addFixture(cloneFromActive = false, cloneCueFromIdx = -1)` `[L981-L1052]`
-  - `deleteActiveFixture()` `[L1054-L1105]`
-  - `addMultipleFixtures(type, profileId, qty = 1, layoutMode = "truss")` `[L1107-L1183]`
-  - `swapFixtures(idxA, idxB, mode = "addr")` `[L1185-L1207]`
-  - `sortFixturesLeftToRight()` `[L1209-L1273]`
-  - `autoArrangeFixtures(mode)` `[L1275-L1335]`
-  - `applyBatchRigEdit(scope, opts)` `[L1337-L1390]`
-  - `buildRigTemplatePayload(name)` `[L1396-L1410]`
-  - `saveRigTemplateLocal()` `[L1412-L1432]`
-  - `applyRigTemplateObject(tpl, sourceLabel = "")` `[L1434-L1551]`
-  - `loadRigTemplateById(id)` `[L1553-L1558]`
-  - `deleteRigTemplateById(id)` `[L1560-L1570]`
-  - `exportRigTemplateToFolder()` `[L1572-L1578]`
-  - `importRigTemplateText(text, filename = "Rig")` `[L1580-L1607]`
-  - `applyStagePreset(presetKey)` `[L1609-L1687]`
-  - `buildExportText(format)` `[L1689-L1726]`
-  - `importProjectJson(rawText)` `[L1728-L1791]`
-  - `applyPosPalette(pal, forceAllBeams = false)` `[L1793-L1866]`
-  - `applyColPalette(pal)` `[L1868-L1937]`
-  - `renderPalettes()` `[L1939-L1985]`
-  - `renderRigPlot2D()` `[L1988-L2115]`
+  - `getLockMode()` `[L534-L536]` — 11. MANUAL LIVE LOCK (OFF / PARTIAL SHOW LOCK / FULL SCREEN LOCK) & TEST RAW
+  - `guardLiveLocked(actionName = "Edit ini")` `[L538-L543]`
+  - `setLockMode(nextMode = "off")` `[L545-L590]`
+  - `setLiveLocked(locked)` `[L592-L597]`
+  - `syncLiveLockUI()` `[L599-L642]`
+  - `getTestTargetFixtureSample()` `[L644-L648]`
+  - `getTestTargetIndices()` `[L650-L656]`
+  - `getTestScanFootprint(sampleFx)` `[L658-L661]`
+  - `syncTestMapperFromSample(sampleFx, force = false)` `[L663-L685]`
+  - `saveLiveMappedProfileFromTest()` `[L687-L764]`
+  - `syncTestRawValuesUI()` `[L767-L801]`
+  - `renderTestRawUI()` `[L803-L1000]`
+  - `findNextFreeDmxAddr(fp, align = 1, maxCh = state.maxCh)` `[L1006-L1034]` — 14. RIG OPERATIONS, PALETTES, CHASE, AUDIO, 2D PLOT & EXPORT/IMPORT
+  - `findNextContiguousDmxRange(totalChannels, align = 1, maxCh = state.maxCh)` `[L1036-L1060]`
+  - `addMultiCellFixtureArray(opts = null)` `[L1062-L1206]`
+  - `addFixture(cloneFromActive = false, cloneCueFromIdx = -1)` `[L1208-L1279]`
+  - `deleteActiveFixture()` `[L1281-L1333]`
+  - `addMultipleFixtures(type, profileId, qty = 1, layoutMode = "truss")` `[L1335-L1411]`
+  - `swapFixtures(idxA, idxB, mode = "addr")` `[L1413-L1436]`
+  - `sortFixturesLeftToRight()` `[L1438-L1503]`
+  - `autoArrangeFixtures(mode, opts = null)` `[L1505-L1655]`
+  - `applyBatchRigEdit(scope, opts)` `[L1657-L1710]`
+  - `buildRigTemplatePayload(name)` `[L1716-L1730]`
+  - `saveRigTemplateLocal()` `[L1732-L1752]`
+  - `applyRigTemplateObject(tpl, sourceLabel = "")` `[L1754-L1872]`
+  - `loadRigTemplateById(id)` `[L1874-L1879]`
+  - `deleteRigTemplateById(id)` `[L1881-L1891]`
+  - `exportRigTemplateToFolder()` `[L1893-L1899]`
+  - `importRigTemplateText(text, filename = "Rig")` `[L1901-L1928]`
+  - `applyStagePreset(presetKey)` `[L1930-L2010]`
+  - `buildExportText(format)` `[L2012-L2049]`
+  - `importProjectJson(rawText)` `[L2051-L2116]`
+  - `applyPosPalette(pal, forceAllBeams = false)` `[L2118-L2191]`
+  - `applyColPalette(pal)` `[L2193-L2262]`
+  - `renderPalettes()` `[L2264-L2310]`
+  - `renderRigPlot2D()` `[L2313-L2440]`
 
-### `www/js/11-artnet-dmx.js` (2597 baris)
+### `www/js/11-artnet-dmx.js` (2600 baris)
 - **Globals (59):** `beamNudgeState` (Array<empty>), `dmxUniverse` (Uint8Array), `blindHoldUniverse` (Uint8Array), `artNetUnivHadData` (Array), `BLIND_FADER_KEYS` (Array<string>), `blindBaseFx` (null), `blindHoldEff` (null), `blindBaseRecipes` (null), `blindBaseLayoutOrder` (null), `blindBaseLayoutManualPos` (null), `blindBasePhaser` (null), `blindBaseCustomPhasers` (null), `blindBasePhaserRunning` (boolean), `blindBasePhaserTargets` (null), `blindBasePhaserOrigin` (number), `blindBasePhaserOriginByType` (null), `blindBasePhaserSoftEnv` (number), `blindBasePhaserOverlay` (null), `blindBasePixelMap` (null), `blindBaseCustomPixelMaps` (null), `blindBasePixelMapRunning` (boolean), `blindBasePixelMapOrigin` (number), `blindBasePixelMapOriginByType` (null), `blindBasePixelMapSoftEnv` (number), `blindBasePixelMapOverlay` (null), `blindPrevHighlight` (boolean), `blindEnteredAtMs` (number), `blindCueTarget` (null), `blindCueBaseline` (null), `blindUndoStack` (Array<empty>), `blindRedoStack` (Array<empty>), `BLIND_FADE_PRESETS` (Array<number>), `artNetPacket` (Uint8Array), `artNetSeq` (number), `artNetLastSendMs` (number), `artNetLastFlushMs` (number), `artNetFlushPending` (boolean), `artNetSentCount` (number), `artNetPps` (number), `artNetInFlight` (boolean), `artNetLastErr` (string), `artNetNativeReady` (boolean), `artNetWifiBound` (boolean), `artNetBgRunning` (boolean), `webWakeLockSentinel` (null), `lastMonTickMs` (number), `lastDmxComputeMs` (number), `lastActiveChCount` (number), `bgFallbackTimer` (null), `lastFsCfgSendMs` (number), `artNetDropLogged` (boolean), `artNetToggling` (boolean), `bgWorker` (null), `bgWorkerUrl` (null), `silentKeepAliveCtx` (null), `lastRafNowMs` (number), `_dmxLabelMapCache` (null), `_dmxLabelMapSig` (string), `ESP32_TX_LABELS` (Array<string>)
 - **Functions (75):**
   - `triggerBeamFxRefresh(indices = null, delayMs = 0)` `[L11-L25]` — GUARD: Anti-Reset Auto-Nudge geser col(+-3)/gobo/prism(+-4) 115ms hanya di DMX fisik agar MC...
@@ -724,86 +767,86 @@ makeDefaultSetList() -> { visible: boolean, activeIdx: number, songs: Array<empt
   - `isBlindFixtureDirty(i, baseList = null)` `[L212-L231]`
   - `getBlindDirtyFixtureMask()` `[L233-L241]`
   - `countBlindDirtyFixtures()` `[L243-L251]`
-  - `computeBlindFrozenFixtureEff(i, fBase, held)` `[L253-L316]`
-  - `resolveStagePreviewFixtureOutput(i, f, fxTime)` `[L318-L328]`
-  - `captureBlindStageOutputs(tmSec, ignoreMaster = true)` `[L330-L340]`
-  - `setFaderBlindMode(mode)` `[L342-L370]`
-  - `setFaderBlindView(view)` `[L372-L377]`
-  - `setFaderBlindFadeSec(sec)` `[L379-L383]`
-  - `cycleFaderBlindFade()` `[L385-L390]`
-  - `clearBlindSelectedFixtures()` `[L392-L421]`
-  - `startBlindEditCueStep(btnId, stepIdx = 0)` `[L423-L532]`
-  - `grabLiveToBlind()` `[L534-L555]`
-  - `_restoreStateFxFromBase(baseArr)` `[L557-L570]`
-  - `commitFaderBlind(fadeSecOverride = null)` `[L572-L880]`
-  - `revertFaderBlind()` `[L882-L996]`
-  - `toggleFaderBlind(forceState = null)` `[L998-L1060]`
-  - `getArtNetPhysicalFlag(isStopResmi = false)` `[L1082-L1089]`
-  - `initArtNetHeader(isStopResmi = false, univOffset = 0)` `[L1091-L1104]`
-  - `buildStopResmiPayloadBase64()` `[L1107-L1124]` — GUARD: Byte[13]=0xFF adalah Stop Resmi (kirim burst 3x jeda 18ms) agar ESP32 tidak salah men...
-  - `buildFailsafeConfigPayloadBase64()` `[L1126-L1189]`
-  - `sendFailsafeConfigToEsp32()` `[L1191-L1203]`
-  - `uint8ToBase64(bytes)` `[L1205-L1214]`
-  - `getNativeArtNetPlugin()` `[L1216-L1220]`
-  - `applyDmxParkLayer()` `[L1228-L1237]` — GUARD: DMX Park ditulis paling akhir langsung ke dmxUniverse[] agar Hazer/Worklight tidak ma...
-  - `_applyBeamAntiResetNudge(i, f, prof, eff, tmSec, nowMs)` `[L1239-L1284]`
-  - `computeLiveDmxUniverse(tmSec)` `[L1287-L1415]` — GUARD: Single-Gate: Gate A testRaw blokir Live/Park (gugur jika liveLocked); Gate A2 Blind t...
-  - `_dispatchArtNetFrame(nowMs, computeFresh = false)` `[L1417-L1485]`
-  - `tickArtNetOutput(nowMs, computeFresh = false)` `[L1487-L1496]`
-  - `flushArtNetNow()` `[L1498-L1521]`
-  - `async toggleArtNetEnabled()` `[L1524-L1603]`
-  - `startSilentAudioKeepAlive()` `[L1610-L1625]`
-  - `stopSilentAudioKeepAlive()` `[L1627-L1632]`
-  - `runBackgroundDmxStep()` `[L1634-L1653]`
-  - `startBackgroundJsFallback()` `[L1655-L1676]`
-  - `stopBackgroundJsFallback()` `[L1678-L1692]`
-  - `async applyWakeLock(enabled)` `[L1694-L1710]`
-  - `checkNativeArtNetStatus()` `[L1712-L1725]`
-  - `syncArtNetUI(statusOnly = false)` `[L1727-L1784]`
-  - `invalidateDmxLabelCache()` `[L1788-L1790]`
-  - `buildChannelLabelMap()` `[L1792-L1813]`
-  - `renderLiveDmxMonitor()` `[L1815-L1920]`
-  - `openDmxParkModal(ch, lbl = "")` `[L1922-L1939]`
-  - `closeDmxParkModal()` `[L1941-L1944]`
-  - `applyDmxPark(ch, val)` `[L1946-L1958]`
-  - `releaseDmxPark(ch)` `[L1960-L1971]`
-  - `clearAllDmxParks(showMsg = true)` `[L1973-L1982]`
-  - `triggerDmxUnitIdentify(fxIdx)` `[L1984-L1989]`
-  - `renderDmxPatchMap()` `[L1991-L2080]`
-  - `renderDipSwitchCalculator(explicitAddr = null)` `[L2082-L2139]`
-  - `syncDmxProUI()` `[L2141-L2183]`
-  - `base64ToUint8(b64)` `[L2197-L2202]`
-  - `buildEsp32PingPayloadBase64()` `[L2204-L2207]`
-  - `buildEsp32WifiCfgPayloadBase64(flags, opts = {})` `[L2209-L2249]`
-  - `parseEsp32StatusPacket(bytes)` `[L2251-L2303]`
-  - `fmtEsp32Uptime(sec)` `[L2305-L2313]`
-  - `describeRssi(rssi)` `[L2315-L2321]`
-  - `async queryEsp32Once(payloadB64, timeoutMs = 480)` `[L2323-L2364]`
-  - `async pollEsp32StatusNow(manual = false)` `[L2366-L2387]`
-  - `toggleEsp32Monitor()` `[L2389-L2400]`
-  - `tickEsp32Monitor(nowMs)` `[L2402-L2409]`
-  - `async sendEsp32Config(flags, opts = {}, desc = "Pengaturan ESP32")` `[L2411-L2457]`
-  - `async openEsp32OtaBrowser()` `[L2459-L2475]`
-  - `syncEsp32ControlUI()` `[L2477-L2499]`
-  - `renderEsp32StatusBlocks()` `[L2501-L2596]`
+  - `computeBlindFrozenFixtureEff(i, fBase, held)` `[L253-L318]`
+  - `resolveStagePreviewFixtureOutput(i, f, fxTime)` `[L320-L330]`
+  - `captureBlindStageOutputs(tmSec, ignoreMaster = true)` `[L332-L342]`
+  - `setFaderBlindMode(mode)` `[L344-L372]`
+  - `setFaderBlindView(view)` `[L374-L379]`
+  - `setFaderBlindFadeSec(sec)` `[L381-L385]`
+  - `cycleFaderBlindFade()` `[L387-L392]`
+  - `clearBlindSelectedFixtures()` `[L394-L423]`
+  - `startBlindEditCueStep(btnId, stepIdx = 0)` `[L425-L534]`
+  - `grabLiveToBlind()` `[L536-L557]`
+  - `_restoreStateFxFromBase(baseArr)` `[L559-L572]`
+  - `commitFaderBlind(fadeSecOverride = null)` `[L574-L882]`
+  - `revertFaderBlind()` `[L884-L998]`
+  - `toggleFaderBlind(forceState = null)` `[L1000-L1062]`
+  - `getArtNetPhysicalFlag(isStopResmi = false)` `[L1084-L1091]`
+  - `initArtNetHeader(isStopResmi = false, univOffset = 0)` `[L1093-L1106]`
+  - `buildStopResmiPayloadBase64()` `[L1109-L1126]` — GUARD: Byte[13]=0xFF adalah Stop Resmi (kirim burst 3x jeda 18ms) agar ESP32 tidak salah men...
+  - `buildFailsafeConfigPayloadBase64()` `[L1128-L1191]`
+  - `sendFailsafeConfigToEsp32()` `[L1193-L1205]`
+  - `uint8ToBase64(bytes)` `[L1207-L1216]`
+  - `getNativeArtNetPlugin()` `[L1218-L1222]`
+  - `applyDmxParkLayer()` `[L1230-L1239]` — GUARD: DMX Park ditulis paling akhir langsung ke dmxUniverse[] agar Hazer/Worklight tidak ma...
+  - `_applyBeamAntiResetNudge(i, f, prof, eff, tmSec, nowMs)` `[L1241-L1286]`
+  - `computeLiveDmxUniverse(tmSec)` `[L1289-L1417]` — GUARD: Single-Gate: Gate A testRaw blokir Live/Park (gugur jika liveLocked); Gate A2 Blind t...
+  - `_dispatchArtNetFrame(nowMs, computeFresh = false)` `[L1419-L1487]`
+  - `tickArtNetOutput(nowMs, computeFresh = false)` `[L1489-L1498]`
+  - `flushArtNetNow()` `[L1500-L1523]`
+  - `async toggleArtNetEnabled()` `[L1526-L1605]`
+  - `startSilentAudioKeepAlive()` `[L1612-L1627]`
+  - `stopSilentAudioKeepAlive()` `[L1629-L1634]`
+  - `runBackgroundDmxStep()` `[L1636-L1656]`
+  - `startBackgroundJsFallback()` `[L1658-L1679]`
+  - `stopBackgroundJsFallback()` `[L1681-L1695]`
+  - `async applyWakeLock(enabled)` `[L1697-L1713]`
+  - `checkNativeArtNetStatus()` `[L1715-L1728]`
+  - `syncArtNetUI(statusOnly = false)` `[L1730-L1787]`
+  - `invalidateDmxLabelCache()` `[L1791-L1793]`
+  - `buildChannelLabelMap()` `[L1795-L1816]`
+  - `renderLiveDmxMonitor()` `[L1818-L1923]`
+  - `openDmxParkModal(ch, lbl = "")` `[L1925-L1942]`
+  - `closeDmxParkModal()` `[L1944-L1947]`
+  - `applyDmxPark(ch, val)` `[L1949-L1961]`
+  - `releaseDmxPark(ch)` `[L1963-L1974]`
+  - `clearAllDmxParks(showMsg = true)` `[L1976-L1985]`
+  - `triggerDmxUnitIdentify(fxIdx)` `[L1987-L1992]`
+  - `renderDmxPatchMap()` `[L1994-L2083]`
+  - `renderDipSwitchCalculator(explicitAddr = null)` `[L2085-L2142]`
+  - `syncDmxProUI()` `[L2144-L2186]`
+  - `base64ToUint8(b64)` `[L2200-L2205]`
+  - `buildEsp32PingPayloadBase64()` `[L2207-L2210]`
+  - `buildEsp32WifiCfgPayloadBase64(flags, opts = {})` `[L2212-L2252]`
+  - `parseEsp32StatusPacket(bytes)` `[L2254-L2306]`
+  - `fmtEsp32Uptime(sec)` `[L2308-L2316]`
+  - `describeRssi(rssi)` `[L2318-L2324]`
+  - `async queryEsp32Once(payloadB64, timeoutMs = 480)` `[L2326-L2367]`
+  - `async pollEsp32StatusNow(manual = false)` `[L2369-L2390]`
+  - `toggleEsp32Monitor()` `[L2392-L2403]`
+  - `tickEsp32Monitor(nowMs)` `[L2405-L2412]`
+  - `async sendEsp32Config(flags, opts = {}, desc = "Pengaturan ESP32")` `[L2414-L2460]`
+  - `async openEsp32OtaBrowser()` `[L2462-L2478]`
+  - `syncEsp32ControlUI()` `[L2480-L2502]`
+  - `renderEsp32StatusBlocks()` `[L2504-L2599]`
 
-### `www/js/12a-ui-shell.js` (538 baris)
+### `www/js/12a-ui-shell.js` (582 baris)
 - **Globals (7):** `renderedFaderMode` (string), `_rigDmxSig` (string), `_rigConflictSet` (Set), `_rigOverflowSet` (Set), `faderUiDirty` (boolean), `rigUiDirty` (boolean), `_lastHoldStripSig` (string)
 - **Functions (12):**
-  - `switchTab(tabName)` `[L18-L89]` — 13. UI BUILDERS & SYNCHRONIZERS
-  - `updateHeaderMeta()` `[L91-L102]`
-  - `buildStaticUI()` `[L104-L109]`
-  - `syncSelectionUI()` `[L111-L253]`
-  - `syncTelemetryUI()` `[L255-L295]`
-  - `syncSpeedMulUI()` `[L297-L302]`
-  - `syncLiveQuickButtons()` `[L304-L315]`
-  - `syncMasterBarUI()` `[L317-L362]`
-  - `syncActiveHoldStatusStrip()` `[L366-L502]`
-  - `updateFaderTrackFill(inp)` `[L504-L522]`
-  - `updateAllFaderTracks()` `[L524-L526]`
-  - `syncRigStageSummaryUI()` `[L528-L537]`
+  - `switchTab(tabName)` `[L18-L93]` — 13. UI BUILDERS & SYNCHRONIZERS
+  - `updateHeaderMeta()` `[L95-L106]`
+  - `buildStaticUI()` `[L108-L113]`
+  - `syncSelectionUI()` `[L115-L257]`
+  - `syncTelemetryUI()` `[L259-L299]`
+  - `syncSpeedMulUI()` `[L301-L306]`
+  - `syncLiveQuickButtons()` `[L308-L319]`
+  - `syncMasterBarUI()` `[L321-L366]`
+  - `syncActiveHoldStatusStrip()` `[L370-L546]`
+  - `updateFaderTrackFill(inp)` `[L548-L566]`
+  - `updateAllFaderTracks()` `[L568-L570]`
+  - `syncRigStageSummaryUI()` `[L572-L581]`
 
-### `www/js/12b-ui-fader.js` (1128 baris)
+### `www/js/12b-ui-fader.js` (1130 baris)
 - **Globals (1):** `FADER_MASTER_ORDER` (Array)
 - **Functions (14):**
   - `renderColorSwatches()` `[L5-L44]` — Zaskia3D — 12b-ui-fader.js: Context Faders, Track Widgets, Color Swatches & Fader/Rig Sync
@@ -819,9 +862,9 @@ makeDefaultSetList() -> { visible: boolean, activeIdx: number, songs: Array<empt
   - `bindHorizontalFaderTrack(trackEl, maxVal, stepFine, onStart, onMove, onEnd, opts = null)` `[L265-L380]`
   - `getPrimaryFixtureForCustomCh(chNum)` `[L382-L396]`
   - `buildContextFaders(fxType)` `[L398-L863]`
-  - `syncFadersAndRig()` `[L865-L1127]`
+  - `syncFadersAndRig()` `[L865-L1129]`
 
-### `www/js/12c-ui-fader-pro.js` (992 baris)
+### `www/js/12c-ui-fader-pro.js` (997 baris)
 - **Functions (26):**
   - `isFaderLowlightActive()` `[L9-L12]` — 13D. ZASKIA3D v7.7.0: TAB FADER PRO (HL · BLIND · STEP ‹/› · X-Y PAD ·
   - `toggleFaderHighlight(forceState = null)` `[L14-L25]`
@@ -837,55 +880,64 @@ makeDefaultSetList() -> { visible: boolean, activeIdx: number, songs: Array<empt
   - `syncBlindBarUI()` `[L205-L287]`
   - `clearSelectedFixtureAttrs(attrKey = "all")` `[L290-L357]` — Fase 1 v14.0 (Clear Mask Programmer): Reset selektif DIM · POS · COL · BEAM · ALL pada lampu...
   - `syncFaderProUI()` `[L359-L432]`
-  - `drawFaderXyPad()` `[L435-L549]` — --- 2D PAN/TILT X-Y PAD ---
-  - `setupFaderXyPadEvents()` `[L551-L654]`
-  - `drawFaderHsiCanvas()` `[L657-L693]` — --- 2D HSI COLOR PICKER + KELVIN PRESETS ---
-  - `applyRgbwToSelectedFixtures(r, g, b, w = 0, beamNameHint = "")` `[L695-L714]`
-  - `applyKelvinPreset(kelvin)` `[L716-L730]`
-  - `setupFaderHsiEvents()` `[L732-L769]`
-  - `openFaderPrecisionPopover(target)` `[L772-L806]` — --- PRECISION NUMERIC POPOVER ---
-  - `closeFaderPrecisionPopover()` `[L808-L811]`
-  - `commitFaderPrecisionValue(rawVal, closeAfter = false)` `[L813-L859]`
-  - `openCopyAttrModal()` `[L862-L881]` — --- COPY ATTRIBUTES BETWEEN FIXTURES ---
-  - `closeCopyAttrModal()` `[L883-L885]`
-  - `executeCopyAttributes()` `[L887-L991]`
+  - `drawFaderXyPad()` `[L435-L554]` — --- 2D PAN/TILT X-Y PAD ---
+  - `setupFaderXyPadEvents()` `[L556-L659]`
+  - `drawFaderHsiCanvas()` `[L662-L698]` — --- 2D HSI COLOR PICKER + KELVIN PRESETS ---
+  - `applyRgbwToSelectedFixtures(r, g, b, w = 0, beamNameHint = "")` `[L700-L719]`
+  - `applyKelvinPreset(kelvin)` `[L721-L735]`
+  - `setupFaderHsiEvents()` `[L737-L774]`
+  - `openFaderPrecisionPopover(target)` `[L777-L811]` — --- PRECISION NUMERIC POPOVER ---
+  - `closeFaderPrecisionPopover()` `[L813-L816]`
+  - `commitFaderPrecisionValue(rawVal, closeAfter = false)` `[L818-L864]`
+  - `openCopyAttrModal()` `[L867-L886]` — --- COPY ATTRIBUTES BETWEEN FIXTURES ---
+  - `closeCopyAttrModal()` `[L888-L890]`
+  - `executeCopyAttributes()` `[L892-L996]`
 
-### `www/js/12d-ui-rig-profile.js` (624 baris)
-- **Functions (8):**
+### `www/js/12d-ui-rig-profile.js` (902 baris)
+- **Functions (17):**
   - `renderProfileEditor()` `[L5-L447]` — Zaskia3D — 12d-ui-rig-profile.js: Profile Editor & Tab Rig Pro UI (Templates, 2D P/T Limiter...
-  - `syncRigProUI()` `[L452-L462]` — TAB RIG PRO FINAL BUILD UI (v8.0.0 — Flip 3-in-1 · Visual 2D Limiter · Modals)
-  - `renderRigTemplatesUI()` `[L464-L499]`
-  - `drawPtLimiterCanvas()` `[L501-L565]`
-  - `populateRigAddProfiles()` `[L567-L583]`
-  - `openRigAddModal()` `[L585-L592]`
-  - `openRigSwapModal()` `[L594-L609]`
-  - `openRigBatchModal(defaultCalOnly = false)` `[L611-L623]`
+  - `syncRigArrangeScopeOptions()` `[L452-L466]` — TAB RIG PRO FINAL BUILD UI (v8.0.0 — Flip 3-in-1 · Visual 2D Limiter · Modals)
+  - `syncRigProUI()` `[L468-L479]`
+  - `renderRigTemplatesUI()` `[L481-L516]`
+  - `_ensurePtLimitMaps()` `[L518-L527]`
+  - `getPtLimitEntryForScope(scopeKey = null, createIfMissing = false)` `[L529-L574]`
+  - `setPtLimitEntryForScope(scopeKey, patch)` `[L576-L607]`
+  - `reconcileFixtureLimitsAfterRigChange(op = "sync", payload = null)` `[L609-L647]`
+  - `countActiveFixtureLimitScopes()` `[L649-L655]`
+  - `syncPtLimitControlsUI()` `[L657-L711]`
+  - `drawPtLimiterCanvas()` `[L713-L793]`
+  - `populateRigAddProfiles()` `[L795-L811]`
+  - `setRigAddModalTab(tabKey = "single")` `[L813-L827]`
+  - `populateRigCellProfiles()` `[L829-L861]`
+  - `openRigAddModal()` `[L863-L870]`
+  - `openRigSwapModal()` `[L872-L887]`
+  - `openRigBatchModal(defaultCalOnly = false)` `[L889-L901]`
 
-### `www/js/12e-ui-fx-chase.js` (578 baris)
+### `www/js/12e-ui-fx-chase.js` (581 baris)
 - **Globals (1):** `FX_SUBCAT_DEFS` ({ beam: Array, par: Array, strobe: Array })
 - **Functions (4):**
   - `getPatternListForFxTab(typeKey, catKey)` `[L30-L46]`
   - `applySavedFxPreset(p, autoStart = false)` `[L48-L53]`
-  - `syncPatternUI()` `[L55-L473]`
-  - `syncChaseUI()` `[L475-L577]`
+  - `syncPatternUI()` `[L55-L474]`
+  - `syncChaseUI()` `[L476-L580]`
 
-### `www/js/12f-ui-cue.js` (1100 baris)
+### `www/js/12f-ui-cue.js` (1285 baris)
 - **Globals (1):** `cueEditSelectedStepMap` (Object {})
 - **Functions (14):**
-  - `syncCueBuilderTargetOptions()` `[L5-L20]` — Zaskia3D — 12f-ui-cue.js: Cue Builder, Playback Executor, MIB UI & Cue List Renderer
-  - `syncCueBuilderTriggerFields()` `[L22-L26]`
-  - `renderCueDraftUI()` `[L28-L48]`
-  - `bindCueFlashButtonEvents(el, btnId, isTimed = false)` `[L52-L101]`
-  - `bindCueTimedFlashButtonEvents(el, btnId)` `[L103-L105]`
-  - `bindCueSwopButtonEvents(el, btnId)` `[L107-L156]`
-  - `syncCueTempFaderUI(btnId)` `[L158-L175]`
-  - `syncPlaybackExecUI()` `[L177-L213]`
-  - `syncCueListRunningStates()` `[L215-L241]`
-  - `syncCueMibUI(forcePopulate = false)` `[L243-L265]`
-  - `renderCueList()` `[L267-L1031]`
-  - `captureCurrentDynamicFxRecipe(targetStr = "all")` `[L1033-L1078]`
-  - `moveCue(idx, delta)` `[L1080-L1087]`
-  - `deleteCue(idx)` `[L1089-L1099]`
+  - `syncCueBuilderTargetOptions()` `[L5-L33]` — Zaskia3D — 12f-ui-cue.js: Cue Builder, Playback Executor, MIB UI & Cue List Renderer
+  - `syncCueBuilderTriggerFields()` `[L35-L39]`
+  - `renderCueDraftUI()` `[L41-L61]`
+  - `bindCueFlashButtonEvents(el, btnId, isTimed = false)` `[L65-L114]`
+  - `bindCueTimedFlashButtonEvents(el, btnId)` `[L116-L118]`
+  - `bindCueSwopButtonEvents(el, btnId)` `[L120-L169]`
+  - `syncCueTempFaderUI(btnId)` `[L171-L188]`
+  - `syncPlaybackExecUI()` `[L190-L226]`
+  - `syncCueListRunningStates()` `[L228-L287]`
+  - `syncCueMibUI(forcePopulate = false)` `[L289-L311]`
+  - `renderCueList()` `[L313-L1214]`
+  - `captureCurrentDynamicFxRecipe(targetStr = "all")` `[L1216-L1261]`
+  - `moveCue(idx, delta)` `[L1263-L1271]`
+  - `deleteCue(idx)` `[L1273-L1284]`
 
 ### `www/js/12g-ui-stage3d.js` (865 baris)
 - **Globals (1):** `lastPausedStripMs` (number)
@@ -905,9 +957,9 @@ makeDefaultSetList() -> { visible: boolean, activeIdx: number, songs: Array<empt
   - `arrangeFixturesOnTruss(trussIdx, targetIndices)` `[L382-L409]`
   - `renderEdit3DDrawerBody()` `[L411-L864]`
 
-### `www/js/13-custom-board.js` (2360 baris)
-- **Globals (11):** `PINNABLE_PANEL_IDS` (Array<string>), `customPickTargetDividerId` (null), `customEditSelectedId` (null), `customMoveSourceId` (null), `customItemEditModalId` (null), `CUSTOM_TILE_SIZES` (Array<{ key, label }>), `kbdRuntime` ({ nativeSupported: boolean, nativeConnected: boolean, browserFallbackConnected: boolean, deviceName: string, lastKeyActivityMs: number, learnTarget: null, pendingConflict: null, activeHeldCodes: Map, testerMounted: boolean, testerSafeBypass: boolean, ...(+4) }), `kbdBridgeInited` (boolean), `kbdWakeFlashTimer` (null), `GLOBAL_SYSTEM_SHORTCUTS` ({ ShiftLeft: string, ShiftRight: string, ControlLeft: string, ControlRight: string, AltLeft: string, AltRight: string, MetaLeft: string, MetaRight: string, OSLeft: string, OSRight: string, ...(+4) }), `KBD_TESTER_LAYOUT` (Array)
-- **Functions (67):**
+### `www/js/13-custom-board.js` (3107 baris)
+- **Globals (12):** `PINNABLE_PANEL_IDS` (Array<string>), `customPickTargetDividerId` (null), `customEditSelectedId` (null), `customMoveSourceId` (null), `customItemEditModalId` (null), `_customWidgetAddKind` (string), `CUSTOM_TILE_SIZES` (Array<{ key, label }>), `kbdRuntime` ({ nativeSupported: boolean, nativeConnected: boolean, browserFallbackConnected: boolean, deviceName: string, lastKeyActivityMs: number, learnTarget: null, pendingConflict: null, activeHeldCodes: Map, testerMounted: boolean, testerSafeBypass: boolean, ...(+4) }), `kbdBridgeInited` (boolean), `kbdWakeFlashTimer` (null), `GLOBAL_SYSTEM_SHORTCUTS` ({ ShiftLeft: string, ShiftRight: string, ControlLeft: string, ControlRight: string, AltLeft: string, AltRight: string, MetaLeft: string, MetaRight: string, OSLeft: string, OSRight: string, ...(+4) }), `KBD_TESTER_LAYOUT` (Array)
+- **Functions (83):**
   - `getActiveCustomPage()` `[L11-L21]`
   - `setCustomPickMode(on)` `[L28-L47]`
   - `getCustomColorHex(colorKey)` `[L49-L52]`
@@ -926,57 +978,73 @@ makeDefaultSetList() -> { visible: boolean, activeIdx: number, songs: Array<empt
   - `isCustomPinToggleable(pinKey)` `[L665-L679]`
   - `isCustomPinActive(pinKey)` `[L681-L818]`
   - `resolveCustomCueExecMode(item, btn)` `[L820-L823]`
-  - `syncCustomBoardActiveStates()` `[L825-L836]`
-  - `resolveCustomTileSize(item)` `[L848-L851]`
-  - `isCustomDividerItem(item)` `[L853-L855]`
-  - `syncCustomBarFoldUI()` `[L857-L866]`
-  - `resetCustomEditSelection(keepModal = false)` `[L868-L874]`
-  - `resetCustomPickTarget()` `[L876-L879]`
-  - `onLeaveCustomTab()` `[L881-L885]`
-  - `syncCustomEditTileHighlights()` `[L887-L900]`
-  - `syncCustomEditFloatingBar()` `[L902-L958]`
-  - `startCustomTwoTapMove()` `[L960-L968]`
-  - `cancelCustomTwoTapMove()` `[L970-L975]`
-  - `moveCustomSourceToTop()` `[L977-L995]`
-  - `executeCustomTwoTapMove(targetItemId)` `[L997-L1039]`
-  - `deleteSelectedCustomItem()` `[L1041-L1057]`
-  - `openCustomItemEditModal(itemId)` `[L1059-L1224]`
-  - `saveCustomItemEditModalName()` `[L1226-L1242]`
-  - `closeCustomItemEditModal(saveName = true)` `[L1244-L1251]`
-  - `renderCustomBoard()` `[L1253-L1511]`
-  - `ensureCustomKbdState()` `[L1535-L1540]`
-  - `normalizeKbdCode(e)` `[L1542-L1559]`
-  - `formatKbdShortLabel(code, rawKey = "")` `[L1561-L1583]`
-  - `isPhysicalKeyboardConnected()` `[L1585-L1587]`
-  - `updateKeyboardTesterConnStatus()` `[L1589-L1601]`
-  - `applyNativeKeyboardState(st)` `[L1603-L1628]`
-  - `async refreshCustomKeyboardStatus()` `[L1630-L1640]`
-  - `initCustomKeyboardBridge()` `[L1642-L1655]`
-  - `isCustomKbdIdleNow()` `[L1657-L1663]`
-  - `syncCustomKbdStatusUI()` `[L1665-L1733]`
-  - `getGlobalSystemShortcutConflict(code, ev = null)` `[L1752-L1765]`
-  - `getLearnTargetItem(tgt)` `[L1767-L1772]`
-  - `findCustomKeyConflict(code, tgt)` `[L1774-L1807]`
-  - `syncCustomKbdMapModalUI()` `[L1809-L1872]`
-  - `startKbdLearn(targetObj)` `[L1874-L1888]`
-  - `cancelKbdLearn()` `[L1890-L1897]`
-  - `clearCurrentLearnTargetKey()` `[L1899-L1931]`
-  - `commitKbdLearnKey(code, shortLabel, takeoverConflict = null)` `[L1933-L2002]`
-  - `confirmKbdConflictTakeover()` `[L2004-L2008]`
-  - `handleKbdLearnKey(code, shortLabel, ev = null)` `[L2010-L2041]`
-  - `triggerCustomWakeKeyFeedback()` `[L2043-L2056]`
-  - `findCustomItemByHotkey(code)` `[L2058-L2062]`
-  - `setCustomTileHeldVisual(itemId, held)` `[L2064-L2068]`
-  - `executeCustomPinKeyDown(code)` `[L2070-L2150]`
-  - `executeCustomPinKeyUp(code)` `[L2152-L2188]`
-  - `releaseAllHeldKeyboardPins()` `[L2190-L2193]`
-  - `getCustomMappingLabelForCode(code)` `[L2225-L2231]`
-  - `updateKeyboardTesterReadout()` `[L2233-L2238]`
-  - `mountKeyboardTesterUI()` `[L2240-L2330]`
-  - `unmountKeyboardTesterUI()` `[L2332-L2338]`
-  - `handleKeyboardTesterEvent(e, isDown)` `[L2340-L2358]`
+  - `syncCustomBoardActiveStates()` `[L825-L840]`
+  - `isCustomWidgetItem(item)` `[L848-L850]`
+  - `getCustomWidgetTargetOptions(kind)` `[L852-L903]`
+  - `getDefaultCustomWidgetLabel(kind, targetStr)` `[L905-L912]`
+  - `readCustomWidgetFaderState(targetStr)` `[L914-L981]`
+  - `applyCustomWidgetFaderValue(targetStr, norm01, opts = null)` `[L983-L1023]`
+  - `_resolveCustomWidgetXyTargets(targetStr)` `[L1025-L1048]`
+  - `applyCustomWidgetXyValue(targetStr, panDmx, tiltDmx, opts = null)` `[L1050-L1082]`
+  - `drawCustomWidgetXyCanvas(cvEl, targetStr)` `[L1084-L1145]`
+  - `_rgbToHexStr(r, g, b)` `[L1147-L1150]`
+  - `applyCustomWidgetColorValue(targetStr, hueDeg, satPct, lightPct = 50, opts = null)` `[L1152-L1190]`
+  - `drawCustomWidgetColorCanvas(cvEl, selX = -1, selY = -1)` `[L1192-L1244]`
+  - `syncSingleCustomWidgetTile(tile)` `[L1246-L1266]`
+  - `addCustomWidgetItem(kind, opts = null)` `[L1268-L1309]`
+  - `populateCustomWidgetAddModal(kind = null)` `[L1311-L1332]`
+  - `openCustomWidgetAddModal()` `[L1334-L1340]`
+  - `closeCustomWidgetAddModal()` `[L1342-L1345]`
+  - `resolveCustomTileSize(item)` `[L1357-L1360]`
+  - `isCustomDividerItem(item)` `[L1362-L1364]`
+  - `syncCustomBarFoldUI()` `[L1366-L1375]`
+  - `resetCustomEditSelection(keepModal = false)` `[L1377-L1383]`
+  - `resetCustomPickTarget()` `[L1385-L1388]`
+  - `onLeaveCustomTab()` `[L1390-L1394]`
+  - `syncCustomEditTileHighlights()` `[L1396-L1409]`
+  - `syncCustomEditFloatingBar()` `[L1411-L1468]`
+  - `startCustomTwoTapMove()` `[L1470-L1478]`
+  - `cancelCustomTwoTapMove()` `[L1480-L1485]`
+  - `moveCustomSourceToTop()` `[L1487-L1505]`
+  - `executeCustomTwoTapMove(targetItemId)` `[L1507-L1549]`
+  - `deleteSelectedCustomItem()` `[L1551-L1567]`
+  - `openCustomItemEditModal(itemId)` `[L1569-L1779]`
+  - `saveCustomItemEditModalName()` `[L1781-L1797]`
+  - `closeCustomItemEditModal(saveName = true)` `[L1799-L1806]`
+  - `renderCustomBoard()` `[L1808-L2258]`
+  - `ensureCustomKbdState()` `[L2282-L2287]`
+  - `normalizeKbdCode(e)` `[L2289-L2306]`
+  - `formatKbdShortLabel(code, rawKey = "")` `[L2308-L2330]`
+  - `isPhysicalKeyboardConnected()` `[L2332-L2334]`
+  - `updateKeyboardTesterConnStatus()` `[L2336-L2348]`
+  - `applyNativeKeyboardState(st)` `[L2350-L2375]`
+  - `async refreshCustomKeyboardStatus()` `[L2377-L2387]`
+  - `initCustomKeyboardBridge()` `[L2389-L2402]`
+  - `isCustomKbdIdleNow()` `[L2404-L2410]`
+  - `syncCustomKbdStatusUI()` `[L2412-L2480]`
+  - `getGlobalSystemShortcutConflict(code, ev = null)` `[L2499-L2512]`
+  - `getLearnTargetItem(tgt)` `[L2514-L2519]`
+  - `findCustomKeyConflict(code, tgt)` `[L2521-L2554]`
+  - `syncCustomKbdMapModalUI()` `[L2556-L2619]`
+  - `startKbdLearn(targetObj)` `[L2621-L2635]`
+  - `cancelKbdLearn()` `[L2637-L2644]`
+  - `clearCurrentLearnTargetKey()` `[L2646-L2678]`
+  - `commitKbdLearnKey(code, shortLabel, takeoverConflict = null)` `[L2680-L2749]`
+  - `confirmKbdConflictTakeover()` `[L2751-L2755]`
+  - `handleKbdLearnKey(code, shortLabel, ev = null)` `[L2757-L2788]`
+  - `triggerCustomWakeKeyFeedback()` `[L2790-L2803]`
+  - `findCustomItemByHotkey(code)` `[L2805-L2809]`
+  - `setCustomTileHeldVisual(itemId, held)` `[L2811-L2815]`
+  - `executeCustomPinKeyDown(code)` `[L2817-L2897]`
+  - `executeCustomPinKeyUp(code)` `[L2899-L2935]`
+  - `releaseAllHeldKeyboardPins()` `[L2937-L2940]`
+  - `getCustomMappingLabelForCode(code)` `[L2972-L2978]`
+  - `updateKeyboardTesterReadout()` `[L2980-L2985]`
+  - `mountKeyboardTesterUI()` `[L2987-L3077]`
+  - `unmountKeyboardTesterUI()` `[L3079-L3085]`
+  - `handleKeyboardTesterEvent(e, isDown)` `[L3087-L3105]`
 
-### `www/js/14-indikator.js` (1601 baris)
+### `www/js/14-indikator.js` (1604 baris)
 - **Globals (16):** `collapsedCardsMap` (Object {}), `indLogFilter` (string), `lastIndikatorTickMs` (number), `lastIndikatorSlowMs` (number), `indBeamCardCache` (Array<empty>), `indBeamCardSig` (string), `customLayerDrawerOpen` (boolean), `customLayerOffFoldOpen` (boolean), `lastCustomLayerTickMs` (number), `ramMonitorActive` (boolean), `ramMonitorLastPollMs` (number), `indEqPeaks` (Float32Array), `indEqDrawMode` (boolean), `indEqHoverBand` (number), `indEqGradCache` ({ key: string, map: null }), `indEqIdleSig` (string)
 - **Functions (30):**
   - `loadCollapsedCards()` `[L10-L15]`
@@ -988,59 +1056,59 @@ makeDefaultSetList() -> { visible: boolean, activeIdx: number, songs: Array<empt
   - `syncIndLogErrBadge()` `[L137-L146]`
   - `renderIndikatorLogs()` `[L148-L192]`
   - `runLampConnectionDiagnostic()` `[L194-L361]`
-  - `renderIndikatorTab(force = false)` `[L367-L632]`
-  - `getPriorityLayerSnapshot()` `[L634-L665]`
-  - `setCustomLayerDrawerOpen(open)` `[L671-L684]`
-  - `syncCustomLayerBadgeAndDrawer(force = false)` `[L686-L797]`
-  - `syncRamMonitorUI()` `[L802-L810]`
-  - `stopRamMonitor(silent = false)` `[L812-L816]`
-  - `toggleRamMonitor()` `[L818-L827]`
-  - `async pollRamStatsNow()` `[L829-L879]`
-  - `bindCountdownHoldReset(btn, holdMs, onComplete)` `[L881-L925]`
-  - `async performUniversalFactoryReset()` `[L927-L960]`
-  - `renderAiDiagnosticCard()` `[L962-L1040]`
-  - `resetAiTelemetryStats()` `[L1042-L1060]`
-  - `drawIndikatorEq16(nowMs)` `[L1068-L1275]`
-  - `setupIndikatorEqCanvasTouch()` `[L1277-L1327]`
-  - `renderIndikatorRigSpecCard()` `[L1330-L1387]`
-  - `syncIndHealthFlipUI()` `[L1393-L1409]` — 18E. TAB INDIKATOR FLIP: 🔐 IZIN APLIKASI ANDROID (CEK & MINTA 1-KETUK)
-  - `renderAppPermissionsList(st)` `[L1411-L1501]`
-  - `async checkAppPermissionsUI(showFeedback = false)` `[L1503-L1528]`
-  - `async requestSingleAppPermission(permKey)` `[L1530-L1565]`
-  - `async requestAllAppPermissions()` `[L1567-L1587]`
-  - `async openNativeAppSettings()` `[L1589-L1600]`
+  - `renderIndikatorTab(force = false)` `[L367-L635]`
+  - `getPriorityLayerSnapshot()` `[L637-L668]`
+  - `setCustomLayerDrawerOpen(open)` `[L674-L687]`
+  - `syncCustomLayerBadgeAndDrawer(force = false)` `[L689-L800]`
+  - `syncRamMonitorUI()` `[L805-L813]`
+  - `stopRamMonitor(silent = false)` `[L815-L819]`
+  - `toggleRamMonitor()` `[L821-L830]`
+  - `async pollRamStatsNow()` `[L832-L882]`
+  - `bindCountdownHoldReset(btn, holdMs, onComplete)` `[L884-L928]`
+  - `async performUniversalFactoryReset()` `[L930-L963]`
+  - `renderAiDiagnosticCard()` `[L965-L1043]`
+  - `resetAiTelemetryStats()` `[L1045-L1063]`
+  - `drawIndikatorEq16(nowMs)` `[L1071-L1278]`
+  - `setupIndikatorEqCanvasTouch()` `[L1280-L1330]`
+  - `renderIndikatorRigSpecCard()` `[L1333-L1390]`
+  - `syncIndHealthFlipUI()` `[L1396-L1412]` — 18E. TAB INDIKATOR FLIP: 🔐 IZIN APLIKASI ANDROID (CEK & MINTA 1-KETUK)
+  - `renderAppPermissionsList(st)` `[L1414-L1504]`
+  - `async checkAppPermissionsUI(showFeedback = false)` `[L1506-L1531]`
+  - `async requestSingleAppPermission(permKey)` `[L1533-L1568]`
+  - `async requestAllAppPermissions()` `[L1570-L1590]`
+  - `async openNativeAppSettings()` `[L1592-L1603]`
 
-### `www/js/15a-events-shell-live.js` (827 baris)
+### `www/js/15a-events-shell-live.js` (887 baris)
 - **Functions (4):**
   - `bindHoldAction(btn, holdMs, onComplete, fillEl = null)` `[L9-L36]` — 16. WIRE ALL EVENTS & CONTROLS (AUDITED · ZERO DUPLICATES)
-  - `bindEventsShell()` `[L38-L220]`
-  - `bindEventsLive()` `[L222-L619]`
-  - `bindEventsAi()` `[L621-L826]`
+  - `bindEventsShell()` `[L38-L242]`
+  - `bindEventsLive()` `[L244-L679]`
+  - `bindEventsAi()` `[L681-L886]`
 
-### `www/js/15b-events-custom-fader-fx.js` (980 baris)
+### `www/js/15b-events-custom-fader-fx.js` (1023 baris)
 - **Functions (3):**
-  - `bindEventsCustom()` `[L6-L256]`
-  - `bindEventsFader()` `[L258-L466]`
-  - `bindEventsFxChase()` `[L468-L979]`
+  - `bindEventsCustom()` `[L6-L299]`
+  - `bindEventsFader()` `[L301-L509]`
+  - `bindEventsFxChase()` `[L511-L1022]`
 
-### `www/js/15c-events-cue-test-rig.js` (926 baris)
+### `www/js/15c-events-cue-test-rig.js` (981 baris)
 - **Functions (3):**
-  - `bindEventsCue()` `[L6-L399]`
-  - `bindEventsTestRaw()` `[L401-L502]`
-  - `bindEventsRig()` `[L504-L925]`
+  - `bindEventsCue()` `[L6-L394]`
+  - `bindEventsTestRaw()` `[L396-L497]`
+  - `bindEventsRig()` `[L499-L980]`
 
-### `www/js/15d-events-dmx-net-io.js` (480 baris)
+### `www/js/15d-events-dmx-net-io.js` (484 baris)
 - **Functions (2):**
   - `bindEventsDmx()` `[L6-L208]`
-  - `bindEventsAuxAndNet()` `[L210-L479]`
+  - `bindEventsAuxAndNet()` `[L210-L483]`
 
-### `www/js/15e-events-system-boot.js` (484 baris)
+### `www/js/15e-events-system-boot.js` (514 baris)
 - **Globals (6):** `fpsFrames` (number), `fps3dFrames` (number), `last3dRenderMs` (number), `fpsLastTime` (number), `telemetryTick` (number), `lastAnimateErrLogMs` (number)
 - **Functions (4):**
-  - `bindEventsSystem()` `[L6-L284]`
-  - `bindEvents()` `[L286-L299]`
-  - `animateLoop(nowMs)` `[L311-L406]`
-  - `window.onload()` `[L408-L483]`
+  - `bindEventsSystem()` `[L6-L310]`
+  - `bindEvents()` `[L312-L325]`
+  - `animateLoop(nowMs)` `[L337-L434]`
+  - `window.onload()` `[L436-L513]`
 
 ### `www/js/16-encyclopedia.js` (882 baris)
 - **Globals (17):** `ENCY_FAV_KEY` (string), `ENCY_COLLAPSE_KEY` (string), `ENCY_SPLIT_KEY` (string), `ENCY_CATS` (Array<{ id, label, accent }>), `ENCY_CAT_MAP` (Object), `ENCY_CARDS` (Array<empty>), `ENCY_INDEX` (Array<empty>), `encyOpen` (boolean), `encyCat` (string), `encyQuery` (string), `encyViewMode` (string), `encyListMode` (string), `encyTopCollapsed` (boolean), `encyActiveIdx` (number), `encyFiltered` (Array<empty>), `encyFavs` (Set), `encyScrollTimer` (null)
@@ -1129,9 +1197,9 @@ makeDefaultSetList() -> { visible: boolean, activeIdx: number, songs: Array<empt
   - `setupLayout2dInteractions()` `[L1267-L1424]`
   - `syncLayout2dUI()` `[L1426-L1483]`
 
-### `www/js/18-phasers.js` (2006 baris)
-- **Globals (22):** `PHASER_MAX_STEPS` (number), `PHASER_MIN_STEPS` (number), `PHASER_OPT_SNAP_LABELS` (Array<string>), `PHASER_BUILTIN_PRESETS` (Array<{ id, name, cat, target, attrs, ptMode, period, beats, ... }>), `_phaserMatricksOut` ({ phaseRank: number, phaseDenom: number, phaseNorm: number, sweepNorm: number, delayMs: number, wingIdx: number, wingFlip: boolean, panSign: number, wings: number }), `_phaserCurveOut` ({ stepIdx: number, nextIdx: number, localP: number, blend: number, snapToNext: boolean }), `_phaserEvalOut` ({ valid: boolean, dimNorm: number, panVal: number, tiltVal: number, r: number, g: number, b: number, w: number, beamColDmx: number, zoomDmx: number, ...(+4) }), `_phColABuf` (Array<number>), `_phColBBuf` (Array<number>), `_phaserTargetCaches` (Array<{ fxRef, fxLen, target, extraIds, extraLen, l2dSig, types, profIds, ... }>), `_phaserSlotListScratch` (Array<empty>), `_phaserActiveStepIdx` (number), `_phaserLastCanvasDrawMs` (number), `_PH_CURVE_SAMPLES` (number), `_phCurveDimY` (Float32Array), `_phCurveTiltY` (Float32Array), `_phCurveStepAt` (Uint8Array), `_phStepBounds` (Float32Array), `_phStepRgbKey` (Int32Array), `_phStepRgbCss` (Array<string>), `_PH_STEP_LABELS` (Array<string>), `_phSliderRefs` (Object {})
-- **Functions (41):**
+### `www/js/18-phasers.js` (2595 baris)
+- **Globals (33):** `PHASER_MAX_STEPS` (number), `PHASER_MIN_STEPS` (number), `PHASER_OPT_SNAP_LABELS` (Array<string>), `PHASER_BUILTIN_PRESETS` (Array<{ id, name, cat, target, attrs, ptMode, period, beats, ... }>), `_phaserMatricksOut` ({ phaseRank: number, phaseDenom: number, phaseNorm: number, sweepNorm: number, delayMs: number, wingIdx: number, wingFlip: boolean, panSign: number, wings: number }), `_phaserCurveOut` ({ stepIdx: number, nextIdx: number, localP: number, blend: number, snapToNext: boolean }), `_phaserEvalOut` ({ valid: boolean, dimNorm: number, panVal: number, tiltVal: number, r: number, g: number, b: number, w: number, beamColDmx: number, zoomDmx: number, ...(+4) }), `_phColABuf` (Array<number>), `_phColBBuf` (Array<number>), `_phaserTargetCaches` (Array<{ fxRef, fxLen, target, extraIds, extraLen, l2dSig, types, profIds, ... }>), `_phaserSlotListScratch` (Array<empty>), `_phaserActiveStepIdx` (number), `_phaserLastCanvasDrawMs` (number), `_phaserViewMode` (string), `_phaserXyDragIdx` (number), `_phaserXyDragUndoDone` (boolean), `_PH_CURVE_SAMPLES` (number), `_phCurveDimY` (Float32Array), `_phCurveTiltY` (Float32Array), `_phCurveStepAt` (Uint8Array), `_phStepBounds` (Float32Array), `_phStepRgbKey` (Int32Array), `_phStepRgbCss` (Array<string>), `_PH_STEP_LABELS` (Array<string>), `_PH_XY_SAMPLES` (number), `_phXyPanBuf` (Float32Array), `_phXyTiltBuf` (Float32Array), `_phXyStepPxX` (Float32Array), `_phXyStepPxY` (Float32Array), `_phXyBoundsScratch` ({ enabled: boolean, panMin: number, panMax: number, tiltMin: number, tiltMax: number }), `_phXyRefScratch` ({ pan: number, tilt: number, tiltDir: number, fx: null }), `_PH_XY_WP_LABELS` (Array<string>), `_phSliderRefs` (Object {})
+- **Functions (55):**
   - `makeDefaultPhaserStep(overrides = null)` `[L17-L32]`
   - `_phWrap01(c)` `[L265-L265]` — Wrap siklus (satuan CYCLE, bukan radian seperti phase01 di 02-patterns.js)
   - `clonePhaserStep(st)` `[L267-L282]`
@@ -1139,40 +1207,54 @@ makeDefaultSetList() -> { visible: boolean, activeIdx: number, songs: Array<empt
   - `makeDefaultPhaser()` `[L315-L317]`
   - `sanitizePhaserStep(raw, ptMode = "rel", fallbackIdx = 0)` `[L319-L339]`
   - `sanitizePhaserObj(raw, validGroups = null)` `[L341-L387]`
-  - `invalidatePhaserTargetCaches()` `[L446-L451]`
-  - `evalPhaserHermite(x, accelPct, decelPct)` `[L459-L472]` — and arrival tangent m1 (Decel). Guaranteed strictly bounded in [0, 1] with 0 overshoot!
-  - `evalPhaserCurveAtPhase(phCfg, phiRaw, masterCrossPct = null, out = _phaserCurveOut)` `[L476-L540]` — Writes result into pre-allocated `out` object (0 allocations!).
-  - `applyPhaserTiltOffset(f, baseTilt, tiltDeltaDmx)` `[L546-L568]`
-  - `getPhaserEffectivePeriodSec(phCfg = null)` `[L574-L582]`
-  - `resolvePhaserTargetIndices(phCfg = null, isLiveBase = false)` `[L584-L712]`
-  - `getPhaserMatricksMap(phCfg = null, isLiveBase = false)` `[L715-L722]` — Public MAtricks helper for UI, tests, and diagnostics (delegates directly to Fase 1 evaluate...
-  - `_resolvePhaserStepColorToBuf(step, isLiveBase, outBuf)` `[L728-L739]`
-  - `_resolvePhaserStepBeamColDmx(step, prof, isLiveBase)` `[L741-L754]`
-  - `evalPhaserForFixture(fxIdx, rank, totalCount, relTimeSec, phCfg, isLiveBase = false, out = _phaserEvalOut)` `[L757-L849]` — Evaluates Phaser for a single fixture with explicit rank & totalCount (0 allocations!).
-  - `applyPhaserToOutput(i, f, prof, out, dimMul, relTimeSec, phCfg, rank, totalCount, ampM, ampC, ampD, ampO, isTemp = false, mechSnap = true, isHtp = false, isLiveBase = false)` `[L853-L963]` — Zero-allocation: used by BOTH Layer 1 Live Phaser AND Layer 2/4.3 Cue Phaser!
-  - `resolvePhaserCueSlotRank(phCfg, slotTargetSet, fxIdx, isLiveBase = false, outRankCount = _rankCountScratch)` `[L966-L979]` — Helper for Cue Slot Phaser evaluation (filters target list by slot's targetSet with 0 alloca...
-  - `getAllPhaserPresets()` `[L985-L988]`
-  - `findPhaserPresetById(id)` `[L990-L1000]`
-  - `_recordPhaserUndoPoint()` `[L1002-L1008]`
-  - `loadPhaserPresetById(presetId, autoToggleIfSame = false)` `[L1010-L1045]`
-  - `createNewCustomPhaser()` `[L1047-L1068]`
-  - `duplicateCurrentPhaser()` `[L1070-L1084]`
-  - `saveCurrentPhaserToCustom()` `[L1086-L1106]`
-  - `deleteCustomPhaserById(presetId)` `[L1108-L1128]`
-  - `_syncActiveCustomPhaserInPlace()` `[L1130-L1136]`
-  - `saveCurrentPhaserAsCue(pressMode = "toggle")` `[L1138-L1195]`
-  - `reconcilePhaserTargetsAfterRigChange()` `[L1197-L1213]`
-  - `_computePhaserCurveSamples(phCfg)` `[L1219-L1249]`
-  - `drawPhaserCurveCanvas(tmSec = activeNowSec, force = false)` `[L1251-L1378]`
-  - `_setPhaserSliderTrack(key, val, minVal, maxVal, outText)` `[L1386-L1395]`
-  - `_bindPhaserTouchSlider(key, trackId, outId, getRange, onChangeVal)` `[L1397-L1431]`
-  - `syncPhaserTargetSelectOptions()` `[L1433-L1456]`
-  - `renderPhaserPresetGrid()` `[L1458-L1492]`
-  - `syncPhaserStepControlsUI()` `[L1494-L1569]`
-  - `_syncPhaserTimingSummaryUI()` `[L1571-L1579]`
-  - `syncPhaserUI()` `[L1581-L1666]`
-  - `bindPhaserUIEvents()` `[L1668-L1991]`
-  - `initPhaserUI()` `[L1993-L2000]`
+  - `invalidatePhaserTargetCaches()` `[L459-L464]`
+  - `evalPhaserHermite(x, accelPct, decelPct)` `[L472-L485]` — and arrival tangent m1 (Decel). Guaranteed strictly bounded in [0, 1] with 0 overshoot!
+  - `evalPhaserCurveAtPhase(phCfg, phiRaw, masterCrossPct = null, out = _phaserCurveOut)` `[L489-L553]` — Writes result into pre-allocated `out` object (0 allocations!).
+  - `applyPhaserTiltOffset(f, baseTilt, tiltDeltaDmx)` `[L559-L581]`
+  - `getPhaserEffectivePeriodSec(phCfg = null)` `[L587-L595]`
+  - `resolvePhaserTargetIndices(phCfg = null, isLiveBase = false)` `[L597-L725]`
+  - `getPhaserMatricksMap(phCfg = null, isLiveBase = false)` `[L728-L735]` — Public MAtricks helper for UI, tests, and diagnostics (delegates directly to Fase 1 evaluate...
+  - `_resolvePhaserStepColorToBuf(step, isLiveBase, outBuf)` `[L741-L752]`
+  - `_resolvePhaserStepBeamColDmx(step, prof, isLiveBase)` `[L754-L767]`
+  - `evalPhaserForFixture(fxIdx, rank, totalCount, relTimeSec, phCfg, isLiveBase = false, out = _phaserEvalOut)` `[L770-L862]` — Evaluates Phaser for a single fixture with explicit rank & totalCount (0 allocations!).
+  - `applyPhaserToOutput(i, f, prof, out, dimMul, relTimeSec, phCfg, rank, totalCount, ampM, ampC, ampD, ampO, isTemp = false, mechSnap = true, isHtp = false, isLiveBase = false)` `[L866-L976]` — Zero-allocation: used by BOTH Layer 1 Live Phaser AND Layer 2/4.3 Cue Phaser!
+  - `resolvePhaserCueSlotRank(phCfg, slotTargetSet, fxIdx, isLiveBase = false, outRankCount = _rankCountScratch)` `[L979-L992]` — Helper for Cue Slot Phaser evaluation (filters target list by slot's targetSet with 0 alloca...
+  - `getAllPhaserPresets()` `[L998-L1001]`
+  - `findPhaserPresetById(id)` `[L1003-L1013]`
+  - `_recordPhaserUndoPoint()` `[L1015-L1021]`
+  - `loadPhaserPresetById(presetId, autoToggleIfSame = false)` `[L1023-L1058]`
+  - `createNewCustomPhaser()` `[L1060-L1081]`
+  - `duplicateCurrentPhaser()` `[L1083-L1097]`
+  - `saveCurrentPhaserToCustom()` `[L1099-L1119]`
+  - `deleteCustomPhaserById(presetId)` `[L1121-L1141]`
+  - `_syncActiveCustomPhaserInPlace()` `[L1143-L1149]`
+  - `saveCurrentPhaserAsCue(pressMode = "toggle")` `[L1151-L1208]`
+  - `reconcilePhaserTargetsAfterRigChange()` `[L1210-L1226]`
+  - `_computePhaserCurveSamples(phCfg)` `[L1232-L1262]`
+  - `drawPhaserCurveCanvas(tmSec = activeNowSec, force = false)` `[L1264-L1395]`
+  - `_resolvePhaserXyContext(phCfg, outBounds = _phXyBoundsScratch, outRef = _phXyRefScratch)` `[L1401-L1471]`
+  - `clampPhaserStepToSafeBounds(step, phCfg = null)` `[L1473-L1508]`
+  - `_phaserStepToDmxPan(stepPan, isAbs)` `[L1510-L1512]`
+  - `_phaserStepToDmxTilt(stepTilt, isAbs)` `[L1514-L1517]`
+  - `_dmxToPhaserStepPan(dmxPan, isAbs)` `[L1519-L1521]`
+  - `_dmxToPhaserStepTilt(dmxTilt, isAbs)` `[L1523-L1529]`
+  - `_computePhaserXySamples(phCfg)` `[L1531-L1551]`
+  - `drawPhaserXyCanvas(tmSec = activeNowSec, force = false)` `[L1553-L1735]`
+  - `setPhaserViewMode(mode)` `[L1737-L1757]`
+  - `movePhaserXyWaypoint(stepIdx, panVal, tiltVal, opts = null)` `[L1759-L1786]`
+  - `addPhaserXyWaypoint(panVal = null, tiltVal = null)` `[L1788-L1813]`
+  - `removePhaserXyWaypoint(stepIdx = null)` `[L1815-L1833]`
+  - `applyPhaserXyShapeStamp(shapeKey)` `[L1835-L1886]`
+  - `_bindPhaserXyCanvasEvents()` `[L1888-L1956]`
+  - `_setPhaserSliderTrack(key, val, minVal, maxVal, outText)` `[L1964-L1973]`
+  - `_bindPhaserTouchSlider(key, trackId, outId, getRange, onChangeVal)` `[L1975-L2009]`
+  - `syncPhaserTargetSelectOptions()` `[L2011-L2034]`
+  - `renderPhaserPresetGrid()` `[L2036-L2070]`
+  - `syncPhaserStepControlsUI()` `[L2072-L2147]`
+  - `_syncPhaserTimingSummaryUI()` `[L2149-L2157]`
+  - `syncPhaserUI()` `[L2159-L2244]`
+  - `bindPhaserUIEvents()` `[L2246-L2580]`
+  - `initPhaserUI()` `[L2582-L2589]`
 
 ### `www/js/19-pixel-mapper.js` (1852 baris)
 - **Globals (50):** `PIXELMAP_GENERATORS` (Array<{ id, icon, name, short }>), `_PM_VALID_GENS` (Set), `_PM_VALID_BLENDS` (Set), `_PM_VALID_BEAM_MODES` (Set), `_PM_VALID_COLOR_MODES` (Set), `_PM_VALID_DIRS` (Set), `_PM_TWO_PI` (number), `PIXELMAP_BUILTIN_PRESETS` (Array<{ id, name, cat, builtin, blendMode, beamMode, layers }>), `_PM_MAX` (typeof), `_pxMapU` (Float32Array), `_pxMapV` (Float32Array), `_pxMapU_Live` (Float32Array), `_pxMapV_Live` (Float32Array), `_pxMapPrevX` (Float32Array), `_pxMapPrevY` (Float32Array), `_pxMapPrevZ` (Float32Array), `_pxMapPrevX_Live` (Float32Array), `_pxMapPrevY_Live` (Float32Array), `_pxMapPrevZ_Live` (Float32Array), `_pxMapUvDirty` (boolean), `_pxMapUvLiveDirty` (boolean), `_pxMapUvCount` (number), `_pxMapUvLiveCount` (number), `_pxMapLastProj` (string), `_pxMapLastStageW` (number), `_pxMapLastStageD` (number), `_pxMapLastStageH` (number), `_pxMapLastProjLive` (string), `_pxMapLastStageWLive` (number), `_pxMapLastStageDLive` (number), `_pxMapLastStageHLive` (number), `_pmUvScratch` ({ u: number, v: number }), `_pmSampleScratch` ({ intensity: number, colorT: number }), `_pmLay1Rgb` (Array<number>), `_pmLay2Rgb` (Array<number>), `_pmColTmpA` (Array<number>), `_pmColTmpB` (Array<number>), `_pmEvalOut` ({ valid: boolean, alpha: number, r: number, g: number, b: number }), `_pmTargetListScratch` (Array<empty>), `_PM_PREV_W` (number), `_PM_PREV_H` (number), `_pmPreviewCvs` (null), `_pmPreviewCtx` (null), `_pmPreviewImg` (null), `_pmPreviewData` (null), `_pmLastBackdropMs` (number), `_pmLastBackdropIsLive` (boolean), `_pmPreviewSampleOut` ({ valid: boolean, alpha: number, r: number, g: number, b: number }), `_pmActiveLayerIdx` (number), `_pmSliderRefs` (Object {})
@@ -1224,7 +1306,7 @@ makeDefaultSetList() -> { visible: boolean, activeIdx: number, songs: Array<empt
   - `bindPixelMapUIEvents()` `[L1681-L1843]`
   - `initPixelMapUI()` `[L1845-L1851]`
 
-### `www/js/20-scene-master.js` (697 baris)
+### `www/js/20-scene-master.js` (726 baris)
 - **Globals (5):** `_smHoldPool` (Array<empty>), `_smEffPool` (Array<empty>), `_smHoldCount` (number), `_smCancelSnapshot` (null), `_smXfadeSliderBound` (boolean)
 - **Functions (19):**
   - `_smMakeEffSlot()` `[L18-L31]`
@@ -1242,10 +1324,10 @@ makeDefaultSetList() -> { visible: boolean, activeIdx: number, songs: Array<empt
   - `toggleSceneMasterArm()` `[L343-L346]`
   - `toggleSceneMasterPane(forceOpen = null)` `[L348-L351]`
   - `tickSceneMaster(nowMs)` `[L353-L382]`
-  - `computeSceneMasterFixtureEff(i, f, fxTime, nowMs)` `[L388-L574]` — ZERO-ALLOCATION 60fps Scene Master Hardware-Safe Blend + Live Safety Layer Bypass.
-  - `syncSceneMasterUI()` `[L579-L639]` — SCENE MASTER UI SYNC & EVENTS (0px saat dilipat · ramah jempol layar 6 inci)
-  - `bindSceneMasterUIEvents()` `[L641-L691]`
-  - `initSceneMasterUI()` `[L693-L696]`
+  - `computeSceneMasterFixtureEff(i, f, fxTime, nowMs)` `[L388-L603]` — ZERO-ALLOCATION 60fps Scene Master Hardware-Safe Blend + Live Safety Layer Bypass.
+  - `syncSceneMasterUI()` `[L608-L668]` — SCENE MASTER UI SYNC & EVENTS (0px saat dilipat · ramah jempol layar 6 inci)
+  - `bindSceneMasterUIEvents()` `[L670-L720]`
+  - `initSceneMasterUI()` `[L722-L725]`
 
 ### `www/js/21-macros-setlist.js` (854 baris)
 - **Globals (8):** `MAX_MACRO_DEPTH` (number), `_macroTimers` (Set), `_macroPendingCount` (Map), `_macroPulseUntil` (Map), `_macroEditId` (null), `_inMacroStepExecDepth` (number), `MACRO_STEP_TYPE_OPTIONS` (Array<{ type, label, argMode }>), `_setListEditIdx` (number)
@@ -1276,6 +1358,110 @@ makeDefaultSetList() -> { visible: boolean, activeIdx: number, songs: Array<empt
   - `saveSetListFormSong()` `[L781-L812]`
   - `bindFase4MacroSetListEvents()` `[L814-L848]`
   - `initFase4MacroSetListUI()` `[L850-L853]`
+
+### `www/js/22-midi-mapping.js` (1287 baris)
+- **Globals (16):** `MIDI_MAX_ENTRIES` (number), `midiRuntime` ({ supported: boolean, access: null, inputs: Array<empty>, outputs: Array<empty>, statusText: string, connectedName: string, mappingMode: boolean, learnTarget: null, pendingConflict: null, lastSignalText: string, ...(+1) }), `_midiNoteIdx` (Int16Array), `_midiCcIdx` (Int16Array), `_midiPendingCcVal` (Int16Array), `_midiPendingCcQueue` (Int16Array), `_midiPendingCcCount` (number), `_midiLastPhysNorm` (Float32Array), `_midiLastAppliedNorm` (Float32Array), `_midiPickupLatched` (Uint8Array), `_midiLedLastSent` (Int16Array), `_midiTxBuf` (Uint8Array), `_midiLastLedTickMs` (number), `_midiKbdMap` (Map), `_midiMapEventsBound` (boolean), `_MIDI_MAPPABLE_SELECTOR` (Array<string>)
+- **Functions (38):**
+  - `_resetMidiTypedTables()` `[L39-L49]`
+  - `ensureMidiMapState()` `[L52-L61]`
+  - `rebuildMidiLookupTables()` `[L63-L84]`
+  - `isOneClickMappingModeActive()` `[L86-L88]`
+  - `formatMidiEntryShortBadge(en)` `[L90-L104]`
+  - `_isContinuousMidiAction(actionType)` `[L110-L124]`
+  - `_buildWidgetTargetKeyForMidi(actionType, actionId)` `[L126-L131]`
+  - `readMidiEntryNorm(entry)` `[L133-L147]`
+  - `isMidiActionActive(entry)` `[L149-L172]`
+  - `applyMidiContinuousNorm(entry, norm01)` `[L174-L199]`
+  - `executeMidiActionDown(entry)` `[L201-L345]`
+  - `executeMidiActionUp(entry, forceRelease = false)` `[L347-L434]`
+  - `releaseAllHeldMidiActions()` `[L436-L446]`
+  - `_lookupNoteEntryIdx(ch, noteNum)` `[L449-L453]`
+  - `_lookupCcEntryIdx(ch, ccNum)` `[L455-L459]`
+  - `handleMidiMessageBytes(status, data1, data2)` `[L461-L518]`
+  - `flushPendingMidiCc()` `[L520-L590]`
+  - `tickMidiLedFeedback(nowMs = 0, force = false)` `[L596-L633]`
+  - `tickMidiEngine(nowMs = 0)` `[L635-L638]`
+  - `_onMidiPortMessage(ev)` `[L644-L648]`
+  - `_refreshMidiPortsFromAccess()` `[L650-L693]`
+  - `syncMidiStatusUI()` `[L695-L720]`
+  - `async initMidiEngine(isManualRescan = false)` `[L722-L771]`
+  - `findMidiMappingEntryForTarget(actionType, actionId)` `[L777-L782]`
+  - `resolveMidiTargetFromElement(rawEl)` `[L804-L888]`
+  - `findMidiMappingConflict(signal, target)` `[L890-L930]`
+  - `commitMidiMapping(signal, target, takeoverConflict = null)` `[L932-L989]`
+  - `captureMidiLearnSignal(signal)` `[L991-L1008]`
+  - `confirmMidiConflictTakeover()` `[L1010-L1014]`
+  - `clearCurrentMidiLearnTarget()` `[L1016-L1034]`
+  - `selectMidiLearnTarget(targetObj)` `[L1036-L1049]`
+  - `refreshMidiMapBadges()` `[L1051-L1074]`
+  - `syncMidiMapOverlayBarUI()` `[L1076-L1128]`
+  - `setOneClickMappingMode(on, silent = false)` `[L1130-L1163]`
+  - `handleMidiMapModeKeyDown(e)` `[L1169-L1190]`
+  - `executeMidiKbdKeyDown(code)` `[L1192-L1201]`
+  - `executeMidiKbdKeyUp(code)` `[L1203-L1212]`
+  - `_bindMidiUiAndMappingEvents()` `[L1214-L1286]`
+
+### `www/js/23-super-scene.js` (2392 baris)
+- **Globals (48):** `SS_MAX_SCENES` (number), `SS_MAX_TRACKS` (number), `SS_MAX_BLOCKS_PER_TRACK` (number), `SS_MIN_BLOCK_DUR` (number), `SS_WAVE_BINS` (number), `SS_GUTTER_PX` (number), `SS_RULER_H` (number), `SS_TRACK_H` (number), `SS_MAX_ACTIVE_BUF` (number), `SS_MAX_MIXER_BUF` (number), `SS_BLOCK_KIND_META` ({ cue: { label, icon, color }, fx: { label, icon, color }, phaser: { label, icon, color }, pixelmap: { label, icon, color }, recipe: { label, icon, color }, mixer: { label, icon, color }, look: { label, icon, color }, macro: { label, icon, color } }), `superSceneRt` ({ playing: boolean, playheadSec: number, prevPlayheadSec: number, lastClockMs: number, clockMode: string, firstForwardTick: boolean, zoomPxPerSec: number, scrollLeftSec: number, selectedTrackId: string, selectedBlockId: string, ...(+6) }), `_ssWaveMin` (Float32Array), `_ssWaveMax` (Float32Array), `_ssWaveReady` (boolean), `_ssWaveDurationSec` (number), `_ssWaveTrackName` (string), `_ssWaveDecoding` (boolean), `_ssWaveReqSeq` (number), `_ssOwnedCueIds` (Set), `_ssWantCueIds` (Array), `_ssWantCueLen` (number), `_ssDropCueBuf` (Array), `_ssDropCueLen` (number), `_SS_FX_KINDS` (Array<string>), `_ssWantFxBlock` ({ beam: null, par: null, strobe: null, chase: null, phaser: null, pixelMap: null }), `_ssActiveFxBlockId` ({ beam: string, par: string, strobe: string, chase: string, phaser: string, pixelMap: string }), `_ssOwnedFx` ({ beam: boolean, par: boolean, strobe: boolean, chase: boolean, phaser: boolean, pixelMap: boolean }), `_ssFxBase` ({ beam: null, par: null, strobe: null, chase: null, phaser: null, pixelMap: null }), `_ssWantRecipeBlock` (null), `_ssActiveRecipeBlockId` (string), `_ssOwnedRecipe` (boolean), `_ssRecipeBase` ({ colA: string, colB: string, presetKey: string }), `_ssWantLookBlock` (null), `_ssActiveLookBlockId` (string), `_ssOwnedLook` (boolean), `_ssLookBase` (null), `_ssActiveLookKey` (string), `_ssOwnedMixerKeys` (Set), `_ssMixerBase` (Object), `_ssActiveMixerBlockId` (Object), `_ssWantMixerKeys` (Array), `_ssWantMixerBlocks` (Array), `_ssWantMixerLen` (number), `_ssDropMixerBuf` (Array), `_ssDropMixerLen` (number), `_ssFiredMacroIds` (Set), `_ssGesture` ({ active: boolean, pointerId: number, mode: string, blockId: string, trackId: string, startClientX: number, startClientY: number, origStartSec: number, origDurSec: number, origScrollSec: number, ...(+2) })
+- **Functions (58):**
+  - `getActiveSuperScene()` `[L120-L140]`
+  - `isSuperScenePlaying()` `[L142-L144]`
+  - `getSuperScenePlayheadSec()` `[L146-L148]`
+  - `getSuperSceneNormProgress()` `[L150-L154]`
+  - `_ssFindBlockAndTrack(sc, blockId)` `[L156-L168]`
+  - `_ssFormatTime(sec)` `[L170-L177]`
+  - `_ssFormatTimeShort(sec)` `[L179-L184]`
+  - `snapSuperSceneTime(sec, sc = null)` `[L186-L195]`
+  - `isSuperSceneBlockOrphan(block)` `[L197-L226]`
+  - `_ssResolveBlockDisplayLabel(block)` `[L228-L272]`
+  - `getSuperSceneWaveformInfo()` `[L278-L288]`
+  - `buildSuperSceneWaveformFromPcm(pcmFloat32, durationSec, trackName = "")` `[L290-L329]`
+  - `async decodeAudioFileWaveformLazy(file)` `[L331-L358]`
+  - `getSuperSceneSafePersistOverlay()` `[L364-L397]`
+  - `_ssReleaseFxKind(kind, instant)` `[L399-L425]`
+  - `_ssReleaseRecipe(instant)` `[L427-L443]`
+  - `_ssReleaseLook()` `[L445-L463]`
+  - `_ssReleaseSingleMixerKey(gk)` `[L465-L477]`
+  - `_ssHasAnyOwned()` `[L479-L485]`
+  - `_ssInvalidateActiveBlockId(blockId)` `[L487-L498]`
+  - `_ssReevalIfActiveNow(sc)` `[L500-L505]`
+  - `_ssReleaseAllOwned(instant = false)` `[L507-L545]`
+  - `_ssSyncMacroFiredSetForScrub(sc, targetSec)` `[L551-L564]`
+  - `_ssApplyFxBlock(kind, blk)` `[L566-L630]`
+  - `_ssApplyRecipeBlock(blk, instant)` `[L632-L661]`
+  - `_ssApplyLookBlock(blk)` `[L663-L677]`
+  - `_ssApplyMixerBlock(gk, blk)` `[L679-L698]`
+  - `_evaluateSuperSceneAt(sc, prevSec, curSec, nowMs, allowEdgeMacros, isScrubbing)` `[L701-L910]` — Inti Evaluasi Deterministik — 0 alokasi di kondisi steady-state 60fps!
+  - `playSuperScene(fromStart = false)` `[L912-L959]`
+  - `pauseSuperScene()` `[L961-L972]`
+  - `toggleSuperScenePlay()` `[L974-L978]`
+  - `stopSuperScene(syncUi = true, instant = false)` `[L980-L1003]`
+  - `scrubSuperSceneTo(sec, opts = null)` `[L1005-L1034]`
+  - `scrubSuperSceneNorm(norm01)` `[L1036-L1041]`
+  - `tickSuperScene(nowMs)` `[L1044-L1121]` — HOT-LOOP 60FPS — dipanggil dari animateLoop(nowMs) & runBackgroundDmxStep()
+  - `populateSuperSceneFromAudioAnalysis(estBpm, segments, trackName = "", durationSec = 0)` `[L1127-L1267]`
+  - `createSuperScene(name = "")` `[L1273-L1297]`
+  - `renameActiveSuperScene()` `[L1299-L1310]`
+  - `deleteActiveSuperScene()` `[L1312-L1329]`
+  - `addSuperSceneTrack(name = "")` `[L1331-L1352]`
+  - `toggleSuperSceneTrackMute(trackId)` `[L1354-L1365]`
+  - `toggleSuperSceneTrackSolo(trackId)` `[L1367-L1378]`
+  - `_ssDefaultRefForKind(kind)` `[L1380-L1415]`
+  - `addSuperSceneBlock(kind = "cue", opts = null)` `[L1417-L1456]`
+  - `moveSuperSceneBlock(blockId, newStartSec, opts = null)` `[L1458-L1476]`
+  - `trimSuperSceneBlock(blockId, newStartSec, newDurSec, opts = null)` `[L1478-L1498]`
+  - `duplicateSelectedSuperSceneBlock()` `[L1500-L1515]`
+  - `deleteSelectedSuperSceneBlock()` `[L1517-L1529]`
+  - `_ssSyncTransportReadoutOnly()` `[L1535-L1544]`
+  - `drawSuperSceneTimeline(force = false)` `[L1546-L1799]`
+  - `_ssCanvasCoordsFromEvent(cv, e)` `[L1801-L1808]`
+  - `_ssHandleCanvasPointerDown(e)` `[L1810-L1921]`
+  - `_ssHandleCanvasPointerMove(e)` `[L1923-L1969]`
+  - `_ssEndCanvasGesture(e)` `[L1971-L1990]`
+  - `_ssPopulateTargetOptions(selEl, block)` `[L1996-L2056]`
+  - `renderSuperSceneInspector()` `[L2058-L2102]`
+  - `syncSuperSceneUI(forceCanvas = true)` `[L2104-L2156]`
+  - `initSuperSceneUI()` `[L2162-L2391]`
 
 ### `www/js/ency/14-ai-helper.js` (1084 baris)
 - **Globals (11):** `encyAiMessages` (Array<empty>), `encyAiStyle` (string), `encyAiBusy` (boolean), `encyAiAbortCtrl` (null), `encyAiReqSeq` (number), `encyAiCardContext` (null), `encyAiStepText` (string), `encyAiStartedAtMs` (number), `encyAiTimerHandle` (null), `ENCY_AI_QUICK_CHIPS` (Array<string>), `ENCY_QUIZ_BANK` (Array<{ q, opts, ans, why, cardId }>)

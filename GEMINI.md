@@ -15,16 +15,17 @@ Dokumen ini adalah panduan permanen untuk setiap sesi ngoding AI di proyek **Zas
    ```
 
 ## 2. Arsitektur Global & Konvensi Kode
-- **Classic Non-Module Scripts:** Seluruh `www/js/01..21.js` (termasuk pecahan state `01a..01d`, UI `12a..12g`, events/boot `15a..15e`, serta modul Pro v14.0.0 `17..21`) + `ency/01..14.js` dimuat berurutan via `<script>` biasa di `www/index.html` dan berbagi **global scope**.
+- **Classic Non-Module Scripts:** Seluruh `www/js/01..23.js` (termasuk pecahan state `01a..01d`, UI `12a..12g`, events/boot `15a..15e`, modul Pro v14.0.0 `17..21`, USB MIDI & One-Click Mapping `22-midi-mapping.js` v15.0.0 Fase 2, serta Super Scene Multi-Track Timeline `23-super-scene.js` v15.0.0 Fase 3) + `ency/01..14.js` dimuat berurutan via `<script>` biasa di `www/index.html` dan berbagi **global scope**.
   - **Dilarang** memakai `import`/`export` ES Module.
   - **Tanpa namespace `window.Z3D`:** String `Z3D` hanya dipakai sebagai *magic header* paket UDP ESP32 (`Z3DFSCFG`, `Z3DPING!`, `Z3DWIFIC`, `Z3DSTAT1`).
 - **Entry Point (`window.onload`):** Dipegang oleh `15e-events-system-boot.js`. **Dilarang** menulis `window.onload = ...` di file lain. Untuk modul baru, gunakan IIFE `(function(){ ... })();` + `window.addEventListener("load", ...)` agar tidak menimpa boot utama atau bentrok variabel global.
-- **UI Baru & RAM WebView:** Pertahankan pola *lazy-mount / zero-RAM unmount* untuk overlay berat (seperti Studio Edit 3D, Ensiklopedia, Keyboard Tester) dan *zero-allocation loop* di `03-stage3d.js`.
+- **UI Baru & RAM WebView:** Pertahankan pola *lazy-mount / zero-RAM unmount* untuk overlay berat (seperti Studio Edit 3D, Ensiklopedia, Keyboard Tester), RAM-only `Float32Array` untuk audio waveform (`23-super-scene.js`, 0 byte ke `state`/`localStorage`), dan *zero-allocation loop* di `03-stage3d.js`, `04-dmx-layers.js`, `18-phasers.js` (Curve + Visual XY Path), `19-pixel-mapper.js`, `20-scene-master.js`, `22-midi-mapping.js` (incoming MIDI + CC coalescing + delta LED feedback), serta `23-super-scene.js` (`tickSuperScene`).
 
 ## 3. Aturan Inti Engine DMX, Audio & Hardware (Dilarang Dilanggar)
 - **6-Layer Non-Destructive Stack (`04-dmx-layers.js:computeEffectiveFixtureOutput`):**
-  `L0 Fader (state.fx)` -> `L1 FX/Chase` -> `L1.5 AI Director` -> `L2 Cue (multi-slot + MIB)` -> `L3 Quick Look` -> `L4 Warna/Optik/Pump` -> `L4.5-4.9 Preview/Highlight/Identify` -> `L5 Safe Beam Cmd` -> `L5.5 Momentary Impact` -> `L6 Blackout / Master / Group SubDim`.
-  - **Aturan mutlak:** Layer live tidak boleh memutasi fader dasar `state.fx[]`. **Layer 6 Flash & AI Drop Flash wajib menembus Blackout dan BO Hold.**
+  `L0 Fader (state.fx)` -> `L1 FX/Chase` -> `L1.5 AI Director` -> `L2 Cue (multi-slot + MIB + Per-Scene Live Speed/Size/Phase)` -> `L3 Quick Look` -> `L4 Warna/Optik/Pump` -> `L4.5 Preview` -> `L4.75 Fixture Limits (Dimmer Floor/Ceiling O(1) LUT · diabaikan oleh Beam lockDim255 untuk Floor & di-bypass Blackout/BO Hold)` -> `L4.8-4.95 Highlight/Identify/Cal` -> `L5 Safe Beam Cmd` -> `L5.5 Momentary Impact` -> `L6 Blackout / Master / Live Mixer Rack (Scale/Limit + Mute + Hue/Sat + Group Strobe + Group Blinder via O(1) LUT)`.
+  - **Aturan mutlak:** Layer live tidak boleh memutasi fader dasar `state.fx[]` maupun `state.colorRecipes`. **Layer 6 Flash & AI Drop Flash wajib menembus Blackout dan BO Hold.**
+- **Locking 3-Mode (`10-rig-preset-io.js:setLockMode`):** `lockMode` (`"off"` | `"partial"` | `"full"`) selalu sinkron dengan boolean `liveLocked = (lockMode !== "off")`. Mode `"partial"` mengizinkan Live/Cue/Mixer, Custom Interactive Widgets, transport Super Scene (`Play/Pause/Stop/Scrub`), dan busking USB MIDI, tetapi memblokir seluruh aksi edit, Waypoint XY Phaser, struktur/drag/trim Super Scene, One-Click Mapping Mode, & Gate A `testRaw`; mode `"full"` memasang overlay layar penuh (`#fullScreenLockOverlay`, tahan 1.5 dtk untuk buka) dan memblokir seluruh input sentuh, Keyboard, & MIDI sambil timeline/Cue/Art-Net yang sedang berjalan tetap berputar mulus.
 - **Single-Gate DMX (`11-artnet-dmx.js:computeLiveDmxUniverse`):**
   - **Gate A (`testRaw.active && !liveLocked`):** Bypass 100% mesin Live & DMX Park (gugur otomatis jika `liveLocked`).
   - **Gate A2 (`faderBlind`):** Tahan `blindHoldUniverse`, tetapi **Blackout & DMX Park wajib tetap menembus**.

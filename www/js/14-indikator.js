@@ -539,9 +539,12 @@ function renderIndikatorTab(force = false) {
   }
   const limEl = $("#indBeamLimiter");
   if (limEl) {
-    const on = !!(state.ptLimit && state.ptLimit.enabled);
-    limEl.textContent = on ? `Limiter: ON (${state.ptLimit.panMin}-${state.ptLimit.panMax})` : "Limiter: OFF";
-    limEl.className = "ind-status-pill" + (on ? " is-ok" : "");
+    const activeScopes = typeof countActiveFixtureLimitScopes === "function" ? countActiveFixtureLimitScopes() : (state.ptLimit && state.ptLimit.enabled ? 1 : 0);
+    const gOn = !!(state.ptLimit && state.ptLimit.enabled);
+    limEl.textContent = gOn
+      ? `Limiter: ON (${state.ptLimit.panMin}-${state.ptLimit.panMax}${activeScopes > 1 ? ` +${activeScopes - 1}` : ""})`
+      : (activeScopes > 0 ? `Limiter: ON (${activeScopes} target)` : "Limiter: OFF");
+    limEl.className = "ind-status-pill" + (activeScopes > 0 ? " is-ok" : "");
   }
 
   const bGrid = $("#indBeamGrid");

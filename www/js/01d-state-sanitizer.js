@@ -258,7 +258,7 @@ function sanitizeProjectData(d) {
     tiltSize: safeNum(rawPp.tiltSize, 0, 127, ppSz),
     rotate: Math.round(safeNum(rawPp.rotate, 0, 360, 0)),
     period: safeNum(rawPp.period, 0.5, 20, 4),
-    beats: safeNum(rawPp.beats, 1, 32, 4),
+    beats: normalizeBeatFraction(rawPp.beats, 4),
     spread: safeNum(rawPp.spread, 0, 100, 25),
     rev: ppDir === "rev",
     dirMode: ppDir,
@@ -277,7 +277,7 @@ function sanitizeProjectData(d) {
     type: (typeof PAR_PATTERNS_DEF !== "undefined" && PAR_PATTERNS_DEF[rawPpPar.type]) ? rawPpPar.type : "warm_breath",
     intensity: safeNum(rawPpPar.intensity, 10, 100, 100),
     period: safeNum(rawPpPar.period, 0.4, 20, 4),
-    beats: safeNum(rawPpPar.beats, 0.5, 16, 4),
+    beats: normalizeBeatFraction(rawPpPar.beats, 4),
     spread: safeNum(rawPpPar.spread, 0, 100, 25),
     rev: parDir === "rev",
     dirMode: parDir,
@@ -303,7 +303,7 @@ function sanitizeProjectData(d) {
     type: (typeof STROBE_PATTERNS_DEF !== "undefined" && STROBE_PATTERNS_DEF[rawPpStr.type]) ? rawPpStr.type : "drop_mgun",
     intensity: safeNum(rawPpStr.intensity, 10, 100, 100),
     period: safeNum(rawPpStr.period, 0.25, 12, 2),
-    beats: safeNum(rawPpStr.beats, 0.5, 16, 2),
+    beats: normalizeBeatFraction(rawPpStr.beats, 2),
     spread: safeNum(rawPpStr.spread, 0, 100, 25),
     rev: strDir === "rev",
     dirMode: strDir,
@@ -351,7 +351,7 @@ function sanitizeProjectData(d) {
       useRecipeA: !!raw.useRecipeA,
       useRecipeB: !!raw.useRecipeB,
       period: safeNum(raw.period, 0.2, 16, defCh.period),
-      beats: safeNum(raw.beats, 0.5, 16, defCh.beats)
+      beats: normalizeBeatFraction(raw.beats, defCh.beats)
     };
   };
   const chase = sanitizeChaseObj(d.chase);
@@ -470,7 +470,7 @@ function sanitizeProjectData(d) {
         rotate: Math.round(safeNum(p.rotate, 0, 360, 0)),
         intensity: safeNum(p.intensity, 10, 100, 100),
         period: safeNum(p.period, 0.25, 20, fk === "strobe" ? 2 : 4),
-        beats: safeNum(p.beats, 0.5, 32, fk === "strobe" ? 2 : 4),
+        beats: normalizeBeatFraction(p.beats, fk === "strobe" ? 2 : 4),
         spread: safeNum(p.spread, 0, 100, 0),
         rev: pDir === "rev",
         dirMode: pDir,
@@ -501,8 +501,6 @@ function sanitizeProjectData(d) {
       id: (p && typeof p.id === "string" && p.id.trim()) ? p.id.trim().slice(0, 44) : ("col_mig_" + idx)
     }))
   };
-
-  const ptLimit = sanitizePtLimitObj(d.ptLimit);
 
   const customPresets = Array.isArray(d.customPresets)
     ? d.customPresets.filter((p) => p && typeof p === "object" && TYPE_META[p.type] && p.offs).slice(0, 40)
@@ -561,6 +559,8 @@ function sanitizeProjectData(d) {
     }))
     .filter((g) => g.indices.length > 0);
 
+  const ptLimit = sanitizePtLimitObj(d.ptLimit || d.fixtureLimits, customGroups, fx.length);
+
   const validColors = ["amber", "cyan", "emerald", "rose", "violet", "slate"];
   let cueBanks = [];
   if (Array.isArray(d.cueBanks) && d.cueBanks.length) {
@@ -603,7 +603,7 @@ function sanitizeProjectData(d) {
               tiltSize: safeNum(dPp.tiltSize, 0, 127, dSz),
               rotate: Math.round(safeNum(dPp.rotate, 0, 360, 0)),
               period: safeNum(dPp.period, 0.5, 20, 4),
-              beats: safeNum(dPp.beats, 1, 32, 4),
+              beats: normalizeBeatFraction(dPp.beats, 4),
               spread: safeNum(dPp.spread, 0, 100, 25),
               dirMode: dDir,
               rev: dDir === "rev",
@@ -671,8 +671,11 @@ function sanitizeProjectData(d) {
           phaserPure: !!o.phaserPure,
           pixelMapPure: !!o.pixelMapPure,
           loop: o.loop !== undefined ? !!o.loop : true,
+          playDir: typeof normalizeCuePlayDir === "function" ? normalizeCuePlayDir(o.playDir) : "fwd",
+          loopCount: Math.round(safeNum(o.loopCount, 0, 16, 0)),
+          jumpToCueId: (typeof o.jumpToCueId === "string" && o.jumpToCueId.trim()) ? o.jumpToCueId.trim().slice(0, 40) : "",
           trigger: ["timer", "beat", "go"].includes(o.trigger) ? o.trigger : "timer",
-          beats: [1, 2, 4, 8].includes(Number(o.beats)) ? Number(o.beats) : 2,
+          beats: typeof normalizeBeatFraction === "function" ? normalizeBeatFraction(o.beats, 2) : safeNum(o.beats, 0.25, 32, 2),
           curve: ["smooth", "linear", "snap"].includes(o.curve) ? o.curve : "smooth",
           mib: !!o.mib,
           snapAt: [0, 0.5, 1].includes(Number(o.snapAt)) ? Number(o.snapAt) : 0.5,
@@ -710,6 +713,9 @@ function sanitizeProjectData(d) {
       haloColor: "",
       iconKey: "",
       loop: false,
+      playDir: "fwd",
+      loopCount: 0,
+      jumpToCueId: "",
       trigger: "timer",
       beats: 2,
       curve: "smooth",
@@ -732,6 +738,9 @@ function sanitizeProjectData(d) {
   });
   cueBanks.forEach((bk) => {
     (bk.buttons || []).forEach((b) => {
+      if (b.jumpToCueId && (b.jumpToCueId === b.id || !validCueBtnIdSet.has(b.jumpToCueId))) {
+        b.jumpToCueId = "";
+      }
       (b.steps || []).forEach((st) => {
         if (!Array.isArray(st.autoloads) || !st.autoloads.length) {
           st.autoloads = [];
@@ -757,22 +766,49 @@ function sanitizeProjectData(d) {
         .map((it, k) => {
           const cleanPinKey = it.pinKey.trim().slice(0, 80);
           const isDiv = cleanPinKey === "divider" || cleanPinKey.startsWith("divider:");
+          const isWidget = cleanPinKey === "widget:fader" || cleanPinKey === "widget:xy" || cleanPinKey === "widget:color";
+          let cleanWidget = null;
+          if (isWidget) {
+            const rawW = (it.widget && typeof it.widget === "object") ? it.widget : {};
+            const wKind = cleanPinKey === "widget:xy" ? "xy" : (cleanPinKey === "widget:color" ? "color" : "fader");
+            let wTarget = typeof rawW.target === "string" ? rawW.target.trim().slice(0, 64) : "";
+            if (wKind === "fader") {
+              const validFixed = ["master_dim", "fx_size", "master_speed", "scene_xfade"].includes(wTarget);
+              const validPref = /^(gm_(dim|hue|sat|strobe):(beam|par|strobe|grp:[a-zA-Z0-9_-]{1,36})|cue_(temp|speed|size|phase):[a-zA-Z0-9_-]{1,40})$/.test(wTarget);
+              if (!validFixed && !validPref) wTarget = "master_dim";
+            } else if (wKind === "xy") {
+              if (wTarget !== "sel" && wTarget !== "beam" && !/^grp:[a-zA-Z0-9_-]{1,36}$/.test(wTarget)) wTarget = "sel";
+            } else {
+              if (!["live_color", "recipe_a", "recipe_b", "sel_rgbw"].includes(wTarget) && !/^gm_color:(beam|par|strobe|grp:[a-zA-Z0-9_-]{1,36})$/.test(wTarget)) {
+                wTarget = "live_color";
+              }
+            }
+            cleanWidget = {
+              kind: wKind,
+              target: wTarget,
+              orient: rawW.orient === "v" ? "v" : "h"
+            };
+          }
+          const defSize = isWidget
+            ? (cleanWidget.kind === "fader" ? (cleanWidget.orient === "v" ? "1x2" : "4x1") : "2x2")
+            : (it.span2 ? "4x1" : "2x1");
           return {
             id: (typeof it.id === "string" && it.id.trim()) ? it.id.trim().slice(0, 36) : `pin_${pIdx}_${k}`,
             pinKey: cleanPinKey,
             label: isDiv
               ? ((typeof it.label === "string") ? it.label.trim().slice(0, 34) : "")
-              : ((typeof it.label === "string" && it.label.trim()) ? it.label.trim().slice(0, 34) : "Tombol"),
+              : ((typeof it.label === "string" && it.label.trim()) ? it.label.trim().slice(0, 34) : (isWidget ? "Widget" : "Tombol")),
             sub: (typeof it.sub === "string") ? it.sub.trim().slice(0, 34) : "",
             color: ["default", "amber", "cyan", "emerald", "rose", "violet", "blue", "pink", "gold", "white"].includes(it.color) ? it.color : "default",
             haloColor: normalizeHaloColor(it.haloColor),
             iconKey: isDiv ? "" : normalizeStageIconKey(it.iconKey),
-            size: ["1x1", "2x1", "2x2", "1x2", "4x1", "4x2"].includes(it.size) ? it.size : (it.span2 ? "4x1" : "2x1"),
+            size: ["1x1", "2x1", "2x2", "1x2", "4x1", "4x2"].includes(it.size) ? it.size : defSize,
             span2: !!it.span2,
             customLabel: !!it.customLabel,
             execMode: ["", "toggle", "flash", "timed_flash", "swop", "temp", "preload"].includes(it.execMode) ? it.execMode : "",
-            hotkeyCode: isDiv ? "" : ((typeof it.hotkeyCode === "string") ? it.hotkeyCode.trim().slice(0, 32) : ""),
-            hotkeyLabel: isDiv ? "" : ((typeof it.hotkeyLabel === "string") ? it.hotkeyLabel.trim().slice(0, 12) : "")
+            hotkeyCode: (isDiv || isWidget) ? "" : ((typeof it.hotkeyCode === "string") ? it.hotkeyCode.trim().slice(0, 32) : ""),
+            hotkeyLabel: (isDiv || isWidget) ? "" : ((typeof it.hotkeyLabel === "string") ? it.hotkeyLabel.trim().slice(0, 12) : ""),
+            widget: cleanWidget
           };
         });
       return {
@@ -892,16 +928,21 @@ function sanitizeProjectData(d) {
     includeOptics: rawMib.includeOptics !== undefined ? !!rawMib.includeOptics : true
   };
 
-  // Fase 2 v14.0: Group Master (Scale & Limit / Inhibitive) — 3 tipe bawaan + customGroups valid
+  // Fase 2 v14.0 + Fase 1 v15.0: Live Mixer Rack per Grup (Scale/Limit + Mute + Hue + Sat + Strobe)
   const rawGm = (d.groupMasters && typeof d.groupMasters === "object") ? d.groupMasters : {};
   const groupMasters = makeDefaultGroupMasters();
+  const sanitizeGmEntry = (src) => ({
+    pct: Math.round(safeNum(src.pct, 0, 100, 100)),
+    mode: src.mode === "limit" ? "limit" : "scale",
+    mute: !!src.mute,
+    hue: Math.round(safeNum(src.hue, -180, 180, 0)),
+    sat: Math.round(safeNum(src.sat, 0, 100, 100)),
+    strobe: Math.round(safeNum(src.strobe, 0, 255, 0))
+  });
   ["beam", "par", "strobe"].forEach((tKey) => {
     const src = rawGm[tKey];
     if (src && typeof src === "object") {
-      groupMasters[tKey] = {
-        pct: Math.round(safeNum(src.pct, 0, 100, 100)),
-        mode: src.mode === "limit" ? "limit" : "scale"
-      };
+      groupMasters[tKey] = sanitizeGmEntry(src);
     }
   });
   const validGrpIdSet = new Set(customGroups.map((g) => g.id));
@@ -911,10 +952,7 @@ function sanitizeProjectData(d) {
     if (!validGrpIdSet.has(gid)) return;
     const src = rawGm[k];
     if (src && typeof src === "object") {
-      groupMasters[k] = {
-        pct: Math.round(safeNum(src.pct, 0, 100, 100)),
-        mode: src.mode === "limit" ? "limit" : "scale"
-      };
+      groupMasters[k] = sanitizeGmEntry(src);
     }
   });
 
@@ -1039,6 +1077,240 @@ function sanitizeProjectData(d) {
     songs: slSongs
   };
 
+  // Fase 2 v15.0: USB MIDI OTG & One-Click Mapping Table (MIDI + Global Keyboard Shortcuts)
+  const rawMm = (d.midiMap && typeof d.midiMap === "object") ? d.midiMap : {};
+  const validMidiMsgTypes = new Set(["note", "cc", "kbd"]);
+  const validMidiActionTypes = new Set([
+    "blackout", "flash", "impact", "cue", "gm_mute", "gm_blinder", "macro",
+    "scene_arm", "scene_commit", "freeze", "pin",
+    "master_dim", "gm_dim", "gm_hue", "gm_sat", "gm_strobe",
+    "cue_temp", "cue_speed", "cue_size", "cue_phase",
+    "fx_size", "master_speed", "scene_xfade",
+    "super_play", "super_stop", "super_scrub"
+  ]);
+  const midiEntries = (Array.isArray(rawMm.entries) ? rawMm.entries : []).slice(0, 128)
+    .filter((en) => en && typeof en === "object" && validMidiMsgTypes.has(en.msgType) && validMidiActionTypes.has(en.actionType))
+    .map((en, eIdx) => {
+      const msgType = en.msgType;
+      const chRaw = Number(en.channel);
+      const cleanCh = msgType === "kbd" ? -1 : ((Number.isInteger(chRaw) && chRaw >= -1 && chRaw <= 15) ? chRaw : -1);
+      const cleanNum = msgType === "kbd" ? 0 : Math.round(safeNum(en.num, 0, 127, 0));
+      const cleanKeyCode = msgType === "kbd" && typeof en.keyCode === "string" ? en.keyCode.trim().slice(0, 32) : "";
+      const cleanKeyLabel = msgType === "kbd" && typeof en.keyLabel === "string" ? en.keyLabel.trim().slice(0, 12) : "";
+      return {
+        id: (typeof en.id === "string" && en.id.trim()) ? en.id.trim().slice(0, 40) : ("mm_" + (eIdx + 1)),
+        msgType,
+        channel: cleanCh,
+        num: cleanNum,
+        keyCode: cleanKeyCode,
+        keyLabel: cleanKeyLabel,
+        actionType: en.actionType,
+        actionId: typeof en.actionId === "string" ? en.actionId.trim().slice(0, 80) : "",
+        mode: en.mode === "momentary" ? "momentary" : "toggle",
+        label: typeof en.label === "string" ? en.label.trim().slice(0, 36) : ""
+      };
+    })
+    .filter((en) => en.msgType !== "kbd" || !!en.keyCode);
+  const midiMap = {
+    enabled: rawMm.enabled !== undefined ? !!rawMm.enabled : true,
+    softTakeover: !!rawMm.softTakeover,
+    ledFeedback: rawMm.ledFeedback !== undefined ? !!rawMm.ledFeedback : true,
+    entries: midiEntries
+  };
+
+  // Fase 3 v15.0: Super Scene Multi-Track Timeline (Daslight 5 DNA) + Auto-Migrasi 1-Arah dari legacy autoShow.segments
+  // WAJIB: 0 raw audio waveform peaks di state/localStorage (hanya metadata ringan!)
+  const validSsBlockKinds = new Set(["cue", "fx", "phaser", "pixelmap", "macro", "recipe", "mixer", "look"]);
+  const validSsFxKinds = new Set(["beam", "par", "strobe", "chase"]);
+  const sanitizeSsBlockParams = (kind, rawP) => {
+    const p = (rawP && typeof rawP === "object" && !Array.isArray(rawP)) ? rawP : {};
+    if (kind === "fx") {
+      const fk = validSsFxKinds.has(p.fxKind) ? p.fxKind : "beam";
+      const out = { fxKind: fk };
+      if (typeof p.patternKey === "string" && p.patternKey.trim()) out.patternKey = p.patternKey.trim().slice(0, 40);
+      if (p.speedMul !== undefined && Number.isFinite(Number(p.speedMul))) out.speedMul = safeNum(p.speedMul, 0.25, 4, 1);
+      return out;
+    }
+    if (kind === "recipe") {
+      const out = {};
+      if (typeof p.presetKey === "string" && p.presetKey.trim()) out.presetKey = p.presetKey.trim().slice(0, 32);
+      if (typeof p.colA === "string" && /^#[0-9a-fA-F]{6}$/.test(p.colA.trim())) out.colA = p.colA.trim().toLowerCase();
+      if (typeof p.colB === "string" && /^#[0-9a-fA-F]{6}$/.test(p.colB.trim())) out.colB = p.colB.trim().toLowerCase();
+      return out;
+    }
+    if (kind === "mixer") {
+      const out = {
+        groupKey: (typeof p.groupKey === "string" && p.groupKey.trim()) ? p.groupKey.trim().slice(0, 40) : "beam"
+      };
+      if (p.pct !== undefined && p.pct !== null) out.pct = Math.round(safeNum(p.pct, 0, 100, 100));
+      if (p.hue !== undefined && p.hue !== null) out.hue = Math.round(safeNum(p.hue, -180, 180, 0));
+      if (p.sat !== undefined && p.sat !== null) out.sat = Math.round(safeNum(p.sat, 0, 100, 100));
+      if (p.strobe !== undefined && p.strobe !== null) out.strobe = Math.round(safeNum(p.strobe, 0, 255, 0));
+      if (p.mute !== undefined && p.mute !== null) out.mute = !!p.mute;
+      return out;
+    }
+    return {};
+  };
+  const sanitizeSsScene = (rawS, sIdx) => {
+    const s = (rawS && typeof rawS === "object") ? rawS : {};
+    const rawTracks = Array.isArray(s.tracks) ? s.tracks.slice(0, 8) : [];
+    const tracks = rawTracks.map((rawT, tIdx) => {
+      const t = (rawT && typeof rawT === "object") ? rawT : {};
+      const rawBlocks = Array.isArray(t.blocks) ? t.blocks.slice(0, 120) : [];
+      const blocks = rawBlocks
+        .filter((b) => b && typeof b === "object" && validSsBlockKinds.has(b.kind))
+        .map((b, bIdx) => {
+          const kind = b.kind;
+          const startSec = Number(safeNum(b.startSec, 0, 3600, 0).toFixed(2));
+          const durSec = Number(safeNum(b.durSec, 0.25, 3600, kind === "macro" ? 1.0 : 4.0).toFixed(2));
+          return {
+            id: (typeof b.id === "string" && b.id.trim()) ? b.id.trim().slice(0, 40) : ("ssb_" + (tIdx + 1) + "_" + (bIdx + 1)),
+            kind,
+            refId: typeof b.refId === "string" ? b.refId.trim().slice(0, 64) : "",
+            label: typeof b.label === "string" ? b.label.trim().slice(0, 32) : "",
+            startSec,
+            durSec,
+            color: (typeof b.color === "string" && /^#[0-9a-fA-F]{3,8}$/.test(b.color.trim())) ? b.color.trim() : "",
+            params: sanitizeSsBlockParams(kind, b.params)
+          };
+        })
+        .sort((a, b) => a.startSec - b.startSec);
+      return {
+        id: (typeof t.id === "string" && t.id.trim()) ? t.id.trim().slice(0, 40) : ("trk_" + (tIdx + 1)),
+        name: (typeof t.name === "string" && t.name.trim()) ? t.name.trim().slice(0, 24) : ("Track " + (tIdx + 1)),
+        muted: !!t.muted,
+        solo: !!t.solo,
+        blocks
+      };
+    });
+    if (!tracks.length) {
+      const defSc = makeDefaultSuperScene();
+      tracks.push(...defSc.tracks);
+    }
+    let maxEnd = 0;
+    for (let ti = 0; ti < tracks.length; ti++) {
+      const bl = tracks[ti].blocks;
+      for (let bi = 0; bi < bl.length; bi++) {
+        const end = bl[bi].startSec + bl[bi].durSec;
+        if (end > maxEnd) maxEnd = end;
+      }
+    }
+    const durSec = Number(safeNum(s.durationSec, 8, 3600, Math.max(60, Math.ceil(maxEnd + 8))).toFixed(2));
+    return {
+      id: (typeof s.id === "string" && s.id.trim()) ? s.id.trim().slice(0, 40) : ("ss_" + (sIdx + 1)),
+      name: (typeof s.name === "string" && s.name.trim()) ? s.name.trim().slice(0, 32) : ("Super Scene " + (sIdx + 1)),
+      audioName: typeof s.audioName === "string" ? s.audioName.trim().slice(0, 80) : "",
+      bpm: Math.round(safeNum(s.bpm, 40, 240, 120)),
+      durationSec: Math.max(durSec, Math.ceil(maxEnd)),
+      loop: !!s.loop,
+      snapBeat: s.snapBeat !== undefined ? !!s.snapBeat : true,
+      tracks
+    };
+  };
+
+  let superScenes = (Array.isArray(d.superScenes) ? d.superScenes : [])
+    .filter((s) => s && typeof s === "object")
+    .slice(0, 16)
+    .map((s, idx) => sanitizeSsScene(s, idx));
+
+  // Migrasi otomatis 1-arah dari legacy state.autoShow.segments jika proyek lama belum memiliki superScenes
+  if (!superScenes.length && autoShow.segments.length > 0) {
+    const validSegs = autoShow.segments
+      .filter((sg) => sg && typeof sg === "object")
+      .map((sg) => ({
+        tSec: safeNum(sg.tSec, 0, 3600, 0),
+        label: typeof sg.label === "string" ? sg.label.trim().slice(0, 28) : "Segmen",
+        pat: typeof sg.pat === "string" ? sg.pat.trim() : "ballyhoo",
+        col: safeNum(sg.col, 0, 255, 0),
+        chase: !!sg.chase,
+        strobe: !!sg.strobe,
+        speed: safeNum(sg.speed, 0.25, 4, 1)
+      }))
+      .sort((a, b) => a.tSec - b.tSec);
+    if (validSegs.length > 0) {
+      const fxBlocks = [];
+      const colBlocks = [];
+      const mixBlocks = [];
+      let maxSegEnd = 30;
+      const toHex2 = (n) => clamp(Math.round(Number(n) || 0), 0, 255).toString(16).padStart(2, "0");
+      for (let i = 0; i < validSegs.length; i++) {
+        const sg = validSegs[i];
+        const nextT = (i + 1 < validSegs.length) ? Math.max(sg.tSec + 1, validSegs[i + 1].tSec) : (sg.tSec + 12);
+        const dur = Number(Math.max(0.5, nextT - sg.tSec).toFixed(2));
+        if (sg.tSec + dur > maxSegEnd) maxSegEnd = sg.tSec + dur;
+        if (sg.pat && sg.pat !== "none") {
+          fxBlocks.push({
+            id: "ssb_mig_fx_" + (i + 1),
+            kind: "fx",
+            refId: sg.pat,
+            label: sg.label || sg.pat,
+            startSec: Number(sg.tSec.toFixed(2)),
+            durSec: dur,
+            color: "#38bdf8",
+            params: { fxKind: "beam", patternKey: sg.pat, speedMul: sg.speed }
+          });
+        } else if (sg.chase) {
+          fxBlocks.push({
+            id: "ssb_mig_ch_" + (i + 1),
+            kind: "fx",
+            refId: "chase",
+            label: sg.label || "Chase",
+            startSec: Number(sg.tSec.toFixed(2)),
+            durSec: dur,
+            color: "#f59e0b",
+            params: { fxKind: "chase", speedMul: sg.speed }
+          });
+        }
+        const slot = typeof resolveBeamWheelSlot === "function" ? resolveBeamWheelSlot(sg.col) : null;
+        const rgb = (slot && Array.isArray(slot.rgb)) ? slot.rgb : [255, 255, 255];
+        const hexA = "#" + toHex2(rgb[0]) + toHex2(rgb[1]) + toHex2(rgb[2]);
+        colBlocks.push({
+          id: "ssb_mig_rc_" + (i + 1),
+          kind: "recipe",
+          refId: "custom",
+          label: (slot && slot.name) ? ("Warna " + slot.name) : sg.label,
+          startSec: Number(sg.tSec.toFixed(2)),
+          durSec: dur,
+          color: hexA,
+          params: { presetKey: "custom", colA: hexA, colB: "#00e5ff" }
+        });
+        if (sg.strobe) {
+          mixBlocks.push({
+            id: "ssb_mig_mx_" + (i + 1),
+            kind: "mixer",
+            refId: "beam",
+            label: "Strobe " + sg.label,
+            startSec: Number(sg.tSec.toFixed(2)),
+            durSec: dur,
+            color: "#f43f5e",
+            params: { groupKey: "beam", strobe: 120 }
+          });
+        }
+      }
+      superScenes = [sanitizeSsScene({
+        id: "ss_migrated",
+        name: autoShow.trackName ? ("🎵 " + autoShow.trackName.slice(0, 24)) : "Super Scene (Auto-Show)",
+        audioName: autoShow.trackName || "",
+        bpm: autoShow.bpm || 120,
+        durationSec: Math.max(30, Math.ceil(maxSegEnd + 4)),
+        loop: false,
+        snapBeat: true,
+        tracks: [
+          { id: "trk_1", name: "Cue / Scene", muted: false, solo: false, blocks: [] },
+          { id: "trk_2", name: "FX / Gerakan", muted: false, solo: false, blocks: fxBlocks },
+          { id: "trk_3", name: "Color Recipe", muted: false, solo: false, blocks: colBlocks },
+          { id: "trk_4", name: "Mixer / Macro", muted: false, solo: false, blocks: mixBlocks }
+        ]
+      }, 0)];
+    }
+  }
+  if (!superScenes.length) {
+    superScenes = makeDefaultSuperScenes();
+  }
+  const activeSuperSceneId = superScenes.some((s) => s.id === d.activeSuperSceneId)
+    ? d.activeSuperSceneId
+    : superScenes[0].id;
+
   return {
     stage,
     stagePresets,
@@ -1130,7 +1402,10 @@ function sanitizeProjectData(d) {
     sceneMaster: sceneMasterCfg,
     stlMultiBand,
     macros,
-    setList
+    setList,
+    midiMap,
+    superScenes,
+    activeSuperSceneId
   };
 }
 
@@ -1193,6 +1468,17 @@ function flushPersistNow() {
         if (smSafe.colorRecipes) payload.colorRecipes = smSafe.colorRecipes;
         if (smSafe.phaser) payload.phaser = smSafe.phaser;
         if (smSafe.pixelMap) payload.pixelMap = smSafe.pixelMap;
+      }
+    } else if (typeof getSuperSceneSafePersistOverlay === "function") {
+      const ssSafe = getSuperSceneSafePersistOverlay();
+      if (ssSafe) {
+        if (ssSafe.colorRecipes) payload.colorRecipes = ssSafe.colorRecipes;
+        if (ssSafe.groupMasters) payload.groupMasters = ssSafe.groupMasters;
+        if (ssSafe.phaser !== undefined) payload.phaser = ssSafe.phaser;
+        if (ssSafe.pixelMap !== undefined) payload.pixelMap = ssSafe.pixelMap;
+        if (ssSafe.pp) payload.pp = ssSafe.pp;
+        if (ssSafe.ppPar) payload.ppPar = ssSafe.ppPar;
+        if (ssSafe.ppStrobe) payload.ppStrobe = ssSafe.ppStrobe;
       }
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));

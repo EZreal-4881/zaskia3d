@@ -510,8 +510,10 @@ function computeSceneMasterFixtureEff(i, f, fxTime, nowMs) {
   const isBoLive = !isFlashingThis && (blackout || isBoHold);
   const hasDimCh = !!(prof && prof.offs && prof.offs.dim > 0);
 
-  // 4. Group Master Scale & Limit (Inhibitive) via Zero-Allocation LUT
-  const bypassGroupScale = isFlashingThis || isDropHit;
+  // 4. Live Mixer Rack (Scale/Limit + Mute + Group Blinder) & Fixture Limits via Zero-Allocation O(1) LUT
+  const gmBlinder = !isBoLive && !isFlashingThis && typeof getFixtureGroupMasterBlinder === "function" && getFixtureGroupMasterBlinder(i);
+  const gmMute = !isFlashingThis && !gmBlinder && typeof getFixtureGroupMasterMute === "function" && getFixtureGroupMasterMute(i);
+  const bypassGroupScale = isFlashingThis || gmBlinder || isDropHit;
   const gmScale = bypassGroupScale ? 1 : (typeof getFixtureGroupMasterScale === "function" ? getFixtureGroupMasterScale(i) : 1);
   const gmCap = typeof getFixtureGroupMasterCap === "function" ? getFixtureGroupMasterCap(i) : 255;
 
@@ -523,20 +525,47 @@ function computeSceneMasterFixtureEff(i, f, fxTime, nowMs) {
   let finalDim;
   if (isFlashingThis) finalDim = Math.round(clamp(Math.min(255, gmCap), 0, 255));
   else if (isBoHold || blackout) finalDim = 0;
+  else if (gmBlinder) finalDim = Math.round(clamp(Math.min(255, gmCap), 0, 255));
+  else if (gmMute) finalDim = 0;
   else if (isDropHit) finalDim = Math.round(clamp(Math.min(255 * masterFactor, gmCap), 0, 255));
   else finalDim = Math.round(clamp(Math.min(rawDim * masterFactor * gmScale, gmCap), 0, 255));
 
   let shutterOverride = rawShutter;
   if (isStrobeFlash) shutterOverride = finalDim > 0 ? "fast" : "closed";
-  else if (isBlinder || isBeamHit) shutterOverride = finalDim > 0 ? "open" : "closed";
-  else if (isBoLive || (!hasDimCh && finalDim <= 0)) shutterOverride = "closed";
+  else if (isBlinder || isBeamHit || gmBlinder) shutterOverride = finalDim > 0 ? "open" : "closed";
+  else if (isBoLive || gmMute || (!hasDimCh && finalDim <= 0)) shutterOverride = "closed";
 
-  const lim = applyPanTiltLimiter(f, rawPan, rawTilt);
-  const forceWhite = isBlinder || isStrobeFlash;
-  const isNonBeamDark = f.type !== "beam" && isBoLive;
-  const ringDark = !isFlashingThis && (blackout || isBoHold || masterFactor <= 0 || gmScale <= 0 || gmCap <= 0);
+  const lim = applyPanTiltLimiter(f, rawPan, rawTilt, i);
+  const forceWhite = isBlinder || isStrobeFlash || gmBlinder;
+  const isNonBeamDark = f.type !== "beam" && (isBoLive || gmMute);
+  const ringDark = !isFlashingThis && !gmBlinder && (blackout || isBoHold || gmMute || masterFactor <= 0 || gmScale <= 0 || gmCap <= 0);
   const finalRingDim = ringDark ? 0 : Math.round(clamp(Math.min((rawRingDim || 0) * masterFactor * gmScale, gmCap), 0, 255));
-  const finalStrobe = finalDim <= 0 ? 0 : Math.round(rawStrobe || 0);
+
+  // Non-destructive Group Hue/Sat & Group Strobe during Scene Master (O(1) LUT, zero allocation!)
+  if (!forceWhite && !isBoLive && !gmMute) {
+    const gmHue = typeof getFixtureGroupMasterHue === "function" ? getFixtureGroupMasterHue(i) : 0;
+    const gmSat = typeof getFixtureGroupMasterSat === "function" ? getFixtureGroupMasterSat(i) : 1;
+    if ((Math.abs(gmHue) > 0.5 || gmSat < 0.995) && typeof _applyHueSatToRgbScratch === "function") {
+      if (f.type === "beam") {
+        const ws = resolveBeamWheelSlot(rawCol || 0, prof);
+        const sRgb = (ws && ws.rgb) ? ws.rgb : [255, 255, 255];
+        _applyHueSatToRgbScratch(sRgb[0], sRgb[1], sRgb[2], gmHue, gmSat);
+        rawCol = typeof rgbToBeamColDmxSmart === "function"
+          ? rgbToBeamColDmxSmart(_gmRgbTmp[0], _gmRgbTmp[1], _gmRgbTmp[2], prof)
+          : rgbToNearestBeamWheelDmx(_gmRgbTmp[0], _gmRgbTmp[1], _gmRgbTmp[2], prof);
+      } else {
+        _applyHueSatToRgbScratch(rawR ?? 0, rawG ?? 0, rawB ?? 0, gmHue, gmSat);
+        rawR = _gmRgbTmp[0]; rawG = _gmRgbTmp[1]; rawB = _gmRgbTmp[2];
+        if (f.type === "strobe") rawMacro = 0;
+      }
+    }
+    const gmStr = typeof getFixtureGroupMasterStrobe === "function" ? getFixtureGroupMasterStrobe(i) : 0;
+    if (gmStr > 0) {
+      rawStrobe = gmStr;
+      if (f.type === "strobe") rawMacro = 0;
+    }
+  }
+  const finalStrobe = (finalDim <= 0 || gmBlinder) ? 0 : Math.round(rawStrobe || 0);
 
   // Tulis langsung ke preallocated slot _smEffPool[i] (ZERO ALLOCATION!)
   out.dim = finalDim;

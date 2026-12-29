@@ -13,6 +13,7 @@ function loadAudioFile(file) {
   if (!file) return;
   autoShowPlaying = false;
   autoShowActiveSegIdx = -1;
+  if (typeof stopSuperScene === "function") stopSuperScene(false, true);
   lastTimecodeSec = -0.001;
   audioDecodedFile = file;
   if (audioObjectUrl) URL.revokeObjectURL(audioObjectUrl);
@@ -29,10 +30,14 @@ function loadAudioFile(file) {
     sk.value = "0";
     if (typeof updateFaderTrackFill === "function") updateFaderTrackFill(sk);
   }
-  $("#btnAudioPlay").textContent = "▶ Putar";
-  $("#btnAudioPlay").setAttribute("aria-pressed", "false");
-  $("#btnAnalyzeMusic").disabled = false;
-  $("#autoShowStatus").textContent = `Lagu siap dianalisa: ${file.name}`;
+  if ($("#btnAudioPlay")) {
+    $("#btnAudioPlay").textContent = "▶ Putar";
+    $("#btnAudioPlay").setAttribute("aria-pressed", "false");
+  }
+  if ($("#btnAnalyzeMusic")) $("#btnAnalyzeMusic").disabled = false;
+  if ($("#autoShowStatus")) $("#autoShowStatus").textContent = `Lagu siap: ${file.name} (memuat waveform...)`;
+  if (typeof decodeAudioFileWaveformLazy === "function") decodeAudioFileWaveformLazy(file);
+  if (typeof syncSuperSceneUI === "function") syncSuperSceneUI(true);
   showToast(`Lagu dimuat: ${file.name}`, "ok");
 }
 
@@ -41,23 +46,32 @@ function initAudioPlayer() {
   audioEl.preload = "metadata";
   audioEl.volume = 0.8;
   audioEl.addEventListener("loadedmetadata", () => {
-    $("#audioSeek").max = String(audioEl.duration || 100);
-    $("#audioSeek").disabled = false;
-    if (typeof updateFaderTrackFill === "function") updateFaderTrackFill($("#audioSeek"));
-    $("#btnAudioPlay").disabled = false;
-    $("#btnAudioSyncCue").disabled = false;
-    const hasSegs = (state.autoShow && state.autoShow.segments && state.autoShow.segments.length > 0);
-    $("#btnAudioSyncShow").disabled = !hasSegs;
-    $("#btnPlayAutoShow").disabled = !hasSegs;
-    $("#audioTime").textContent = `00:00 / ${fmtAudioSec(audioEl.duration)}`;
+    if ($("#audioSeek")) {
+      $("#audioSeek").max = String(audioEl.duration || 100);
+      $("#audioSeek").disabled = false;
+      if (typeof updateFaderTrackFill === "function") updateFaderTrackFill($("#audioSeek"));
+    }
+    if ($("#btnAudioPlay")) $("#btnAudioPlay").disabled = false;
+    if ($("#btnAudioSyncCue")) $("#btnAudioSyncCue").disabled = false;
+    if ($("#btnAudioSyncShow")) $("#btnAudioSyncShow").disabled = false;
+    if ($("#btnPlayAutoShow")) $("#btnPlayAutoShow").disabled = false;
+    if ($("#audioTime")) $("#audioTime").textContent = `00:00 / ${fmtAudioSec(audioEl.duration)}`;
+    if (typeof syncSuperSceneUI === "function") syncSuperSceneUI(true);
   });
   audioEl.addEventListener("timeupdate", () => {
     if (!audioEl.duration) return;
-    $("#audioSeek").value = String(audioEl.currentTime);
-    if (typeof updateFaderTrackFill === "function") updateFaderTrackFill($("#audioSeek"));
-    $("#audioTime").textContent = `${fmtAudioSec(audioEl.currentTime)} / ${fmtAudioSec(audioEl.duration)}`;
+    if ($("#audioSeek")) {
+      $("#audioSeek").value = String(audioEl.currentTime);
+      if (typeof updateFaderTrackFill === "function") updateFaderTrackFill($("#audioSeek"));
+    }
+    if ($("#audioTime")) $("#audioTime").textContent = `${fmtAudioSec(audioEl.currentTime)} / ${fmtAudioSec(audioEl.duration)}`;
   });
   audioEl.addEventListener("pause", () => {
+    if (typeof isSuperScenePlaying === "function" && isSuperScenePlaying() &&
+        typeof superSceneRt !== "undefined" && superSceneRt && superSceneRt.clockMode === "audio" &&
+        !audioEl.ended && !superSceneRt.scrubbing && typeof pauseSuperScene === "function") {
+      pauseSuperScene();
+    }
     if (aiDir.active && aiDir.isAppPlayer && !aiDir.manualPhase && state.aiDirector.autoStandby !== false && aiDir.phase !== "standby") {
       enterAiPhase("standby", activeNowMs || performance.now(), false);
     }
@@ -65,8 +79,18 @@ function initAudioPlayer() {
   audioEl.addEventListener("ended", () => {
     autoShowPlaying = false;
     autoShowActiveSegIdx = -1;
-    $("#btnAudioPlay").textContent = "▶ Putar";
-    $("#btnAudioPlay").setAttribute("aria-pressed", "false");
+    if (typeof isSuperScenePlaying === "function" && isSuperScenePlaying()) {
+      const sc = typeof getActiveSuperScene === "function" ? getActiveSuperScene() : null;
+      if (sc && sc.loop) {
+        try { audioEl.currentTime = 0; audioEl.play().catch(() => {}); } catch (e) {}
+        return;
+      }
+      if (typeof stopSuperScene === "function") stopSuperScene(true, false);
+    }
+    if ($("#btnAudioPlay")) {
+      $("#btnAudioPlay").textContent = "▶ Putar";
+      $("#btnAudioPlay").setAttribute("aria-pressed", "false");
+    }
     if (aiDir.active && aiDir.isAppPlayer && !aiDir.manualPhase && state.aiDirector.autoStandby !== false && aiDir.phase !== "standby") {
       enterAiPhase("standby", activeNowMs || performance.now(), false);
     }
@@ -1262,6 +1286,9 @@ async function analyzeLoadedAudioFile() {
     const chData = audioBuf.getChannelData(0);
     const sr = audioBuf.sampleRate;
     const dur = audioBuf.duration;
+    if (typeof buildSuperSceneWaveformFromPcm === "function") {
+      buildSuperSceneWaveformFromPcm(chData, dur, audioDecodedFile.name);
+    }
 
     // 1. Hitung energi RMS per 0.5 detik
     const winSamples = Math.max(1, Math.floor(sr * 0.5));
@@ -1334,14 +1361,18 @@ async function analyzeLoadedAudioFile() {
     state.autoShow = { trackName: audioDecodedFile.name, bpm: estBpm, segments };
     state.bpm = estBpm;
     syncMasterBarUI();
-    renderAutoShowTimeline();
-    persist(true);
-    $("#btnPlayAutoShow").disabled = false;
-    $("#btnAudioSyncShow").disabled = false;
-    $("#autoShowStatus").textContent = `✓ Selesai: ~${estBpm} BPM · ${segments.length} segmen siap diedit tipis-tipis!`;
-    showToast(`Auto-Show dibuat (${estBpm} BPM, ${segments.length} segmen)!`, "ok");
+    if (typeof populateSuperSceneFromAudioAnalysis === "function") {
+      populateSuperSceneFromAudioAnalysis(estBpm, segments, audioDecodedFile.name, dur);
+    } else {
+      renderAutoShowTimeline();
+      persist(true);
+    }
+    if ($("#btnPlayAutoShow")) $("#btnPlayAutoShow").disabled = false;
+    if ($("#btnAudioSyncShow")) $("#btnAudioSyncShow").disabled = false;
+    if ($("#autoShowStatus")) $("#autoShowStatus").textContent = `✓ Auto-Isi Super Scene: ~${estBpm} BPM · ${segments.length} segmen terstruktur!`;
+    showToast(`✨ Super Scene diisi otomatis (${estBpm} BPM, ${segments.length} segmen)!`, "ok");
   } catch (err) {
-    $("#autoShowStatus").textContent = "Gagal analisa audio: " + (err.message || err);
+    if ($("#autoShowStatus")) $("#autoShowStatus").textContent = "Gagal analisa audio: " + (err.message || err);
     showToast("Gagal analisa file audio.", "bad");
   } finally {
     if (ctx) { try { ctx.close(); } catch (e) {} }
@@ -1349,6 +1380,10 @@ async function analyzeLoadedAudioFile() {
 }
 
 function renderAutoShowTimeline() {
+  if (typeof syncSuperSceneUI === "function") {
+    syncSuperSceneUI(true);
+    return;
+  }
   const ul = $("#autoShowList");
   if (!ul) return;
   ul.innerHTML = "";

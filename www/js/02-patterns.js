@@ -170,7 +170,7 @@ function getParEffectivePeriodSec(cfg = null) {
   const c = cfg || (state && state.ppPar) || { period: 4, beats: 4 };
   if (state.bpmSync) {
     const beatSec = 60 / clamp(state.bpm, 40, 240);
-    return Math.max(0.25, (c.beats || 4) * beatSec);
+    return Math.max(0.06, (c.beats || 4) * beatSec);
   }
   return Math.max(0.4, c.period || 4);
 }
@@ -1010,7 +1010,7 @@ function getStrobeEffectivePeriodSec(cfg = null) {
   const c = cfg || (state && state.ppStrobe) || { period: 2, beats: 2 };
   if (state.bpmSync) {
     const beatSec = 60 / clamp(state.bpm, 40, 240);
-    return Math.max(0.18, (c.beats || 2) * beatSec);
+    return Math.max(0.06, (c.beats || 2) * beatSec);
   }
   return Math.max(0.25, c.period || 2);
 }
@@ -1313,7 +1313,7 @@ function evalStrobePatternForFixture(fxIdx, rank, totalCount, tmSec, cfg = null,
 function getEffectivePeriodSec() {
   if (state.bpmSync) {
     const beatSec = 60 / clamp(state.bpm, 40, 240);
-    return Math.max(0.25, (state.pp.beats || 4) * beatSec);
+    return Math.max(0.06, (state.pp.beats || 4) * beatSec);
   }
   return Math.max(0.5, state.pp.period || 4);
 }
@@ -1342,7 +1342,7 @@ function hslToRgb255(h, s, l) {
 function getChasePeriodSec() {
   if (state.bpmSync) {
     const beatSec = 60 / clamp(state.bpm, 40, 240);
-    return Math.max(0.125, (state.chase.beats || 2) * beatSec);
+    return Math.max(0.06, (state.chase.beats || 2) * beatSec);
   }
   return Math.max(0.2, state.chase.period || 2);
 }
@@ -1477,11 +1477,12 @@ function aimFixtureAtPoint(f, tx, ty, tz) {
   const curPanRad = ((clamp(Number(f.pan ?? 127.5), 0, 255) / 255) - 0.5) * panRange * DEG2RAD;
   const curTiltRad = ((clamp(Number(f.tilt ?? 108), 0, 255) / 255) - 0.5) * tiltRange * DEG2RAD;
 
-  const useLim = !!(f.type === "beam" && typeof state !== "undefined" && state.ptLimit && state.ptLimit.enabled);
-  const limPMin = useLim ? Math.min(state.ptLimit.panMin, state.ptLimit.panMax) : 0;
-  const limPMax = useLim ? Math.max(state.ptLimit.panMin, state.ptLimit.panMax) : 255;
-  const limTMin = useLim ? Math.min(state.ptLimit.tiltMin, state.ptLimit.tiltMax) : 0;
-  const limTMax = useLim ? Math.max(state.ptLimit.tiltMin, state.ptLimit.tiltMax) : 255;
+  const ptBnd = typeof getFixturePanTiltBounds === "function" ? getFixturePanTiltBounds(f, -1) : null;
+  const useLim = !!(ptBnd ? ptBnd.enabled : (f.type === "beam" && typeof state !== "undefined" && state.ptLimit && state.ptLimit.enabled));
+  const limPMin = useLim ? (ptBnd ? ptBnd.panMin : Math.min(state.ptLimit.panMin, state.ptLimit.panMax)) : 0;
+  const limPMax = useLim ? (ptBnd ? ptBnd.panMax : Math.max(state.ptLimit.panMin, state.ptLimit.panMax)) : 255;
+  const limTMin = useLim ? (ptBnd ? ptBnd.tiltMin : Math.min(state.ptLimit.tiltMin, state.ptLimit.tiltMax)) : 0;
+  const limTMax = useLim ? (ptBnd ? ptBnd.tiltMax : Math.max(state.ptLimit.tiltMin, state.ptLimit.tiltMax)) : 255;
   const panToDmx = (rad) => ((rad * RAD2DEG) / panRange + 0.5) * 255;
   const tiltToDmx = (rad) => ((rad * RAD2DEG) / tiltRange + 0.5) * 255;
   const inPtLimit = (pDmx, tDmx) => !useLim || (pDmx >= limPMin - 1e-3 && pDmx <= limPMax + 1e-3 && tDmx >= limTMin - 1e-3 && tDmx <= limTMax + 1e-3);
@@ -2526,11 +2527,12 @@ function flipBeamHead180(f) {
   if (Math.abs(nextTiltDeg) > halfTilt + 0.01) return false;
 
   const rawTilt = clamp(((nextTiltDeg / tiltRange) + 0.5) * 255, 0, 255);
-  const useLim = !!(typeof state !== "undefined" && state.ptLimit && state.ptLimit.enabled);
-  const limPMin = useLim ? Math.min(state.ptLimit.panMin, state.ptLimit.panMax) : 0;
-  const limPMax = useLim ? Math.max(state.ptLimit.panMin, state.ptLimit.panMax) : 255;
-  const limTMin = useLim ? Math.min(state.ptLimit.tiltMin, state.ptLimit.tiltMax) : 0;
-  const limTMax = useLim ? Math.max(state.ptLimit.tiltMin, state.ptLimit.tiltMax) : 255;
+  const ptBnd = typeof getFixturePanTiltBounds === "function" ? getFixturePanTiltBounds(f, -1) : null;
+  const useLim = !!(ptBnd ? ptBnd.enabled : (typeof state !== "undefined" && state.ptLimit && state.ptLimit.enabled));
+  const limPMin = useLim ? (ptBnd ? ptBnd.panMin : Math.min(state.ptLimit.panMin, state.ptLimit.panMax)) : 0;
+  const limPMax = useLim ? (ptBnd ? ptBnd.panMax : Math.max(state.ptLimit.panMin, state.ptLimit.panMax)) : 255;
+  const limTMin = useLim ? (ptBnd ? ptBnd.tiltMin : Math.min(state.ptLimit.tiltMin, state.ptLimit.tiltMax)) : 0;
+  const limTMax = useLim ? (ptBnd ? ptBnd.tiltMax : Math.max(state.ptLimit.tiltMin, state.ptLimit.tiltMax)) : 255;
   if (useLim && (rawTilt < limTMin - 0.05 || rawTilt > limTMax + 0.05)) return false;
 
   const cands = [panDeg + 180, panDeg - 180]
