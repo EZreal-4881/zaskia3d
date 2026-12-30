@@ -11,7 +11,7 @@
 let lastPausedStripMs = 0;
 function renderPausedFixtureStrip(tmSec) {
   if (!pause3D) return;
-  const host = $("#pausedFixtureStrip");
+  const host = $("#pausedFixtureDots") || $("#pausedFixtureStrip");
   if (!host) return;
   const nowMs = activeNowMs || performance.now();
   if ((nowMs - lastPausedStripMs) < 65) return;
@@ -88,6 +88,7 @@ function setStageWrapFullscreen(on, isEdit = false) {
   if (hudTop) hudTop.classList.toggle("hidden", !!on);
   const hint = $("#stageHint");
   if (hint) hint.classList.toggle("hidden", !!on);
+  if (typeof applyQuickDockLayout === "function") applyQuickDockLayout();
   setTimeout(fitCanvas, 60);
   setTimeout(fitCanvas, 220);
 }
@@ -98,32 +99,298 @@ function openMonitor3D() {
   stageMode = "monitor";
   monitorCleanView = false;
   setStageWrapFullscreen(true, false);
+  if (typeof syncAimPtBarUI === "function") syncAimPtBarUI();
   mountMonitor3DOverlay();
   syncMonitor3DOverlayUI();
+}
+
+const EDIT3D_CAM_ORDER = ["foh", "top", "side", "3d"];
+const EDIT3D_CAM_LABELS = { foh: "🎥 FOH", top: "🎥 Atas", side: "🎥 Smp", "3d": "🎥 3D" };
+const EDIT3D_LIGHTING_CYCLE = ["dark", "work", "daylight"];
+const edit3dLiveSliderRefs = {
+  kind: "",
+  idx: -1,
+  xInp: null, xOut: null, xFmt: null,
+  yInp: null, yOut: null, yFmt: null,
+  zInp: null, zOut: null, zFmt: null,
+  mountBtn: null
+};
+
+function clearEdit3DLiveSliderRefs() {
+  edit3dLiveSliderRefs.kind = "";
+  edit3dLiveSliderRefs.idx = -1;
+  edit3dLiveSliderRefs.xInp = null; edit3dLiveSliderRefs.xOut = null; edit3dLiveSliderRefs.xFmt = null;
+  edit3dLiveSliderRefs.yInp = null; edit3dLiveSliderRefs.yOut = null; edit3dLiveSliderRefs.yFmt = null;
+  edit3dLiveSliderRefs.zInp = null; edit3dLiveSliderRefs.zOut = null; edit3dLiveSliderRefs.zFmt = null;
+  edit3dLiveSliderRefs.mountBtn = null;
+}
+
+function syncEdit3DLiveSlidersInPlace(kind, idx) {
+  const r = edit3dLiveSliderRefs;
+  if (r.kind !== kind || r.idx !== idx) return;
+  let obj = null;
+  if (kind === "fx") obj = state.fx && state.fx[idx];
+  else if (kind === "truss") obj = state.stage && state.stage.trusses && state.stage.trusses[idx];
+  if (!obj) return;
+
+  const updateOne = (inp, out, fmt, val) => {
+    if (!inp) return;
+    const num = Number(val) || 0;
+    const sVal = String(num);
+    if (inp.value !== sVal) {
+      inp.value = sVal;
+      if (typeof updateFaderTrackFill === "function") updateFaderTrackFill(inp);
+    }
+    if (out) {
+      const txt = fmt ? fmt(num) : (num.toFixed(2) + "m");
+      if (out.textContent !== txt) out.textContent = txt;
+    }
+  };
+  updateOne(r.xInp, r.xOut, r.xFmt, obj.x);
+  updateOne(r.yInp, r.yOut, r.yFmt, obj.y);
+  updateOne(r.zInp, r.zOut, r.zFmt, obj.z);
+  if (kind === "fx" && r.mountBtn) {
+    const mTxt = obj.mount === "standing" ? "⬆ Berdiri" : "⬇ Gantung";
+    if (r.mountBtn.textContent !== mTxt) r.mountBtn.textContent = mTxt;
+  }
+}
+
+function _reconcileAllAfterEdit3DRigCountChange() {
+  if (typeof reconcileLayout2dAfterRigChange === "function") reconcileLayout2dAfterRigChange("sync");
+  if (typeof reconcileFixtureLimitsAfterRigChange === "function") reconcileFixtureLimitsAfterRigChange("sync");
+  if (typeof reconcilePhaserTargetsAfterRigChange === "function") reconcilePhaserTargetsAfterRigChange();
+  if (typeof reconcilePixelMapTargetsAfterRigChange === "function") reconcilePixelMapTargetsAfterRigChange();
+  if (typeof reconcileGroupMasters === "function") reconcileGroupMasters();
+  if (typeof markPixelMapUvDirty === "function") markPixelMapUvDirty();
+  if (typeof markGroupMasterLutDirty === "function") markGroupMasterLutDirty();
+  if (typeof markFixtureLimitsLutDirty === "function") markFixtureLimitsLutDirty();
+  if (typeof invalidateDmxLabelCache === "function") invalidateDmxLabelCache();
+}
+
+function _notifyEdit3DPosCommit() {
+  if (typeof invalidateLayout2dCache === "function") invalidateLayout2dCache();
+  if (typeof markPixelMapUvDirty === "function") markPixelMapUvDirty();
+  if (typeof refreshFixture3DLabels === "function") refreshFixture3DLabels();
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+  if (typeof markDmxDirty === "function") markDmxDirty();
+}
+
+function syncStage3DDaylightUI() {
+  const on = !!(typeof stage3dDaylight !== "undefined" && stage3dDaylight);
+  const wrap = $("#stageWrap");
+  if (wrap) wrap.classList.toggle("is-edit-daylight", on || (stageMode === "edit" && edit3dLightingMode === "daylight"));
+  const hBtn = $("#btnStage3DDaylight");
+  if (hBtn) {
+    hBtn.setAttribute("aria-pressed", String(on));
+    const ico = $("#stage3dDaylightIco");
+    const val = $("#stage3dDaylightVal");
+    if (ico) ico.textContent = on ? "☀️" : "🌙";
+    if (val) val.textContent = on ? "Siang" : "Gelap";
+  }
+  const mBtn = $("#btnMonDaylight");
+  if (mBtn) {
+    mBtn.setAttribute("aria-pressed", String(on));
+    mBtn.textContent = on ? "☀️ Siang" : "🌙 Gelap";
+  }
+  syncEdit3DWorklightButton();
+}
+
+function setStage3DDaylight(on, persistPref = true, toastIt = false) {
+  stage3dDaylight = !!on;
+  if (persistPref) {
+    try { localStorage.setItem(STAGE3D_DAYLIGHT_KEY, stage3dDaylight ? "1" : "0"); } catch (e) {}
+  }
+  if (stageMode === "edit") {
+    edit3dLightingMode = stage3dDaylight ? "daylight" : (edit3dLightingMode === "daylight" ? "dark" : edit3dLightingMode);
+    edit3dWorklight = (edit3dLightingMode !== "dark");
+  }
+  syncStage3DDaylightUI();
+  rebuildStageEnvironment();
+  if (typeof applyStage3DBeamBlendingMode === "function") applyStage3DBeamBlendingMode(true);
+  if (toastIt) {
+    showToast(stage3dDaylight ? "☀️ Latar 3D: Mode Siang Terang (warna sorot lampu akurat)." : "🌙 Latar 3D: Mode Gelap Malam.", "info");
+  }
+}
+
+function syncEdit3DWorklightButton() {
+  const wrap = $("#stageWrap");
+  const isDay = (typeof stage3dDaylight !== "undefined" && stage3dDaylight) || (stageMode === "edit" && edit3dLightingMode === "daylight");
+  if (wrap) wrap.classList.toggle("is-edit-daylight", isDay);
+  const btn = $("#btnE3dWorklight");
+  if (!btn) return;
+  if (edit3dLightingMode === "daylight") {
+    btn.textContent = "☀️ Siang";
+    btn.setAttribute("aria-pressed", "true");
+    btn.classList.add("is-daylight");
+    btn.title = "Mode Siang Terang aktif (tetap aktif setelah keluar Edit 3D). Ketuk untuk pindah ke Gelap.";
+  } else if (edit3dLightingMode === "work") {
+    btn.textContent = "💡 Kerja";
+    btn.setAttribute("aria-pressed", "true");
+    btn.classList.remove("is-daylight");
+    btn.title = "Lampu Kerja Edit 3D aktif. Ketuk untuk pindah ke Mode ☀️ Siang Terang.";
+  } else {
+    btn.textContent = "🌙 Gelap";
+    btn.setAttribute("aria-pressed", "false");
+    btn.classList.remove("is-daylight");
+    btn.title = "Mode Gelap Malam aktif. Ketuk untuk nyalakan Lampu Kerja.";
+  }
+}
+
+function setEdit3DLightingMode(mode) {
+  edit3dLightingMode = (mode === "daylight" || mode === "work") ? mode : "dark";
+  edit3dWorklight = (edit3dLightingMode !== "dark");
+  // Persist Daylight preference so exiting Edit 3D keeps Daylight ON when selected, and returns to Dark when Dark/Work is selected
+  stage3dDaylight = (edit3dLightingMode === "daylight");
+  try { localStorage.setItem(STAGE3D_DAYLIGHT_KEY, stage3dDaylight ? "1" : "0"); } catch (e) {}
+  syncStage3DDaylightUI();
+  rebuildStageEnvironment();
+  if (typeof applyStage3DBeamBlendingMode === "function") applyStage3DBeamBlendingMode(true);
+}
+
+function cycleEdit3DLightingMode() {
+  const idx = EDIT3D_LIGHTING_CYCLE.indexOf(edit3dLightingMode);
+  const next = EDIT3D_LIGHTING_CYCLE[(idx + 1) % EDIT3D_LIGHTING_CYCLE.length];
+  setEdit3DLightingMode(next);
+  if (next === "daylight") showToast("☀️ Latar 3D Siang Terang aktif (tetap aktif di Live Show & warna sorot akurat)!", "ok");
+  else if (next === "work") showToast("💡 Mode Lampu Kerja Edit 3D aktif (balik gelap saat keluar).", "info");
+  else showToast("🌙 Latar 3D Gelap Malam aktif.", "info");
+}
+
+function syncEdit3DGestureButtons() {
+  $$("#stage3DOverlayHost .e3d-gmode-btn").forEach((b) => {
+    b.setAttribute("aria-pressed", String(b.dataset.gmode === edit3dGestureMode));
+  });
+}
+
+function setEdit3DGestureMode(mode) {
+  edit3dGestureMode = (mode === "xz" || mode === "y") ? mode : "orbit";
+  if (typeof cancelEdit3DDragIfActive === "function") cancelEdit3DDragIfActive();
+  syncEdit3DGestureButtons();
+}
+
+function syncEdit3DCamButton() {
+  const btn = $("#btnE3dCamCycle");
+  if (!btn) return;
+  btn.textContent = EDIT3D_CAM_LABELS[edit3dCamPreset] || "🎥 3D";
+}
+
+function cycleEdit3DCameraPreset() {
+  const curIdx = EDIT3D_CAM_ORDER.indexOf(edit3dCamPreset);
+  const next = EDIT3D_CAM_ORDER[(curIdx + 1) % EDIT3D_CAM_ORDER.length];
+  edit3dCamPreset = next;
+  setCameraPreset(next);
+  syncEdit3DCamButton();
+}
+
+function captureEdit3DLocalSnapshot() {
+  return JSON.stringify({
+    stage: state.stage,
+    fx: state.fx,
+    cues: state.cues,
+    cueBanks: state.cueBanks,
+    customGroups: state.customGroups,
+    customLooks: state.customLooks,
+    layout2d: state.layout2d,
+    cueDraftSteps,
+    sel: Array.from(sel),
+    edit3dSelectedTrussIdx
+  });
+}
+
+function syncEdit3DUndoButton() {
+  const btn = $("#btnE3dUndo");
+  if (!btn) return;
+  const n = edit3dUndoStack.length;
+  btn.disabled = n === 0;
+  btn.title = n > 0 ? `Undo 1 langkah di Studio Edit 3D (${n} riwayat)` : "Belum ada langkah untuk di-Undo";
+}
+
+function pushEdit3DUndoCheckpoint() {
+  if (stageMode !== "edit") return;
+  try {
+    const snap = captureEdit3DLocalSnapshot();
+    if (edit3dUndoStack.length && edit3dUndoStack[edit3dUndoStack.length - 1] === snap) return;
+    edit3dUndoStack.push(snap);
+    if (edit3dUndoStack.length > EDIT3D_MAX_UNDO) edit3dUndoStack.shift();
+    syncEdit3DUndoButton();
+  } catch (e) {}
+}
+
+function doEdit3DLocalUndo() {
+  if (stageMode !== "edit" || !edit3dUndoStack.length) return false;
+  if (typeof cancelEdit3DDragIfActive === "function") cancelEdit3DDragIfActive();
+  const snapStr = edit3dUndoStack.pop();
+  try {
+    const prevLen = state.fx.length;
+    const bak = JSON.parse(snapStr);
+    state.stage = sanitizeStageData(bak.stage);
+    state.fx = bak.fx;
+    state.cues = bak.cues;
+    state.cueBanks = bak.cueBanks;
+    if (Array.isArray(bak.customGroups)) state.customGroups = bak.customGroups;
+    if (bak.customLooks && typeof bak.customLooks === "object") state.customLooks = bak.customLooks;
+    if (bak.layout2d && typeof bak.layout2d === "object") state.layout2d = bak.layout2d;
+    cueDraftSteps = Array.isArray(bak.cueDraftSteps) ? bak.cueDraftSteps : [];
+    const restoredSel = Array.isArray(bak.sel)
+      ? bak.sel.filter((i) => Number.isInteger(i) && i >= 0 && i < state.fx.length)
+      : [];
+    sel = new Set(restoredSel.length ? restoredSel : (state.fx.length ? [0] : []));
+    const trLen = (state.stage.trusses || []).length;
+    edit3dSelectedTrussIdx = trLen ? clamp(Number(bak.edit3dSelectedTrussIdx) || 0, 0, trLen - 1) : 0;
+    if (state.fx.length !== prevLen) {
+      liveOverride.color = null;
+      liveBuskBlend = null;
+      if (typeof syncLiveOverrideUI === "function") syncLiveOverrideUI();
+      _reconcileAllAfterEdit3DRigCountChange();
+      rebuild3D();
+    } else {
+      if (typeof refreshFixture3DLabels === "function") refreshFixture3DLabels();
+    }
+    rebuildStageEnvironment();
+    _notifyEdit3DPosCommit();
+    syncSelectionUI();
+    syncFadersAndRig();
+    renderEdit3DDrawerBody();
+    syncEdit3DUndoButton();
+    showToast(`↶ Undo lokal Edit 3D (sisa ${edit3dUndoStack.length}).`, "info");
+    return true;
+  } catch (e) {
+    syncEdit3DUndoButton();
+    return false;
+  }
 }
 
 function openEdit3D() {
   if (guardLiveLocked("Studio Edit 3D")) return;
   if (typeof layout2dActive !== "undefined" && layout2dActive && typeof toggleLayout2dMode === "function") toggleLayout2dMode(false);
   if (stageMode === "edit") return;
-  edit3dBackupSnapshot = JSON.stringify({ stage: state.stage, fx: state.fx, cues: state.cues, cueBanks: state.cueBanks, customGroups: state.customGroups, customLooks: state.customLooks, cueDraftSteps });
+  edit3dBackupSnapshot = JSON.stringify({ stage: state.stage, fx: state.fx, cues: state.cues, cueBanks: state.cueBanks, customGroups: state.customGroups, customLooks: state.customLooks, layout2d: state.layout2d, cueDraftSteps });
+  edit3dUndoStack = [];
+  clearEdit3DLiveSliderRefs();
   stageMode = "edit";
   monitorAutoOrbit = false;
   monitorCleanView = false;
+  edit3dLightingMode = stage3dDaylight ? "daylight" : "work";
   edit3dWorklight = true;
+  edit3dGestureMode = "orbit";
+  edit3dCamPreset = "3d";
   edit3dDrawerFolded = false;
   if (edit3dSelectedTrussIdx >= (state.stage.trusses || []).length) {
     edit3dSelectedTrussIdx = Math.max(0, (state.stage.trusses || []).length - 1);
   }
   setStageWrapFullscreen(true, true);
+  if (typeof syncAimPtBarUI === "function") syncAimPtBarUI();
   rebuildStageEnvironment();
   mountEdit3DOverlay();
-  showToast("✎ Studio Edit 3D aktif — ketuk truss/lampu di layar untuk atur manual.", "info");
+  showToast("✎ Studio Edit 3D Pro aktif — pilih Geser XZ / Y untuk seret langsung, atau 💡→☀️ untuk Mode Siang CAD.", "info");
 }
 
 function closeStage3DMode(saveEdit = true) {
   const prevMode = stageMode;
   if (prevMode === "normal") return;
+
+  if (typeof cancelEdit3DDragIfActive === "function") cancelEdit3DDragIfActive();
+  clearEdit3DLiveSliderRefs();
 
   if (prevMode === "edit") {
     if (saveEdit) {
@@ -138,6 +405,7 @@ function closeStage3DMode(saveEdit = true) {
           prevSnapObj.cueBanks = bak.cueBanks;
           if (Array.isArray(bak.customGroups)) prevSnapObj.customGroups = bak.customGroups;
           if (bak.customLooks && typeof bak.customLooks === "object") prevSnapObj.customLooks = bak.customLooks;
+          if (bak.layout2d && typeof bak.layout2d === "object") prevSnapObj.layout2d = bak.layout2d;
           undoStack.push(JSON.stringify(prevSnapObj));
           if (undoStack.length > MAX_UNDO) undoStack.shift();
           redoStack = [];
@@ -156,8 +424,8 @@ function closeStage3DMode(saveEdit = true) {
         state.cues = bak.cues;
         state.cueBanks = bak.cueBanks;
         if (Array.isArray(bak.customGroups)) state.customGroups = bak.customGroups;
-        if (typeof reconcileGroupMasters === "function") reconcileGroupMasters();
         if (bak.customLooks && typeof bak.customLooks === "object") state.customLooks = bak.customLooks;
+        if (bak.layout2d && typeof bak.layout2d === "object") state.layout2d = bak.layout2d;
         cueDraftSteps = Array.isArray(bak.cueDraftSteps) ? bak.cueDraftSteps : [];
         sel = new Set(Array.from(sel).filter((i) => Number.isInteger(i) && i >= 0 && i < state.fx.length));
         if (!sel.size && state.fx.length > 0) sel.add(0);
@@ -165,6 +433,9 @@ function closeStage3DMode(saveEdit = true) {
           liveOverride.color = null;
           liveBuskBlend = null;
           if (typeof syncLiveOverrideUI === "function") syncLiveOverrideUI();
+          _reconcileAllAfterEdit3DRigCountChange();
+        } else if (typeof reconcileGroupMasters === "function") {
+          reconcileGroupMasters();
         }
         if (typeof markDmxDirty === "function") markDmxDirty();
         rebuild3D();
@@ -174,9 +445,13 @@ function closeStage3DMode(saveEdit = true) {
       showToast("Perubahan Edit 3D dibatalkan.");
     }
     edit3dBackupSnapshot = null;
+    edit3dUndoStack = [];
   }
 
   stageMode = "normal";
+  edit3dLightingMode = stage3dDaylight ? "daylight" : "work";
+  edit3dWorklight = false;
+  edit3dGestureMode = "orbit";
   monitorAutoOrbit = false;
   monitorCleanView = false;
   // LAZY UNMOUNT: Kosongkan total DOM overlay editor/monitor dari RAM!
@@ -186,8 +461,13 @@ function closeStage3DMode(saveEdit = true) {
     host.classList.add("hidden");
   }
   setStageWrapFullscreen(false, false);
-  rebuildStageEnvironment(); // Hapus hitbox edit, matikan worklight, balik gelap show!
+  if (typeof syncAimPtBarUI === "function") syncAimPtBarUI();
+  syncStage3DDaylightUI();
+  rebuildStageEnvironment(); // Hapus hitbox edit, matikan worklight, pertahankan pilihan Latar 3D Gelap/Siang!
+  if (typeof applyStage3DBeamBlendingMode === "function") applyStage3DBeamBlendingMode(true);
+  if (typeof invalidateLayout2dCache === "function") invalidateLayout2dCache();
   if (typeof markPixelMapUvDirty === "function") markPixelMapUvDirty();
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
   syncSelectionUI();
   syncFadersAndRig();
   syncRigStageSummaryUI();
@@ -211,6 +491,7 @@ function mountMonitor3DOverlay() {
       `</div>` +
       `<div class="flex flex-wrap items-center gap-1">` +
         `<button id="btnMonOrbit" type="button" class="btn btn-xs" aria-pressed="false">↻ Orbit</button>` +
+        `<button id="btnMonDaylight" type="button" class="btn btn-xs" aria-pressed="${stage3dDaylight}" title="Ganti latar panggung 3D: Gelap Malam / Siang Terang">${stage3dDaylight ? "☀️ Siang" : "🌙 Gelap"}</button>` +
         `<button id="btnMonLabels" type="button" class="btn btn-xs" aria-pressed="false">🏷 Label</button>` +
         `<button id="btnMonLabelCh" type="button" class="btn btn-xs" aria-pressed="false" title="Tampilkan Address DMX pada label lampu 3D (contoh: L1 Add 001)">🔢 +Ch</button>` +
         `<select id="monQualitySel" class="inp inp-sm font-mono" style="min-height:26px;padding:1px 5px;font-size:10.5px" title="Kualitas Render 3D">` +
@@ -228,6 +509,7 @@ function mountMonitor3DOverlay() {
 
   $$("#monTopBar .mon-cam-btn").forEach((b) => { b.onclick = () => setCameraPreset(b.dataset.cam); });
   $("#btnMonOrbit").onclick = () => { monitorAutoOrbit = !monitorAutoOrbit; syncMonitor3DOverlayUI(); };
+  $("#btnMonDaylight").onclick = () => { setStage3DDaylight(!stage3dDaylight, true, true); };
   $("#btnMonLabels").onclick = () => { monitorLabelsOn = !monitorLabelsOn; syncMonitor3DOverlayUI(); };
   $("#btnMonLabelCh").onclick = () => {
     state.stage.labelShowCh = !state.stage.labelShowCh;
@@ -259,6 +541,10 @@ function mountMonitor3DOverlay() {
 function syncMonitor3DOverlayUI() {
   if (stageMode !== "monitor") return;
   if ($("#btnMonOrbit")) $("#btnMonOrbit").setAttribute("aria-pressed", String(monitorAutoOrbit));
+  if ($("#btnMonDaylight")) {
+    $("#btnMonDaylight").setAttribute("aria-pressed", String(!!stage3dDaylight));
+    $("#btnMonDaylight").textContent = stage3dDaylight ? "☀️ Siang" : "🌙 Gelap";
+  }
   if ($("#btnMonLabels")) $("#btnMonLabels").setAttribute("aria-pressed", String(monitorLabelsOn));
   if ($("#btnMonLabelCh")) $("#btnMonLabelCh").setAttribute("aria-pressed", String(!!(state.stage && state.stage.labelShowCh)));
   if ($("#btnMonBlackout")) {
@@ -270,7 +556,7 @@ function syncMonitor3DOverlayUI() {
 }
 
 /* ============================================================================
-   STUDIO EDIT 3D (TRUSS MODULAR + PANGGUNG/BATAS + PROPERTI + TATA LETAK LAMPU)
+   STUDIO EDIT 3D PRO (2-ROW TOP BAR + DIRECT DRAG + FLOATING XYZ HUD + LOCAL UNDO + DAYLIGHT CAD)
    ============================================================================ */
 function mountEdit3DOverlay() {
   const host = $("#stage3DOverlayHost");
@@ -278,18 +564,33 @@ function mountEdit3DOverlay() {
   host.classList.remove("hidden");
   host.innerHTML =
     `<div class="s3d-edit-top">` +
-      `<div class="flex items-center gap-1.5 min-w-0">` +
-        `<span class="text-xs font-bold text-white truncate">✎ Studio Edit 3D</span>` +
-        `<button id="btnE3dWorklight" type="button" class="btn btn-xs" aria-pressed="${edit3dWorklight}">💡 Terang</button>` +
-        `<button id="btnE3dSnap" type="button" class="btn btn-xs" aria-pressed="${edit3dSnap}">🧲 0.25m</button>` +
-        `<button id="btnE3dLabelCh" type="button" class="btn btn-xs" aria-pressed="${!!(state.stage && state.stage.labelShowCh)}" title="Tampilkan Address DMX pada label lampu 3D (contoh: L1 Add 001)">🔢 +Ch</button>` +
+      `<div class="s3d-top-row">` +
+        `<div class="s3d-top-group">` +
+          `<button id="btnE3dWorklight" type="button" class="btn btn-xs" aria-pressed="${edit3dWorklight}">💡 Kerja</button>` +
+          `<button id="btnE3dSnap" type="button" class="btn btn-xs" aria-pressed="${edit3dSnap}" title="Snap grid 0.25m &amp; Magnet Truss otomatis">🧲 .25</button>` +
+          `<button id="btnE3dLabelCh" type="button" class="btn btn-xs" aria-pressed="${!!(state.stage && state.stage.labelShowCh)}" title="Tampilkan Address DMX pada label lampu 3D (contoh: L1 Add 001)">🔢+Ch</button>` +
+          `<button id="btnE3dUndo" type="button" class="btn btn-xs" disabled title="Undo 1 langkah di Studio Edit 3D">↶</button>` +
+        `</div>` +
+        `<div class="s3d-top-group shrink-0">` +
+          `<button id="btnE3dCancel" type="button" class="btn btn-xs btn-danger">✕ Batal</button>` +
+          `<button id="btnE3dSave" type="button" class="btn btn-xs btn-acc font-bold">✓ Simpan</button>` +
+        `</div>` +
       `</div>` +
-      `<div class="flex items-center gap-1 shrink-0">` +
-        `<button type="button" class="btn btn-xs e3d-cam-btn" data-cam="foh">FOH</button>` +
-        `<button type="button" class="btn btn-xs e3d-cam-btn" data-cam="top">Atas</button>` +
-        `<button type="button" class="btn btn-xs e3d-cam-btn" data-cam="3d">3D</button>` +
-        `<button id="btnE3dCancel" type="button" class="btn btn-xs btn-danger">✕ Batal</button>` +
-        `<button id="btnE3dSave" type="button" class="btn btn-xs btn-acc font-bold">✓ Simpan</button>` +
+      `<div class="s3d-top-row">` +
+        `<div class="s3d-gmode-group" role="group" aria-label="Mode gestur 3D">` +
+          `<button id="btnE3dModeOrbit" type="button" class="btn btn-xs e3d-gmode-btn" data-gmode="orbit" aria-pressed="true" title="Putar kamera 3D">🎥 Putar</button>` +
+          `<button id="btnE3dModeXZ" type="button" class="btn btn-xs e3d-gmode-btn" data-gmode="xz" aria-pressed="false" title="Seret langsung lampu/truss kiri-kanan (X) &amp; depan-belakang (Z)">✋ Geser XZ</button>` +
+          `<button id="btnE3dModeY" type="button" class="btn btn-xs e3d-gmode-btn" data-gmode="y" aria-pressed="false" title="Seret langsung tinggi atas-bawah (Y)">↕ Geser Y</button>` +
+        `</div>` +
+        `<button id="btnE3dCamCycle" type="button" class="btn btn-xs btn-cyan shrink-0" title="Siklus sudut kamera: FOH → Atas → Samping → 3D">🎥 3D</button>` +
+      `</div>` +
+    `</div>` +
+    `<div id="edit3dDragHud" class="e3d-drag-hud hidden" aria-live="off">` +
+      `<div class="e3d-hud-title"><span id="e3dHudTitleTxt">L1·B</span><span id="e3dHudMag" class="e3d-hud-magnet hidden"></span></div>` +
+      `<div class="e3d-hud-coords">` +
+        `<span id="e3dHudX" class="e3d-hud-axis">↔ X 0.00m (Tengah)</span>` +
+        `<span id="e3dHudY" class="e3d-hud-axis">↕ Y 0.00m (Tinggi)</span>` +
+        `<span id="e3dHudZ" class="e3d-hud-axis">⇕ Z 0.00m (Tengah)</span>` +
       `</div>` +
     `</div>` +
     `<div id="e3dDrawer" class="s3d-edit-drawer">` +
@@ -303,17 +604,13 @@ function mountEdit3DOverlay() {
       `<div id="e3dDrawerBody" class="s3d-edit-body thin-scroll"></div>` +
     `</div>`;
 
-  $$("#stage3DOverlayHost .e3d-cam-btn").forEach((b) => { b.onclick = () => setCameraPreset(b.dataset.cam); });
-  $("#btnE3dWorklight").onclick = () => {
-    edit3dWorklight = !edit3dWorklight;
-    $("#btnE3dWorklight").setAttribute("aria-pressed", String(edit3dWorklight));
-    rebuildStageEnvironment();
-  };
+  $("#btnE3dWorklight").onclick = () => cycleEdit3DLightingMode();
   $("#btnE3dSnap").onclick = () => {
     edit3dSnap = !edit3dSnap;
     $("#btnE3dSnap").setAttribute("aria-pressed", String(edit3dSnap));
     renderEdit3DDrawerBody();
   };
+  $("#btnE3dUndo").onclick = () => doEdit3DLocalUndo();
   $("#btnE3dCancel").onclick = () => closeStage3DMode(false);
   $("#btnE3dSave").onclick = () => closeStage3DMode(true);
   $("#btnE3dLabelCh").onclick = () => {
@@ -323,6 +620,10 @@ function mountEdit3DOverlay() {
     persist();
     showToast(state.stage.labelShowCh ? "🔢 Label 3D: tampilkan Address (contoh: L1 Add 001)." : "Info Address disembunyikan.");
   };
+  $$("#stage3DOverlayHost .e3d-gmode-btn").forEach((b) => {
+    b.onclick = () => setEdit3DGestureMode(b.dataset.gmode);
+  });
+  $("#btnE3dCamCycle").onclick = () => cycleEdit3DCameraPreset();
   $("#btnE3dFold").onclick = () => {
     edit3dDrawerFolded = !edit3dDrawerFolded;
     syncEdit3DFoldUI();
@@ -339,6 +640,10 @@ function mountEdit3DOverlay() {
     };
   });
 
+  syncEdit3DWorklightButton();
+  syncEdit3DGestureButtons();
+  syncEdit3DCamButton();
+  syncEdit3DUndoButton();
   syncEdit3DFoldUI();
   syncEdit3DTabButtons();
   renderEdit3DDrawerBody();
@@ -350,60 +655,129 @@ function syncEdit3DTabButtons() {
   });
 }
 
-function makeEdit3DSliderRow(label, min, max, step, val, unit, onVal, isCyan = false) {
+function makeEdit3DSliderRow(label, min, max, step, val, unit, onVal, isCyan = false, opts = null) {
   const row = document.createElement("div");
   row.className = "e3d-slider-row grid grid-cols-[92px_1fr_50px] items-center gap-2 text-[11px]";
   const l = document.createElement("span");
   l.className = "t-mute truncate font-medium";
   l.textContent = label;
+  const finePos = !!(opts && opts.posCoord);
   const inp = document.createElement("input");
   inp.type = "range";
   inp.min = String(min);
   inp.max = String(max);
-  inp.step = String(step);
+  // Position X/Y/Z sliders use 0.01 DOM step so magnet-snapped (e.g. 5.34m) & 0.01m values never get browser-quantized off-grid
+  inp.step = finePos ? "0.01" : String(step);
   inp.value = String(val);
   inp.className = "fader" + (isCyan ? " fader-cyan" : "");
   inp.style.height = "20px";
   const out = document.createElement("output");
   out.className = "font-mono text-right t-ink font-semibold";
-  const fmt = (v) => (step < 1 ? Number(v).toFixed(step <= 0.1 ? 1 : 2) : String(Math.round(v))) + unit;
+  const fmt = finePos
+    ? (v) => Number(v).toFixed(2) + unit
+    : (v) => (step < 1 ? Number(v).toFixed(step <= 0.1 ? 1 : 2) : String(Math.round(v))) + unit;
   out.textContent = fmt(val);
   updateFaderTrackFill(inp);
+
+  let undoCaptured = false;
+  const captureOnce = () => {
+    if (undoCaptured) return;
+    undoCaptured = true;
+    pushEdit3DUndoCheckpoint();
+    if (opts && typeof opts.onStart === "function") opts.onStart();
+  };
+  const endSession = () => {
+    undoCaptured = false;
+    if (opts && typeof opts.onEnd === "function") opts.onEnd();
+  };
+  inp.addEventListener("pointerdown", captureOnce);
+  inp.addEventListener("pointerup", endSession);
+  inp.addEventListener("pointercancel", endSession);
+  inp.onchange = endSession;
   inp.oninput = (e) => {
-    const v = Number(e.target.value);
+    captureOnce();
+    let v = Number(e.target.value);
+    if (finePos) {
+      if (edit3dSnap) v = Math.round(v * 4) / 4;
+      else v = Math.round(v * 100) / 100;
+      v = clamp(v, Number(min), Number(max));
+      if (String(v) !== e.target.value) inp.value = String(v);
+    }
     out.textContent = fmt(v);
     updateFaderTrackFill(inp);
     onVal(v);
   };
   row.append(l, inp, out);
+  row._inp = inp;
+  row._out = out;
+  row._fmt = fmt;
   return row;
+}
+
+function resolveEdit3DArrangeTargets(targetKey) {
+  const key = targetKey || "sel";
+  if (key === "sel") {
+    const arr = Array.from(sel).filter((i) => Number.isInteger(i) && i >= 0 && i < state.fx.length).sort((a, b) => a - b);
+    return arr.length ? arr : (state.fx.length ? [getActiveIdx()] : []);
+  }
+  if (key === "beam") return getBeamIndicesSorted();
+  if (key === "par") return getParIndicesSorted();
+  if (key === "strobe") return getStrobeIndicesSorted();
+  if (key === "all") return state.fx.map((_, i) => i);
+  if (key.startsWith("grp:")) {
+    const gid = key.slice(4);
+    const grp = (state.customGroups || []).find((g) => g && g.id === gid);
+    const rawList = grp ? (Array.isArray(grp.indices) ? grp.indices : (Array.isArray(grp.ids) ? grp.ids : null)) : null;
+    if (!rawList) return [];
+    const seen = new Set();
+    const out = [];
+    rawList.forEach((id) => {
+      if (Number.isInteger(id) && id >= 0 && id < state.fx.length && !seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
+    });
+    return out;
+  }
+  return [];
 }
 
 function arrangeFixturesOnTruss(trussIdx, targetIndices) {
   const trs = state.stage.trusses || [];
   const tr = trs[trussIdx];
-  if (!tr || !targetIndices.length) return;
-  const n = targetIndices.length;
-  targetIndices.forEach((fxIdx, rank) => {
+  const validTargets = Array.isArray(targetIndices)
+    ? targetIndices.filter((i) => Number.isInteger(i) && i >= 0 && i < state.fx.length)
+    : [];
+  if (!tr || !validTargets.length) return;
+  const n = validTargets.length;
+  const deckH = clamp(Number(state.stage.deckH) || 0, 0, 1.5);
+  const trLen = Math.max(1.0, Number(tr.len) || 6.0);
+  const endMargin = clamp(0.45 / Math.max(1.5, trLen), 0.06, 0.16);
+
+  validTargets.forEach((fxIdx, rank) => {
     const f = state.fx[fxIdx];
     if (!f) return;
     let u;
     if (tr.shape === "tower") {
-      u = 1.0; // Taruh di puncak tiang totem
-      f.mount = "standing";
+      u = n === 1 ? 1.0 : (0.45 + (rank / (n - 1)) * 0.55);
     } else if (tr.shape === "circle") {
       u = rank / n;
-      f.mount = "hanging";
     } else {
-      u = n === 1 ? 0.5 : (0.1 + (rank / (n - 1)) * 0.8);
-      f.mount = "hanging";
+      u = n === 1 ? 0.5 : (endMargin + (rank / (n - 1)) * (1 - 2 * endMargin));
     }
     const pt = samplePointOnTruss(tr, u);
+    const isStanding = tr.shape === "tower"
+      ? (u >= 0.92 || pt.y <= deckH + 1.05)
+      : (pt.y < Math.max(1.6, deckH + 1.2));
+    f.mount = isStanding ? "standing" : "hanging";
     f.x = pt.x;
-    f.y = tr.shape === "tower" ? Number((pt.y + 0.08).toFixed(2)) : Number(Math.max(0.3, pt.y - 0.16).toFixed(2));
+    f.y = isStanding
+      ? Number((pt.y + 0.08).toFixed(2))
+      : Number(Math.max(0.25, pt.y - 0.16).toFixed(2));
     f.z = pt.z;
-    if (f.type === "beam") aimFixtureAtPoint(f, f.x * 0.25, state.aimY + (state.stage.deckH || 0), 0.5);
+    if (f.type === "beam") aimFixtureAtPoint(f, f.x * 0.25, state.aimY + deckH, 0.5);
   });
+  _notifyEdit3DPosCommit();
   syncFadersAndRig();
   showToast(`🧲 ${n} lampu disusun rapi mengikuti Truss T${trussIdx + 1}!`, "ok");
 }
@@ -413,6 +787,7 @@ function renderEdit3DDrawerBody() {
   const body = $("#e3dDrawerBody");
   if (!body) return;
   body.innerHTML = "";
+  clearEdit3DLiveSliderRefs();
   const st = state.stage;
   const stepPos = edit3dSnap ? 0.25 : 0.1;
 
@@ -432,6 +807,7 @@ function renderEdit3DDrawerBody() {
       const b = document.createElement("button");
       b.type = "button"; b.className = "btn btn-xs"; b.textContent = txt;
       b.onclick = () => {
+        pushEdit3DUndoCheckpoint();
         st.trusses = makeDefaultTrusses(st.width, st.depth, st.trussH, k);
         if (k === "tenda" && st.roofType === "none") st.roofType = "arch";
         edit3dSelectedTrussIdx = 0;
@@ -450,6 +826,7 @@ function renderEdit3DDrawerBody() {
     bCol.type = "button"; bCol.className = "btn btn-xs";
     bCol.textContent = st.trussColor === "black" ? "🎨 Hitam" : "🎨 Perak";
     bCol.onclick = () => {
+      pushEdit3DUndoCheckpoint();
       st.trussColor = st.trussColor === "black" ? "silver" : "black";
       rebuildStageEnvironment(); renderEdit3DDrawerBody();
     };
@@ -458,6 +835,7 @@ function renderEdit3DDrawerBody() {
     bAdd.type = "button"; bAdd.className = "btn btn-xs btn-cyan"; bAdd.textContent = "+ Truss";
     bAdd.onclick = () => {
       if (trs.length >= MAX_TRUSSES) { showToast(`Maksimal ${MAX_TRUSSES} segmen truss.`, "warn"); return; }
+      pushEdit3DUndoCheckpoint();
       trs.push(sanitizeTrussItem({ shape: "straight", x: 0, y: st.trussH, z: 0, len: Math.min(8, st.width - 1), archH: 1.5, yaw: 0, tilt: 0 }, trs.length));
       edit3dSelectedTrussIdx = trs.length - 1;
       rebuildStageEnvironment(); renderEdit3DDrawerBody();
@@ -468,6 +846,7 @@ function renderEdit3DDrawerBody() {
     bDup.disabled = !trs.length;
     bDup.onclick = () => {
       if (!trs.length || trs.length >= MAX_TRUSSES) return;
+      pushEdit3DUndoCheckpoint();
       const cur = trs[edit3dSelectedTrussIdx];
       trs.push(sanitizeTrussItem(Object.assign({}, cur, { id: "tr_" + Date.now(), z: clamp(cur.z + 1.0, -14, 14) }), trs.length));
       edit3dSelectedTrussIdx = trs.length - 1;
@@ -480,6 +859,7 @@ function renderEdit3DDrawerBody() {
     bMir.title = "Duplikat simetris ke sisi berlawanan (-X, -Yaw)";
     bMir.onclick = () => {
       if (!trs.length || trs.length >= MAX_TRUSSES) { showToast(`Maksimal ${MAX_TRUSSES} segmen truss.`, "warn"); return; }
+      pushEdit3DUndoCheckpoint();
       const cur = trs[edit3dSelectedTrussIdx];
       trs.push(sanitizeTrussItem(Object.assign({}, cur, {
         id: "tr_mir_" + Date.now(),
@@ -496,6 +876,7 @@ function renderEdit3DDrawerBody() {
     bDel.disabled = !trs.length;
     bDel.onclick = () => {
       if (!trs.length) return;
+      pushEdit3DUndoCheckpoint();
       trs.splice(edit3dSelectedTrussIdx, 1);
       edit3dSelectedTrussIdx = Math.max(0, edit3dSelectedTrussIdx - 1);
       rebuildStageEnvironment(); renderEdit3DDrawerBody();
@@ -521,6 +902,7 @@ function renderEdit3DDrawerBody() {
     // Controls for Active Truss
     const curTr = trs[edit3dSelectedTrussIdx];
     if (curTr) {
+      const curIdx = edit3dSelectedTrussIdx;
       const shapeRow = document.createElement("div");
       shapeRow.className = "flex flex-wrap items-center gap-1 pb-2";
       [
@@ -532,6 +914,7 @@ function renderEdit3DDrawerBody() {
         sb.setAttribute("aria-pressed", String(curTr.shape === sh));
         sb.textContent = lbl;
         sb.onclick = () => {
+          pushEdit3DUndoCheckpoint();
           curTr.shape = sh;
           if (sh === "tower" && curTr.y > 2) curTr.y = Number(st.deckH || 0);
           else if (sh !== "tower" && curTr.y < 1) curTr.y = st.trussH;
@@ -546,10 +929,31 @@ function renderEdit3DDrawerBody() {
       const slWrap = document.createElement("div");
       slWrap.className = "space-y-1.5";
       const lenLbl = curTr.shape === "circle" ? "Diameter" : (curTr.shape === "tower" ? "Tinggi" : "Panjang");
+      const trHudEnd = () => { if (typeof hideEdit3DDragHud === "function") hideEdit3DDragHud(950); };
+      const rX = makeEdit3DSliderRow("Posisi X", -14, 14, stepPos, curTr.x, "m", (v) => {
+        curTr.x = v;
+        rebuildStageEnvironment();
+        if (typeof showEdit3DManualHud === "function") showEdit3DManualHud("truss", curIdx, "x");
+      }, false, { onEnd: trHudEnd, posCoord: true });
+      const rY = makeEdit3DSliderRow("Tinggi Y", 0, 12, stepPos, curTr.y, "m", (v) => {
+        curTr.y = v;
+        rebuildStageEnvironment();
+        if (typeof showEdit3DManualHud === "function") showEdit3DManualHud("truss", curIdx, "y");
+      }, false, { onEnd: trHudEnd, posCoord: true });
+      const rZ = makeEdit3DSliderRow("Posisi Z", -14, 14, stepPos, curTr.z, "m", (v) => {
+        curTr.z = v;
+        rebuildStageEnvironment();
+        if (typeof showEdit3DManualHud === "function") showEdit3DManualHud("truss", curIdx, "z");
+      }, false, { onEnd: trHudEnd, posCoord: true });
+
+      edit3dLiveSliderRefs.kind = "truss";
+      edit3dLiveSliderRefs.idx = curIdx;
+      edit3dLiveSliderRefs.xInp = rX._inp; edit3dLiveSliderRefs.xOut = rX._out; edit3dLiveSliderRefs.xFmt = rX._fmt;
+      edit3dLiveSliderRefs.yInp = rY._inp; edit3dLiveSliderRefs.yOut = rY._out; edit3dLiveSliderRefs.yFmt = rY._fmt;
+      edit3dLiveSliderRefs.zInp = rZ._inp; edit3dLiveSliderRefs.zOut = rZ._out; edit3dLiveSliderRefs.zFmt = rZ._fmt;
+
       slWrap.append(
-        makeEdit3DSliderRow("Posisi X", -14, 14, stepPos, curTr.x, "m", (v) => { curTr.x = v; rebuildStageEnvironment(); }),
-        makeEdit3DSliderRow("Tinggi Y", 0, 12, stepPos, curTr.y, "m", (v) => { curTr.y = v; rebuildStageEnvironment(); }),
-        makeEdit3DSliderRow("Posisi Z", -14, 14, stepPos, curTr.z, "m", (v) => { curTr.z = v; rebuildStageEnvironment(); }),
+        rX, rY, rZ,
         makeEdit3DSliderRow(lenLbl, 1.0, 22.0, stepPos, curTr.len, "m", (v) => { curTr.len = v; rebuildStageEnvironment(); }, true)
       );
       if (curTr.shape === "arch" || curTr.shape === "vwing") {
@@ -581,6 +985,7 @@ function renderEdit3DDrawerBody() {
     bLoadPr.onclick = () => {
       const hit = prs.find((p) => p.id === prSel.value);
       if (!hit) return;
+      pushEdit3DUndoCheckpoint();
       state.stage = sanitizeStageData(JSON.parse(JSON.stringify(hit.stage)));
       edit3dSelectedTrussIdx = 0;
       rebuildStageEnvironment(); renderEdit3DDrawerBody();
@@ -628,20 +1033,20 @@ function renderEdit3DDrawerBody() {
     cwLbl.className = "flex items-center gap-1.5 px-2 py-1 rounded-lg t-bg border t-line cursor-pointer";
     const cwChk = document.createElement("input");
     cwChk.type = "checkbox"; cwChk.checked = !!st.catwalk; cwChk.className = "accent-amber-400";
-    cwChk.onchange = (e) => { st.catwalk = e.target.checked; rebuildStageEnvironment(); };
+    cwChk.onchange = (e) => { pushEdit3DUndoCheckpoint(); st.catwalk = e.target.checked; rebuildStageEnvironment(); };
     cwLbl.append(cwChk, document.createTextNode("Catwalk (T)"));
 
     const flSel = document.createElement("select");
     flSel.className = "inp inp-sm text-[11px]";
     [["grid", "Lantai: Grid"], ["matte", "Lantai: Doff"], ["reflective", "Lantai: Reflektif"]].forEach(([v, t]) => flSel.add(new Option(t, v)));
     flSel.value = st.floorStyle || "grid";
-    flSel.onchange = (e) => { st.floorStyle = e.target.value; rebuildStageEnvironment(); };
+    flSel.onchange = (e) => { pushEdit3DUndoCheckpoint(); st.floorStyle = e.target.value; rebuildStageEnvironment(); };
 
     const rfSel = document.createElement("select");
     rfSel.className = "inp inp-sm text-[11px]";
     [["none", "Atap: Mati"], ["flat", "Atap: Datar"], ["arch", "Atap: Lengkung"]].forEach(([v, t]) => rfSel.add(new Option(t, v)));
     rfSel.value = st.roofType || "none";
-    rfSel.onchange = (e) => { st.roofType = e.target.value; rebuildStageEnvironment(); };
+    rfSel.onchange = (e) => { pushEdit3DUndoCheckpoint(); st.roofType = e.target.value; rebuildStageEnvironment(); };
 
     const qSel = document.createElement("select");
     qSel.className = "inp inp-sm text-[11px]";
@@ -660,7 +1065,7 @@ function renderEdit3DDrawerBody() {
     encHead.className = "flex items-center justify-between gap-2 text-[11px] font-bold cursor-pointer";
     const encChk = document.createElement("input");
     encChk.type = "checkbox"; encChk.checked = !!enc.enabled; encChk.className = "accent-amber-400";
-    encChk.onchange = (e) => { enc.enabled = e.target.checked; rebuildStageEnvironment(); renderEdit3DDrawerBody(); };
+    encChk.onchange = (e) => { pushEdit3DUndoCheckpoint(); enc.enabled = e.target.checked; rebuildStageEnvironment(); renderEdit3DDrawerBody(); };
     const encLeft = document.createElement("span");
     encLeft.className = "inline-flex items-center gap-1.5";
     encLeft.append(encChk, document.createTextNode("🧱 Batas Ruangan Keliling (Sinar tidak tembus keluar)"));
@@ -690,7 +1095,7 @@ function renderEdit3DDrawerBody() {
       b.type = "button"; b.className = "btn btn-xs";
       b.setAttribute("aria-pressed", String(st.backdrop === k));
       b.textContent = txt;
-      b.onclick = () => { st.backdrop = k; rebuildStageEnvironment(); renderEdit3DDrawerBody(); };
+      b.onclick = () => { pushEdit3DUndoCheckpoint(); st.backdrop = k; rebuildStageEnvironment(); renderEdit3DDrawerBody(); };
       bdRow.appendChild(b);
     });
     wrap.appendChild(bdRow);
@@ -706,7 +1111,7 @@ function renderEdit3DDrawerBody() {
       l.className = "inline-flex items-center gap-1.5 px-2 py-1 rounded-lg t-bg border t-line cursor-pointer";
       const c = document.createElement("input");
       c.type = "checkbox"; c.checked = !!checked; c.className = "accent-amber-400";
-      c.onchange = (e) => { cb(e.target.checked); rebuildStageEnvironment(); };
+      c.onchange = (e) => { pushEdit3DUndoCheckpoint(); cb(e.target.checked); rebuildStageEnvironment(); };
       l.append(c, document.createTextNode(txt));
       return l;
     };
@@ -724,7 +1129,7 @@ function renderEdit3DDrawerBody() {
       b.type = "button"; b.className = "btn btn-xs";
       b.setAttribute("aria-pressed", String((st.humanCount ?? 1) === n));
       b.textContent = n === 0 ? "Mati" : `${n} Orang`;
-      b.onclick = () => { st.humanCount = n; st.showHuman = n > 0; rebuildStageEnvironment(); renderEdit3DDrawerBody(); };
+      b.onclick = () => { pushEdit3DUndoCheckpoint(); st.humanCount = n; st.showHuman = n > 0; rebuildStageEnvironment(); renderEdit3DDrawerBody(); };
       hRow.appendChild(b);
     });
     wrap.appendChild(hRow);
@@ -737,7 +1142,7 @@ function renderEdit3DDrawerBody() {
       b.type = "button"; b.className = "btn btn-xs";
       b.setAttribute("aria-pressed", String((st.propMode || "none") === k));
       b.textContent = txt;
-      b.onclick = () => { st.propMode = k; rebuildStageEnvironment(); renderEdit3DDrawerBody(); };
+      b.onclick = () => { pushEdit3DUndoCheckpoint(); st.propMode = k; rebuildStageEnvironment(); renderEdit3DDrawerBody(); };
       pRow.appendChild(b);
     });
     wrap.appendChild(pRow);
@@ -746,7 +1151,7 @@ function renderEdit3DDrawerBody() {
     return;
   }
 
-  // === SUB-TAB 4: TATA LETAK LAMPU & AUTO-SUSUN KE TRUSS ===
+  // === SUB-TAB 4: TATA LETAK LAMPU PRO & AUTO-SUSUN FLEKSIBEL KE TRUSS ===
   const wrap = document.createElement("div");
   wrap.className = "space-y-2";
 
@@ -765,11 +1170,23 @@ function renderEdit3DDrawerBody() {
   const actIdx = getActiveIdx();
   const f = state.fx[actIdx];
   if (f) {
-    wrap.append(
-      makeEdit3DSliderRow(`L${actIdx + 1} Posisi X`, -(st.width / 2 + 2), st.width / 2 + 2, stepPos, f.x, "m", (v) => { f.x = v; }),
-      makeEdit3DSliderRow(`L${actIdx + 1} Tinggi Y`, 0.2, st.trussH + 3, stepPos, f.y, "m", (v) => { f.y = v; }),
-      makeEdit3DSliderRow(`L${actIdx + 1} Posisi Z`, -(st.depth / 2 + 2), st.depth / 2 + 2, stepPos, f.z, "m", (v) => { f.z = v; })
-    );
+    const fxHudEnd = () => {
+      _notifyEdit3DPosCommit();
+      if (typeof hideEdit3DDragHud === "function") hideEdit3DDragHud(950);
+    };
+    const rFxX = makeEdit3DSliderRow(`L${actIdx + 1} Posisi X`, -(st.width / 2 + 2), st.width / 2 + 2, stepPos, f.x, "m", (v) => {
+      f.x = v;
+      if (typeof showEdit3DManualHud === "function") showEdit3DManualHud("fx", actIdx, "x");
+    }, false, { onEnd: fxHudEnd, posCoord: true });
+    const rFxY = makeEdit3DSliderRow(`L${actIdx + 1} Tinggi Y`, 0.2, st.trussH + 3, stepPos, f.y, "m", (v) => {
+      f.y = v;
+      if (typeof showEdit3DManualHud === "function") showEdit3DManualHud("fx", actIdx, "y");
+    }, false, { onEnd: fxHudEnd, posCoord: true });
+    const rFxZ = makeEdit3DSliderRow(`L${actIdx + 1} Posisi Z`, -(st.depth / 2 + 2), st.depth / 2 + 2, stepPos, f.z, "m", (v) => {
+      f.z = v;
+      if (typeof showEdit3DManualHud === "function") showEdit3DManualHud("fx", actIdx, "z");
+    }, false, { onEnd: fxHudEnd, posCoord: true });
+    wrap.append(rFxX, rFxY, rFxZ);
 
     const mRow = document.createElement("div");
     mRow.className = "flex flex-wrap items-center gap-1.5 pt-1 border-t t-line text-[11px]";
@@ -777,37 +1194,83 @@ function renderEdit3DDrawerBody() {
     bMnt.type = "button"; bMnt.className = "btn btn-xs";
     bMnt.textContent = f.mount === "standing" ? "⬆ Berdiri" : "⬇ Gantung";
     bMnt.onclick = () => {
+      pushEdit3DUndoCheckpoint();
       f.mount = f.mount === "standing" ? "hanging" : "standing";
       if (f.mount === "standing" && f.y > 2.5) f.y = Number((st.deckH + 0.15).toFixed(2));
       else if (f.mount === "hanging" && f.y < 1.5) f.y = Number((st.trussH - 0.15).toFixed(2));
+      _notifyEdit3DPosCommit();
       renderEdit3DDrawerBody();
     };
+
+    edit3dLiveSliderRefs.kind = "fx";
+    edit3dLiveSliderRefs.idx = actIdx;
+    edit3dLiveSliderRefs.xInp = rFxX._inp; edit3dLiveSliderRefs.xOut = rFxX._out; edit3dLiveSliderRefs.xFmt = rFxX._fmt;
+    edit3dLiveSliderRefs.yInp = rFxY._inp; edit3dLiveSliderRefs.yOut = rFxY._out; edit3dLiveSliderRefs.yFmt = rFxY._fmt;
+    edit3dLiveSliderRefs.zInp = rFxZ._inp; edit3dLiveSliderRefs.zOut = rFxZ._out; edit3dLiveSliderRefs.zFmt = rFxZ._fmt;
+    edit3dLiveSliderRefs.mountBtn = bMnt;
 
     const ySel = document.createElement("select");
     ySel.className = "inp inp-sm font-mono text-[11px]";
     [0, 90, 180, 270].forEach((deg) => ySel.add(new Option(`Yaw ${deg}°`, String(deg))));
     ySel.value = String(f.baseYaw || 0);
-    ySel.onchange = (e) => { f.baseYaw = Number(e.target.value) || 0; };
+    ySel.onchange = (e) => {
+      pushEdit3DUndoCheckpoint();
+      f.baseYaw = Number(e.target.value) || 0;
+      _notifyEdit3DPosCommit();
+    };
+
+    const invLbl = document.createElement("label");
+    invLbl.className = "inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md t-bg border t-line cursor-pointer text-[10.5px]";
+    invLbl.title = "Saat Mirror X pada Beam, otomatis balik invertPan agar gerakan kiri-kanan simetris";
+    const invChk = document.createElement("input");
+    invChk.id = "chkE3dMirrorInvPan";
+    invChk.type = "checkbox";
+    invChk.checked = !!edit3dMirrorAutoInvertPan;
+    invChk.className = "accent-amber-400";
+    invChk.onchange = (e) => { edit3dMirrorAutoInvertPan = !!e.target.checked; };
+    invLbl.append(invChk, document.createTextNode("Auto Invert Pan"));
 
     const bMirFx = document.createElement("button");
+    bMirFx.id = "btnE3dMirrorFx";
     bMirFx.type = "button"; bMirFx.className = "btn btn-xs btn-acc ml-auto";
     bMirFx.textContent = "⇄ Mirror X (+Lampu)";
-    bMirFx.title = "Duplikat lampu ini secara simetris di sisi kanan/kiri (-X)";
+    bMirFx.title = "Duplikat lampu ini secara simetris di sisi kanan/kiri (-X, cermin Yaw & opsi Auto Invert Pan)";
     bMirFx.onclick = () => {
       const capM = getRigCapacitySummary();
       const needM = getFixtureBlockSize(f);
+      const fp = getFixtureFootprint(f);
       if (state.fx.length >= MAX_FIXTURES || capM.usedCh + needM > capM.maxCh) {
-        showToast(`Kapasitas blok DMX penuh (${capM.usedCh}/${capM.maxCh} Ch). Naikkan batas channel di Tab DMX.`, "warn");
+        showToast(`Kapasitas blok DMX penuh (${capM.usedCh}/${capM.maxCh} Ch, maks ${MAX_FIXTURES} lampu). Naikkan batas channel di Tab DMX.`, "warn");
         return;
       }
-      const maxEnd = state.fx.reduce((m, x) => Math.max(m, (x.addr || 1) + getFixtureFootprint(x) - 1), 0);
+      const nextAddr = typeof findNextFreeDmxAddr === "function"
+        ? findNextFreeDmxAddr(fp, 1, state.maxCh)
+        : 0;
+      const addrConflict = !nextAddr || (nextAddr + fp - 1 > state.maxCh) || state.fx.some((x) => {
+        const s = Math.max(1, Number(x.addr) || 1);
+        const e = s + getFixtureFootprint(x) - 1;
+        return nextAddr <= e && (nextAddr + fp - 1) >= s;
+      });
+      if (addrConflict) {
+        showToast(`Tidak ada alamat DMX kosong untuk ${fp} Ch di batas ${state.maxCh} Ch.`, "warn");
+        return;
+      }
+
+      pushEdit3DUndoCheckpoint();
+      const origBaseYaw = ((Number(f.baseYaw) || 0) % 360 + 360) % 360;
+      const mirBaseYaw = (360 - origBaseYaw) % 360;
+      const mirHeadYaw = f.headYaw ? -Number(f.headYaw) : 0;
+      const nextInvertPan = (f.type === "beam" && edit3dMirrorAutoInvertPan) ? !f.invertPan : !!f.invertPan;
       const twin = Object.assign({}, f, {
         x: Number((-f.x).toFixed(2)),
-        baseYaw: f.baseYaw || 0,
-        addr: typeof findNextFreeDmxAddr === "function" ? findNextFreeDmxAddr(getFixtureFootprint(f), 1, state.maxCh) : clamp(maxEnd + 1, 1, state.maxCh),
+        baseYaw: mirBaseYaw,
+        headYaw: mirHeadYaw,
+        invertPan: nextInvertPan,
+        addr: nextAddr,
         rawCh: Array.isArray(f.rawCh) ? f.rawCh.slice(0, 32) : new Array(16).fill(0)
       });
       state.fx.push(twin);
+      const newIdx = state.fx.length - 1;
       const cloneMirState = (srcSt) => srcSt
         ? Object.assign({}, srcSt, Array.isArray(srcSt.rawCh) ? { rawCh: srcSt.rawCh.slice(0, 32) } : {})
         : makeFixtureState(twin);
@@ -819,45 +1282,79 @@ function renderEdit3DDrawerBody() {
         });
       }
       cueDraftSteps.forEach((stItem) => { if (Array.isArray(stItem.state)) stItem.state.push(makeFixtureState(twin)); });
-      sel = new Set([state.fx.length - 1]);
+      sel = new Set([newIdx]);
+
+      if (typeof reconcileLayout2dAfterRigChange === "function") reconcileLayout2dAfterRigChange("add", [newIdx]);
+      if (typeof reconcileFixtureLimitsAfterRigChange === "function") reconcileFixtureLimitsAfterRigChange("sync");
+      if (typeof reconcilePhaserTargetsAfterRigChange === "function") reconcilePhaserTargetsAfterRigChange();
+      if (typeof reconcilePixelMapTargetsAfterRigChange === "function") reconcilePixelMapTargetsAfterRigChange();
+      if (typeof reconcileGroupMasters === "function") reconcileGroupMasters();
+      if (typeof markPixelMapUvDirty === "function") markPixelMapUvDirty();
+      if (typeof markGroupMasterLutDirty === "function") markGroupMasterLutDirty();
+      if (typeof markFixtureLimitsLutDirty === "function") markFixtureLimitsLutDirty();
+      if (typeof invalidateDmxLabelCache === "function") invalidateDmxLabelCache();
+      if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
       if (typeof markDmxDirty === "function") markDmxDirty();
+
       rebuild3D();
+      syncSelectionUI();
       renderEdit3DDrawerBody();
-      showToast(`⇄ L${state.fx.length} duplikat simetris (X=${twin.x}m, Ch ${twin.addr}) ditambahkan!`, "ok");
+      const invTxt = (f.type === "beam" && edit3dMirrorAutoInvertPan) ? ` · InvPan:${twin.invertPan ? "ON" : "OFF"}` : "";
+      showToast(`⇄ L${state.fx.length} duplikat simetris (X=${twin.x}m, Yaw ${twin.baseYaw}°${invTxt}, Ch ${twin.addr}) ditambahkan!`, "ok");
     };
-    mRow.append(bMnt, ySel, bMirFx);
+    mRow.append(bMnt, ySel, invLbl, bMirFx);
     wrap.appendChild(mRow);
   }
 
-  // Auto-Susun Lampu ke Truss Aktif
+  // Auto-Susun Lampu Fleksibel (Lampu Aktif / Tipe / Semua / Custom Group) ke Truss Aktif
   const trs = st.trusses || [];
   const snapRow = document.createElement("div");
   snapRow.className = "flex flex-wrap items-center gap-1.5 pt-1.5 border-t t-line";
+
   const trSel = document.createElement("select");
-  trSel.className = "inp inp-sm flex-1 min-w-[110px] text-[11px]";
+  trSel.id = "e3dArrangeTrussSel";
+  trSel.className = "inp inp-sm flex-1 min-w-[104px] text-[11px]";
   if (!trs.length) trSel.add(new Option("Belum ada Truss", ""));
   else trs.forEach((t, idx) => trSel.add(new Option(`T${idx + 1} · ${t.shape.toUpperCase()} (${t.len}m)`, String(idx))));
   if (trs.length) trSel.value = String(clamp(edit3dSelectedTrussIdx, 0, trs.length - 1));
   trSel.onchange = (e) => { edit3dSelectedTrussIdx = Number(e.target.value) || 0; rebuildStageEnvironment(); };
 
-  const bSnapSel = document.createElement("button");
-  bSnapSel.type = "button"; bSnapSel.className = "btn btn-xs btn-cyan"; bSnapSel.textContent = "🧲 Susun L" + (actIdx + 1);
-  bSnapSel.disabled = !trs.length;
-  bSnapSel.onclick = () => {
-    arrangeFixturesOnTruss(Number(trSel.value) || 0, Array.from(sel));
+  const tgtSel = document.createElement("select");
+  tgtSel.id = "e3dArrangeTargetSel";
+  tgtSel.className = "inp inp-sm flex-1 min-w-[116px] text-[11px]";
+  const beams = getBeamIndicesSorted();
+  const pars = getParIndicesSorted();
+  const strobes = getStrobeIndicesSorted();
+  tgtSel.add(new Option(sel.size > 1 ? `Lampu Terpilih (${sel.size})` : `Lampu Aktif (L${actIdx + 1})`, "sel"));
+  tgtSel.add(new Option(`Semua Beam (${beams.length})`, "beam"));
+  tgtSel.add(new Option(`Semua Par (${pars.length})`, "par"));
+  tgtSel.add(new Option(`Semua Strobe (${strobes.length})`, "strobe"));
+  tgtSel.add(new Option(`Semua Lampu (${state.fx.length})`, "all"));
+  (state.customGroups || []).forEach((g) => {
+    if (!g || !g.id) return;
+    const rawList = Array.isArray(g.indices) ? g.indices : (Array.isArray(g.ids) ? g.ids : []);
+    const cnt = rawList.filter((id) => Number.isInteger(id) && id >= 0 && id < state.fx.length).length;
+    if (cnt > 0) tgtSel.add(new Option(`Grup: ${g.name || g.id} (${cnt})`, `grp:${g.id}`));
+  });
+  const hasPrevTgt = Array.from(tgtSel.options).some((op) => op.value === edit3dArrangeTarget);
+  if (!hasPrevTgt) edit3dArrangeTarget = "sel";
+  tgtSel.value = edit3dArrangeTarget;
+  tgtSel.onchange = (e) => { edit3dArrangeTarget = e.target.value || "sel"; };
+
+  const bSnapGo = document.createElement("button");
+  bSnapGo.id = "btnE3dArrangeGo";
+  bSnapGo.type = "button"; bSnapGo.className = "btn btn-xs btn-cyan font-semibold";
+  bSnapGo.textContent = "🧲 Susun ke Truss";
+  bSnapGo.disabled = !trs.length;
+  bSnapGo.onclick = () => {
+    const targets = resolveEdit3DArrangeTargets(tgtSel.value);
+    if (!targets.length) { showToast("Target lampu kosong.", "warn"); return; }
+    pushEdit3DUndoCheckpoint();
+    arrangeFixturesOnTruss(Number(trSel.value) || 0, targets);
     renderEdit3DDrawerBody();
   };
 
-  const bSnapBeams = document.createElement("button");
-  bSnapBeams.type = "button"; bSnapBeams.className = "btn btn-xs btn-acc"; bSnapBeams.textContent = "🧲 Susun Semua Beam";
-  bSnapBeams.disabled = !trs.length;
-  bSnapBeams.onclick = () => {
-    const beams = getBeamIndicesSorted();
-    if (!beams.length) { showToast("Tidak ada Beam.", "warn"); return; }
-    arrangeFixturesOnTruss(Number(trSel.value) || 0, beams);
-    renderEdit3DDrawerBody();
-  };
-  snapRow.append(trSel, bSnapSel, bSnapBeams);
+  snapRow.append(trSel, tgtSel, bSnapGo);
   wrap.appendChild(snapRow);
 
   body.appendChild(wrap);

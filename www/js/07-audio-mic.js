@@ -1202,11 +1202,6 @@ function syncMicBeatUI() {
     btn.textContent = micBeat.active ? "■ Stop S2L" : "🎙 Aktifkan S2L";
     btn.setAttribute("aria-pressed", String(micBeat.active));
   }
-  const b = $("#micBadge");
-  if (b) {
-    b.classList.toggle("hidden", !micBeat.active);
-    if (micBeat.active) b.textContent = "S2L " + getStlActiveBandsShortSummary();
-  }
   const st = $("#micBeatStatus");
   if (st) {
     const bandSum = getStlActiveBandsShortSummary();

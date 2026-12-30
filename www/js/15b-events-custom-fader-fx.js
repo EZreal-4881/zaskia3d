@@ -291,6 +291,9 @@ function bindEventsCustom() {
   if ($("#stageTopRightBar")) {
     $("#stageTopRightBar").addEventListener("click", (e) => handleCustomPickCapture(e, false), true);
   }
+  if ($("#quickDock")) {
+    $("#quickDock").addEventListener("click", (e) => handleCustomPickCapture(e, false), true);
+  }
 
   // Safe Hold 3s Lamp ON / Lamp OFF / Motor Reset
   $$(".safe-beam-cmd").forEach((btn) => {
@@ -316,6 +319,8 @@ function bindEventsFader() {
   if ($("#btnBlindViewToggle")) $("#btnBlindViewToggle").onclick = () => setFaderBlindView(faderBlindView === "live" ? "blind" : "live");
   if ($("#btnBlindGrabLive")) $("#btnBlindGrabLive").onclick = () => grabLiveToBlind();
   if ($("#btnBlindClearSel")) $("#btnBlindClearSel").onclick = () => clearBlindSelectedFixtures();
+  if ($("#btnBlindUndo")) $("#btnBlindUndo").onclick = () => { if (typeof doBlindUndo === "function") doBlindUndo(); };
+  if ($("#btnBlindRedo")) $("#btnBlindRedo").onclick = () => { if (typeof doBlindRedo === "function") doBlindRedo(); };
   if ($("#btnBlindRevert")) $("#btnBlindRevert").onclick = () => revertFaderBlind();
   if ($("#btnBlindCommit")) $("#btnBlindCommit").onclick = () => commitFaderBlind();
   if ($("#btnCopyAttrOpen")) $("#btnCopyAttrOpen").onclick = openCopyAttrModal;

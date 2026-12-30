@@ -16,10 +16,18 @@ let camera = null;
 let stageFog = null;
 let stageEnvGroup = null;
 let trussHitMeshes = [];
+let trussGroups = [];
+let _fxHitMeshes = [];
+let _appliedBeamDaylightMode = null;
 let aimReticleGroup = null;
 let aimReticleRing = null;
 let aimReticleStem = null;
+let aimReticleFloorRing = null;
+let aimReticleCross = null;
 let aimReticleAlpha = 0;
+let _appliedAimReticleDaylight = null;
+const _aimBoxScratch = { xMin: -8.5, xMax: 8.5, yMin: 0, yMax: 8.0, zMin: -6.8, zMax: 8.4, deckH: 0, halfW: 5, halfD: 4, cwExtra: 0 };
+const _aimRayOut = { hit: false, x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, surface: "floor", label: "Lantai", onDeck: false, clampedFallback: false };
 let sharedGeo = null;
 let sharedTex = null;
 let fixtureObjs = [];
@@ -48,8 +56,54 @@ let _vMaj = null;
 let _vMin = null;
 let _camRight = null;
 let _camUp = null;
+let _dragPlane = null;
+let _dragNormal = null;
+let _dragStartPt = null;
+let _dragCurPt = null;
+let _dragObjOrig = null;
+let _dragGrabOff = null;
+let _hudProjVec = null;
 let _rayHit = { hit: false, dist: 16, x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, surface: "none" };
 let _rayHit2 = { hit: false, dist: 16, x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, surface: "none" };
+
+// Pre-allocated scratch buffers for Direct Touch Drag 3D, Magnet Truss Snap & Live XYZ HUD (zero GC)
+const EDIT3D_MAGNET_ATTACH_DIST = 0.48;
+const EDIT3D_MAGNET_DETACH_DIST = 0.62;
+const EDIT3D_TRUSS_SHAPE_SHORT = { straight: "Lurus", arch: "Lengkung", circle: "Circle", vwing: "V-Wing", tower: "Tiang" };
+const _magSegA = { x: 0, y: 0, z: 0 };
+const _magSegB = { x: 0, y: 0, z: 0 };
+const _magClosest = { x: 0, y: 0, z: 0 };
+const _magBestOut = { found: false, trussIdx: -1, u: 0, dist: 999, x: 0, y: 0, z: 0, shape: "" };
+const _dragBounds = { xMin: -7, xMax: 7, yMin: 0.2, yMax: 8.5, zMin: -6, zMax: 6, deckH: 0 };
+const _pickScratch = { kind: "", idx: -1 };
+const _edit3dDragState = {
+  active: false,
+  pointerId: -1,
+  kind: "", // "fx" | "truss"
+  idx: -1,
+  axisMode: "xz", // "xz" | "y"
+  startX: 0,
+  startY: 0,
+  startZ: 0,
+  startMount: "hanging",
+  moved: false,
+  undoPushed: false,
+  magnetActive: false,
+  magnetTrussIdx: -1,
+  magnetU: 0,
+  magnetLabel: "",
+  hudManualActive: false,
+  hudManualKind: "",
+  hudManualIdx: -1,
+  hudManualAxis: "xz",
+  hudHideTimer: null,
+  lastHudTransform: "",
+  lastHudTitle: "",
+  lastHudMag: "",
+  lastHudX: "",
+  lastHudY: "",
+  lastHudZ: ""
+};
 
 const cam = {
   th: 0.28,
@@ -303,14 +357,18 @@ function refreshFixture3DLabels() {
 /* ============================================================================
    MODULAR TRUSS GEOMETRY SAMPLER (USED BY BOTH 3D RENDER & AUTO-ARRANGE LAMPS!)
    ============================================================================ */
-function samplePointOnTruss(tr, u) {
+function samplePointOnTruss(tr, u, out = null) {
   const t = clamp(Number(u) || 0, 0, 1);
   const len = Math.max(1.0, Number(tr.len) || 6.0);
   const ah = Number(tr.archH) || 0;
   let lx = 0, ly = 0, lz = 0;
 
   if (tr.shape === "tower") {
-    return { x: Number(tr.x) || 0, y: (Number(tr.y) || 0) + t * len, z: Number(tr.z) || 0 };
+    const tx = Number(tr.x) || 0;
+    const ty = (Number(tr.y) || 0) + t * len;
+    const tz = Number(tr.z) || 0;
+    if (out) { out.x = tx; out.y = ty; out.z = tz; return out; }
+    return { x: tx, y: ty, z: tz };
   }
   if (tr.shape === "straight") {
     lx = (t - 0.5) * len;
@@ -336,11 +394,11 @@ function samplePointOnTruss(tr, u) {
   const cy = Math.cos(yawRad), sy = Math.sin(yawRad);
   const wx = lx * cy + z1 * sy;
   const wz = -lx * sy + z1 * cy;
-  return {
-    x: Number(((Number(tr.x) || 0) + wx).toFixed(2)),
-    y: Number(Math.max(0.2, (Number(tr.y) || 0) + y1).toFixed(2)),
-    z: Number(((Number(tr.z) || 0) + wz).toFixed(2))
-  };
+  const rx = Math.round(((Number(tr.x) || 0) + wx) * 100) / 100;
+  const ry = Math.round(Math.max(0.2, (Number(tr.y) || 0) + y1) * 100) / 100;
+  const rz = Math.round(((Number(tr.z) || 0) + wz) * 100) / 100;
+  if (out) { out.x = rx; out.y = ry; out.z = rz; return out; }
+  return { x: rx, y: ry, z: rz };
 }
 
 function addTrussStrutBetween(group, p1, p2, thick, matSolid, matWire, hitArr, trussIdx) {
@@ -372,21 +430,102 @@ function addTrussStrutBetween(group, p1, p2, thick, matSolid, matWire, hitArr, t
   }
 }
 
+function isStage3DDaylightActive() {
+  return (typeof stage3dDaylight !== "undefined" && !!stage3dDaylight) ||
+    (stageMode === "edit" && typeof edit3dLightingMode !== "undefined" && edit3dLightingMode === "daylight");
+}
+
+function isEdit3DDaylightMode() {
+  return isStage3DDaylightActive();
+}
+
+function applyStage3DBeamBlendingMode(force = false) {
+  if (!hasWebGL || typeof THREE === "undefined") return;
+  const isDaylight = isEdit3DDaylightMode();
+  if (!force && _appliedBeamDaylightMode === isDaylight) return;
+  _appliedBeamDaylightMode = isDaylight;
+  const wantBlend = isDaylight ? THREE.NormalBlending : THREE.AdditiveBlending;
+  for (let i = 0; i < fixtureObjs.length; i++) {
+    const o = fixtureObjs[i];
+    if (!o) continue;
+    if (o.cone && o.cone.material && o.cone.material.blending !== wantBlend) {
+      o.cone.material.blending = wantBlend;
+      o.cone.material.needsUpdate = true;
+    }
+    if (o.core && o.core.material && o.core.material.blending !== wantBlend) {
+      o.core.material.blending = wantBlend;
+      o.core.material.needsUpdate = true;
+    }
+    if (o.spot && o.spot.material && o.spot.material.blending !== wantBlend) {
+      o.spot.material.blending = wantBlend;
+      o.spot.material.needsUpdate = true;
+    }
+    if (o.bounce && o.bounce.material && o.bounce.material.blending !== wantBlend) {
+      o.bounce.material.blending = wantBlend;
+      o.bounce.material.needsUpdate = true;
+    }
+    if (o.flare && o.flare.material && o.flare.material.blending !== wantBlend) {
+      o.flare.material.blending = wantBlend;
+      o.flare.material.needsUpdate = true;
+    }
+    if (o.ex && o.ex.length) {
+      for (let k = 0; k < o.ex.length; k++) {
+        const e = o.ex[k];
+        if (e.cone && e.cone.material && e.cone.material.blending !== wantBlend) {
+          e.cone.material.blending = wantBlend;
+          e.cone.material.needsUpdate = true;
+        }
+        if (e.spot && e.spot.material && e.spot.material.blending !== wantBlend) {
+          e.spot.material.blending = wantBlend;
+          e.spot.material.needsUpdate = true;
+        }
+      }
+    }
+  }
+}
+
+// Zero-allocation in-place color compensation for Daylight 3D (#d4dde8):
+// - Preserves 100% original hue for all colored beams (Red/Blue/Green/Yellow/Cyan/Magenta/Amber/etc.)
+// - Preserves true WHITE for white beams (pure #ffffff core/spot/flare on #d4dde8 neutral-light backdrop!)
+function compensateDaylightBeamColor(col, isCore = false) {
+  const maxC = Math.max(col.r, col.g, col.b);
+  const minC = Math.min(col.r, col.g, col.b);
+  const sumC = col.r + col.g + col.b;
+  if ((maxC - minC) < 0.14 && sumC > 2.2) {
+    // True white beam: keep crisp white core/spot, slightly cool-white outer cone so it reads clearly as WHITE on #d4dde8
+    if (isCore) col.setRGB(1.0, 1.0, 1.0);
+    else col.setRGB(0.97, 0.985, 1.0);
+  } else if (sumC > 1.85 && (maxC - minC) >= 0.14) {
+    // High-luminance chromatic colors (Yellow/Cyan/Lime): deepen lightly (~14%) without shifting hue
+    col.multiplyScalar(isCore ? 0.92 : 0.86);
+  }
+}
+
 function buildModularTrussesInto(group) {
   trussHitMeshes = [];
+  trussGroups = [];
   const trusses = (state.stage && Array.isArray(state.stage.trusses)) ? state.stage.trusses : [];
   const isSilver = (state.stage && state.stage.trussColor) !== "black";
-  const workOn = (stageMode === "edit" && edit3dWorklight);
+  const isDaylight = isEdit3DDaylightMode();
+  const workOn = (stageMode === "edit" && edit3dWorklight && !isDaylight);
 
-  const solidCol = isSilver ? (workOn ? 0x6b7280 : 0x4b5563) : (workOn ? 0x353242 : 0x201d2b);
-  const wireCol  = isSilver ? (workOn ? 0xcbd5e1 : 0x94a3b8) : (workOn ? 0x646078 : 0x3f3a52);
-  const selSolid = 0x0284c7;
-  const selWire  = 0x7dd3fc;
+  const solidCol = isDaylight
+    ? (isSilver ? 0x334155 : 0x1e293b)
+    : (isSilver ? (workOn ? 0x6b7280 : 0x4b5563) : (workOn ? 0x353242 : 0x201d2b));
+  const wireCol = isDaylight
+    ? (isSilver ? 0x0f172a : 0x020617)
+    : (isSilver ? (workOn ? 0xcbd5e1 : 0x94a3b8) : (workOn ? 0x646078 : 0x3f3a52));
+  const selSolid = isDaylight ? 0x0284c7 : 0x0284c7;
+  const selWire  = isDaylight ? 0x0369a1 : 0x7dd3fc;
 
   const basePlateGeo = new THREE.BoxGeometry(0.68, 0.06, 0.68);
-  const basePlateMat = new THREE.MeshBasicMaterial({ color: isSilver ? 0x475569 : 0x252035 });
+  const basePlateMat = new THREE.MeshBasicMaterial({ color: isDaylight ? 0x1e293b : (isSilver ? 0x475569 : 0x252035) });
 
   trusses.forEach((tr, idx) => {
+    const trGrp = new THREE.Group();
+    trussGroups[idx] = trGrp;
+    group.add(trGrp);
+
     const isSel = (stageMode === "edit" && idx === edit3dSelectedTrussIdx);
     const matS = new THREE.MeshBasicMaterial({ color: isSel ? selSolid : solidCol });
     const matW = new THREE.MeshBasicMaterial({ color: isSel ? selWire : wireCol, wireframe: true });
@@ -394,26 +533,26 @@ function buildModularTrussesInto(group) {
     if (tr.shape === "tower") {
       const p0 = samplePointOnTruss(tr, 0);
       const p1 = samplePointOnTruss(tr, 1);
-      addTrussStrutBetween(group, p0, p1, 0.24, matS, matW, trussHitMeshes, idx);
+      addTrussStrutBetween(trGrp, p0, p1, 0.24, matS, matW, trussHitMeshes, idx);
       const plate = new THREE.Mesh(basePlateGeo, basePlateMat);
       plate.position.set(p0.x, Math.max(0.03, p0.y + 0.03), p0.z);
-      group.add(plate);
+      trGrp.add(plate);
     } else if (tr.shape === "straight") {
       const p0 = samplePointOnTruss(tr, 0);
       const p1 = samplePointOnTruss(tr, 1);
-      addTrussStrutBetween(group, p0, p1, 0.22, matS, matW, trussHitMeshes, idx);
+      addTrussStrutBetween(trGrp, p0, p1, 0.22, matS, matW, trussHitMeshes, idx);
     } else if (tr.shape === "vwing") {
       const p0 = samplePointOnTruss(tr, 0);
       const pm = samplePointOnTruss(tr, 0.5);
       const p1 = samplePointOnTruss(tr, 1);
-      addTrussStrutBetween(group, p0, pm, 0.22, matS, matW, trussHitMeshes, idx);
-      addTrussStrutBetween(group, pm, p1, 0.22, matS, matW, trussHitMeshes, idx);
+      addTrussStrutBetween(trGrp, p0, pm, 0.22, matS, matW, trussHitMeshes, idx);
+      addTrussStrutBetween(trGrp, pm, p1, 0.22, matS, matW, trussHitMeshes, idx);
     } else if (tr.shape === "arch") {
       const segs = 12;
       let prev = samplePointOnTruss(tr, 0);
       for (let s = 1; s <= segs; s++) {
         const cur = samplePointOnTruss(tr, s / segs);
-        addTrussStrutBetween(group, prev, cur, 0.22, matS, matW, trussHitMeshes, idx);
+        addTrussStrutBetween(trGrp, prev, cur, 0.22, matS, matW, trussHitMeshes, idx);
         prev = cur;
       }
     } else if (tr.shape === "circle") {
@@ -421,7 +560,7 @@ function buildModularTrussesInto(group) {
       let prev = samplePointOnTruss(tr, 0);
       for (let s = 1; s <= segs; s++) {
         const cur = samplePointOnTruss(tr, s / segs);
-        addTrussStrutBetween(group, prev, cur, 0.20, matS, matW, trussHitMeshes, idx);
+        addTrussStrutBetween(trGrp, prev, cur, 0.20, matS, matW, trussHitMeshes, idx);
         prev = cur;
       }
     }
@@ -479,14 +618,15 @@ function rebuildStageEnvironment() {
   const deckH = clamp(Number(st.deckH) || 0, 0, 1.5);
   const halfW = W / 2;
   const halfD = D / 2;
-  const workOn = (stageMode === "edit" && edit3dWorklight);
+  const isDaylight = isEdit3DDaylightMode();
+  const workOn = (stageMode === "edit" && edit3dWorklight && !isDaylight);
 
-  // Scene atmosphere (Worklight brightens during Edit 3D, instantly darkens back when saved!)
-  const bgHex = workOn ? 0x191628 : 0x07050c;
+  // Scene atmosphere (Dark Show / Worklight / Anti-Glare Daylight #d4dde8 with true white beam headroom)
+  const bgHex = isDaylight ? 0xd4dde8 : (workOn ? 0x191628 : 0x07050c);
   scene.background.setHex(bgHex);
   if (stageFog) {
     stageFog.color.setHex(bgHex);
-    stageFog.density = workOn ? 0.004 : (0.005 + (state.haze / 100) * 0.028);
+    stageFog.density = isDaylight ? 0.0012 : (workOn ? 0.004 : (0.005 + (state.haze / 100) * 0.028));
   }
 
   stageEnvGroup = new THREE.Group();
@@ -499,20 +639,22 @@ function rebuildStageEnvironment() {
   groundGeo.rotateX(-Math.PI / 2);
   const groundMesh = new THREE.Mesh(
     groundGeo,
-    new THREE.MeshBasicMaterial({ color: workOn ? 0x1e1a2c : 0x0d0a15 })
+    new THREE.MeshBasicMaterial({ color: isDaylight ? 0xc2cedd : (workOn ? 0x1e1a2c : 0x0d0a15) })
   );
   groundMesh.position.set(0, 0, encD.enabled ? (encD.zMin + encD.zMax) * 0.5 : 1.0);
   stageEnvGroup.add(groundMesh);
 
   // 2. Stage Floor / Deck Surface (y = deckH)
-  const floorCol = st.floorStyle === "reflective"
-    ? (workOn ? 0x2d2740 : 0x1a1529)
-    : (st.floorStyle === "matte" ? (workOn ? 0x231e32 : 0x100d18) : (workOn ? 0x262038 : 0x161221));
+  const floorCol = isDaylight
+    ? (st.floorStyle === "reflective" ? 0xb8c5d6 : (st.floorStyle === "matte" ? 0xcbd5e1 : 0xc6d1df))
+    : (st.floorStyle === "reflective"
+      ? (workOn ? 0x2d2740 : 0x1a1529)
+      : (st.floorStyle === "matte" ? (workOn ? 0x231e32 : 0x100d18) : (workOn ? 0x262038 : 0x161221)));
 
   if (deckH > 0.02) {
     const deckBox = new THREE.Mesh(
       new THREE.BoxGeometry(W, deckH, D),
-      new THREE.MeshBasicMaterial({ color: workOn ? 0x2a243d : 0x141020 })
+      new THREE.MeshBasicMaterial({ color: isDaylight ? 0xb0bdd0 : (workOn ? 0x2a243d : 0x141020) })
     );
     deckBox.position.set(0, deckH / 2, 0);
     stageEnvGroup.add(deckBox);
@@ -530,7 +672,7 @@ function rebuildStageEnvironment() {
     if (deckH > 0.02) {
       const cwBox = new THREE.Mesh(
         new THREE.BoxGeometry(cwW, deckH, cwLen),
-        new THREE.MeshBasicMaterial({ color: workOn ? 0x2a243d : 0x141020 })
+        new THREE.MeshBasicMaterial({ color: isDaylight ? 0xcbd5e1 : (workOn ? 0x2a243d : 0x141020) })
       );
       cwBox.position.set(0, deckH / 2, cwZ);
       stageEnvGroup.add(cwBox);
@@ -543,13 +685,13 @@ function rebuildStageEnvironment() {
 
     const cwEdgeGeo = new THREE.PlaneGeometry(cwW, 0.12);
     cwEdgeGeo.rotateX(-Math.PI / 2);
-    const cwEdge = new THREE.Mesh(cwEdgeGeo, new THREE.MeshBasicMaterial({ color: 0xffb347 }));
+    const cwEdge = new THREE.Mesh(cwEdgeGeo, new THREE.MeshBasicMaterial({ color: isDaylight ? 0xd97706 : 0xffb347 }));
     cwEdge.position.set(0, deckH + 0.018, halfD + cwLen);
     stageEnvGroup.add(cwEdge);
   }
 
   // 3. Floor Grid / Reflective Accent Lines
-  if (st.floorStyle === "grid" || workOn) {
+  if (st.floorStyle === "grid" || workOn || isDaylight) {
     const gridVerts = [];
     const gy = deckH + 0.012;
     for (let x = -Math.floor(halfW); x <= Math.floor(halfW); x++) {
@@ -560,12 +702,12 @@ function rebuildStageEnvironment() {
     }
     const gridGeo = new THREE.BufferGeometry();
     gridGeo.setAttribute("position", new THREE.Float32BufferAttribute(gridVerts, 3));
-    stageEnvGroup.add(new THREE.LineSegments(gridGeo, new THREE.LineBasicMaterial({ color: workOn ? 0x4c3f6e : 0x2f2544 })));
+    stageEnvGroup.add(new THREE.LineSegments(gridGeo, new THREE.LineBasicMaterial({ color: isDaylight ? 0x64748b : (workOn ? 0x4c3f6e : 0x2f2544) })));
 
     const centerVerts = [0, gy + 0.004, -halfD, 0, gy + 0.004, halfD, -halfW, gy + 0.004, 0, halfW, gy + 0.004, 0];
     const centerGeo = new THREE.BufferGeometry();
     centerGeo.setAttribute("position", new THREE.Float32BufferAttribute(centerVerts, 3));
-    stageEnvGroup.add(new THREE.LineSegments(centerGeo, new THREE.LineBasicMaterial({ color: 0x57447a })));
+    stageEnvGroup.add(new THREE.LineSegments(centerGeo, new THREE.LineBasicMaterial({ color: isDaylight ? 0x334155 : 0x57447a })));
   } else if (st.floorStyle === "reflective") {
     const sheenVerts = [];
     const gy = deckH + 0.012;
@@ -580,7 +722,7 @@ function rebuildStageEnvironment() {
   // Audience Edge Strip (Amber) & Label
   const edgeGeo = new THREE.PlaneGeometry(W, 0.14);
   edgeGeo.rotateX(-Math.PI / 2);
-  const edge = new THREE.Mesh(edgeGeo, new THREE.MeshBasicMaterial({ color: 0xffb347 }));
+  const edge = new THREE.Mesh(edgeGeo, new THREE.MeshBasicMaterial({ color: isDaylight ? 0xd97706 : 0xffb347 }));
   edge.position.set(0, deckH + 0.018, halfD);
   stageEnvGroup.add(edge);
 
@@ -603,13 +745,13 @@ function rebuildStageEnvironment() {
     roofGeo.rotateX(Math.PI / 2);
     const roofMesh = new THREE.Mesh(
       roofGeo,
-      new THREE.MeshBasicMaterial({ color: workOn ? 0x2d283f : 0x151221, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
+      new THREE.MeshBasicMaterial({ color: isDaylight ? 0x94a3b8 : (workOn ? 0x2d283f : 0x151221), side: THREE.DoubleSide, transparent: true, opacity: isDaylight ? 0.34 : 0.78 })
     );
     roofMesh.position.set(0, H + 0.36, 0);
     stageEnvGroup.add(roofMesh);
   } else if (st.roofType === "arch") {
     const segs = 10;
-    const matRoof = new THREE.MeshBasicMaterial({ color: workOn ? 0x2d283f : 0x151221, side: THREE.DoubleSide, transparent: true, opacity: 0.74 });
+    const matRoof = new THREE.MeshBasicMaterial({ color: isDaylight ? 0x94a3b8 : (workOn ? 0x2d283f : 0x151221), side: THREE.DoubleSide, transparent: true, opacity: isDaylight ? 0.32 : 0.74 });
     for (let s = 0; s < segs; s++) {
       const u0 = s / segs, u1 = (s + 1) / segs;
       const x0 = (u0 - 0.5) * (W + 0.4), x1 = (u1 - 0.5) * (W + 0.4);
@@ -631,7 +773,7 @@ function rebuildStageEnvironment() {
     const bdGeo = new THREE.PlaneGeometry(W - 0.4, bdH);
     const bdMat = st.backdrop === "led"
       ? new THREE.MeshBasicMaterial({ map: createLedWallTexture(st.backdropBri), side: THREE.DoubleSide })
-      : new THREE.MeshBasicMaterial({ color: workOn ? 0x211c30 : 0x0d0b14, side: THREE.DoubleSide });
+      : new THREE.MeshBasicMaterial({ color: isDaylight ? 0x475569 : (workOn ? 0x211c30 : 0x0d0b14), side: THREE.DoubleSide });
     const bdMesh = new THREE.Mesh(bdGeo, bdMat);
     bdMesh.position.set(0, deckH + bdH / 2, -halfD + 0.16);
     stageEnvGroup.add(bdMesh);
@@ -639,7 +781,7 @@ function rebuildStageEnvironment() {
     if (st.backdrop === "led") {
       const frame = new THREE.Mesh(
         new THREE.BoxGeometry(W - 0.3, bdH + 0.12, 0.14),
-        new THREE.MeshBasicMaterial({ color: 0x1c1829 })
+        new THREE.MeshBasicMaterial({ color: isDaylight ? 0x1e293b : 0x1c1829 })
       );
       frame.position.set(0, deckH + bdH / 2, -halfD + 0.08);
       stageEnvGroup.add(frame);
@@ -648,7 +790,7 @@ function rebuildStageEnvironment() {
 
   if (st.wings) {
     const wingLen = D * 0.44;
-    const wingMat = new THREE.MeshBasicMaterial({ color: workOn ? 0x231e32 : 0x0e0b16, side: THREE.DoubleSide });
+    const wingMat = new THREE.MeshBasicMaterial({ color: isDaylight ? 0x64748b : (workOn ? 0x231e32 : 0x0e0b16), side: THREE.DoubleSide });
     const wingGeo = new THREE.PlaneGeometry(wingLen, bdH);
     [-1, 1].forEach((side) => {
       const wm = new THREE.Mesh(wingGeo, wingMat);
@@ -660,8 +802,8 @@ function rebuildStageEnvironment() {
 
   // 7. Speakers (Subwoofer & Line Array)
   if (st.speakers) {
-    const spkMat = new THREE.MeshBasicMaterial({ color: workOn ? 0x2c273b : 0x171422 });
-    const grilleMat = new THREE.MeshBasicMaterial({ color: workOn ? 0x453e59 : 0x262135, wireframe: true });
+    const spkMat = new THREE.MeshBasicMaterial({ color: isDaylight ? 0x475569 : (workOn ? 0x2c273b : 0x171422) });
+    const grilleMat = new THREE.MeshBasicMaterial({ color: isDaylight ? 0x1e293b : (workOn ? 0x453e59 : 0x262135), wireframe: true });
     [-1, 1].forEach((side) => {
       const sx = side * (halfW - 0.55);
       // Dual stacked subwoofers on stage/ground
@@ -685,8 +827,8 @@ function rebuildStageEnvironment() {
 
   // 8. Stage Props: DJ Booth or Band Setup
   if (st.propMode === "dj") {
-    const djMat = new THREE.MeshBasicMaterial({ color: workOn ? 0x322b45 : 0x1b1729 });
-    const djAcc = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const djMat = new THREE.MeshBasicMaterial({ color: isDaylight ? 0x475569 : (workOn ? 0x322b45 : 0x1b1729) });
+    const djAcc = new THREE.MeshBasicMaterial({ color: isDaylight ? 0x0284c7 : 0x38bdf8 });
     const booth = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.08, 0.85), djMat);
     booth.position.set(0, deckH + 0.54, -0.35);
     const strip = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.08, 0.04), djAcc);
@@ -697,8 +839,8 @@ function rebuildStageEnvironment() {
     deckR.position.set(0.45, deckH + 1.10, -0.35);
     stageEnvGroup.add(booth, strip, deckL, deckR);
   } else if (st.propMode === "band") {
-    const bMat = new THREE.MeshBasicMaterial({ color: workOn ? 0x362f4a : 0x1e192d });
-    const drumCol = new THREE.MeshBasicMaterial({ color: 0x64748b });
+    const bMat = new THREE.MeshBasicMaterial({ color: isDaylight ? 0x475569 : (workOn ? 0x362f4a : 0x1e192d) });
+    const drumCol = new THREE.MeshBasicMaterial({ color: isDaylight ? 0x1e293b : 0x64748b });
     // Drum riser + kick drum at back center
     const riser = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.35, 1.8), bMat);
     riser.position.set(0, deckH + 0.175, -halfD * 0.45);
@@ -720,7 +862,7 @@ function rebuildStageEnvironment() {
   // 9. Performer Reference Silhouettes (0 / 1 / 3 / 5) standing cleanly on y = deckH
   const hCount = clamp(Number(st.humanCount ?? (st.showHuman ? 1 : 0)), 0, 5);
   if (hCount > 0) {
-    const humMat = new THREE.MeshBasicMaterial({ color: 0x8b7ea8, transparent: true, opacity: 0.36, wireframe: true });
+    const humMat = new THREE.MeshBasicMaterial({ color: isDaylight ? 0x334155 : 0x8b7ea8, transparent: true, opacity: isDaylight ? 0.55 : 0.36, wireframe: true });
     const spots = [
       [0, 0.35],
       [-Math.min(2.2, halfW * 0.48), -0.35],
@@ -742,20 +884,21 @@ function rebuildStageEnvironment() {
   if (encD.enabled) {
     const encGeo = new THREE.BoxGeometry(encD.roomW, encD.roomH, encD.roomD);
     const encMat = new THREE.MeshBasicMaterial({
-      color: workOn ? 0x1b172b : 0x0b0813,
+      color: isDaylight ? 0xe2e8f0 : (workOn ? 0x1b172b : 0x0b0813),
       side: THREE.BackSide
     });
     const encBox = new THREE.Mesh(encGeo, encMat);
     encBox.position.set(0, encD.roomH / 2, (encD.zMin + encD.zMax) * 0.5);
     const encWire = new THREE.Mesh(
       encGeo,
-      new THREE.MeshBasicMaterial({ color: workOn ? 0x38bdf8 : 0x27203a, wireframe: true, transparent: true, opacity: workOn ? 0.35 : 0.22 })
+      new THREE.MeshBasicMaterial({ color: isDaylight ? 0x0284c7 : (workOn ? 0x38bdf8 : 0x27203a), wireframe: true, transparent: true, opacity: isDaylight ? 0.45 : (workOn ? 0.35 : 0.22) })
     );
     encWire.position.copy(encBox.position);
     stageEnvGroup.add(encBox, encWire);
   }
 
   scene.add(stageEnvGroup);
+  applyStage3DBeamBlendingMode();
   syncStageBoundsToSliders();
 }
 
@@ -965,6 +1108,13 @@ function initThree() {
   _vMin = new THREE.Vector3();
   _camRight = new THREE.Vector3();
   _camUp = new THREE.Vector3();
+  _dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  _dragNormal = new THREE.Vector3(0, 1, 0);
+  _dragStartPt = new THREE.Vector3();
+  _dragCurPt = new THREE.Vector3();
+  _dragObjOrig = new THREE.Vector3();
+  _dragGrabOff = new THREE.Vector3();
+  _hudProjVec = new THREE.Vector3();
 
   sharedTex = {
     beam: createBeamCanvasTexture(),
@@ -1020,21 +1170,36 @@ function initThree() {
     spot:         spotGeo
   };
 
-  // 3D Target Aim Reticle + Vertical Drop Stem
+  // 3D Target Aim Reticle + Surface Crosshair + Vertical Plumb Stem + Floor Footprint Ring (0-GC)
   aimReticleGroup = new THREE.Group();
-  const retGeo = new THREE.RingGeometry(0.20, 0.32, 32);
+  const retGeo = new THREE.RingGeometry(0.20, 0.34, 32);
   retGeo.rotateX(-Math.PI / 2);
   aimReticleRing = new THREE.Mesh(
     retGeo,
     new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
   );
-  const stemGeo = new THREE.CylinderGeometry(0.015, 0.015, 1.0, 8);
+  const stemGeo = new THREE.CylinderGeometry(0.016, 0.016, 1.0, 8);
   stemGeo.translate(0, 0.5, 0);
   aimReticleStem = new THREE.Mesh(
     stemGeo,
-    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0, depthWrite: false })
+    new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0, depthWrite: false })
   );
-  aimReticleGroup.add(aimReticleRing, aimReticleStem);
+  const floorRetGeo = new THREE.RingGeometry(0.11, 0.19, 24);
+  floorRetGeo.rotateX(-Math.PI / 2);
+  aimReticleFloorRing = new THREE.Mesh(
+    floorRetGeo,
+    new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
+  );
+  const crossGeo = new THREE.BufferGeometry();
+  crossGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array([
+    -0.68, 0, 0,  0.68, 0, 0,
+     0, 0, -0.68, 0, 0,  0.68
+  ]), 3));
+  aimReticleCross = new THREE.LineSegments(
+    crossGeo,
+    new THREE.LineBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0, depthWrite: false })
+  );
+  aimReticleGroup.add(aimReticleRing, aimReticleStem, aimReticleFloorRing, aimReticleCross);
   aimReticleGroup.visible = false;
   scene.add(aimReticleGroup);
 
@@ -1066,6 +1231,7 @@ function disposeFixtureObjs() {
     }
   }
   fixtureObjs = [];
+  _fxHitMeshes = [];
 }
 
 function rebuild3D() {
@@ -1291,6 +1457,8 @@ function rebuild3D() {
       head: headMesh, strobeStrip, ring, ringLed: ringLedMesh, hit, ex, mats, type: f.type
     };
   });
+  _fxHitMeshes = fixtureObjs.map((o) => o.hit);
+  applyStage3DBeamBlendingMode(true);
 }
 
 /* ============================================================================
@@ -1308,18 +1476,32 @@ function update3D(tmSec, dtSec) {
   const isUltra = q3d === "high";
   const isReflective = state.stage && state.stage.floorStyle === "reflective";
   const showLabels = monitorLabelsOn || (stageMode === "edit");
+  const isDaylight = isEdit3DDaylightMode();
+  applyStage3DBeamBlendingMode(false);
 
   if (stageFog) {
-    const workOn = (stageMode === "edit" && edit3dWorklight);
-    stageFog.density = workOn ? 0.004 : (0.005 + hazeRatio * 0.026);
+    const workOn = (stageMode === "edit" && edit3dWorklight && !isDaylight);
+    stageFog.density = isDaylight ? 0.0012 : (workOn ? 0.004 : (0.005 + hazeRatio * 0.026));
   }
 
-  // Smooth Aim Reticle fade
+  // Smooth Aim Reticle fade (dtSec-based, 0-GC, Daylight-contrast aware)
   if (aimReticleGroup && aimReticleAlpha > 0) {
-    aimReticleAlpha = Math.max(0, aimReticleAlpha - 0.02);
+    if (_appliedAimReticleDaylight !== isDaylight) {
+      _appliedAimReticleDaylight = isDaylight;
+      const mainHex = isDaylight ? 0xea580c : 0x38bdf8;
+      const subHex = isDaylight ? 0xc2410c : 0x7dd3fc;
+      aimReticleRing.material.color.setHex(mainHex);
+      aimReticleStem.material.color.setHex(subHex);
+      if (aimReticleFloorRing) aimReticleFloorRing.material.color.setHex(subHex);
+      if (aimReticleCross) aimReticleCross.material.color.setHex(subHex);
+    }
+    const fadeStep = Math.min(0.12, Math.max(0.004, (Number(dtSec) || 0.016) * 0.82));
+    aimReticleAlpha = Math.max(0, aimReticleAlpha - fadeStep);
     aimReticleRing.material.opacity = aimReticleAlpha;
-    aimReticleStem.material.opacity = aimReticleAlpha * 0.6;
-    const s = 1 + (1 - aimReticleAlpha) * 0.35;
+    aimReticleStem.material.opacity = aimReticleAlpha * 0.65;
+    if (aimReticleFloorRing) aimReticleFloorRing.material.opacity = aimReticleAlpha * 0.72;
+    if (aimReticleCross) aimReticleCross.material.opacity = aimReticleAlpha * 0.58;
+    const s = 1 + (1 - aimReticleAlpha) * 0.32;
     aimReticleRing.scale.set(s, 1, s);
     aimReticleGroup.visible = aimReticleAlpha > 0.01;
   }
@@ -1441,8 +1623,9 @@ function update3D(tmSec, dtSec) {
     o.cone.scale.set(width, len, width);
     o.cone.visible = intensity > 0.008;
     applyFixtureColor(renderColorObj, _col, 0);
+    if (isDaylight) compensateDaylightBeamColor(_col, false);
     o.cone.material.color.copy(_col);
-    o.cone.material.opacity = clamp(beamOpacity, 0, 0.90);
+    o.cone.material.opacity = isDaylight ? clamp(beamOpacity * 1.25, 0, 0.78) : clamp(beamOpacity, 0, 0.90);
 
     // Inner Sharp Beam Core (Standar & Ultra — Beam & Strobe)
     const showCore = !isLow && intensity > 0.02 && (f.type === "beam" || f.type === "strobe");
@@ -1450,9 +1633,10 @@ function update3D(tmSec, dtSec) {
     if (showCore) {
       const coreW = Math.max(0.035, width * (f.type === "beam" ? 0.34 : 0.42));
       o.core.scale.set(coreW, len, coreW);
-      applyFixtureColor(renderColorObj, _col, 0.55);
+      applyFixtureColor(renderColorObj, _col, isDaylight ? 0.22 : 0.55);
+      if (isDaylight) compensateDaylightBeamColor(_col, true);
       o.core.material.color.copy(_col);
-      o.core.material.opacity = clamp(beamOpacity * (isUltra ? 1.15 : 0.92), 0, 0.88);
+      o.core.material.opacity = isDaylight ? clamp(beamOpacity * 1.05, 0, 0.82) : clamp(beamOpacity * (isUltra ? 1.15 : 0.92), 0, 0.88);
     }
 
     // Lens Head Glow & Lens Flare Sprite
@@ -1469,9 +1653,10 @@ function update3D(tmSec, dtSec) {
       o.flare.position.copy(_headPos).addScaledVector(_dirWorld, f.type === "beam" ? 0.14 : 0.04);
       const flSize = (f.type === "beam" ? 0.52 : (f.type === "strobe" ? 0.68 : 0.44)) * (0.65 + intensity * 0.55) * (isUltra ? 1.18 : 1.0);
       o.flare.scale.set(flSize, flSize, 1);
-      applyFixtureColor(renderColorObj, _col, 0.65);
+      applyFixtureColor(renderColorObj, _col, isDaylight ? 0.25 : 0.65);
+      if (isDaylight) compensateDaylightBeamColor(_col, true);
       o.flare.material.color.copy(_col);
-      o.flare.material.opacity = clamp(intensity * (isUltra ? 0.82 : 0.65), 0, 0.9);
+      o.flare.material.opacity = clamp(intensity * (isDaylight ? 0.68 : (isUltra ? 0.82 : 0.65)), 0, 0.9);
     }
 
     // Floating Unit Label (L1..L16)
@@ -1518,9 +1703,10 @@ function update3D(tmSec, dtSec) {
         o.spot.material.needsUpdate = true;
       }
       orientEllipticalSpot(o.spot, hit, _dirWorld.x, _dirWorld.y, _dirWorld.z, width, 1.12, 0.026);
-      applyFixtureColor(renderColorObj, _col, 0.25);
+      applyFixtureColor(renderColorObj, _col, isDaylight ? 0.08 : 0.25);
+      if (isDaylight) compensateDaylightBeamColor(_col, true);
       o.spot.material.color.copy(_col);
-      o.spot.material.opacity = clamp(spotOpacity, 0, 0.95);
+      o.spot.material.opacity = isDaylight ? clamp(spotOpacity * 0.88, 0, 0.88) : clamp(spotOpacity, 0, 0.95);
     }
 
     const showBounce = !isLow && hit.hit && intensity > 0.04;
@@ -1528,9 +1714,10 @@ function update3D(tmSec, dtSec) {
     if (showBounce) {
       const bScale = (isReflective ? 2.45 : 1.95) * (isUltra ? 1.15 : 0.95);
       orientEllipticalSpot(o.bounce, hit, _dirWorld.x, _dirWorld.y, _dirWorld.z, width, bScale, 0.016);
-      applyFixtureColor(renderColorObj, _col, 0.15);
+      applyFixtureColor(renderColorObj, _col, isDaylight ? 0.0 : 0.15);
+      if (isDaylight) compensateDaylightBeamColor(_col, false);
       o.bounce.material.color.copy(_col);
-      const bAlpha = (isReflective ? 0.46 : 0.26) * (isUltra ? 1.2 : 0.85) * intensity;
+      const bAlpha = (isReflective ? 0.46 : 0.26) * (isUltra ? 1.2 : 0.85) * intensity * (isDaylight ? 0.62 : 1.0);
       o.bounce.material.opacity = clamp(bAlpha, 0, 0.65);
     }
 
@@ -1568,8 +1755,9 @@ function update3D(tmSec, dtSec) {
 
         e.cone.scale.set(w2, len2, w2);
         applyFixtureColor(renderColorObj, _col, 0);
+        if (isDaylight) compensateDaylightBeamColor(_col, false);
         e.cone.material.color.copy(_col);
-        e.cone.material.opacity = clamp(beamOpacity * 0.68, 0, 0.78);
+        e.cone.material.opacity = clamp(beamOpacity * 0.68, 0, isDaylight ? 0.68 : 0.78);
 
         e.spot.visible = h2.hit && intensity > 0.015;
         if (e.spot.visible) {
@@ -1578,12 +1766,18 @@ function update3D(tmSec, dtSec) {
             e.spot.material.needsUpdate = true;
           }
           orientEllipticalSpot(e.spot, h2, _vec.x, _vec.y, _vec.z, w2, 1.10, 0.032);
-          applyFixtureColor(renderColorObj, _col, 0.25);
+          applyFixtureColor(renderColorObj, _col, isDaylight ? 0.08 : 0.25);
+          if (isDaylight) compensateDaylightBeamColor(_col, true);
           e.spot.material.color.copy(_col);
-          e.spot.material.opacity = clamp(spotOpacity * 0.70, 0, 0.84);
+          e.spot.material.opacity = clamp(spotOpacity * 0.70, 0, isDaylight ? 0.78 : 0.84);
         }
       }
     }
+  }
+
+  // Keep Floating Live XYZ HUD synced with camera orbit/zoom while active
+  if (stageMode === "edit" && (_edit3dDragState.active || _edit3dDragState.hudManualActive)) {
+    updateEdit3DDragHud();
   }
 }
 
@@ -1666,6 +1860,8 @@ function updateCamera() {
   camera.lookAt(_camTarget);
 }
 
+const STAGE3D_BASE_FOV = 48;
+
 function fitCanvas() {
   if (typeof layout2dActive !== "undefined" && layout2dActive && typeof fitLayout2dCanvas === "function") {
     fitLayout2dCanvas();
@@ -1677,7 +1873,18 @@ function fitCanvas() {
   const h = canvas.clientHeight;
   if (w <= 0 || h <= 0) return;
   renderer.setSize(w, h, false);
-  camera.aspect = w / h;
+  const aspect = w / h;
+  camera.aspect = aspect;
+  // Kompensasi effective vertical FOV sementara saat Split 58%/40% tanpa menyentuh cam.r / cam.targetR!
+  let effFov = STAGE3D_BASE_FOV;
+  const isNormal = (typeof stageMode === "undefined" || stageMode === "normal");
+  const isSplit = (typeof isQuickDockSplitActive === "function" && isQuickDockSplitActive());
+  if (isNormal && isSplit && aspect < 1.45) {
+    const halfRad = (STAGE3D_BASE_FOV * 0.5) * (Math.PI / 180);
+    const compRad = Math.atan(Math.tan(halfRad) * (1.45 / Math.max(aspect, 0.45)));
+    effFov = clamp((compRad * 2) * (180 / Math.PI), STAGE3D_BASE_FOV, 72);
+  }
+  camera.fov = effFov;
   camera.updateProjectionMatrix();
 }
 
@@ -1719,7 +1926,595 @@ function captureStage3DPngBase64() {
 }
 
 /* ============================================================================
-   CANVAS POINTER / TOUCH INTERACTIONS (ORBIT, PINCH ZOOM, PICK FIXTURE/TRUSS & AIM)
+   STUDIO EDIT 3D PRO: DIRECT TOUCH DRAG 3D, MAGNET TRUSS SNAP & FLOATING XYZ HUD
+   (Zero-Allocation Hot-Path · 60fps Android WebView)
+   ============================================================================ */
+function _ensureEdit3DDragMath() {
+  if (_dragPlane || typeof THREE === "undefined") return;
+  _dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  _dragNormal = new THREE.Vector3(0, 1, 0);
+  _dragStartPt = new THREE.Vector3();
+  _dragCurPt = new THREE.Vector3();
+  _dragObjOrig = new THREE.Vector3();
+  _dragGrabOff = new THREE.Vector3();
+  _hudProjVec = new THREE.Vector3();
+}
+
+function getEdit3DDragBounds(kind, out = _dragBounds) {
+  const st = state.stage || {};
+  const W = Number(st.width) || 10;
+  const D = Number(st.depth) || 8;
+  const H = Number(st.trussH) || 5.5;
+  const deckH = clamp(Number(st.deckH) || 0, 0, 1.5);
+  const enc = getEnclosureDims(st);
+  out.deckH = deckH;
+  if (kind === "truss") {
+    out.xMin = -14;
+    out.xMax = 14;
+    out.yMin = 0;
+    out.yMax = enc.enabled ? Math.min(12, Math.max(2, enc.roomH - 0.1)) : 12;
+    out.zMin = -14;
+    out.zMax = 14;
+    return out;
+  }
+  let xMin = -(W / 2 + 2), xMax = W / 2 + 2;
+  let zMin = -(D / 2 + 2), zMax = D / 2 + 2;
+  let yMin = 0.2, yMax = H + 3;
+  if (enc.enabled) {
+    xMin = Math.max(xMin, enc.xMin + 0.25);
+    xMax = Math.min(xMax, enc.xMax - 0.25);
+    zMin = Math.max(zMin, enc.zMin + 0.25);
+    zMax = Math.min(zMax, enc.zMax - 0.25);
+    yMax = Math.min(yMax, Math.max(2.0, enc.roomH - 0.25));
+  }
+  out.xMin = xMin;
+  out.xMax = xMax;
+  out.yMin = yMin;
+  out.yMax = yMax;
+  out.zMin = zMin;
+  out.zMax = zMax;
+  return out;
+}
+
+function _checkTrussSegmentClosest(px, py, pz, u0, u1, trIdx, trShape, bestOut) {
+  const abx = _magSegB.x - _magSegA.x;
+  const aby = _magSegB.y - _magSegA.y;
+  const abz = _magSegB.z - _magSegA.z;
+  const lenSq = abx * abx + aby * aby + abz * abz;
+  let s = 0;
+  if (lenSq > 1e-6) {
+    s = ((px - _magSegA.x) * abx + (py - _magSegA.y) * aby + (pz - _magSegA.z) * abz) / lenSq;
+    if (s < 0) s = 0;
+    else if (s > 1) s = 1;
+  }
+  const cx = _magSegA.x + abx * s;
+  const cy = _magSegA.y + aby * s;
+  const cz = _magSegA.z + abz * s;
+  const dx = px - cx, dy = py - cy, dz = pz - cz;
+  const dSq = dx * dx + dy * dy + dz * dz;
+  if (dSq < bestOut.dist * bestOut.dist) {
+    bestOut.found = true;
+    bestOut.trussIdx = trIdx;
+    bestOut.u = u0 + (u1 - u0) * s;
+    bestOut.dist = Math.sqrt(dSq);
+    bestOut.x = Math.round(cx * 100) / 100;
+    bestOut.y = Math.round(cy * 100) / 100;
+    bestOut.z = Math.round(cz * 100) / 100;
+    bestOut.shape = trShape;
+  }
+}
+
+function findNearestTrussSnap(px, py, pz, out = _magBestOut) {
+  out.found = false;
+  out.trussIdx = -1;
+  out.u = 0;
+  out.dist = 9999;
+  out.x = px;
+  out.y = py;
+  out.z = pz;
+  out.shape = "";
+  const trs = (state.stage && Array.isArray(state.stage.trusses)) ? state.stage.trusses : null;
+  if (!trs || !trs.length) return out;
+
+  for (let i = 0; i < trs.length; i++) {
+    const tr = trs[i];
+    if (!tr) continue;
+    const sh = tr.shape || "straight";
+    if (sh === "straight" || sh === "tower") {
+      samplePointOnTruss(tr, 0, _magSegA);
+      samplePointOnTruss(tr, 1, _magSegB);
+      _checkTrussSegmentClosest(px, py, pz, 0, 1, i, sh, out);
+    } else if (sh === "vwing") {
+      samplePointOnTruss(tr, 0, _magSegA);
+      samplePointOnTruss(tr, 0.5, _magSegB);
+      _checkTrussSegmentClosest(px, py, pz, 0, 0.5, i, sh, out);
+      samplePointOnTruss(tr, 0.5, _magSegA);
+      samplePointOnTruss(tr, 1, _magSegB);
+      _checkTrussSegmentClosest(px, py, pz, 0.5, 1, i, sh, out);
+    } else {
+      const segs = sh === "circle" ? 16 : 12;
+      samplePointOnTruss(tr, 0, _magSegA);
+      for (let k = 1; k <= segs; k++) {
+        const u0 = (k - 1) / segs;
+        const u1 = k / segs;
+        samplePointOnTruss(tr, u1, _magSegB);
+        _checkTrussSegmentClosest(px, py, pz, u0, u1, i, sh, out);
+        _magSegA.x = _magSegB.x;
+        _magSegA.y = _magSegB.y;
+        _magSegA.z = _magSegB.z;
+      }
+    }
+  }
+  return out;
+}
+
+function pickEdit3DDraggable(clientX, clientY, rect) {
+  _pickScratch.kind = "";
+  _pickScratch.idx = -1;
+  if (!hasWebGL || !camera || !_raycaster || !rect || rect.width <= 0 || rect.height <= 0) return null;
+  _ensureEdit3DDragMath();
+
+  const relX = clientX - rect.left;
+  const relY = clientY - rect.top;
+  _ndc.set((relX / rect.width) * 2 - 1, -(relY / rect.height) * 2 + 1);
+  _raycaster.setFromCamera(_ndc, camera);
+
+  const fxHits = _fxHitMeshes.length ? _raycaster.intersectObjects(_fxHitMeshes, false) : [];
+  const trHits = trussHitMeshes.length ? _raycaster.intersectObjects(trussHitMeshes, false) : [];
+
+  // Prioritize Truss when user is actively on Truss tab and truss hit is closer (or no fixture hit)
+  if (edit3dTab === "truss" && trHits.length > 0 && (!fxHits.length || trHits[0].distance <= fxHits[0].distance + 0.15)) {
+    const tIdx = trHits[0].object.userData.trussIndex;
+    if (Number.isInteger(tIdx)) {
+      _pickScratch.kind = "truss";
+      _pickScratch.idx = tIdx;
+      return _pickScratch;
+    }
+  }
+
+  if (fxHits.length > 0) {
+    const fIdx = fxHits[0].object.userData.fxIndex;
+    if (Number.isInteger(fIdx)) {
+      _pickScratch.kind = "fx";
+      _pickScratch.idx = fIdx;
+      return _pickScratch;
+    }
+  }
+
+  if (trHits.length > 0) {
+    const tIdx = trHits[0].object.userData.trussIndex;
+    if (Number.isInteger(tIdx)) {
+      _pickScratch.kind = "truss";
+      _pickScratch.idx = tIdx;
+      return _pickScratch;
+    }
+  }
+
+  // Thumb-friendly screen-space proximity fallback for small fixture meshes (6-inch phone screens)
+  if (_hudProjVec && state.fx && state.fx.length) {
+    let bestFx = -1;
+    let bestPxDist = 34;
+    for (let i = 0; i < state.fx.length; i++) {
+      const f = state.fx[i];
+      if (!f) continue;
+      _hudProjVec.set(f.x, f.y, f.z).project(camera);
+      if (_hudProjVec.z < -1 || _hudProjVec.z > 1) continue;
+      const sx = (_hudProjVec.x * 0.5 + 0.5) * rect.width;
+      const sy = (-_hudProjVec.y * 0.5 + 0.5) * rect.height;
+      const d = Math.hypot(sx - relX, sy - relY);
+      if (d < bestPxDist) {
+        bestPxDist = d;
+        bestFx = i;
+      }
+    }
+    if (bestFx >= 0) {
+      _pickScratch.kind = "fx";
+      _pickScratch.idx = bestFx;
+      return _pickScratch;
+    }
+  }
+
+  return null;
+}
+
+function _formatEdit3DAxisSigned(v) {
+  const n = Number(v) || 0;
+  if (Math.abs(n) < 0.005) return "0.00";
+  return n > 0 ? ("+" + n.toFixed(2)) : n.toFixed(2);
+}
+
+function updateEdit3DDragHud() {
+  const hud = $("#edit3dDragHud");
+  if (!hud) return;
+  const st = _edit3dDragState;
+  const showActive = stageMode === "edit" && (st.active || st.hudManualActive);
+  if (!showActive) {
+    if (!hud.classList.contains("hidden")) hud.classList.add("hidden");
+    return;
+  }
+
+  const kind = st.active ? st.kind : st.hudManualKind;
+  const idx = st.active ? st.idx : st.hudManualIdx;
+  const axisMode = st.active ? st.axisMode : st.hudManualAxis;
+
+  let wx = 0, wy = 0, wz = 0, headOff = 0.45, titleStr = "", magStr = "";
+  if (kind === "fx") {
+    const f = state.fx && state.fx[idx];
+    if (!f) { hud.classList.add("hidden"); return; }
+    wx = Number(f.x) || 0;
+    wy = Number(f.y) || 0;
+    wz = Number(f.z) || 0;
+    headOff = f.mount === "standing" ? 0.55 : 0.44;
+    const shortType = (TYPE_META[f.type] && TYPE_META[f.type].short) || "L";
+    titleStr = `L${idx + 1}·${shortType}`;
+    if (st.active && st.magnetActive && st.magnetLabel) {
+      magStr = `🧲 ${st.magnetLabel}`;
+    }
+  } else if (kind === "truss") {
+    const tr = state.stage && state.stage.trusses && state.stage.trusses[idx];
+    if (!tr) { hud.classList.add("hidden"); return; }
+    wx = Number(tr.x) || 0;
+    wy = Number(tr.y) || 0;
+    wz = Number(tr.z) || 0;
+    headOff = tr.shape === "tower" ? Math.min(2.2, (Number(tr.len) || 4) * 0.55) : 0.48;
+    titleStr = `T${idx + 1}·${EDIT3D_TRUSS_SHAPE_SHORT[tr.shape] || tr.shape || "Truss"}`;
+  } else {
+    hud.classList.add("hidden");
+    return;
+  }
+
+  if (hud.classList.contains("hidden")) hud.classList.remove("hidden");
+  hud.classList.toggle("is-magnet", !!magStr);
+  hud.classList.toggle("is-axis-y", axisMode === "y");
+
+  const dirX = wx < -0.005 ? "Kiri" : (wx > 0.005 ? "Kanan" : "Tengah");
+  const dirZ = wz < -0.005 ? "Blkg" : (wz > 0.005 ? "Depan" : "Tengah");
+  const xTxt = `↔ X ${_formatEdit3DAxisSigned(wx)}m (${dirX})`;
+  const yTxt = `↕ Y ${wy.toFixed(2)}m (Tinggi)`;
+  const zTxt = `⇕ Z ${_formatEdit3DAxisSigned(wz)}m (${dirZ})`;
+
+  const elTitle = $("#e3dHudTitleTxt");
+  const elMag = $("#e3dHudMag");
+  const elX = $("#e3dHudX");
+  const elY = $("#e3dHudY");
+  const elZ = $("#e3dHudZ");
+
+  if (elTitle && st.lastHudTitle !== titleStr) { st.lastHudTitle = titleStr; elTitle.textContent = titleStr; }
+  if (elMag && st.lastHudMag !== magStr) {
+    st.lastHudMag = magStr;
+    elMag.textContent = magStr;
+    elMag.classList.toggle("hidden", !magStr);
+  }
+  if (elX) {
+    if (st.lastHudX !== xTxt) { st.lastHudX = xTxt; elX.textContent = xTxt; }
+    elX.classList.toggle("is-active", axisMode === "xz" || axisMode === "x");
+  }
+  if (elY) {
+    if (st.lastHudY !== yTxt) { st.lastHudY = yTxt; elY.textContent = yTxt; }
+    elY.classList.toggle("is-active", axisMode === "y");
+  }
+  if (elZ) {
+    if (st.lastHudZ !== zTxt) { st.lastHudZ = zTxt; elZ.textContent = zTxt; }
+    elZ.classList.toggle("is-active", axisMode === "xz" || axisMode === "z");
+  }
+
+  // Zero-allocation 3D -> 2D screen projection with viewport & thumb clearance clamp
+  const canvas = $("#stageCanvas");
+  const canvasW = (canvas && canvas.clientWidth) || window.innerWidth || 390;
+  const canvasH = (canvas && canvas.clientHeight) || window.innerHeight || 680;
+  const topBar = $(".s3d-edit-top");
+  const topSafe = ((topBar && topBar.offsetHeight) || 72) + 8;
+  const drawer = $("#e3dDrawer");
+  const isLand = typeof isLandscapeEditSplit === "function" && isLandscapeEditSplit();
+  const drawerBottomH = (!isLand && drawer && !edit3dDrawerFolded) ? (drawer.offsetHeight || 0) : 0;
+  const hudW = hud.offsetWidth || 196;
+  const hudH = hud.offsetHeight || 72;
+
+  let sx = canvasW * 0.5;
+  let sy = topSafe + hudH + 42;
+  if (hasWebGL && camera && _hudProjVec) {
+    _hudProjVec.set(wx, wy + headOff, wz).project(camera);
+    if (Number.isFinite(_hudProjVec.x) && Number.isFinite(_hudProjVec.y) && _hudProjVec.z >= -1 && _hudProjVec.z <= 1.2) {
+      sx = (_hudProjVec.x * 0.5 + 0.5) * canvasW;
+      sy = (-_hudProjVec.y * 0.5 + 0.5) * canvasH;
+    }
+  }
+
+  const maxX = Math.max(8, canvasW - hudW - 8);
+  const maxY = Math.max(topSafe, canvasH - drawerBottomH - hudH - 10);
+  const px = Math.round(clamp(sx - hudW * 0.5, 8, maxX));
+  const py = Math.round(clamp(sy - hudH - 40, topSafe, maxY));
+  const trStr = `translate3d(${px}px,${py}px,0)`;
+  if (st.lastHudTransform !== trStr) {
+    st.lastHudTransform = trStr;
+    hud.style.transform = trStr;
+  }
+}
+
+function showEdit3DManualHud(kind, idx, axis = "xz", autoHideMs = 0) {
+  if (stageMode !== "edit") return;
+  const st = _edit3dDragState;
+  if (st.hudHideTimer) { clearTimeout(st.hudHideTimer); st.hudHideTimer = null; }
+  st.hudManualActive = true;
+  st.hudManualKind = kind;
+  st.hudManualIdx = idx;
+  st.hudManualAxis = axis || "xz";
+  updateEdit3DDragHud();
+  if (autoHideMs > 0) {
+    st.hudHideTimer = setTimeout(() => {
+      st.hudHideTimer = null;
+      st.hudManualActive = false;
+      if (!st.active) updateEdit3DDragHud();
+    }, autoHideMs);
+  }
+}
+
+function hideEdit3DDragHud(delayMs = 0) {
+  const st = _edit3dDragState;
+  if (st.hudHideTimer) { clearTimeout(st.hudHideTimer); st.hudHideTimer = null; }
+  if (delayMs > 0) {
+    st.hudHideTimer = setTimeout(() => {
+      st.hudHideTimer = null;
+      st.hudManualActive = false;
+      if (!st.active) updateEdit3DDragHud();
+    }, delayMs);
+    return;
+  }
+  st.hudManualActive = false;
+  st.lastHudTransform = "";
+  st.lastHudTitle = "";
+  st.lastHudMag = "";
+  st.lastHudX = "";
+  st.lastHudY = "";
+  st.lastHudZ = "";
+  const hud = $("#edit3dDragHud");
+  if (hud) hud.classList.add("hidden");
+}
+
+function beginEdit3DDrag(e, pick, rect) {
+  if (!pick || stageMode !== "edit") return false;
+  if (typeof liveLocked !== "undefined" && liveLocked) return false;
+  _ensureEdit3DDragMath();
+  if (!_dragPlane || !camera || !_raycaster) return false;
+
+  const kind = pick.kind;
+  const idx = pick.idx;
+  let objX = 0, objY = 0, objZ = 0;
+
+  if (kind === "fx") {
+    const f = state.fx && state.fx[idx];
+    if (!f) return false;
+    objX = Number(f.x) || 0;
+    objY = Number(f.y) || 0;
+    objZ = Number(f.z) || 0;
+    // Sync fixture selection & drawer tab 1x on pointerdown only
+    const needSelSync = !sel.has(idx) || sel.size > 1;
+    const needTabSync = edit3dTab !== "lamps";
+    if (needSelSync) {
+      sel = new Set([idx]);
+      renderedFaderMode = "";
+      if (typeof syncSelectionUI === "function") syncSelectionUI();
+    }
+    if (needTabSync) {
+      edit3dTab = "lamps";
+      if (typeof syncEdit3DTabButtons === "function") syncEdit3DTabButtons();
+    }
+    if ((needSelSync || needTabSync) && typeof renderEdit3DDrawerBody === "function") {
+      renderEdit3DDrawerBody();
+    }
+  } else if (kind === "truss") {
+    const tr = state.stage && state.stage.trusses && state.stage.trusses[idx];
+    if (!tr) return false;
+    objX = Number(tr.x) || 0;
+    objY = Number(tr.y) || 0;
+    objZ = Number(tr.z) || 0;
+    const needTrSync = edit3dSelectedTrussIdx !== idx || edit3dTab !== "truss";
+    if (needTrSync) {
+      edit3dSelectedTrussIdx = idx;
+      edit3dTab = "truss";
+      rebuildStageEnvironment();
+      if (typeof syncEdit3DTabButtons === "function") syncEdit3DTabButtons();
+      if (typeof renderEdit3DDrawerBody === "function") renderEdit3DDrawerBody();
+    }
+  } else {
+    return false;
+  }
+
+  const axisMode = edit3dGestureMode === "y" ? "y" : "xz";
+  _dragObjOrig.set(objX, objY, objZ);
+  if (axisMode === "xz") {
+    _dragNormal.set(0, 1, 0);
+  } else {
+    camera.getWorldDirection(_dragNormal);
+    _dragNormal.y = 0;
+    if (_dragNormal.lengthSq() < 1e-4) _dragNormal.set(0, 0, 1);
+    else _dragNormal.normalize();
+  }
+  _dragPlane.setFromNormalAndCoplanarPoint(_dragNormal, _dragObjOrig);
+
+  // Compute initial grab offset so object NEVER jumps on touch start
+  _ndc.set(
+    ((e.clientX - rect.left) / rect.width) * 2 - 1,
+    -(((e.clientY - rect.top) / rect.height) * 2 - 1)
+  );
+  _raycaster.setFromCamera(_ndc, camera);
+  if (_raycaster.ray.intersectPlane(_dragPlane, _dragStartPt)) {
+    _dragGrabOff.subVectors(_dragObjOrig, _dragStartPt);
+  } else {
+    _dragGrabOff.set(0, 0, 0);
+  }
+
+  getEdit3DDragBounds(kind, _dragBounds);
+  const st = _edit3dDragState;
+  if (st.hudHideTimer) { clearTimeout(st.hudHideTimer); st.hudHideTimer = null; }
+  st.active = true;
+  st.pointerId = e.pointerId;
+  st.kind = kind;
+  st.idx = idx;
+  st.axisMode = axisMode;
+  st.startX = objX;
+  st.startY = objY;
+  st.startZ = objZ;
+  st.startMount = (kind === "fx" && state.fx && state.fx[idx]) ? (state.fx[idx].mount || "hanging") : "hanging";
+  st.moved = false;
+  st.undoPushed = false;
+  st.magnetActive = false;
+  st.magnetTrussIdx = -1;
+  st.magnetU = 0;
+  st.magnetLabel = "";
+  st.hudManualActive = false;
+
+  updateEdit3DDragHud();
+  return true;
+}
+
+function moveEdit3DDrag(e, rect) {
+  const st = _edit3dDragState;
+  if (!st.active || e.pointerId !== st.pointerId || !rect || rect.width <= 0 || rect.height <= 0) return false;
+  if (!camera || !_raycaster || !_dragPlane) return false;
+
+  _ndc.set(
+    ((e.clientX - rect.left) / rect.width) * 2 - 1,
+    -(((e.clientY - rect.top) / rect.height) * 2 - 1)
+  );
+  _raycaster.setFromCamera(_ndc, camera);
+
+  // Guard near-parallel rays on horizontal XZ plane so coordinates never shoot to infinity
+  if (st.axisMode === "xz" && Math.abs(_raycaster.ray.direction.y) < 0.045) return true;
+  if (!_raycaster.ray.intersectPlane(_dragPlane, _dragCurPt)) return true;
+
+  let rawX = st.axisMode === "xz" ? (_dragCurPt.x + _dragGrabOff.x) : st.startX;
+  let rawY = st.axisMode === "y"  ? (_dragCurPt.y + _dragGrabOff.y) : st.startY;
+  let rawZ = st.axisMode === "xz" ? (_dragCurPt.z + _dragGrabOff.z) : st.startZ;
+
+  rawX = clamp(rawX, _dragBounds.xMin, _dragBounds.xMax);
+  rawY = clamp(rawY, _dragBounds.yMin, _dragBounds.yMax);
+  rawZ = clamp(rawZ, _dragBounds.zMin, _dragBounds.zMax);
+
+  let nextX = edit3dSnap ? (Math.round(rawX * 4) / 4) : (Math.round(rawX * 100) / 100);
+  let nextY = edit3dSnap ? (Math.round(rawY * 4) / 4) : (Math.round(rawY * 100) / 100);
+  let nextZ = edit3dSnap ? (Math.round(rawZ * 4) / 4) : (Math.round(rawZ * 100) / 100);
+
+  if (st.kind === "fx") {
+    const f = state.fx && state.fx[st.idx];
+    if (!f) return true;
+    let nextMount = f.mount || "hanging";
+
+    // Magnet Auto-Snap Truss with Hysteresis (attach <= 0.48m, detach > 0.62m; 0 allocations!)
+    let snappedToTruss = false;
+    if (edit3dSnap) {
+      const mag = findNearestTrussSnap(rawX, rawY, rawZ, _magBestOut);
+      const thresh = st.magnetActive ? EDIT3D_MAGNET_DETACH_DIST : EDIT3D_MAGNET_ATTACH_DIST;
+      if (mag.found && mag.dist <= thresh) {
+        snappedToTruss = true;
+        st.magnetActive = true;
+        st.magnetTrussIdx = mag.trussIdx;
+        st.magnetU = mag.u;
+        st.magnetLabel = `T${mag.trussIdx + 1}·${EDIT3D_TRUSS_SHAPE_SHORT[mag.shape] || mag.shape}`;
+        nextX = clamp(mag.x, _dragBounds.xMin, _dragBounds.xMax);
+        nextZ = clamp(mag.z, _dragBounds.zMin, _dragBounds.zMax);
+        const lowFloorCut = _dragBounds.deckH + 1.05;
+        if (mag.shape === "tower") {
+          if (mag.u >= 0.85 || mag.y <= lowFloorCut) {
+            nextMount = "standing";
+            nextY = clamp(Math.round((mag.y + 0.08) * 100) / 100, _dragBounds.yMin, _dragBounds.yMax);
+          } else {
+            nextMount = "hanging";
+            nextY = clamp(Math.round((mag.y - 0.14) * 100) / 100, _dragBounds.yMin, _dragBounds.yMax);
+          }
+        } else if (mag.y >= Math.max(1.6, _dragBounds.deckH + 1.2)) {
+          nextMount = "hanging";
+          nextY = clamp(Math.round(Math.max(0.25, mag.y - 0.16) * 100) / 100, _dragBounds.yMin, _dragBounds.yMax);
+        } else {
+          nextMount = "standing";
+          nextY = clamp(Math.round((mag.y + 0.08) * 100) / 100, _dragBounds.yMin, _dragBounds.yMax);
+        }
+      }
+    }
+    if (!snappedToTruss) {
+      st.magnetActive = false;
+      st.magnetTrussIdx = -1;
+      st.magnetU = 0;
+      st.magnetLabel = "";
+      nextX = clamp(nextX, _dragBounds.xMin, _dragBounds.xMax);
+      nextY = clamp(nextY, _dragBounds.yMin, _dragBounds.yMax);
+      nextZ = clamp(nextZ, _dragBounds.zMin, _dragBounds.zMax);
+    }
+
+    if (f.x !== nextX || f.y !== nextY || f.z !== nextZ || f.mount !== nextMount) {
+      if (!st.undoPushed) {
+        if (typeof pushEdit3DUndoCheckpoint === "function") pushEdit3DUndoCheckpoint();
+        st.undoPushed = true;
+      }
+      f.x = nextX;
+      f.y = nextY;
+      f.z = nextZ;
+      f.mount = nextMount;
+      st.moved = true;
+      const o = fixtureObjs[st.idx];
+      if (o && o.g) o.g.position.set(f.x, f.y, f.z);
+    }
+    if (typeof syncEdit3DLiveSlidersInPlace === "function") syncEdit3DLiveSlidersInPlace("fx", st.idx);
+  } else if (st.kind === "truss") {
+    const tr = state.stage && state.stage.trusses && state.stage.trusses[st.idx];
+    if (!tr) return true;
+    nextX = clamp(nextX, _dragBounds.xMin, _dragBounds.xMax);
+    nextY = clamp(nextY, _dragBounds.yMin, _dragBounds.yMax);
+    nextZ = clamp(nextZ, _dragBounds.zMin, _dragBounds.zMax);
+    if (tr.x !== nextX || tr.y !== nextY || tr.z !== nextZ) {
+      if (!st.undoPushed) {
+        if (typeof pushEdit3DUndoCheckpoint === "function") pushEdit3DUndoCheckpoint();
+        st.undoPushed = true;
+      }
+      tr.x = nextX;
+      tr.y = nextY;
+      tr.z = nextZ;
+      st.moved = true;
+      const trGrp = trussGroups[st.idx];
+      if (trGrp) trGrp.position.set(tr.x - st.startX, tr.y - st.startY, tr.z - st.startZ);
+    }
+    if (typeof syncEdit3DLiveSlidersInPlace === "function") syncEdit3DLiveSlidersInPlace("truss", st.idx);
+  }
+
+  updateEdit3DDragHud();
+  return true;
+}
+
+function finishEdit3DDrag(commit = true) {
+  const st = _edit3dDragState;
+  if (!st.active) return;
+  const wasMoved = st.moved;
+  const wasKind = st.kind;
+  const wasIdx = st.idx;
+  st.active = false;
+  st.pointerId = -1;
+  st.moved = false;
+  st.undoPushed = false;
+  st.magnetActive = false;
+  st.magnetTrussIdx = -1;
+  st.magnetLabel = "";
+
+  if (wasMoved && wasKind === "truss") {
+    if (commit && stageMode === "edit") rebuildStageEnvironment();
+    else if (trussGroups[wasIdx]) trussGroups[wasIdx].position.set(0, 0, 0);
+  }
+  if (commit && wasMoved) {
+    if (typeof invalidateLayout2dCache === "function") invalidateLayout2dCache();
+    if (typeof markPixelMapUvDirty === "function") markPixelMapUvDirty();
+    if (typeof refreshFixture3DLabels === "function") refreshFixture3DLabels();
+    if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+    if (typeof markDmxDirty === "function") markDmxDirty();
+  }
+  hideEdit3DDragHud(commit && wasMoved ? 320 : 0);
+}
+
+function cancelEdit3DDragIfActive() {
+  if (_edit3dDragState.active) finishEdit3DDrag(false);
+  hideEdit3DDragHud(0);
+}
+
+/* ============================================================================
+   CANVAS POINTER / TOUCH INTERACTIONS (ORBIT, PINCH ZOOM, DIRECT 3D DRAG, PICK & AIM)
    ============================================================================ */
 function setupCanvasInteractions() {
   const canvas = $("#stageCanvas");
@@ -1746,8 +2541,18 @@ function setupCanvasInteractions() {
     if (pointers.size === 1) {
       movedDist = 0;
       hadMultiTouch = false;
+      // Direct Touch Drag 3D in Studio Edit 3D when gesture mode is XZ or Y
+      if (stageMode === "edit" && (edit3dGestureMode === "xz" || edit3dGestureMode === "y")) {
+        const rect = canvas.getBoundingClientRect();
+        const pick = pickEdit3DDraggable(e.clientX, e.clientY, rect);
+        if (pick && beginEdit3DDrag(e, pick, rect)) {
+          e.preventDefault();
+        }
+      }
     }
     if (pointers.size === 2) {
+      // 2-finger pinch zoom / pan ALWAYS takes priority cleanly
+      if (_edit3dDragState.active) finishEdit3DDrag(true);
       hadMultiTouch = true;
       const m = getPinchMetrics();
       prevPinchDist = m.dist;
@@ -1760,7 +2565,7 @@ function setupCanvasInteractions() {
       monitorAutoOrbit = false;
       if (typeof syncMonitor3DOverlayUI === "function") syncMonitor3DOverlayUI();
     }
-  });
+  }, { passive: false });
 
   canvas.addEventListener("pointermove", (e) => {
     const prev = pointers.get(e.pointerId);
@@ -1769,8 +2574,15 @@ function setupCanvasInteractions() {
     const dy = e.clientY - prev[1];
     movedDist += Math.abs(dx) + Math.abs(dy);
 
+    if (pointers.size === 1 && _edit3dDragState.active && e.pointerId === _edit3dDragState.pointerId) {
+      e.preventDefault();
+      moveEdit3DDrag(e, canvas.getBoundingClientRect());
+      pointers.set(e.pointerId, [e.clientX, e.clientY]);
+      return;
+    }
+
     if (pointers.size === 1) {
-      // Desktop: klik kanan atau Shift+seret untuk geser fokus kamera
+      // Smart fallback: orbit camera normally when touching empty space or in Orbit mode
       if ((e.buttons & 2) || e.shiftKey) {
         panCameraFocusByScreenDelta(dx, dy, canvas.clientHeight);
       } else {
@@ -1795,10 +2607,13 @@ function setupCanvasInteractions() {
       prevPinchDist = m.dist;
       prevPinchCenter = [m.cx, m.cy];
     }
-  });
+  }, { passive: false });
 
   const endPointer = (e) => {
-    if (pointers.size === 1 && !hadMultiTouch && movedDist < 9 && e.type === "pointerup") {
+    const wasDraggingThis = _edit3dDragState.active && e.pointerId === _edit3dDragState.pointerId;
+    if (wasDraggingThis) {
+      finishEdit3DDrag(e.type === "pointerup" || _edit3dDragState.moved);
+    } else if (pointers.size === 1 && !hadMultiTouch && movedDist < 9 && e.type === "pointerup") {
       handleStageTap(e);
     }
     pointers.delete(e.pointerId);
@@ -1815,10 +2630,288 @@ function setupCanvasInteractions() {
   canvas.addEventListener("pointercancel", endPointer);
   canvas.addEventListener("lostpointercapture", endPointer);
 
+  window.addEventListener("blur", () => {
+    pointers.clear();
+    prevPinchDist = 0;
+    prevPinchCenter = null;
+    if (_edit3dDragState.active) finishEdit3DDrag(true);
+  });
+
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
     cam.targetR = clamp(cam.targetR * (1 + e.deltaY * 0.001), 2.5, 42);
   }, { passive: false });
+}
+
+function getAimBoxDims(st, floorBaseY = 0, out = _aimBoxScratch) {
+  const s = st || state.stage || {};
+  const W = Number(s.width) || 10;
+  const D = Number(s.depth) || 8;
+  const H = Number(s.trussH) || 5.5;
+  const deckH = clamp(Number(s.deckH) || 0, 0, 1.5);
+  const halfW = W * 0.5;
+  const halfD = D * 0.5;
+  const cwExtra = s.catwalk ? getCatwalkDims(s).cwLen : 0;
+  const enc = getEnclosureDims(s);
+
+  let xMin, xMax, zMin, zMax, yMax;
+  if (enc.enabled) {
+    xMin = enc.xMin;
+    xMax = enc.xMax;
+    zMin = enc.zMin;
+    zMax = enc.zMax;
+    yMax = enc.roomH;
+  } else {
+    const sidePad = clamp(W * 0.35, 2.5, 6.0);
+    const backPad = clamp(D * 0.35, 2.0, 5.5);
+    const frontPad = clamp(D * 0.55, 3.0, 7.5);
+    const roofPad = clamp(H * 0.45, 2.0, 5.0);
+    xMin = -(halfW + sidePad);
+    xMax = halfW + sidePad;
+    zMin = (s.backdrop && s.backdrop !== "none") ? (-halfD + 0.16) : -(halfD + backPad);
+    zMax = halfD + cwExtra + frontPad;
+    yMax = Math.max(H + roofPad, floorBaseY + 2.5);
+  }
+  const yMin = Math.min(floorBaseY, yMax - 0.5);
+
+  out.xMin = xMin;
+  out.xMax = xMax;
+  out.yMin = yMin;
+  out.yMax = yMax;
+  out.zMin = zMin;
+  out.zMax = zMax;
+  out.deckH = deckH;
+  out.halfW = halfW;
+  out.halfD = halfD;
+  out.cwExtra = cwExtra;
+  return out;
+}
+
+function _isPointOverStageDeck(st, x, z, halfW, halfD) {
+  if (Math.abs(x) <= halfW && Math.abs(z) <= halfD) return true;
+  if (st && st.catwalk) {
+    const { cwLen, cwW } = getCatwalkDims(st);
+    if (Math.abs(x) <= cwW * 0.5 && z >= halfD && z <= halfD + cwLen) return true;
+  }
+  return false;
+}
+
+function intersectAimBox6Sided(ray, st, floorBaseY = 0, surfaceMode = "auto", out = _aimRayOut) {
+  const box = getAimBoxDims(st, floorBaseY, _aimBoxScratch);
+  const ox = ray.origin.x, oy = ray.origin.y, oz = ray.origin.z;
+  const dx = ray.direction.x, dy = ray.direction.y, dz = ray.direction.z;
+  const EPS = 1e-6;
+
+  out.hit = false;
+  out.onDeck = false;
+  out.clampedFallback = false;
+
+  // Mode Preset "Depan": bidang vertikal udara di depan panggung/penonton agar FOH bisa bidik crowd air tanpa putar kamera
+  if (surfaceMode === "front" && Math.abs(dz) > 0.12) {
+    const zFront = Math.min(box.zMax, box.halfD + box.cwExtra + clamp((st.depth || 8) * 0.32, 2.0, 3.8));
+    const tF = (zFront - oz) / dz;
+    if (tF > 0.05) {
+      const yFloorFront = Math.max(1.2, box.yMin);
+      out.hit = true;
+      out.x = clamp(ox + dx * tF, box.xMin, box.xMax);
+      out.y = clamp(oy + dy * tF, yFloorFront, box.yMax);
+      out.z = zFront;
+      out.nx = 0; out.ny = 0; out.nz = dz < 0 ? 1 : -1;
+      out.surface = "front";
+      out.label = "Depan";
+      out.onDeck = false;
+      return out;
+    }
+  }
+
+  // Analytical Kay-Kajiya Slab Ray-AABB Intersection (Exit-Face Only: tExit otomatis menembus sisi dekat kamera!)
+  let tEnter = -Infinity;
+  let tExit = Infinity;
+  let exitAxis = 1;
+  let exitSign = -1;
+  let missed = false;
+
+  // X slab
+  if (Math.abs(dx) < EPS) {
+    if (ox < box.xMin || ox > box.xMax) missed = true;
+  } else {
+    let t1 = (box.xMin - ox) / dx;
+    let t2 = (box.xMax - ox) / dx;
+    let sExit = 1;
+    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; sExit = -1; }
+    if (t1 > tEnter) tEnter = t1;
+    if (t2 < tExit) { tExit = t2; exitAxis = 0; exitSign = sExit; }
+  }
+
+  // Y slab
+  if (!missed) {
+    if (Math.abs(dy) < EPS) {
+      if (oy < box.yMin || oy > box.yMax) missed = true;
+    } else {
+      let t1 = (box.yMin - oy) / dy;
+      let t2 = (box.yMax - oy) / dy;
+      let sExit = 1;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; sExit = -1; }
+      if (t1 > tEnter) tEnter = t1;
+      if (t2 < tExit) { tExit = t2; exitAxis = 1; exitSign = sExit; }
+    }
+  }
+
+  // Z slab
+  if (!missed) {
+    if (Math.abs(dz) < EPS) {
+      if (oz < box.zMin || oz > box.zMax) missed = true;
+    } else {
+      let t1 = (box.zMin - oz) / dz;
+      let t2 = (box.zMax - oz) / dz;
+      let sExit = 1;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; sExit = -1; }
+      if (t1 > tEnter) tEnter = t1;
+      if (t2 < tExit) { tExit = t2; exitAxis = 2; exitSign = sExit; }
+    }
+  }
+
+  const boxHit = (!missed && tExit > 0.05 && tExit >= tEnter - 1e-4);
+
+  // Prioritas 1: Permukaan Deck / Catwalk saat ray mengarah ke bawah (agar tap di atas deck tidak tenggelam ke lantai y=0)
+  if (box.deckH > 0.02 && dy < -1e-4) {
+    const yDeck = floorBaseY + box.deckH;
+    const tDeck = (yDeck - oy) / dy;
+    if (tDeck > 0.05 && (!boxHit || tDeck <= tExit + 1e-3)) {
+      const hx = ox + dx * tDeck;
+      const hz = oz + dz * tDeck;
+      if (_isPointOverStageDeck(st, hx, hz, box.halfW, box.halfD)) {
+        out.hit = true;
+        out.x = hx;
+        out.y = yDeck;
+        out.z = hz;
+        out.nx = 0; out.ny = 1; out.nz = 0;
+        out.surface = "floor";
+        out.label = "Deck";
+        out.onDeck = true;
+        return out;
+      }
+    }
+  }
+
+  // Prioritas 2: Anti-Paralaks Kamera Samping (Smp) khusus ruang udara (exitAxis !== 1, sehingga tap lantai/deck/atap selalu mendarat di X aslinya!)
+  // Transisi mulus (smoothstep) antara 0°..21° dari Smp agar geser kamera ~15-20° tidak pernah lompat patah.
+  if (boxHit && exitAxis !== 1 && typeof cam === "object" && Math.abs(dx) > 0.35) {
+    const absCos = Math.abs(Math.cos(cam.th));
+    if (absCos < 0.36) {
+      const tCtr = (0 - ox) / dx;
+      if (tCtr > 0.05 && tCtr < tExit) {
+        const cy = oy + dy * tCtr;
+        const cz = oz + dz * tCtr;
+        if (cy > box.yMin + 0.15 && cy < box.yMax - 0.15 && cz >= box.zMin - 1e-3 && cz <= box.zMax + 1e-3) {
+          const u = clamp((absCos - 0.10) / (0.36 - 0.10), 0, 1);
+          const blendW = 1 - (u * u * (3 - 2 * u)); // 1.0 saat tepat Smp (<=5.7°), melandai halus ke 0.0 pada ~21°
+          const tBlend = tExit + (tCtr - tExit) * blendW;
+          out.hit = true;
+          out.x = clamp(ox + dx * tBlend, box.xMin, box.xMax);
+          out.y = clamp(oy + dy * tBlend, box.yMin, box.yMax);
+          out.z = clamp(oz + dz * tBlend, box.zMin, box.zMax);
+          if (blendW >= 0.5) {
+            out.nx = ox > 0 ? 1 : -1; out.ny = 0; out.nz = 0;
+            out.surface = "center";
+            out.label = "Tengah";
+          } else if (exitAxis === 2 && exitSign < 0) {
+            out.nx = 0; out.ny = 0; out.nz = 1; out.surface = "back"; out.label = "Belakang";
+          } else if (exitAxis === 2 && exitSign > 0) {
+            out.nx = 0; out.ny = 0; out.nz = -1; out.surface = "front"; out.label = "Depan";
+          } else {
+            out.nx = exitSign < 0 ? 1 : -1; out.ny = 0; out.nz = 0; out.surface = "side"; out.label = "Samping";
+          }
+          out.onDeck = _isPointOverStageDeck(st, out.x, out.z, box.halfW, box.halfD);
+          return out;
+        }
+      }
+    }
+  }
+
+  // Prioritas 3: Exact Exit-Face Hit pada 1 dari 6 sisi kotak
+  if (boxHit) {
+    out.hit = true;
+    out.x = clamp(ox + dx * tExit, box.xMin, box.xMax);
+    out.y = clamp(oy + dy * tExit, box.yMin, box.yMax);
+    out.z = clamp(oz + dz * tExit, box.zMin, box.zMax);
+    if (exitAxis === 1 && exitSign < 0) {
+      out.nx = 0; out.ny = 1; out.nz = 0; out.surface = "floor"; out.label = "Lantai";
+    } else if (exitAxis === 1 && exitSign > 0) {
+      out.nx = 0; out.ny = -1; out.nz = 0; out.surface = "ceiling"; out.label = "Atap";
+    } else if (exitAxis === 2 && exitSign < 0) {
+      out.nx = 0; out.ny = 0; out.nz = 1; out.surface = "back"; out.label = "Belakang";
+    } else if (exitAxis === 2 && exitSign > 0) {
+      out.nx = 0; out.ny = 0; out.nz = -1; out.surface = "front"; out.label = "Depan";
+    } else if (exitAxis === 0 && exitSign < 0) {
+      out.nx = 1; out.ny = 0; out.nz = 0; out.surface = "side"; out.label = "Samping";
+    } else {
+      out.nx = -1; out.ny = 0; out.nz = 0; out.surface = "side"; out.label = "Samping";
+    }
+    out.onDeck = _isPointOverStageDeck(st, out.x, out.z, box.halfW, box.halfD);
+    return out;
+  }
+
+  // Prioritas 4: Fallback Anti Dead-Tap (jika ray dari kamera luar melewati tepi luar kotak / langit ekstrem)
+  const cx = (box.xMin + box.xMax) * 0.5;
+  const cy = (box.yMin + box.yMax) * 0.5;
+  const cz = (box.zMin + box.zMax) * 0.5;
+  let tFb = Math.max(0.25, (cx - ox) * dx + (cy - oy) * dy + (cz - oz) * dz);
+  if (dy > 0.08 && oy < box.yMax) {
+    const tCeil = (box.yMax - oy) / dy;
+    if (tCeil > 0.1) tFb = tCeil;
+  } else if (dy < -0.08 && oy > box.yMin) {
+    const tFlr = (box.yMin - oy) / dy;
+    if (tFlr > 0.1) tFb = tFlr;
+  }
+  const rx = ox + dx * tFb;
+  const ry = oy + dy * tFb;
+  const rz = oz + dz * tFb;
+  out.hit = true;
+  out.clampedFallback = true;
+  out.x = clamp(rx, box.xMin, box.xMax);
+  out.y = clamp(ry, box.yMin, box.yMax);
+  out.z = clamp(rz, box.zMin, box.zMax);
+  if (out.y >= box.yMax - 0.02) {
+    out.nx = 0; out.ny = -1; out.nz = 0; out.surface = "ceiling"; out.label = "Atap";
+  } else if (out.y <= box.yMin + 0.02) {
+    out.nx = 0; out.ny = 1; out.nz = 0; out.surface = "floor"; out.label = "Lantai";
+  } else if (out.z <= box.zMin + 0.02) {
+    out.nx = 0; out.ny = 0; out.nz = 1; out.surface = "back"; out.label = "Belakang";
+  } else if (out.z >= box.zMax - 0.02) {
+    out.nx = 0; out.ny = 0; out.nz = -1; out.surface = "front"; out.label = "Depan";
+  } else {
+    out.nx = out.x <= box.xMin + 0.02 ? 1 : -1; out.ny = 0; out.nz = 0; out.surface = "side"; out.label = "Samping";
+  }
+  out.onDeck = _isPointOverStageDeck(st, out.x, out.z, box.halfW, box.halfD);
+  return out;
+}
+
+function _isBeamAimClamped(f, tx, ty, tz) {
+  if (!f || f.type !== "beam") return false;
+  const standing = f.mount === "standing";
+  const vx = tx - f.x;
+  const vy = ty - (f.y + (standing ? 0.295 : -0.295));
+  const vz = tz - f.z;
+  const len = Math.hypot(vx, vy, vz);
+  if (len < 1e-4) return false;
+  const yawRad = (f.baseYaw || 0) * DEG2RAD;
+  const cy = Math.cos(-yawRad), sy = Math.sin(-yawRad);
+  const dx = vx / len, dy = vy / len, dz = vz / len;
+  let lx = dx * cy + dz * sy;
+  let ly = dy;
+  let lz = -dx * sy + dz * cy;
+  if (standing) { lx = -lx; ly = -ly; }
+  const panRange = Math.max(180, Number(f.panRange) || 540);
+  const tiltRange = Math.max(90, Number(f.tiltRange) || 270);
+  const headYawEff = typeof getBeamHeadYawRad === "function" ? getBeamHeadYawRad(f) : ((f.headYaw || 0) * (standing ? -1 : 1) * DEG2RAD);
+  const pAct = ((clamp(Number(f.pan ?? 127.5), 0, 255) / 255) - 0.5) * panRange * DEG2RAD + headYawEff;
+  const tAct = ((clamp(Number(f.tilt ?? 108), 0, 255) / 255) - 0.5) * tiltRange * DEG2RAD;
+  const ax = -Math.sin(tAct) * Math.sin(pAct);
+  const ay = -Math.cos(tAct);
+  const az = -Math.sin(tAct) * Math.cos(pAct);
+  const dot = ax * lx + ay * ly + az * lz;
+  return dot < 0.9945; // > ~6 derajat deviasi karena Pan/Tilt Limiter atau dead-zone mekanis
 }
 
 function handleStageTap(e) {
@@ -1833,64 +2926,61 @@ function handleStageTap(e) {
   );
   _raycaster.setFromCamera(_ndc, camera);
 
-  // Mode Bidik Target (only outside Edit 3D)
+  // Mode Bidik Target 3D 6-Sisi (aktif eksklusif saat aimMode === true & di luar Studio Edit 3D)
   if (aimMode && stageMode !== "edit") {
+    if (typeof guardLiveLocked === "function" && guardLiveLocked("Mode Bidik 3D")) return;
+
+    // Smart Auto-Target: jika sel kosong sama sekali, otomatis pilih semua Beam agar langsung siap bidik
+    let autoSelectedCount = 0;
+    if (!sel || sel.size === 0) {
+      const beams = typeof getBeamIndicesSorted === "function" ? getBeamIndicesSorted() : [];
+      if (beams.length > 0) {
+        beams.forEach((bi) => sel.add(bi));
+        autoSelectedCount = beams.length;
+      }
+    }
+
+    // Validasi target SEBELUM pushUndo() & stopPlayback() agar tidak memutus Cue/menumpuk Undo kosong!
+    const aimTargets = [];
+    const aimedBeams = [];
+    sel.forEach((idx) => {
+      const f = state.fx[idx];
+      if (!f) return;
+      if (f.type === "beam" || activeTab === "rig") {
+        aimTargets.push(idx);
+        if (f.type === "beam") aimedBeams.push(idx);
+      }
+    });
+
+    if (aimTargets.length === 0) {
+      showToast("Par/Strobe dikunci di tab Kontrol. Pindah ke tab Rig untuk mengubah sudut bracket fisiknya.", "warn");
+      return;
+    }
+
     const tapY = safeNum(state.tapAimY, 0, 4, 0);
     const st = state.stage;
     const deckH = clamp(Number(st.deckH) || 0, 0, 1.5);
-    const halfW = st.width * 0.5;
-    const halfD = st.depth * 0.5;
-    let hit = null;
-    let onDeck = false;
-    let targetY = tapY;
-    if (deckH > 0.02) {
-      _aimPlane.constant = -(tapY + deckH);
-      const deckHit = _raycaster.ray.intersectPlane(_aimPlane, _hitPt);
-      if (deckHit) {
-        let inBounds = Math.abs(_hitPt.x) <= halfW && Math.abs(_hitPt.z) <= halfD;
-        if (!inBounds && st.catwalk) {
-          const { cwLen, cwW } = getCatwalkDims(st);
-          inBounds = Math.abs(_hitPt.x) <= cwW * 0.5 && _hitPt.z >= halfD && _hitPt.z <= halfD + cwLen;
-        }
-        if (inBounds) {
-          hit = deckHit;
-          onDeck = true;
-          targetY = tapY + deckH;
-        }
-      }
-    }
-    if (!hit) {
-      _aimPlane.constant = -tapY;
-      hit = _raycaster.ray.intersectPlane(_aimPlane, _hitPt);
-      targetY = tapY;
-    }
-    if (hit) {
-      const cwExtra = st.catwalk ? getCatwalkDims(st).cwLen : 0;
-      const maxX = halfW + 6;
-      const maxZ = halfD + cwExtra + 6;
-      const tx = clamp(_hitPt.x, -maxX, maxX);
-      const tz = clamp(_hitPt.z, -maxZ, maxZ);
+    const surfMode = (typeof aimSurfaceMode === "string") ? aimSurfaceMode : "auto";
+    const hitRes = intersectAimBox6Sided(_raycaster.ray, st, tapY, surfMode, _aimRayOut);
+
+    if (hitRes && hitRes.hit) {
+      const tx = hitRes.x;
+      const targetY = hitRes.y;
+      const tz = hitRes.z;
+      const isBlind = !!(typeof faderBlind !== "undefined" && faderBlind);
+
       pushUndo();
-      stopPlayback(false);
+      if (!isBlind) stopPlayback(false);
 
-      let aimedCount = 0;
-      const aimedBeams = [];
-      sel.forEach((idx) => {
-        const f = state.fx[idx];
-        if (!f) return;
-        if (f.type === "beam" || activeTab === "rig") {
-          aimFixtureAtPoint(f, tx, targetY, tz);
-          aimedCount++;
-          if (f.type === "beam") aimedBeams.push(idx);
-        }
-      });
-
-      if (aimedCount === 0) {
-        showToast("Par/Strobe dikunci di tab Kontrol. Pindah ke tab Rig untuk mengubah sudut bracket fisiknya.", "warn");
-        return;
+      let clippedCount = 0;
+      for (let i = 0; i < aimTargets.length; i++) {
+        const f = state.fx[aimTargets[i]];
+        if (!f) continue;
+        aimFixtureAtPoint(f, tx, targetY, tz);
+        if (f.type === "beam" && _isBeamAimClamped(f, tx, targetY, tz)) clippedCount++;
       }
 
-      if (aimedBeams.length > 0) {
+      if (aimedBeams.length > 0 && !isBlind) {
         if (typeof rigCalTest !== "undefined" && rigCalTest.active) {
           rigCalTest.active = false;
           if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
@@ -1906,20 +2996,75 @@ function handleStageTap(e) {
         }
       }
 
+      if (typeof aimLastHitInfo === "object" && aimLastHitInfo) {
+        aimLastHitInfo.valid = true;
+        aimLastHitInfo.surface = hitRes.surface;
+        aimLastHitInfo.label = hitRes.label;
+        aimLastHitInfo.x = tx;
+        aimLastHitInfo.y = targetY;
+        aimLastHitInfo.z = tz;
+      }
+
       if (aimReticleGroup) {
-        const stemBaseY = onDeck ? deckH : 0;
+        const isDay = isStage3DDaylightActive();
+        _appliedAimReticleDaylight = isDay;
+        const mainHex = isDay ? 0xea580c : 0x38bdf8;
+        const subHex = isDay ? 0xc2410c : 0x7dd3fc;
+        aimReticleRing.material.color.setHex(mainHex);
+        aimReticleStem.material.color.setHex(subHex);
+        if (aimReticleFloorRing) aimReticleFloorRing.material.color.setHex(subHex);
+        if (aimReticleCross) aimReticleCross.material.color.setHex(subHex);
+
+        // Orientasikan cincin & crosshair menempel normal permukaan (0-GC)
+        _vNorm.set(hitRes.nx, hitRes.ny, hitRes.nz).normalize();
+        if (_vNorm.y < -0.999) _spotQuat.set(1, 0, 0, 0);
+        else _spotQuat.setFromUnitVectors(_axisY, _vNorm);
+
+        const stemBaseY = (deckH > 0.02 && hitRes.onDeck) ? deckH : 0;
+        const off = 0.035;
         aimReticleGroup.position.set(tx, 0, tz);
-        aimReticleRing.position.y = Math.max(0.04, targetY);
-        aimReticleStem.visible = (targetY - stemBaseY) > 0.05;
-        aimReticleStem.position.y = stemBaseY;
-        aimReticleStem.scale.set(1, Math.max(0.01, targetY - stemBaseY), 1);
+        aimReticleRing.position.set(hitRes.nx * off, Math.max(off, targetY + hitRes.ny * off), hitRes.nz * off);
+        aimReticleRing.quaternion.copy(_spotQuat);
+
+        if (aimReticleCross) {
+          aimReticleCross.position.copy(aimReticleRing.position);
+          aimReticleCross.quaternion.copy(_spotQuat);
+          aimReticleCross.visible = true;
+        }
+
+        const dropH = targetY - stemBaseY;
+        const showPlumb = dropH > 0.12;
+        aimReticleStem.visible = showPlumb;
+        if (showPlumb) {
+          aimReticleStem.position.set(0, stemBaseY, 0);
+          aimReticleStem.scale.set(1, Math.max(0.01, dropH), 1);
+        }
+        if (aimReticleFloorRing) {
+          aimReticleFloorRing.visible = showPlumb;
+          aimReticleFloorRing.position.set(0, stemBaseY + 0.035, 0);
+        }
+
         aimReticleAlpha = 1.0;
         aimReticleGroup.visible = true;
       }
 
+      if (autoSelectedCount > 0) {
+        if (typeof syncSelectionUI === "function") syncSelectionUI();
+        showToast(`🎯 Auto-pilih semua Beam (${autoSelectedCount} unit).`, "info");
+      } else if (clippedCount > 0) {
+        showToast(`⚠ ${clippedCount} Beam tertahan batas Tilt / Limiter.`, "warn");
+      }
+
       syncFadersAndRig();
+      if (typeof syncAimPtBarUI === "function") syncAimPtBarUI();
+      if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
       markDmxDirty();
-      persist();
+      if (isBlind) {
+        if (typeof syncBlindDirtyChips === "function") syncBlindDirtyChips();
+        if (typeof syncBlindBarUI === "function") syncBlindBarUI();
+      } else {
+        persist();
+      }
       return;
     }
   }

@@ -193,12 +193,16 @@ function stepFixtureSelection(delta) {
 }
 
 function syncBlindDirtyChips() {
-  const chips = $$("#fixtureChips button");
-  if (!chips.length) return;
   const isOn = !!(typeof faderBlind !== "undefined" && faderBlind);
   const mask = (isOn && typeof getBlindDirtyFixtureMask === "function") ? getBlindDirtyFixtureMask() : null;
+  const chips = $$("#fixtureChips button");
   for (let i = 0; i < chips.length; i++) {
     chips[i].classList.toggle("is-blind-dirty", !!(mask && mask[i]));
+  }
+  const qdBtns = $$('#quickDockBody [data-dock-act="sel-fx"]');
+  for (let i = 0; i < qdBtns.length; i++) {
+    const idx = Number(qdBtns[i].dataset.fxIdx);
+    qdBtns[i].classList.toggle("is-blind-dirty", !!(mask && idx >= 0 && mask[idx]));
   }
 }
 
@@ -210,27 +214,18 @@ function syncBlindBarUI() {
   const cueTgt = (typeof blindCueTarget !== "undefined") ? blindCueTarget : null;
 
   if ($("#blindControlBar")) $("#blindControlBar").classList.toggle("hidden", !isOn);
-  if ($("#blindStagePill")) $("#blindStagePill").classList.toggle("hidden", !isOn);
   if ($("#stageWrap")) {
     $("#stageWrap").classList.toggle("is-blind-active", isOn);
     $("#stageWrap").classList.toggle("is-blind-preview", isOn && view === "blind");
   }
 
-  const badge = $("#blindBadge");
-  if (badge) {
-    badge.classList.toggle("hidden", !isOn);
-    if (isOn) {
-      if (view === "live") {
-        badge.textContent = mode === "freeze" ? "👁 INTIP LIVE (FREEZE)" : "👁 INTIP LIVE";
-      } else if (cueTgt) {
-        badge.textContent = `🕶 EDIT CUE: ${cueTgt.btnName} S${cueTgt.stepIdx + 1}`;
-      } else {
-        badge.textContent = mode === "freeze" ? "🕶 BLIND · FREEZE" : "🕶 BLIND · LIVE";
-      }
-    }
-  }
   syncBlindDirtyChips();
-  if (!isOn) return;
+  if (typeof syncUndoButtons === "function") syncUndoButtons();
+  if (!isOn) {
+    if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
+    if (typeof syncQuickDockUI === "function") syncQuickDockUI(false);
+    return;
+  }
 
   const dirtyMask = typeof getBlindDirtyFixtureMask === "function" ? getBlindDirtyFixtureMask() : [];
   const dirty = dirtyMask.reduce((acc, v) => acc + (v ? 1 : 0), 0);
@@ -248,7 +243,7 @@ function syncBlindBarUI() {
 
   const modeBtn = $("#btnBlindModeToggle");
   if (modeBtn) {
-    modeBtn.textContent = mode === "freeze" ? "❄️ Freeze" : "🟢 Live";
+    modeBtn.textContent = mode === "freeze" ? "❄️ Beku" : "🟢 Jalan";
     modeBtn.classList.toggle("is-freeze", mode === "freeze");
   }
 
@@ -260,7 +255,7 @@ function syncBlindBarUI() {
 
   const viewBtn = $("#btnBlindViewToggle");
   if (viewBtn) {
-    viewBtn.textContent = view === "live" ? "🕶 Blind" : "👁 Live";
+    viewBtn.textContent = view === "live" ? "👁 Draft" : "👁 Live";
     viewBtn.classList.toggle("is-active", view === "live");
   }
 
@@ -284,6 +279,7 @@ function syncBlindBarUI() {
     }
   }
   if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
+  if (typeof syncQuickDockUI === "function") syncQuickDockUI(false);
 }
 
 // Fase 1 v14.0 (Clear Mask Programmer): Reset selektif DIM · POS · COL · BEAM · ALL pada lampu terpilih (Blind-safe!)
@@ -365,11 +361,8 @@ function syncFaderProUI() {
     hlBtn.setAttribute("aria-pressed", String(!!faderHighlight));
     hlBtn.textContent = faderHighlight ? (llOn ? "💡 HL+LL" : "💡 HL") : "💡 HL";
   }
-  const hlBadge = $("#hlBadge");
-  if (hlBadge) {
-    hlBadge.classList.toggle("hidden", !faderHighlight);
-    if (faderHighlight) hlBadge.textContent = llOn ? "HL+LL" : "HL";
-  }
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
+  if (typeof syncQuickDockUI === "function") syncQuickDockUI(false);
   const hlBar = $("#faderHlLowlightBar");
   if (hlBar) {
     hlBar.classList.toggle("hidden", !faderHighlight);
@@ -393,6 +386,7 @@ function syncFaderProUI() {
   const fanBar = $("#faderFanBar");
   if (fanBar) fanBar.classList.toggle("hidden", !multiSel);
   if ($("#btnFaderRel")) $("#btnFaderRel").setAttribute("aria-pressed", String(!!faderRelMode));
+  if (typeof syncAimPtBarUI === "function") syncAimPtBarUI();
   if ($("#btnFaderXyFine")) $("#btnFaderXyFine").setAttribute("aria-pressed", String(!!faderXyFine));
   $$(".fader-fan-btn").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.fan === faderFanMode)));
   const partsBtn = $("#btnFaderFanParts");

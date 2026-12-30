@@ -1665,17 +1665,11 @@ function syncPixelMapUI() {
     lblL2dPmName.textContent = (pm.name || "Pixel FX").slice(0, 18) + " ▸";
   }
 
-  // HUD Badge on Stage
-  const pmBadge = $("#pixelMapBadge");
-  if (pmBadge) {
-    pmBadge.classList.toggle("hidden", !isRun);
-    if (isRun) pmBadge.textContent = "🎨 " + (pm.name || "PIXEL").slice(0, 18);
-  }
-
   renderPixelMapPresetGrid();
   syncPixelMapLayerControlsUI();
   if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
   if (typeof syncCustomBoardActiveStates === "function") syncCustomBoardActiveStates();
+  if (typeof syncQuickDockUI === "function") syncQuickDockUI(false);
 }
 
 function bindPixelMapUIEvents() {

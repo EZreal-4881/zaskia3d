@@ -7,6 +7,8 @@ let sel = new Set([0]);
 let blackout = false;
 let masterDim = 100;
 let aimMode = false;
+let aimSurfaceMode = "auto";
+let aimLastHitInfo = { valid: false, surface: "", label: "", x: 0, y: 0, z: 0 };
 let activeTab = "live";
 let activeProfTab = "beam";
 let activeProfEditId = "builtin_redsun_271";
@@ -47,6 +49,7 @@ let layout2dMoveMode = false;
 let layout2dSubMode = "order"; // "order" | "pixel"
 let parkMibState = { active: false, t0Ms: 0, padMs: 180, holdPtByFx: {} };
 let pause3D = false;
+let stage3dDaylight = false; // Latar panggung 3D persisten: false = Gelap Malam, true = Siang Terang (anti-silau matahari)
 let stageMode = "normal"; // "normal" | "monitor" | "edit"
 let monitorAutoOrbit = false;
 let monitorLabelsOn = false;
@@ -54,9 +57,16 @@ let monitorCleanView = false;
 let edit3dTab = "truss"; // "truss" | "stage" | "props" | "lamps"
 let edit3dDrawerFolded = false;
 let edit3dSelectedTrussIdx = 0;
+let edit3dLightingMode = "work"; // "dark" | "work" | "daylight"
 let edit3dWorklight = true;
 let edit3dSnap = true;
+let edit3dGestureMode = "orbit"; // "orbit" | "xz" | "y"
+let edit3dCamPreset = "3d"; // "foh" | "top" | "side" | "3d"
+let edit3dMirrorAutoInvertPan = true;
+let edit3dArrangeTarget = "sel"; // "sel" | "beam" | "par" | "strobe" | "all" | "grp:<id>"
 let edit3dBackupSnapshot = null;
+let edit3dUndoStack = [];
+const EDIT3D_MAX_UNDO = 25;
 let fxSpeedMul = 1;
 let masterSpeedCross = {
   speedMul: 1,
@@ -1012,6 +1022,8 @@ function restoreUndoSnapshot(jsonStr) {
   if (typeof syncMasterSpeedCrossUI === "function") syncMasterSpeedCrossUI();
   if (typeof syncLiveMatricksUI === "function") syncLiveMatricksUI();
   if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
+  if (typeof aimLastHitInfo === "object" && aimLastHitInfo) aimLastHitInfo.valid = false;
+  if (typeof syncAimPtBarUI === "function") syncAimPtBarUI();
   if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
   if (typeof syncLayout2dUI === "function") syncLayout2dUI();
   if (typeof syncSceneMasterUI === "function") syncSceneMasterUI();
@@ -1060,8 +1072,14 @@ function syncUndoButtons() {
   const br = $("#btnRedo");
   const locked = !!(typeof liveLocked !== "undefined" && liveLocked);
   const useBlind = !!(typeof faderBlind !== "undefined" && faderBlind && typeof blindUndoStack !== "undefined" && typeof blindRedoStack !== "undefined");
-  if (bu) bu.disabled = locked || (useBlind ? blindUndoStack.length : undoStack.length) === 0;
-  if (br) br.disabled = locked || (useBlind ? blindRedoStack.length : redoStack.length) === 0;
+  const undoDisabled = locked || (useBlind ? blindUndoStack.length : undoStack.length) === 0;
+  const redoDisabled = locked || (useBlind ? blindRedoStack.length : redoStack.length) === 0;
+  if (bu) bu.disabled = undoDisabled;
+  if (br) br.disabled = redoDisabled;
+  const bbu = $("#btnBlindUndo");
+  const bbr = $("#btnBlindRedo");
+  if (bbu) bbu.disabled = locked || !useBlind || blindUndoStack.length === 0;
+  if (bbr) bbr.disabled = locked || !useBlind || blindRedoStack.length === 0;
 }
 
 const _fxIdxCache = {

@@ -1755,8 +1755,6 @@ function syncArtNetUI(statusOnly = false) {
 
     const dot = $("#artnetDot");
     if (dot) dot.classList.toggle("is-live", !!an.enabled);
-    const badge = $("#artnetBadge");
-    if (badge) badge.classList.toggle("hidden", !an.enabled);
   }
 
   const qTxt = $("#artnetQuickTxt");
@@ -2160,10 +2158,7 @@ function syncDmxProUI() {
   const maxLimit = clamp(Number(state.maxCh) || 256, 1, 2048);
   const pKeys = Object.keys(dmxPark || {}).filter((c) => Number(c) >= 1 && Number(c) <= maxLimit);
   const pCnt = pKeys.length;
-  if ($("#dmxParkBadge")) {
-    $("#dmxParkBadge").classList.toggle("hidden", pCnt === 0);
-    if (pCnt > 0) $("#dmxParkBadge").textContent = `🅿 DMX PARK (${pCnt})`;
-  }
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
   if ($("#dmxDotPark")) $("#dmxDotPark").classList.toggle("hidden", pCnt === 0);
   if ($("#btnDmxUnparkAll")) $("#btnDmxUnparkAll").classList.toggle("hidden", pCnt === 0);
   if ($("#dmxParkSummary")) {

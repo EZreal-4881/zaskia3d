@@ -262,14 +262,13 @@ function bindEventsAuxAndNet() {
     const bar = $("#audioBarWrap");
     const hidden = bar.classList.toggle("hidden");
     $("#btnAudioBar").setAttribute("aria-pressed", String(!hidden));
-    if (!bar.classList.contains("hidden")) {
-      const mb = $("#masterBarWrap");
-      if (mb && mb.classList.contains("hidden")) {
-        mb.classList.remove("hidden");
-        if ($("#btnMasterDrawer")) $("#btnMasterDrawer").setAttribute("aria-pressed", "true");
-        setTimeout(fitCanvas, 60);
+    if (!hidden) {
+      if (typeof isMasterBarCollapsed === "function" && isMasterBarCollapsed() && typeof setMasterBarCollapsed === "function") {
+        setMasterBarCollapsed(false, true);
       }
+      if (typeof closeHeaderMenu === "function") closeHeaderMenu();
     }
+    if (typeof syncHeaderMenuIndicator === "function") syncHeaderMenuIndicator();
     setTimeout(fitCanvas, 50);
   };
   $("#audioFileInp").onchange = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; loadAudioFile(f); };
@@ -325,7 +324,11 @@ function bindEventsAuxAndNet() {
   $("#btnAudioTap").onclick = () => $("#btnTapBpm").click();
 
   // 2D Rig Plot Modal & Save PNG to Documents/Zaskia3D/Denah/
-  const openPlotModal = () => { renderRigPlot2D(); $("#plotModal").classList.remove("hidden"); };
+  const openPlotModal = () => {
+    if (typeof closeHeaderMenu === "function") closeHeaderMenu();
+    renderRigPlot2D();
+    $("#plotModal").classList.remove("hidden");
+  };
   $("#btnOpenPlot").onclick = openPlotModal;
   $("#btnOpenPlotRig").onclick = openPlotModal;
   $("#btnPlotClose").onclick = () => $("#plotModal").classList.add("hidden");

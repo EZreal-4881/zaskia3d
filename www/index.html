@@ -30,8 +30,8 @@ tailwind.config = {
   <!-- ==========================================================================
        TOP HEADER (PINNED) — Zaskia3D by Ipnu
        ========================================================================== -->
-  <header class="app-header px-3 py-1.5 flex items-center justify-between gap-1.5">
-    <div class="flex items-center gap-2 min-w-0">
+  <header class="app-header px-2.5 sm:px-3 py-1.5 flex items-center justify-between gap-1.5">
+    <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
       <button id="btnOpenEncy" type="button" class="ency-logo-btn w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style="background:linear-gradient(135deg,var(--acc),var(--cyan));color:#120d1b" title="Buka Ensiklopedia &amp; Tutorial Setup Zaskia3D" aria-label="Buka Ensiklopedia Zaskia3D">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 2v4"/><path d="M6.3 5.3l2.1 2.1"/><path d="M17.7 5.3l-2.1 2.1"/>
@@ -40,33 +40,71 @@ tailwind.config = {
         <span class="ency-logo-dot" aria-hidden="true">?</span>
       </button>
       <div class="min-w-0">
-        <h1 class="text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub ml-0.5">v15.0.0 · by Ipnu</span>
+        <h1 class="brand-title text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
+          Zaskia3D <span class="brand-sub hidden sm:inline ml-0.5">v15.5.0 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
     </div>
     <div class="flex items-center gap-1 shrink-0">
-      <button id="btnArtNetQuick" class="btn btn-xs" aria-pressed="false" title="Nyalakan/Matikan Art-Net UDP (aktif di Test &amp; Live)">
+      <button id="btnArtNetQuick" type="button" class="btn btn-xs" aria-pressed="false" title="Nyalakan/Matikan Art-Net UDP (aktif di Test &amp; Live)">
         <span id="artnetQuickDot" class="artnet-dot"></span><span id="artnetQuickTxt">Art-Net</span>
       </button>
-      <button id="btnLiveLock" class="btn btn-xs hold-btn" aria-pressed="false" title="Klik: Kunci Tab Test saat Live · Tahan 1.5 dtk: Buka Kunci">
+      <button id="btnLiveLock" type="button" class="btn btn-xs hold-btn" aria-pressed="false" title="Ketuk: Show Lock (Partial) · Ketuk lagi: Full Lock · Tahan 1.5 dtk: Buka Kunci">
         <span class="hold-fill" id="liveLockFill"></span>
         <span class="relative" id="liveLockLabel">🔓 Bebas</span>
       </button>
-      <button id="btnPause3D" class="btn btn-xs" aria-pressed="false" title="Pause render 3D agar HP adem &amp; hemat baterai saat Live">3D</button>
-      <button id="btnUndo" class="btn btn-xs" disabled title="Urungkan (Ctrl+Z)" aria-label="Undo">↶</button>
-      <button id="btnRedo" class="btn btn-xs" disabled title="Ulangi (Ctrl+Y)" aria-label="Redo">↷</button>
-      <button id="btnAudioBar" class="btn btn-xs" aria-pressed="false" title="Pemutar Lagu MP3/WAV" aria-label="Pemutar Lagu">🎵</button>
-      <button id="btnOpenPlot" class="btn btn-xs hidden sm:inline-flex" title="Denah Rig 2D (Patch Plot)" aria-label="Denah Rig 2D">🗺</button>
-      <span id="fpsBadge" class="hidden md:inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-mono t-panel-2 border t-line t-mute">-- FPS</span>
-      <button id="btnMasterDrawer" class="lg:hidden btn btn-xs" aria-pressed="true" title="Tampilkan / Sembunyikan Bar Master">⚙</button>
-      <button id="accentToggle" class="btn btn-xs" title="Ganti Aksen Konsol (Amber / Cyan Studio / Merah Malam)" aria-label="Ganti Aksen Konsol">
-        <span id="accentDot" style="width:9px;height:9px;border-radius:999px;background:#ffb347;display:inline-block;border:1px solid rgba(255,255,255,0.45)"></span>
-      </button>
-      <button id="themeToggle" class="btn btn-xs" title="Ganti tema Gelap / Terang" aria-label="Ganti tema">
-        <span id="themeIcon">☀️</span><span class="hidden sm:inline" id="themeLabel">Terang</span>
-      </button>
+      <button id="btnUndo" type="button" class="btn btn-xs" disabled title="Urungkan (Ctrl+Z)" aria-label="Undo">↶</button>
+      <button id="btnRedo" type="button" class="btn btn-xs" disabled title="Ulangi (Ctrl+Y)" aria-label="Redo">↷</button>
+      <div class="header-menu-wrap relative">
+        <button id="btnHeaderMenu" type="button" class="btn btn-xs no-pin" aria-haspopup="menu" aria-expanded="false" aria-controls="headerMenuPopover" title="Menu Utilitas Header (3D, Audio, Denah, Aksen, Tema)" aria-label="Menu Utilitas">
+          <span aria-hidden="true">☰</span>
+          <span id="headerMenuDot" class="header-menu-dot hidden" aria-hidden="true"></span>
+        </button>
+        <div id="headerMenuPopover" class="header-menu-popover hidden" role="menu" aria-label="Menu Utilitas Zaskia3D">
+          <div class="header-menu-head">
+            <span class="header-menu-title">Utilitas Konsol</span>
+            <span id="fpsBadge" class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-mono t-panel-2 border t-line t-mute">-- FPS</span>
+          </div>
+          <div class="header-menu-list">
+            <button id="btnPause3D" type="button" class="btn btn-xs header-menu-item no-pin" role="menuitem" aria-pressed="false" title="Pause render 3D agar HP adem &amp; hemat baterai saat Live">
+              <span class="hm-ico" aria-hidden="true">🧊</span>
+              <span class="hm-txt">Render 3D</span>
+              <span id="pause3dStateTxt" class="hm-val font-mono">3D</span>
+            </button>
+            <button id="btnMenuQuickDock" type="button" class="btn btn-xs header-menu-item no-pin" role="menuitem" aria-pressed="false" title="Buka / tutup Quick Action Dock samping 3D (independen saat 3D OFF)">
+              <span class="hm-ico" aria-hidden="true">◫</span>
+              <span class="hm-txt">Quick Dock</span>
+              <span id="menuQuickDockVal" class="hm-val font-mono">OFF</span>
+            </button>
+            <button id="btnStage3DDaylight" type="button" class="btn btn-xs header-menu-item no-pin" role="menuitem" aria-pressed="false" title="Ganti latar panggung 3D: Gelap Malam / Siang Terang (anti-silau matahari, warna sorot tetap akurat)">
+              <span class="hm-ico" id="stage3dDaylightIco" aria-hidden="true">🌙</span>
+              <span class="hm-txt">Latar 3D</span>
+              <span id="stage3dDaylightVal" class="hm-val font-mono">Gelap</span>
+            </button>
+            <button id="btnAudioBar" type="button" class="btn btn-xs header-menu-item no-pin" role="menuitem" aria-pressed="false" title="Pemutar Lagu MP3/WAV" aria-label="Pemutar Lagu">
+              <span class="hm-ico" aria-hidden="true">🎵</span>
+              <span class="hm-txt">Pemutar Audio</span>
+              <span class="hm-val font-mono">MP3/WAV</span>
+            </button>
+            <button id="btnOpenPlot" type="button" class="btn btn-xs header-menu-item no-pin" role="menuitem" title="Denah Rig 2D (Patch Plot)" aria-label="Denah Rig 2D">
+              <span class="hm-ico" aria-hidden="true">🗺</span>
+              <span class="hm-txt">Denah Rig 2D</span>
+              <span class="hm-val font-mono">Plot</span>
+            </button>
+            <button id="accentToggle" type="button" class="btn btn-xs header-menu-item no-pin" role="menuitem" title="Ganti Aksen Konsol (Amber / Cyan Studio / Merah Malam)" aria-label="Ganti Aksen Konsol">
+              <span class="hm-ico" aria-hidden="true"><span id="accentDot" style="width:10px;height:10px;border-radius:999px;background:#ffb347;display:inline-block;border:1px solid rgba(255,255,255,0.45)"></span></span>
+              <span class="hm-txt">Aksen Konsol</span>
+              <span id="accentNameLabel" class="hm-val font-mono">Amber</span>
+            </button>
+            <button id="themeToggle" type="button" class="btn btn-xs header-menu-item no-pin" role="menuitem" title="Ganti tema Gelap / Terang" aria-label="Ganti tema">
+              <span class="hm-ico" id="themeIcon" aria-hidden="true">☀️</span>
+              <span class="hm-txt">Tema Tampilan</span>
+              <span class="hm-val font-mono" id="themeLabel">Terang</span>
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -78,159 +116,191 @@ tailwind.config = {
        ========================================================================== -->
   <main class="workspace">
 
-    <!-- LEFT / TOP PANE: LOCKED 3D STAGE VIEWPORT + MASTER BAR -->
+    <!-- LEFT / TOP PANE: LOCKED 3D STAGE VIEWPORT + QUICK ACTION DOCK + MASTER BAR -->
     <section class="stage-pane">
-      <!-- 3D Viewport Container -->
-      <div id="stageWrap" class="stage-wrap sz-md">
-        <canvas id="stageCanvas" aria-label="Simulasi panggung lampu 3D Zaskia3D"></canvas>
+      <!-- 3D Viewport + Quick Action Dock Split Row -->
+      <div id="stageSplitRow" class="stage-split-row qd-w-100">
+        <!-- 3D Viewport Container (0 HUD Status Badges inside — Single Source of Truth in #activeHoldStatusStrip!) -->
+        <div id="stageWrap" class="stage-wrap sz-md">
+          <canvas id="stageCanvas" aria-label="Simulasi panggung lampu 3D Zaskia3D"></canvas>
 
-        <!-- Top-left HUD badges -->
-        <div class="absolute top-2 left-2 flex flex-wrap items-center gap-1 pointer-events-none">
-          <span id="blackoutBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-red-600 text-white shadow">BLACKOUT</span>
-          <span id="testRawBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-amber-500 text-slate-950 shadow">TEST RAW 16CH</span>
-          <span id="blindBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-violet-600 text-white shadow">🕶 BLIND EDIT</span>
-          <span id="sceneMasterBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-fuchsia-600 text-white shadow">🎭 SCENE ARMED</span>
-          <span id="hlBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-amber-200 text-slate-950 shadow">💡 HIGHLIGHT</span>
-          <span id="dmxParkBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-rose-600 text-white shadow">🅿 DMX PARK</span>
-          <span id="freezeBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-400 text-slate-950 shadow">❄ FREEZE</span>
-          <span id="mibBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500 text-slate-950 shadow">🌑 MIB</span>
-          <span id="aimBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-500 text-slate-950 shadow">BIDIK: Y=<span id="aimBadgeY">0.0</span>m</span>
-          <span id="patBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-400 text-amber-950 shadow">FX AKTIF</span>
-          <span id="chaseBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-semibold bg-fuchsia-500 text-white shadow">CHASE</span>
-          <span id="buskBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-semibold bg-violet-500 text-white shadow">AUTO-BUSK</span>
-          <span id="aiDirBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-500 text-white shadow">🤖 AI: STANDBY</span>
-          <span id="micBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-semibold bg-rose-500 text-white shadow">MIC BEAT</span>
-          <span id="flashBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-white text-slate-950 shadow">FLASH</span>
-          <span id="momentaryBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-500 text-white shadow">IMPACT</span>
-          <span id="lookOverrideBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-400 text-slate-950 shadow">LOOK</span>
-          <span id="optOverrideBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-400 text-slate-950 shadow">OPTIK</span>
-          <span id="subDimBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-400 text-slate-950 shadow">SUB DIM</span>
-          <span id="cueBtnBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-cyan-400 text-slate-950 shadow">CUE</span>
-          <span id="artnetBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500 text-slate-950 shadow">ART-NET LIVE</span>
-          <span id="layoutOrderBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-cyan-400 text-slate-950 shadow">🔀 URUTAN 2D</span>
-          <span id="pixelMapBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-fuchsia-500 text-white shadow">🎨 PIXEL FX</span>
-          <span id="pause3dBadge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-700 text-white shadow">3D PAUSE (HEMAT BATERAI)</span>
-          <span id="motorBadge" class="hidden px-1.5 py-0.5 rounded-md text-[10px] font-mono bg-black/60 text-emerald-300 border border-emerald-500/30">Motor</span>
-        </div>
+          <!-- Top-right Compact Icon Toolbar: 2D Layout, Monitor 3D, Studio Edit 3D, Height, Split Width -->
+          <div id="stageTopRightBar" class="absolute top-1.5 right-1.5 flex items-center gap-1 z-10">
+            <span id="hudTelemetry" class="hidden sm:inline-block px-1.5 py-0.5 rounded-md text-[10px] font-mono text-white/90 bg-black/75 border border-white/10"></span>
+            <button id="btnToggleLayout2D" type="button" class="stage-hud-btn is-ico" data-pin-key="id:btnToggleLayout2D" data-pin-label="⊞ Layout 2D" aria-pressed="false" title="Buka 2D Layout View (Usap jari urutkan lampu 1→N &amp; jeda WebGL 3D agar HP adem)">⊞</button>
+            <button id="btnOpenMonitor3D" type="button" class="stage-hud-btn is-ico no-pin" title="Buka Monitor Live 3D Layar Penuh (tetap aktif saat Live Lock)">⛶</button>
+            <button id="btnOpenEdit3D" type="button" class="stage-hud-btn is-ico is-edit no-pin" title="Buka Studio Edit 3D Custom Panggung &amp; Truss (Auto-Off setelah Simpan)">✎</button>
+            <button id="stageSizeBtn" type="button" class="lg:hidden stage-hud-btn is-ico no-pin" title="Ubah tinggi layar 3D">↕</button>
+            <button id="stageWidthBtn" type="button" class="stage-hud-btn is-ico no-pin" aria-pressed="false" title="Ubah lebar 3D Split &amp; Quick Action Dock (100% → 58/42 → 40/60)">↔</button>
+          </div>
 
-        <!-- Top-right 2D Layout, Monitor 3D, Studio Edit 3D, Resize & Telemetry -->
-        <div id="stageTopRightBar" class="absolute top-2 right-2 flex items-center gap-1 z-10">
-          <span id="hudTelemetry" class="hidden sm:inline-block px-2 py-0.5 rounded-md text-[10px] font-mono text-white/90 bg-black/75 border border-white/10"></span>
-          <button id="btnToggleLayout2D" type="button" class="stage-hud-btn" data-pin-key="id:btnToggleLayout2D" data-pin-label="⊞ Layout 2D" aria-pressed="false" title="Buka 2D Layout View (Usap jari urutkan lampu 1→N &amp; jeda WebGL 3D agar HP adem)">⊞ 2D</button>
-          <button id="btnOpenMonitor3D" type="button" class="stage-hud-btn no-pin" title="Buka Monitor Live 3D Layar Penuh (tetap aktif saat Live Lock)">⛶ Monitor</button>
-          <button id="btnOpenEdit3D" type="button" class="stage-hud-btn is-edit no-pin" title="Buka Studio Edit 3D Custom Panggung &amp; Truss (Auto-Off setelah Simpan)">✎ Edit 3D</button>
-          <button id="stageSizeBtn" type="button" class="lg:hidden stage-hud-btn no-pin" title="Ubah tinggi layar 3D">↕</button>
-        </div>
-
-        <!-- 2D Layout View Overlay (Swipe-to-Order · Jeda WebGL 3D saat aktif · 0px overhead saat ditutup) -->
-        <div id="layout2dHost" class="layout2d-host hidden">
-          <canvas id="layout2dCanvas" class="layout2d-canvas" aria-label="2D Layout View Swipe-to-Order"></canvas>
-          <div id="layout2dBar" class="layout2d-bar">
-            <button id="btnL2dModeOrder" type="button" class="l2d-btn is-toggle-cyan no-pin" aria-pressed="true" title="Mode Urutan Usap 2D (Swipe-to-Order)">🔀 Urutan</button>
-            <button id="btnL2dModePixel" type="button" class="l2d-btn no-pin" aria-pressed="false" title="Mode 2D Pixel Mapper (Proyeksi Efek Spasial 2D)">🎨 Pixel FX</button>
-            <span class="l2d-sep" aria-hidden="true"></span>
-            <button id="btnL2dProj" type="button" class="l2d-btn no-pin" title="Ganti proyeksi Depan (X/Y) ↔ Atas (X/Z)">Depan X/Y</button>
-            <div id="l2dOrderTools" class="l2d-tool-group">
-              <button id="btnL2dMove" type="button" class="l2d-btn no-pin" aria-pressed="false" title="Geser manual posisi ikon lampu di 2D">✋ Susun</button>
-              <button id="btnL2dAutoPos" type="button" class="l2d-btn no-pin hidden" title="Kembalikan posisi ikon ke proyeksi otomatis Rig 3D">↺ Auto</button>
+          <!-- 2D Layout View Overlay (Swipe-to-Order · Jeda WebGL 3D saat aktif · 0px overhead saat ditutup) -->
+          <div id="layout2dHost" class="layout2d-host hidden">
+            <canvas id="layout2dCanvas" class="layout2d-canvas" aria-label="2D Layout View Swipe-to-Order"></canvas>
+            <div id="layout2dBar" class="layout2d-bar">
+              <button id="btnL2dModeOrder" type="button" class="l2d-btn is-toggle-cyan no-pin" aria-pressed="true" title="Mode Urutan Usap 2D (Swipe-to-Order)">🔀 Urutan</button>
+              <button id="btnL2dModePixel" type="button" class="l2d-btn no-pin" aria-pressed="false" title="Mode 2D Pixel Mapper (Proyeksi Efek Spasial 2D)">🎨 Pixel FX</button>
               <span class="l2d-sep" aria-hidden="true"></span>
-              <button type="button" class="l2d-btn l2d-sel-btn no-pin" data-l2dsel="all">Semua</button>
-              <button type="button" class="l2d-btn l2d-sel-btn no-pin" data-l2dsel="beam">Beam</button>
-              <button type="button" class="l2d-btn l2d-sel-btn no-pin" data-l2dsel="par">Par</button>
-              <button type="button" class="l2d-btn l2d-sel-btn no-pin" data-l2dsel="strobe">Strobe</button>
-              <span class="l2d-sep" aria-hidden="true"></span>
-              <button id="btnL2dReverse" type="button" class="l2d-btn no-pin" title="Balik arah urutan seleksi 2D">⇄ Balik</button>
-              <button id="btnL2dResetOrder" type="button" class="l2d-btn is-danger no-pin hidden" title="Reset urutan kembali ke default Rig Kiri→Kanan">↺ Rig</button>
-              <span id="l2dOrderBadge" class="l2d-badge ml-auto">Rig</span>
+              <button id="btnL2dProj" type="button" class="l2d-btn no-pin" title="Ganti proyeksi Depan (X/Y) ↔ Atas (X/Z)">Depan X/Y</button>
+              <div id="l2dOrderTools" class="l2d-tool-group">
+                <button id="btnL2dMove" type="button" class="l2d-btn no-pin" aria-pressed="false" title="Geser manual posisi ikon lampu di 2D">✋ Susun</button>
+                <button id="btnL2dAutoPos" type="button" class="l2d-btn no-pin hidden" title="Kembalikan posisi ikon ke proyeksi otomatis Rig 3D">↺ Auto</button>
+                <span class="l2d-sep" aria-hidden="true"></span>
+                <button type="button" class="l2d-btn l2d-sel-btn no-pin" data-l2dsel="all">Semua</button>
+                <button type="button" class="l2d-btn l2d-sel-btn no-pin" data-l2dsel="beam">Beam</button>
+                <button type="button" class="l2d-btn l2d-sel-btn no-pin" data-l2dsel="par">Par</button>
+                <button type="button" class="l2d-btn l2d-sel-btn no-pin" data-l2dsel="strobe">Strobe</button>
+                <span class="l2d-sep" aria-hidden="true"></span>
+                <button id="btnL2dReverse" type="button" class="l2d-btn no-pin" title="Balik arah urutan seleksi 2D">⇄ Balik</button>
+                <button id="btnL2dResetOrder" type="button" class="l2d-btn is-danger no-pin hidden" title="Reset urutan kembali ke default Rig Kiri→Kanan">↺ Rig</button>
+                <span id="l2dOrderBadge" class="l2d-badge ml-auto">Rig</span>
+              </div>
+              <div id="l2dPixelTools" class="l2d-tool-group hidden">
+                <button id="btnL2dPmPlay" type="button" class="l2d-btn" data-pin-key="id:btnL2dPmPlay" data-pin-label="🎨 Pixel Play/Stop" aria-pressed="false" title="Jalankan / Matikan 2D Pixel Mapper">▶ Play</button>
+                <button id="btnL2dPmPreset" type="button" class="l2d-btn no-pin" title="Ganti ke preset Pixel Mapper berikutnya">🌈 Rainbow Sweep ▸</button>
+                <button id="btnL2dPmCue" type="button" class="l2d-btn no-pin" title="Simpan Pixel FX aktif ke tombol Cue">🍰 Cue</button>
+                <button id="btnL2dPmEdit" type="button" class="l2d-btn no-pin ml-auto" title="Buka pengaturan Dual Layer Pixel Mapper di Tab FX">⚙ Atur</button>
+              </div>
             </div>
-            <div id="l2dPixelTools" class="l2d-tool-group hidden">
-              <button id="btnL2dPmPlay" type="button" class="l2d-btn" data-pin-key="id:btnL2dPmPlay" data-pin-label="🎨 Pixel Play/Stop" aria-pressed="false" title="Jalankan / Matikan 2D Pixel Mapper">▶ Play</button>
-              <button id="btnL2dPmPreset" type="button" class="l2d-btn no-pin" title="Ganti ke preset Pixel Mapper berikutnya">🌈 Rainbow Sweep ▸</button>
-              <button id="btnL2dPmCue" type="button" class="l2d-btn no-pin" title="Simpan Pixel FX aktif ke tombol Cue">🍰 Cue</button>
-              <button id="btnL2dPmEdit" type="button" class="l2d-btn no-pin ml-auto" title="Buka pengaturan Dual Layer Pixel Mapper di Tab FX">⚙ Atur</button>
+          </div>
+
+          <!-- Mini Live Lamp Indicator Strip when 3D is Paused (0% WebGL GPU load · includes 3D & Dock escape buttons) -->
+          <div id="pausedFixtureStrip" class="paused-fx-strip hidden">
+            <div class="pfx-actions shrink-0">
+              <button id="btnPausedResume3D" type="button" class="stage-hud-btn is-ico no-pin" title="Nyalakan kembali Render 3D">🧊 3D</button>
+              <button id="btnPausedToggleDock" type="button" class="stage-hud-btn is-ico no-pin" aria-pressed="false" title="Buka / tutup Quick Action Dock">◫ Dock</button>
             </div>
+            <div id="pausedFixtureDots" class="pfx-dots"></div>
+          </div>
+
+          <!-- Lazy-Mounted Fullscreen Monitor / Studio Edit 3D Host (0% RAM saat ditutup!) -->
+          <div id="stage3DOverlayHost" class="s3d-overlay-host hidden"></div>
+
+          <!-- Bottom-left stage legend -->
+          <div id="stageHint" class="absolute bottom-1.5 left-2 right-2 flex items-center justify-between text-[10px] text-white/75 pointer-events-none">
+            <span class="bg-black/70 px-2 py-0.5 rounded-md truncate">Seret: Putar · 2 Jari: Zoom &amp; Geser · Ketuk: Pilih · 1 kotak = 1m×1m</span>
           </div>
         </div>
 
-        <!-- Mini Live Lamp Indicator Strip when 3D is Paused (0% WebGL GPU load) -->
-        <div id="pausedFixtureStrip" class="paused-fx-strip hidden"></div>
+        <!-- QUICK ACTION DOCK (Single-Source Mirror · Default 📷 POV Camera Permanen + 📌 Katalog Pin) -->
+        <aside id="quickDock" class="quick-dock hidden" aria-label="Quick Action Dock">
+          <div id="quickDockHead" class="qd-head">
+            <div id="quickDockTabs" class="qd-tabs thin-scroll" role="tablist" aria-label="Modul Quick Dock"></div>
+            <div class="qd-head-tools shrink-0">
+              <button id="btnQuickDockPin" type="button" class="qd-icon-btn no-pin" aria-pressed="false" title="Pin / kelola modul Quick Dock">📌</button>
+              <button id="btnQuickDockFold" type="button" class="qd-icon-btn no-pin hidden" aria-expanded="true" title="Lipat / buka Quick Dock saat 3D OFF">▴</button>
+            </div>
+          </div>
+          <div id="quickDockPinPicker" class="qd-pin-picker hidden" role="menu" aria-label="Katalog Pin Modul Quick Dock"></div>
+          <div id="quickDockBody" class="qd-body thin-scroll"></div>
+        </aside>
+      </div>
 
-        <!-- Lazy-Mounted Fullscreen Monitor / Studio Edit 3D Host (0% RAM saat ditutup!) -->
-        <div id="stage3DOverlayHost" class="s3d-overlay-host hidden"></div>
-
-        <!-- Bottom-left stage legend -->
-        <div id="stageHint" class="absolute bottom-1.5 left-2 right-2 flex items-center justify-between text-[10px] text-white/75 pointer-events-none">
-          <span class="bg-black/70 px-2 py-0.5 rounded-md truncate">Seret: Putar · 2 Jari: Zoom &amp; Geser · Ketuk: Pilih · 1 kotak = 1m×1m</span>
+      <!-- AIM MODE MIRROR PAN/TILT POP-UP BAR (0px saat Mode Bidik OFF · 100% Single-Source Mirror Tab Fader) -->
+      <div id="aimPtBar" class="aim-pt-bar hidden px-2 py-1 rounded-xl border space-y-1">
+        <div class="flex items-center justify-between gap-1.5 min-w-0">
+          <div class="flex items-center gap-1.5 min-w-0 text-[10.5px] leading-tight">
+            <span id="aimPtTargetTxt" class="font-bold shrink-0">🎯 0 Beam</span>
+            <span class="t-mute shrink-0">·</span>
+            <span id="aimPtInfoTxt" class="font-mono font-semibold aim-pt-info truncate">Ketuk panggung / langit 3D</span>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button id="btnAimMirrorPan" type="button" class="btn btn-xs no-pin" aria-pressed="false" title="Cermin Pan Kiri/Kanan (Mirror Tab Fader)">⇄ Mir</button>
+            <button id="btnAimRel" type="button" class="btn btn-xs no-pin" aria-pressed="false" title="Mode Relatif — jaga formasi silang/kipas saat geser Pan/Tilt">REL</button>
+          </div>
         </div>
-
-        <!-- Bottom-right Blind 3D Overlay Mini-Pill (0px tinggi tambahan, hanya muncul saat Blind ON) -->
-        <div id="blindStagePill" class="blind-stage-pill hidden absolute bottom-1.5 right-2 z-10 flex items-center gap-1">
-          <button id="btnBlindViewToggle" type="button" class="stage-hud-btn" title="Ganti tampilan 3D antara editan Blind dan panggung Live asli">👁 Live</button>
-          <button id="btnBlindGrabLive" type="button" class="stage-hud-btn" title="Salin output panggung saat ini ke draft Blind">⚡ Grab</button>
-          <button id="btnBlindClearSel" type="button" class="stage-hud-btn" title="Reset perubahan Blind khusus lampu yang terpilih saja (Clear Selection)">🧹</button>
+        <div class="grid grid-cols-2 gap-2 items-center">
+          <div class="min-w-0 space-y-0.5">
+            <div class="flex items-center justify-between text-[10px] leading-none">
+              <span class="font-semibold t-mute">Pan</span>
+              <button id="outAimPan" type="button" class="fader-val-btn aim-pt-val no-pin" title="Ketuk untuk input presisi Pan">127.5</button>
+            </div>
+            <div id="fadAimPan" class="hfader-track hcol-cyan aim-pt-track" role="slider" aria-label="Mirror Pan Fader">
+              <div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div>
+            </div>
+          </div>
+          <div class="min-w-0 space-y-0.5">
+            <div class="flex items-center justify-between text-[10px] leading-none">
+              <span class="font-semibold t-mute">Tilt</span>
+              <button id="outAimTilt" type="button" class="fader-val-btn aim-pt-val no-pin" title="Ketuk untuk input presisi Tilt">108.0</button>
+            </div>
+            <div id="fadAimTilt" class="hfader-track hcol-cyan aim-pt-track" role="slider" aria-label="Mirror Tilt Fader">
+              <div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div>
+            </div>
+          </div>
         </div>
       </div>
 
-      <!-- BLIND EDIT PRO BAR (1 baris tipis ~36px, tersembunyi 0px saat Blind OFF) -->
-      <div id="blindControlBar" class="blind-bar hidden px-2 py-1 rounded-xl border flex items-center justify-between gap-1.5">
-        <span id="blindDirtyBadge" class="text-[10.5px] font-mono font-bold text-violet-100 truncate min-w-0">🕶 0 ubah</span>
-        <div class="flex items-center gap-1 shrink-0">
-          <button id="btnBlindModeToggle" type="button" class="btn btn-xs blind-seg-btn" title="Ketuk untuk pindah antara Panggung Live Jalan dan Freeze Panggung">🟢 Live</button>
-          <button id="btnBlindFadeCycle" type="button" class="btn btn-xs blind-fade-btn font-mono" title="Ketuk untuk ganti durasi Fade keluar Blind (0s → 1s → 2s → 3s)">⏱1s</button>
+      <!-- BLIND EDIT PRO BAR (2 baris mikro anti-potong 360px, tersembunyi 0px saat Blind OFF) -->
+      <div id="blindControlBar" class="blind-bar hidden px-2 py-1 rounded-xl border space-y-1">
+        <div class="blind-bar-row flex items-center justify-between gap-1 min-w-0">
+          <div class="flex items-center gap-1 min-w-0 flex-1">
+            <span id="blindDirtyBadge" class="text-[10px] font-mono font-bold text-violet-100 truncate min-w-0">🕶 0 ubah</span>
+            <button id="btnBlindModeToggle" type="button" class="btn btn-xs blind-seg-btn shrink-0" title="Mode panggung DMX: Jalan Live vs Beku (Freeze)">🟢 Jalan</button>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button id="btnBlindViewToggle" type="button" class="btn btn-xs blind-view-btn" title="Ganti tampilan 3D antara draft Blind dan panggung Live asli">👁 Live</button>
+            <button id="btnBlindGrabLive" type="button" class="btn btn-xs" title="Salin output panggung saat ini ke draft Blind">⚡ Grab</button>
+            <button id="btnBlindClearSel" type="button" class="btn btn-xs hidden" title="Reset perubahan Blind khusus lampu yang terpilih saja">🧹</button>
+            <button id="btnBlindUndo" type="button" class="btn btn-xs no-pin" disabled title="Urungkan edit Blind">↶</button>
+            <button id="btnBlindRedo" type="button" class="btn btn-xs no-pin" disabled title="Ulangi edit Blind">↷</button>
+          </div>
+        </div>
+        <div class="blind-bar-row flex items-center justify-end gap-1">
+          <button id="btnBlindFadeCycle" type="button" class="btn btn-xs blind-fade-btn font-mono mr-auto" title="Ketuk untuk ganti durasi Fade keluar Blind (0s → 1s → 2s → 3s)">⏱1s</button>
           <button id="btnBlindRevert" type="button" class="btn btn-xs font-semibold" title="Batalkan editan Blind tanpa mengubah panggung">↩ Batal</button>
           <button id="btnBlindCommit" type="button" class="btn btn-xs font-bold blind-commit-btn" title="Terapkan perubahan Blind ke panggung Live dengan Fade terpilih">🚀 Terapkan</button>
         </div>
       </div>
 
-      <!-- MASTER BAR (Pinned below canvas, collapsible on small mobile) -->
-      <div id="masterBarWrap" class="p-2 rounded-xl border t-panel space-y-1.5">
+      <!-- MASTER BAR (Compact 3-Row · Pinned below canvas, collapsible in-place) -->
+      <div id="masterBarWrap" class="master-bar-wrap rounded-xl border t-panel">
+        <div id="masterBarHead" class="master-bar-head" title="Ketuk untuk lipat / buka Master Bar">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="master-bar-title">Master Bar</span>
+            <span id="masterBarMiniSummary" class="master-bar-summary font-mono truncate">100% · 120 BPM</span>
+          </div>
+          <button id="btnMasterBarFold" type="button" class="zcard-toggle master-bar-fold-btn no-pin" aria-expanded="true" aria-controls="masterBarBody" aria-label="Lipat atau buka Master Bar" title="Lipat / buka Master Bar">▴</button>
+        </div>
+        <div id="masterBarBody" class="master-bar-body space-y-1">
         <!-- Row 1: Blackout + Master Dimmer + Haze -->
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-center gap-1.5">
           <button id="btnBlackout" class="btn btn-xs btn-led font-bold tracking-wide" aria-pressed="false">BLACKOUT</button>
 
-          <div class="flex items-center gap-1.5 flex-1 min-w-[120px]">
+          <div class="flex items-center gap-1.5 flex-1 min-w-[110px]">
             <label for="masterDim" class="text-[11px] font-medium t-mute shrink-0">Master</label>
             <input id="masterDim" type="range" min="0" max="100" value="100" class="fader" aria-label="Master Dimmer">
             <output id="masterDimOut" class="text-[11px] font-mono w-8 text-right">100%</output>
           </div>
 
-          <div class="flex items-center gap-1.5 flex-1 min-w-[105px]">
+          <div class="flex items-center gap-1.5 flex-1 min-w-[100px]">
             <label for="hazeSlider" class="text-[11px] font-medium t-mute shrink-0">Kabut</label>
             <input id="hazeSlider" type="range" min="0" max="100" value="55" class="fader fader-cyan" aria-label="Kabut Haze">
             <output id="hazeOut" class="text-[11px] font-mono w-8 text-right">55%</output>
           </div>
         </div>
 
-        <!-- Row 2: Live Tempo, Freeze, MIB, Sync Beat & Camera -->
-        <div class="flex flex-wrap items-center justify-between gap-1 pt-1 border-t t-line">
-          <div class="flex items-center gap-1 flex-wrap">
-            <button id="btnTapBpm" class="btn btn-xs" title="Ketuk berulang sesuai irama lagu">Tap</button>
-            <input id="bpmInput" type="number" min="40" max="240" value="120" class="inp inp-sm w-12 text-center font-mono" style="min-height:27px;padding:2px 4px" aria-label="BPM Tempo">
-            <button id="btnBpmSync" class="btn btn-xs btn-led" aria-pressed="false" title="Sinkronkan pola &amp; chase ke BPM">Sync</button>
-            <button id="btnFreeze" class="btn btn-xs btn-led" aria-pressed="false" title="Tahan semua gerakan Beam di pose sekarang">❄ Freeze</button>
-            <button id="btnMasterMib" class="btn btn-xs btn-led" aria-pressed="false" data-pin-key="id:btnMasterMib" data-pin-label="🌑 MIB" title="Move-In-Black (1 klik ON · 1 klik OFF)">🌑 MIB</button>
-            <button id="btnSyncBeat1" class="btn btn-xs" title="Reset fase FX &amp; Chase ke ketukan ke-1">↻ Beat 1</button>
-          </div>
-
-          <div class="flex items-center gap-1 flex-wrap">
-            <button class="btn btn-xs cam-preset" data-cam="foh">FOH</button>
-            <button class="btn btn-xs cam-preset" data-cam="top">Atas</button>
-            <button class="btn btn-xs cam-preset" data-cam="side">Smp</button>
-            <button class="btn btn-xs cam-preset" data-cam="3d">3D</button>
-            <button id="btnAimMode" class="btn btn-xs" aria-pressed="false" title="Ketuk panggung 3D untuk membidik">🎯</button>
-            <select id="aimHeightPreset" class="inp inp-sm font-mono" style="min-height:27px;padding:2px 4px;font-size:11px" aria-label="Tinggi target bidik">
-              <option value="0" selected>Y:0.0m</option>
-              <option value="1">Y:1.0m</option>
-              <option value="1.6">Y:1.6m</option>
-              <option value="2.5">Y:2.5m</option>
-            </select>
-            <button id="btnSimMotor" class="btn btn-xs hidden sm:inline-flex" aria-pressed="true" title="Simulasi kecepatan motor stepper">Motor</button>
-          </div>
+        <!-- Row 2: Compact 1-Row Tempo, Sync, Freeze, MIB, Beat 1, Aim (+Auto-Hide Y) & Motor -->
+        <div class="mb-compact-row flex flex-nowrap items-center gap-1 pt-1 border-t t-line overflow-x-auto">
+          <button id="btnTapBpm" class="btn btn-xs mb-cbtn shrink-0" title="Ketuk berulang sesuai irama lagu">Tap</button>
+          <input id="bpmInput" type="number" min="40" max="240" value="120" class="inp inp-sm mb-bpm-inp text-center font-mono shrink-0" aria-label="BPM Tempo">
+          <button id="btnBpmSync" class="btn btn-xs mb-cbtn shrink-0" aria-pressed="false" title="Sinkronkan pola &amp; chase ke BPM">Sync</button>
+          <button id="btnFreeze" class="btn btn-xs mb-cbtn shrink-0" aria-pressed="false" title="Tahan semua gerakan Beam di pose sekarang (Freeze)">❄</button>
+          <button id="btnMasterMib" class="btn btn-xs mb-cbtn shrink-0" aria-pressed="false" data-pin-key="id:btnMasterMib" data-pin-label="🌑 MIB" title="Move-In-Black (1 klik ON · 1 klik OFF)">MIB</button>
+          <button id="btnSyncBeat1" class="btn btn-xs mb-cbtn shrink-0" title="Reset fase FX &amp; Chase ke ketukan ke-1">↺1</button>
+          <button id="btnAimMode" class="btn btn-xs mb-cbtn shrink-0" aria-pressed="false" title="Ketuk panggung 3D untuk membidik">🎯</button>
+          <select id="aimHeightPreset" class="inp inp-sm font-mono mb-aim-y shrink-0 hidden" aria-label="Tinggi target bidik">
+            <option value="0" selected>0m</option>
+            <option value="1">1m</option>
+            <option value="1.6">1.6m</option>
+            <option value="2.5">2.5m</option>
+            <option value="front">Depan</option>
+          </select>
+          <button id="btnSimMotor" class="btn btn-xs mb-cbtn shrink-0" aria-pressed="true" title="Simulasi kecepatan motor stepper">Mtr</button>
         </div>
 
-        <!-- Row 3: Momentary Flash / Bump Buttons (Tekan-Tahan, Kalibrasi Shutter) -->
-        <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t t-line">
-          <span class="text-[10px] font-bold uppercase tracking-wider t-mute shrink-0">Flash:</span>
+        <!-- Row 3: Momentary Flash / Bump Buttons (Full Width, Tekan-Tahan) -->
+        <div class="flex items-center gap-1 pt-1 border-t t-line">
           <button class="btn btn-xs flash-btn flex-1" data-flash="blinder" title="Tekan-tahan: Semua lampu putih penuh (Dimmer 255 + Shutter Open)">⚡ Blinder</button>
           <button class="btn btn-xs flash-btn flex-1" data-flash="strobe" title="Tekan-tahan: Strobe cepat putih penuh (Dimmer 255 + Putih + Strobe Fast), otomatis balik warna &amp; gobo asli saat dilepas">⚡ Strobe Full</button>
           <button class="btn btn-xs flash-btn flex-1" data-flash="beamhit" title="Tekan-tahan: Hentakan Beam penuh tanpa kedip (Dimmer 255 + Shutter Open)">⚡ Beam Hit</button>
@@ -255,6 +325,7 @@ tailwind.config = {
             <span class="text-[10px] t-mute shrink-0">Vol</span>
             <input id="audioVol" type="range" min="0" max="100" value="80" class="fader w-20" aria-label="Volume lagu">
           </div>
+        </div>
         </div>
       </div>
     </section>

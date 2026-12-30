@@ -8,6 +8,8 @@
 const STORAGE_KEY = "previs3d";
 const THEME_KEY = "previs3d_theme";
 const ACCENT_KEY = "zaskia3d_accent";
+const STAGE3D_DAYLIGHT_KEY = "zaskia3d_stage3d_daylight";
+const QUICK_DOCK_KEY = "zaskia3d_quick_dock_v1";
 const MAX_FIXTURES = 128; // Batas absolut (2048 Ch / blok 16CH); kapasitas aktif dihitung dinamis per state.maxCh
 
 function getBlockSizeForFootprint(fp) {

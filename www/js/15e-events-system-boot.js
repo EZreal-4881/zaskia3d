@@ -53,8 +53,13 @@ function bindEventsSystem() {
       return;
     }
 
-    // 2. Escape menutup modal / overlay / mode stage
+    // 2. Escape menutup modal / overlay / popover / mode stage
     if (e.key === "Escape") {
+      if (typeof isHeaderMenuOpen === "function" && isHeaderMenuOpen()) {
+        e.preventDefault();
+        if (typeof closeHeaderMenu === "function") closeHeaderMenu();
+        return;
+      }
       if ($("#customWidgetAddModal") && !$("#customWidgetAddModal").classList.contains("hidden")) {
         e.preventDefault();
         if (typeof closeCustomWidgetAddModal === "function") closeCustomWidgetAddModal();
@@ -286,7 +291,13 @@ function bindEventsSystem() {
     bindCountdownHoldReset(btn, 5000, performUniversalFactoryReset);
   });
 
+  let _lastResizeW = window.innerWidth || 0;
   const onViewportResize = () => {
+    const curW = window.innerWidth || 0;
+    if (Math.abs(curW - _lastResizeW) >= 24) {
+      _lastResizeW = curW;
+      if (typeof closeHeaderMenu === "function") closeHeaderMenu();
+    }
     if (activeTab === "ctrl" && typeof syncFaderProUI === "function") syncFaderProUI();
     if (stageMode === "edit" && typeof syncEdit3DFoldUI === "function") syncEdit3DFoldUI();
     else {
@@ -304,6 +315,7 @@ function bindEventsSystem() {
   });
   window.addEventListener("resize", onViewportResize);
   window.addEventListener("orientationchange", () => {
+    if (typeof closeHeaderMenu === "function") closeHeaderMenu();
     setTimeout(onViewportResize, 120);
     setTimeout(onViewportResize, 280);
   });
@@ -404,6 +416,9 @@ function animateLoop(nowMs) {
       telemetryTick = nowMs;
       syncTelemetryUI();
     }
+    if (typeof tickQuickDockLiveDots === "function") {
+      tickQuickDockLiveDots(activeNowSec, nowMs);
+    }
 
     fpsFrames++;
     if (nowMs - fpsLastTime >= 1000) {
@@ -472,6 +487,8 @@ window.onload = function () {
   renderDMX(true);
   renderLiveDmxMonitor();
   initCollapsibleCards();
+  if (typeof initMasterBarCollapse === "function") initMasterBarCollapse();
+  if (typeof initQuickDock === "function") initQuickDock();
   initBatteryMonitor();
   if (typeof syncEsp32ControlUI === "function") syncEsp32ControlUI();
   if (typeof bindEncyclopediaEvents === "function") bindEncyclopediaEvents();
@@ -497,7 +514,7 @@ window.onload = function () {
   if (typeof initCustomKeyboardBridge === "function") initCustomKeyboardBridge();
   if (typeof syncCustomKbdStatusUI === "function") syncCustomKbdStatusUI();
   if (typeof syncIndLogErrBadge === "function") syncIndLogErrBadge();
-  pushSystemLog("Zaskia3D v15.0.0 (grandMA3 × Avolites × Daslight 5 Pro Show Control) siap digunakan.");
+  pushSystemLog("Zaskia3D v15.5.0 (UI/UX Ergonomics & Aerial 3D Aiming) siap digunakan.");
   if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {
     setTimeout(() => {
       if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {

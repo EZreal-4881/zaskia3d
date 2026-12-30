@@ -408,16 +408,6 @@ function queueSmoothReleaseForSlot(slot, opts = null) {
 }
 
 function syncCueRunnerBadges() {
-  const b = $("#cueBtnBadge");
-  if (b) {
-    const cnt = cueSlots.length;
-    b.classList.toggle("hidden", cnt === 0);
-    if (cnt === 1 && cueSlots[0].curBtn) {
-      b.textContent = "CUE: " + cueSlots[0].curBtn.name.slice(0, 14);
-    } else if (cnt > 1) {
-      b.textContent = `CUE (${cnt} AKTIF)`;
-    }
-  }
   const hasBankMode = cueSlots.some((s) => s.mode === "bank");
   if ($("#btnPlayAll")) {
     $("#btnPlayAll").setAttribute("aria-pressed", String(hasBankMode));
@@ -427,6 +417,8 @@ function syncCueRunnerBadges() {
     $("#btnCuePause").textContent = anyPaused ? "▶ Lanjut" : "⏸ Jeda";
     $("#btnCuePause").setAttribute("aria-pressed", String(anyPaused));
   }
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
+  if (typeof syncQuickDockUI === "function") syncQuickDockUI(false);
 }
 
 function stopCueSlotByBtnId(btnId, useSmoothRelease = true, updateStatusMsg = true, opts = null) {

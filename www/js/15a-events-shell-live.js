@@ -50,15 +50,17 @@ function bindEventsShell() {
 
   // 3 Console Accent Themes (Amber Klasik / Cyan Studio / Merah Malam Low-Glare)
   const ACCENTS = [
-    { key: "amber", dot: "#ffb347", name: "Amber Klasik" },
-    { key: "cyan",  dot: "#38bdf8", name: "Cyan Studio"  },
-    { key: "night", dot: "#ef4444", name: "Merah Malam (Low-Glare)" }
+    { key: "amber", dot: "#ffb347", short: "Amber", name: "Amber Klasik" },
+    { key: "cyan",  dot: "#38bdf8", short: "Cyan",  name: "Cyan Studio"  },
+    { key: "night", dot: "#ef4444", short: "Malam", name: "Merah Malam (Low-Glare)" }
   ];
   const applyAccent = (accKey, toastIt = false) => {
     const hit = ACCENTS.find((a) => a.key === accKey) || ACCENTS[0];
     document.documentElement.setAttribute("data-accent", hit.key);
     const dot = $("#accentDot");
     if (dot) dot.style.backgroundColor = hit.dot;
+    const accLbl = $("#accentNameLabel");
+    if (accLbl) accLbl.textContent = hit.short;
     try { localStorage.setItem(ACCENT_KEY, hit.key); } catch (e) {}
     if (toastIt) showToast(`🎨 Aksen Konsol: ${hit.name}`);
   };
@@ -145,20 +147,73 @@ function bindEventsShell() {
     }, $("#fullLockUnlockFill"));
   }
 
-  // Pause 3D Render (Battery Saver during Live)
-  $("#btnPause3D").onclick = () => {
+  // Header Utility Popover Menu ☰ (Non-leaking outside pointerdown close)
+  const headerMenuBtn = $("#btnHeaderMenu");
+  if (headerMenuBtn) {
+    headerMenuBtn.onclick = (e) => {
+      e.stopPropagation();
+      if (typeof toggleHeaderMenu === "function") toggleHeaderMenu();
+    };
+  }
+  document.addEventListener("pointerdown", (e) => {
+    if (typeof isHeaderMenuOpen !== "function" || !isHeaderMenuOpen()) return;
+    const tgt = e.target;
+    if (tgt && typeof tgt.closest === "function" && (tgt.closest("#headerMenuPopover") || tgt.closest("#btnHeaderMenu"))) {
+      return;
+    }
+    if (typeof closeHeaderMenu === "function") closeHeaderMenu();
+  }, true);
+
+  // Pause 3D Render (Battery Saver during Live) & Escape Hatch Controls
+  const togglePause3dAction = () => {
     pause3D = !pause3D;
     syncMasterBarUI();
     setTimeout(fitCanvas, 120);
     showToast(pause3D ? "3D Previs dijeda (HP lebih adem · Art-Net tetap jalan penuh)." : "3D Previs aktif kembali.");
   };
+  $("#btnPause3D").onclick = togglePause3dAction;
+  if ($("#btnPausedResume3D")) {
+    $("#btnPausedResume3D").onclick = () => {
+      if (pause3D) togglePause3dAction();
+    };
+  }
+  if ($("#btnPausedToggleDock")) {
+    $("#btnPausedToggleDock").onclick = () => {
+      if (typeof toggleQuickDockOpenFromBackup === "function") toggleQuickDockOpenFromBackup();
+    };
+  }
+  if ($("#btnMenuQuickDock")) {
+    $("#btnMenuQuickDock").onclick = () => {
+      if (typeof toggleQuickDockOpenFromBackup === "function") toggleQuickDockOpenFromBackup();
+    };
+  }
 
-  // Mobile Master Bar Collapsible & Stage Height
-  $("#btnMasterDrawer").onclick = () => {
-    const hidden = $("#masterBarWrap").classList.toggle("hidden");
-    $("#btnMasterDrawer").setAttribute("aria-pressed", String(!hidden));
-    setTimeout(fitCanvas, 50);
-  };
+  // Persistent 3D Stage Background Mode (Dark Night <-> Bright Daylight anti-glare)
+  let savedStageDaylight = false;
+  try { savedStageDaylight = localStorage.getItem(STAGE3D_DAYLIGHT_KEY) === "1"; } catch (e) {}
+  if (typeof setStage3DDaylight === "function") setStage3DDaylight(savedStageDaylight, false, false);
+  if ($("#btnStage3DDaylight")) {
+    $("#btnStage3DDaylight").onclick = () => {
+      if (typeof setStage3DDaylight === "function") setStage3DDaylight(!stage3dDaylight, true, true);
+    };
+  }
+
+  // Collapsible Master Bar In-Place (Menggantikan tombol ⚙ header lama)
+  const mbHead = $("#masterBarHead");
+  const mbFoldBtn = $("#btnMasterBarFold");
+  if (mbFoldBtn) {
+    mbFoldBtn.onclick = (e) => {
+      e.stopPropagation();
+      if (typeof toggleMasterBarCollapsed === "function") toggleMasterBarCollapsed();
+    };
+  }
+  if (mbHead) {
+    mbHead.onclick = () => {
+      if (typeof toggleMasterBarCollapsed === "function") toggleMasterBarCollapsed();
+    };
+  }
+
+  // Stage Height Toggle & Split Width Toggle (↔)
   const sizes = ["sz-md", "sz-lg", "sz-sm"];
   let sizeIdx = 0;
   $("#stageSizeBtn").onclick = () => {
@@ -167,15 +222,25 @@ function bindEventsShell() {
     wrap.classList.remove(sizes[sizeIdx]);
     sizeIdx = (sizeIdx + 1) % sizes.length;
     wrap.classList.add(sizes[sizeIdx]);
+    if (typeof applyQuickDockLayout === "function") applyQuickDockLayout();
     setTimeout(fitCanvas, 200);
   };
+  if ($("#stageWidthBtn")) {
+    $("#stageWidthBtn").onclick = () => {
+      if (typeof cycleQuickDockWidth === "function") cycleQuickDockWidth();
+    };
+  }
 
   // Tab Navigation
   $$(".tab-btn").forEach((btn) => { btn.onclick = () => switchTab(btn.dataset.tab); });
 
   // Master Bar Controls
   bindFastLiveTap($("#btnBlackout"), () => { blackout = !blackout; syncMasterBarUI(); }, { mode: "down" });
-  $("#masterDim").oninput = (e) => { masterDim = Number(e.target.value); $("#masterDimOut").textContent = masterDim + "%"; };
+  $("#masterDim").oninput = (e) => {
+    masterDim = Number(e.target.value);
+    $("#masterDimOut").textContent = masterDim + "%";
+    if (typeof syncMasterBarMiniSummary === "function") syncMasterBarMiniSummary();
+  };
   $("#hazeSlider").oninput = (e) => { state.haze = Number(e.target.value); $("#hazeOut").textContent = state.haze + "%"; persist(); };
 
   // BPM Tap, Sync, Speed Multipliers, Freeze, Sync Beat 1, Transition
@@ -229,13 +294,104 @@ function bindEventsShell() {
   if ($("#transFadeSec")) $("#transFadeSec").onchange = (e) => { state.buskFadeSec = Number(e.target.value) || 0; persist(); };
   $("#btnSimMotor").onclick = () => { state.simMotor = !state.simMotor; syncMasterBarUI(); persist(); };
 
-  // Camera & Aim
-  $$(".cam-preset").forEach((btn) => { btn.onclick = () => setCameraPreset(btn.dataset.cam); });
+  // Aim Mode 3D 6-Sisi + Auto Pop-Up Mirror Fader Pan/Tilt (Camera POV .cam-preset dikelola di Quick Dock 📷!)
   $("#btnAimMode").onclick = () => {
-    aimMode = !aimMode; syncMasterBarUI();
-    if (aimMode) showToast(`Mode Bidik aktif (Y=${Number(state.tapAimY ?? 0).toFixed(1)}m) — ketuk panggung 3D.`);
+    if (!aimMode && typeof guardLiveLocked === "function" && guardLiveLocked("Mode Bidik 3D")) return;
+    aimMode = !aimMode;
+    if (!aimMode && typeof aimReticleGroup !== "undefined" && aimReticleGroup) {
+      aimReticleAlpha = 0;
+      aimReticleGroup.visible = false;
+    }
+    syncMasterBarUI();
+    if (aimMode) {
+      const modeTxt = (typeof aimSurfaceMode === "string" && aimSurfaceMode === "front")
+        ? "Depan (Udara Penonton)"
+        : `Ruang 3D (Alas ${Number(state.tapAimY ?? 0).toFixed(1)}m)`;
+      showToast(`🎯 Mode Bidik aktif (${modeTxt}) — ketuk lantai, dinding, atau langit 3D.`);
+    }
   };
-  $("#aimHeightPreset").onchange = (e) => { state.tapAimY = safeNum(e.target.value, 0, 4, 0); syncMasterBarUI(); persist(); };
+  $("#aimHeightPreset").onchange = (e) => {
+    if (typeof guardLiveLocked === "function" && guardLiveLocked("Mode Bidik 3D")) { syncMasterBarUI(); return; }
+    const rawVal = String(e.target.value || "0");
+    if (rawVal === "front" || rawVal.toLowerCase() === "depan") {
+      aimSurfaceMode = "front";
+    } else {
+      aimSurfaceMode = "auto";
+      state.tapAimY = safeNum(rawVal, 0, 4, 0);
+      persist();
+    }
+    if (typeof aimLastHitInfo === "object" && aimLastHitInfo) aimLastHitInfo.valid = false;
+    syncMasterBarUI();
+  };
+
+  // Wiring Mirror Pan & Tilt Pop-Up Bar (#aimPtBar — 100% Single-Source ke mesin Tab Fader!)
+  if ($("#btnAimMirrorPan")) {
+    $("#btnAimMirrorPan").onclick = () => {
+      if (typeof guardLiveLocked === "function" && guardLiveLocked("Mirror Pan")) return;
+      state.mirrorPan = !state.mirrorPan;
+      syncMasterBarUI();
+      persist();
+    };
+  }
+  if ($("#btnAimRel")) {
+    $("#btnAimRel").onclick = () => {
+      faderRelMode = !faderRelMode;
+      if (typeof syncFaderProUI === "function") syncFaderProUI();
+      if (typeof syncAimPtBarUI === "function") syncAimPtBarUI();
+      if (typeof syncCustomBoardActiveStates === "function") syncCustomBoardActiveStates();
+      showToast(faderRelMode ? "± Mode Relatif ON — formasi silang/kipas tetap terjaga saat geser Pan/Tilt." : "Mode Absolut aktif.");
+    };
+  }
+  const bindAimMirrorFader = (key, trackId, outId, label) => {
+    const track = $(trackId);
+    const outBtn = $(outId);
+    if (outBtn) {
+      outBtn.onclick = () => {
+        if (typeof guardLiveLocked === "function" && guardLiveLocked(`Presisi ${label}`)) return;
+        if (typeof openFaderPrecisionPopover === "function") openFaderPrecisionPopover({ mode: "channel", key, label });
+      };
+    }
+    if (track && typeof bindHorizontalFaderTrack === "function") {
+      bindHorizontalFaderTrack(
+        track,
+        255,
+        true,
+        (vStart) => {
+          if (typeof guardLiveLocked === "function" && guardLiveLocked(`Fader ${label}`)) return;
+          if (!sel || sel.size === 0) {
+            const beams = typeof getBeamIndicesSorted === "function" ? getBeamIndicesSorted() : [];
+            if (beams.length > 0) {
+              beams.forEach((bi) => sel.add(bi));
+              if (typeof syncSelectionUI === "function") syncSelectionUI();
+            }
+          }
+          const targets = typeof getChannelTargetsSorted === "function" ? getChannelTargetsSorted(key) : [];
+          if (!targets.length) {
+            showToast("Pilih minimal 1 lampu Beam untuk menggeser Pan/Tilt.", "warn");
+            return;
+          }
+          pushUndo();
+          const fCur = typeof getPrimaryFixtureForChannel === "function" ? getPrimaryFixtureForChannel(key) : null;
+          const useFanKey = (typeof faderFanMode === "string" && faderFanMode !== "off" && typeof isFanSupportedKey === "function" && isFanSupportedKey(key));
+          if (typeof captureFaderDragBaseline === "function") {
+            captureFaderDragBaseline(key, (faderRelMode || useFanKey) ? vStart : (fCur ? Number(fCur[key] ?? 0) : vStart));
+          }
+        },
+        (v) => {
+          if (typeof liveLocked !== "undefined" && liveLocked) return;
+          const targets = typeof getChannelTargetsSorted === "function" ? getChannelTargetsSorted(key) : [];
+          if (!targets.length) return;
+          if (typeof applyFaderChannelValue === "function") applyFaderChannelValue(key, v, false);
+        },
+        () => {
+          faderDragSnap = null;
+          syncFadersAndRig();
+        }
+      );
+    }
+  };
+  bindAimMirrorFader("pan", "#fadAimPan", "#outAimPan", "Pan");
+  bindAimMirrorFader("tilt", "#fadAimTilt", "#outAimTilt", "Tilt");
 
   // Momentary Flash / Bump Buttons (FIXED: 140ms minimum hold + touch-safe + Pin Picker safe!)
   $$(".flash-btn").forEach((btn) => { bindFlashButtonEvents(btn, btn.dataset.flash); });

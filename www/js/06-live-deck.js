@@ -405,17 +405,7 @@ function syncLiveMatricksUI() {
 }
 
 function syncMomentaryImpactBadge() {
-  const bo = isLiveImpactActive("bohold");
-  const bu = isLiveImpactActive("buildup");
-  const dr = isLiveImpactActive("drophit");
-  const b = $("#momentaryBadge");
-  if (b) {
-    const anyOn = bo || bu || dr;
-    b.classList.toggle("hidden", !anyOn);
-    if (bo) b.textContent = "🌑 BO HOLD";
-    else if (bu) b.textContent = "📈 BUILD-UP";
-    else if (dr) b.textContent = "💥 DROP HIT";
-  }
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
 }
 
 function syncLiveDeckProUI() {
@@ -495,8 +485,6 @@ function syncLiveDeckProUI() {
   if ($("#liveOptStrobeOut")) {
     $("#liveOptStrobeOut").textContent = opt.strobe === null ? "Off" : (opt.strobe === 0 ? "Kill" : String(Math.round(opt.strobe)));
   }
-  const optBadge = $("#optOverrideBadge");
-  if (optBadge) optBadge.classList.toggle("hidden", !optOn);
 
   // Live Mixer Rack (Scale/Limit + Mute + Blinder + Hue/Sat/Strobe) UI & Badge — Built-in + Custom Groups
   const sub = getActiveSubDimSummary();
@@ -577,15 +565,7 @@ function syncLiveDeckProUI() {
     cSubSum.textContent = subTxt;
     cSubSum.style.color = sub.anyReduced ? "var(--acc)" : "";
   }
-  const subBadge = $("#subDimBadge");
-  if (subBadge) {
-    subBadge.classList.toggle("hidden", !sub.anyReduced);
-    if (sub.anyReduced) {
-      subBadge.textContent = (sub.customReducedCount > 0 || mixTags.length > 0)
-        ? `MIXER (${sub.activeCount}${mixTags.length ? " " + mixTags.join("·") : ""})`
-        : `SUB B:${sub.b}% P:${sub.p}% S:${sub.s}%`;
-    }
-  }
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
   syncMasterSpeedCrossUI();
   syncSubSpeedDrawerUI();
   syncLiveMatricksUI();
@@ -628,11 +608,8 @@ function syncLiveOverrideUI() {
   });
   const lkSt = $("#liveLookStatus");
   if (lkSt) lkSt.textContent = lk ? `AKTIF: ${LOOK_LABELS[lk] || lk} (klik lagi = balik)` : "Klik 1 ON · Klik 2 Balik";
-  const lkBadge = $("#lookOverrideBadge");
-  if (lkBadge) {
-    lkBadge.classList.toggle("hidden", !lk);
-    if (lk) lkBadge.textContent = "LOOK: " + (LOOK_LABELS[lk] || lk).toUpperCase();
-  }
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
+  if (typeof syncQuickDockUI === "function") syncQuickDockUI(false);
 
   const co = liveOverride.color;
   $$(".contrast-pair").forEach((b) => {
@@ -1620,10 +1597,9 @@ function syncAutoBuskUI() {
     btn.textContent = autoBusk.active ? "■ Stop Auto-Busk" : "▶ Auto-Busk";
     btn.setAttribute("aria-pressed", String(autoBusk.active));
   }
-  const b = $("#buskBadge");
-  if (b) b.classList.toggle("hidden", !autoBusk.active);
   syncLiveDeckProUI();
   syncCustomBoardActiveStates();
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
 }
 
 function triggerAutoBuskNextNow() {

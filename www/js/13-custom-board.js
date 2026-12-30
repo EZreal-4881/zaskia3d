@@ -369,9 +369,7 @@ function bindLiveImpactButtonEvents(el, impactKey) {
 }
 
 function syncFlashBadge() {
-  const anyOn = isFlashActive("blinder") || isFlashActive("strobe") || isFlashActive("beamhit");
-  const b = $("#flashBadge");
-  if (b) b.classList.toggle("hidden", !anyOn);
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
 }
 
 function bindFlashButtonEvents(el, flashKey) {

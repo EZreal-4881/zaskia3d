@@ -57,15 +57,10 @@ function syncPatternUI() {
   const beamRunning = !!(patTargets && patTargets.length > 0 && !fxStopping.beam);
   const parRunning = !!(parPatActive && !fxStopping.par);
   const strRunning = !!(strobePatActive && !fxStopping.strobe);
-  const anyFxRunning = beamRunning || parRunning || strRunning;
 
-  // Update HUD FX badge (selalu diperbarui meski tidak di Tab FX)
-  const fxBadge = $("#patBadge");
-  if (fxBadge) {
-    fxBadge.classList.toggle("hidden", !anyFxRunning);
-    const activeNames = [beamRunning ? "BEAM" : "", parRunning ? "PAR" : "", strRunning ? "STR" : ""].filter(Boolean);
-    if (activeNames.length) fxBadge.textContent = "FX: " + activeNames.join("+");
-  }
+  // Sinkronkan Single-Source Status Strip & Quick Dock (0 badge di dalam 3D)
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
+  if (typeof syncQuickDockUI === "function") syncQuickDockUI(false);
   syncLiveQuickButtons();
   if (activeTab !== "fx") return;
 
@@ -475,9 +470,8 @@ function syncPatternUI() {
 
 function syncChaseUI() {
   const ch = state.chase;
-  const chOn = !!(chaseRunning && !fxStopping.chase);
-  const badge = $("#chaseBadge");
-  if (badge) badge.classList.toggle("hidden", !chOn);
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
+  if (typeof syncQuickDockUI === "function") syncQuickDockUI(false);
   syncLiveQuickButtons();
   if (activeTab !== "fx") return;
 

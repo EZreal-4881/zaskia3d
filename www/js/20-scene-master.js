@@ -621,11 +621,7 @@ function syncSceneMasterUI() {
   const pane = $("#liveSceneMasterPane");
   if (pane) pane.classList.toggle("hidden", !sceneMaster.drawerOpen);
 
-  const badge = $("#sceneMasterBadge");
-  if (badge) {
-    badge.classList.toggle("hidden", !armed);
-    if (armed) badge.textContent = pct > 0 ? `🎭 XFADE ${pct}%` : "🎭 SCENE ARMED";
-  }
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
 
   const armBtn = $("#btnSceneMasterArm");
   if (armBtn) {

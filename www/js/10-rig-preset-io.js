@@ -549,6 +549,14 @@ function setLockMode(nextMode = "off") {
 
   if (liveLocked) {
     if (stageMode === "edit" && typeof closeStage3DMode === "function") closeStage3DMode(false);
+    if (typeof aimMode !== "undefined" && aimMode) {
+      aimMode = false;
+      if (typeof aimReticleGroup !== "undefined" && aimReticleGroup) {
+        aimReticleAlpha = 0;
+        aimReticleGroup.visible = false;
+      }
+      if (typeof syncMasterBarUI === "function") syncMasterBarUI();
+    }
     testRaw.active = false;
     if (typeof rigCalTest !== "undefined" && rigCalTest.active) {
       rigCalTest.active = false;
@@ -566,6 +574,7 @@ function setLockMode(nextMode = "off") {
     if (typeof clearEditStepPreview === "function") clearEditStepPreview();
     if (activeTab === "test") switchTab("live");
     if (cleanMode === "full") {
+      if (typeof closeHeaderMenu === "function") closeHeaderMenu();
       if (typeof releaseAllMomentaryTouchAndSlots === "function") releaseAllMomentaryTouchAndSlots();
       if (typeof releaseAllHeldMidiActions === "function") releaseAllHeldMidiActions();
       showToast("🔐 FULL LOCK AKTIF — Layar terkunci penuh dari sentuhan tak sengaja (Art-Net/Cue tetap jalan). Tahan 1.5 dtk untuk buka.", "ok");
@@ -639,6 +648,7 @@ function syncLiveLockUI() {
   }
   if (typeof syncUndoButtons === "function") syncUndoButtons();
   if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
+  if (typeof syncQuickDockUI === "function") syncQuickDockUI(true);
 }
 
 function getTestTargetFixtureSample() {
@@ -770,8 +780,7 @@ function syncTestRawValuesUI() {
     btn.textContent = testRaw.active ? "■ Matikan Test Raw" : "▶ Aktifkan Output Test";
     btn.setAttribute("aria-pressed", String(testRaw.active));
   }
-  const badge = $("#testRawBadge");
-  if (badge) badge.classList.toggle("hidden", !testRaw.active);
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
   if (activeTab !== "test") {
     testRawUiDirty = true;
     return;
@@ -801,8 +810,7 @@ function syncTestRawValuesUI() {
 }
 
 function renderTestRawUI() {
-  const badge = $("#testRawBadge");
-  if (badge) badge.classList.toggle("hidden", !testRaw.active);
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
   if (activeTab !== "test") {
     testRawUiDirty = true;
     return;
@@ -1718,7 +1726,7 @@ function buildRigTemplatePayload(name) {
   const embeddedCustomProfiles = (state.profileBank || []).filter((p) => !p.builtin && usedProfIds.has(p.id));
   return {
     app: "zaskia3d_rig_template",
-    version: "15.0.0",
+    version: "15.5.0",
     id: "rtpl_" + Date.now(),
     name: String(name || "Rig Pribadi").trim().slice(0, 32) || "Rig Pribadi",
     savedAt: new Date().toISOString().slice(0, 16).replace("T", " "),

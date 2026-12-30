@@ -1,0 +1,79 @@
+ZASKIA3D — CHANGELOG v15.5.0 (UI/UX Ergonomics & Aerial 3D Aiming)
+============================================================
+Versi UI       : v15.5.0
+Android Build  : 15.5.0 (150500)
+Tanggal        : 2026-12-31
+
+1. 3D SPLIT-WIDTH & QUICK ACTION DOCK (EFISIENSI LAYAR 6 INCI)
+- Siklus lebar kanvas 3D 1-ketuk (#stageWidthBtn): 100% -> 58%/42% ->
+  40%/60% dengan kompensasi effective vertical FOV otomatis (non-destruktif
+  terhadap cam.r) serta Auto-Full sementara saat masuk 2D Layout, Monitor
+  3D, atau Studio Edit 3D.
+- Quick Action Dock berbasis Mirror Single-Source (0 duplikat ID DOM):
+  • Modul permanen POV Camera + 6 katalog pin: Pilih Lampu & Grup (tap
+    toggle / tahan 0.4 dtk solo + titik warna live Int32Array ~10fps),
+    Programmer Cepat, Quick Looks, Warna & Recipe, Playback Cue, dan FX
+    Speed & Stop.
+  • Independen terhadap mode 3D OFF: saat 3D dimatikan, Quick Dock mekar
+    penuh 100% dengan tombol buka/tutup cadangan di #pausedFixtureStrip dan
+    Menu Header.
+  • Pengaturan Dock tersimpan via zaskia3d_quick_dock_v1 (ikut dibersihkan
+    di Universal Factory Reset) dan patuh penuh terhadap Show Lock
+    (partial/full).
+
+2. AERIAL 3D AIMING (RUANG KOTAK TAK TERLIHAT 6 SISI) & POP-UP PAN/TILT
+- Mesin raycaster analitik Kay-Kajiya Slab Ray-AABB (Exit-Face Only) di
+  intersectAimBox6Sided() (0 mesh collider tambahan, 0 alokasi GC per
+  frame, aktif eksklusif saat aimMode aktif):
+  • Ukuran kotak adaptif mengikuti dimensi panggung (width, depth, trussH,
+    deckH, catwalk, backdrop) dan mengunci 1:1 ke getEnclosureDims() saat
+    Venue Enclosure aktif.
+  • Mendukung prioritas Deck/Catwalk, anti-dead-tap langit ekstrem,
+    anti-paralaks kamera Samping (bidang tengah x = 0), serta preset
+    "Depan" untuk membidik ruang udara penonton langsung dari sudut FOH.
+  • Indikator kedalaman 3D sesaat (auto-fade berbasis dtSec, palet oranye
+    kontras #ea580c di Mode Siang): cincin reticle menempel ke normal 6
+    permukaan, crosshair bidang, tiang tegak lurus ke lantai/deck, dan
+    jejak bayangan lantai.
+- Pop-Up Mirror Pan & Tilt (#aimPtBar): muncul otomatis 100% di bawah 3D
+  saat Mode Bidik aktif (0px saat OFF), tersinkron 2 arah dengan mesin Tab
+  Fader (REL, Mirror Pan, Fan, Blind Edit, Undo, dan input angka presisi)
+  walau sedang di luar Tab Fader (seperti Tab Cue).
+
+3. PENYEMPURNAAN UI/UX (KANVAS 3D 0-BADGE, MASTER BAR 3 BARIS & BLIND BAR)
+- Kanvas 3D 0-Badge & Single-Source Status Strip:
+  • Menghapus 25 badge HUD & #blindStagePill dari dalam #stageWrap, diganti
+    border glow tipis 2px (Blackout, Blind, Scene Master, Flash/Impact).
+  • Memusatkan seluruh indikator layer aktif ke #activeHoldStatusStrip (1
+    baris ramping ~26px flex-nowrap, 0px saat idle, signature-cached tanpa
+    rebuild 60fps), lengkap dengan anti-layout-shift tombol momentary
+    (FLASH/IMPACT), drag-guard >8px, fokus aman chip BLIND, dan blokir edit
+    saat Show Lock.
+- Master Bar 3 Baris Tipis & Blind Bar 2 Baris Mikro:
+  • Memindahkan tombol POV Camera (.cam-preset) ke Quick Dock sehingga
+    Master Bar menyusut permanen dari 4 menjadi 3 baris (hemat ~38-42px),
+    dengan auto-hide #aimHeightPreset saat aimMode mati.
+  • Memindahkan kontrol Live, Grab, dan Bersihkan ke dalam #blindControlBar
+    2 baris mikro agar muat rapi di layar 360px.
+
+4. PERBAIKAN BUG MODE BIDIK, BLIND SAFE-STAGING & SHOW LOCK
+- Menutup celah aimMode agar terkunci rapat oleh Show Lock (guardLiveLocked)
+  dan otomatis mati saat setLockMode() aktif.
+- Memperbaiki Blind Mode Safe-Staging pada Mode Bidik agar tidak mematikan
+  playback/FX live (stopPlayback), melainkan aman di blindBaseFx +
+  pushBlindUndo().
+- Memperbaiki urutan validasi target sebelum pushUndo(), menambahkan Smart
+  Auto-Target semua Beam bila belum ada lampu terpilih (sinkron Quick Dock),
+  deteksi Pan/Tilt Limiter/dead-zone, fallback Par di getChannelTargetsSorted,
+  serta konsistensi label saat restoreUndoSnapshot().
+- Memastikan stabilitas preset "Depan", sinkronisasi #aimPtBar lintas tab,
+  serta indikator Bidik saat masuk 2D Layout atau 3D OFF.
+
+5. KOMPATIBILITAS UPDATE LANGSUNG (TIMPA VERSI LAMA)
+- Menggunakan appId (com.previslampu.pro), keystore stabil
+  (zaskia3d-stable.jks), dan skema penyimpanan localStorage yang sama
+  (100% kompatibel migrasi proyek versi lama hingga v15.0.0; tidak ada
+  perubahan firmware ESP32 maupun kode Java Android).
+- Android versionCode naik ke 150500 sehingga APK v15.5.0 bisa langsung
+  diinstal menimpa versi lama tanpa uninstall dan tanpa menghapus proyek,
+  Cue, profil lampu, atau setelan.

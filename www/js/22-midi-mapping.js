@@ -788,6 +788,7 @@ const _MIDI_MAPPABLE_SELECTOR = [
   ".cue-temp-card[data-cuebtn-id]",
   ".flash-btn[data-flash]",
   ".impact-btn[data-impact]",
+  ".cam-preset[data-cam]",
   "#btnBlackout",
   "#masterDim",
   "#btnSceneMasterArm",
@@ -846,6 +847,10 @@ function resolveMidiTargetFromElement(rawEl) {
   if (el.classList.contains("impact-btn") && el.dataset.impact) {
     const ik = el.dataset.impact;
     return { actionType: "impact", actionId: ik, label: (el.textContent || "").trim().slice(0, 28) || ("Impact " + ik), kind: "btn", mode: "momentary", el };
+  }
+  if (el.classList.contains("cam-preset") && el.dataset.cam) {
+    const ck = el.dataset.cam;
+    return { actionType: "pin", actionId: "cam:" + ck, label: "Kamera " + ((el.textContent || ck).trim().slice(0, 18)), kind: "btn", mode: "toggle", el };
   }
 
   // 3. Custom Board Tile (Button, Temp Fader, or Fader Widget)

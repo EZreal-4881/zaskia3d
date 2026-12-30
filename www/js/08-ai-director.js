@@ -1097,11 +1097,7 @@ function syncAiPhaseBadges() {
     pill.textContent = (isLocked ? "🔒 " : "") + (lblMap[ph] || "STANDBY");
     pill.className = "ai-phase-pill ai-phase-" + ph + (isLocked ? " is-manual-lock" : "");
   }
-  const hud = $("#aiDirBadge");
-  if (hud) {
-    hud.classList.toggle("hidden", !aiDir.active);
-    if (aiDir.active) hud.textContent = (isLocked ? "🔒 AI: " : "🤖 AI: ") + (lblMap[ph] || ph.toUpperCase());
-  }
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
   // Sinkronkan 7 tombol Kunci Fase Manual di Tab AI
   $$(".ai-phase-lock-btn").forEach((b) => {
     const pKey = b.dataset.phase;

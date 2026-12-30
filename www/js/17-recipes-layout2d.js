@@ -520,6 +520,7 @@ function syncLiveRecipeUI() {
       ? `Terikat: ${binds.join(" · ")}`
       : "Belum ada Pola/Chase/Cue terikat · Ketuk chip ikat atau pakai A/B Live";
   }
+  if (typeof syncQuickDockUI === "function") syncQuickDockUI(false);
 }
 
 /* ============================================================================
@@ -852,8 +853,11 @@ function toggleLayout2dMode(forceState = null) {
   if (canvas3d) canvas3d.classList.toggle("hidden", layout2dActive);
   if (wrap) wrap.classList.toggle("is-paused", showPaused3d);
   if (pausedStrip) pausedStrip.classList.toggle("hidden", !showPaused3d);
+  if (typeof applyQuickDockLayout === "function") applyQuickDockLayout();
 
   syncLayout2dUI();
+  if (typeof syncAimPtBarUI === "function") syncAimPtBarUI();
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
   if (layout2dActive) {
     fitLayout2dCanvas();
     drawLayout2D(activeNowSec, activeNowMs || performance.now(), true);
@@ -1433,14 +1437,9 @@ function syncLayout2dUI() {
   if (btnTog) {
     btnTog.setAttribute("aria-pressed", String(!!layout2dActive));
     btnTog.classList.toggle("is-active", !!layout2dActive);
-    btnTog.textContent = layout2dActive ? "🎲 3D" : "⊞ 2D";
+    btnTog.textContent = layout2dActive ? "🎲" : "⊞";
   }
-
-  const ordBadgeHud = $("#layoutOrderBadge");
-  if (ordBadgeHud) {
-    ordBadgeHud.classList.toggle("hidden", !hasOrd);
-    if (hasOrd) ordBadgeHud.textContent = `🔀 URUTAN 2D (${ord.length})`;
-  }
+  if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
 
   const btnProj = $("#btnL2dProj");
   if (btnProj) btnProj.textContent = l2d.proj === "top" ? "Atas X/Z" : "Depan X/Y";

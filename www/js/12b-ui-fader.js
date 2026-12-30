@@ -844,7 +844,7 @@ function buildContextFaders(fxType) {
       rfRow.className = "flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t t-line";
       const rfHint = document.createElement("span");
       rfHint.className = "text-[10.5px] t-mute";
-      rfHint.textContent = "v15.0.0 · Daslight 5 × Avolites × grandMA3 Pro Show Control";
+      rfHint.textContent = "v15.5.0 · UI/UX Ergonomics & Aerial 3D Aiming";
       const rfBtn = document.createElement("button");
       rfBtn.type = "button";
       rfBtn.id = "btnBeamFxRefresh";
@@ -1125,5 +1125,6 @@ function syncFadersAndRig() {
   }
 
   syncTelemetryUI();
+  if (typeof syncAimPtBarUI === "function") syncAimPtBarUI();
   if (typeof faderBlind !== "undefined" && faderBlind && typeof syncBlindBarUI === "function") syncBlindBarUI();
 }

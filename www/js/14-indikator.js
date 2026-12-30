@@ -952,7 +952,7 @@ async function performUniversalFactoryReset() {
   try { if (typeof persistPending !== "undefined") persistPending = false; } catch (e) {}
   try { if (typeof persistTimer !== "undefined" && persistTimer) { clearTimeout(persistTimer); persistTimer = null; } } catch (e) {}
   try {
-    [STORAGE_KEY, THEME_KEY, ACCENT_KEY, GEMINI_KEY_STORAGE, OPENROUTER_KEY_STORAGE, GEMINI_MODELS_CACHE_KEY, OPENROUTER_MODELS_CACHE_KEY, CARD_COLLAPSE_KEY, typeof ENCY_FAV_KEY !== "undefined" ? ENCY_FAV_KEY : "zaskia3d_ency_favs", typeof ENCY_COLLAPSE_KEY !== "undefined" ? ENCY_COLLAPSE_KEY : "zaskia3d_ency_collapsed", typeof ENCY_SPLIT_KEY !== "undefined" ? ENCY_SPLIT_KEY : "zaskia3d_ency_list_mode"].forEach((k) => {
+    [STORAGE_KEY, THEME_KEY, ACCENT_KEY, typeof STAGE3D_DAYLIGHT_KEY !== "undefined" ? STAGE3D_DAYLIGHT_KEY : "zaskia3d_stage3d_daylight", typeof QUICK_DOCK_KEY !== "undefined" ? QUICK_DOCK_KEY : "zaskia3d_quick_dock_v1", GEMINI_KEY_STORAGE, OPENROUTER_KEY_STORAGE, GEMINI_MODELS_CACHE_KEY, OPENROUTER_MODELS_CACHE_KEY, CARD_COLLAPSE_KEY, typeof ENCY_FAV_KEY !== "undefined" ? ENCY_FAV_KEY : "zaskia3d_ency_favs", typeof ENCY_COLLAPSE_KEY !== "undefined" ? ENCY_COLLAPSE_KEY : "zaskia3d_ency_collapsed", typeof ENCY_SPLIT_KEY !== "undefined" ? ENCY_SPLIT_KEY : "zaskia3d_ency_list_mode"].forEach((k) => {
       try { localStorage.removeItem(k); } catch (e) {}
     });
   } catch (e) {}
