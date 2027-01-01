@@ -1,3 +1,4 @@
+.github/
 build_output/
 changelogs/
 node_modules/
