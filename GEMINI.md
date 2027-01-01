@@ -16,9 +16,9 @@ Dokumen ini adalah panduan permanen untuk setiap sesi ngoding AI di proyek **Zas
 3. **File terlarang dibuka tanpa izin:** Jangan buka atau edit `www/js/ency/01..13.js` (111 kartu data statis) kecuali user secara eksplisit meminta mengedit isi kartu ensiklopedia.
 4. **Verifikasi wajib setelah edit:** Setiap selesai mengubah file JS, wajib jalankan:
    ```bash
-   node --check www/js/*.js && node scripts/gen-contracts.js
+   node --check www/js/*.js && node scripts/gen-contracts.js && graphify update .
    ```
-   *(Pembaruan `graphify-out/` berjalan otomatis via git hook saat commit; jalankan `graphify update .` secara manual hanya bila perlu menyegarkan graf sebelum commit.)*
+   *(Menjaga `ZASKIA3D_CONTRACTS.md` dan `graphify-out/graph.json` langsung sinkron sebelum `git commit`; git hook tetap aktif otomatis sebagai jaring pengaman saat commit/checkout/merge/rebase.)*
 
 ## 2. Arsitektur Global & Konvensi Kode
 - **Classic Non-Module Scripts:** Seluruh `www/js/01..23.js` (termasuk pecahan state `01a..01d`, UI `12a..12g`, events/boot `15a..15e`, modul Pro v14.0.0 `17..21`, USB MIDI & One-Click Mapping `22-midi-mapping.js` v15.0.0 Fase 2, serta Super Scene Multi-Track Timeline `23-super-scene.js` v15.0.0 Fase 3) + `ency/01..14.js` dimuat berurutan via `<script>` biasa di `www/index.html` dan berbagi **global scope**.

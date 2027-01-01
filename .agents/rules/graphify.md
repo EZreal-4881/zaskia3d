@@ -13,4 +13,4 @@ Rules:
 - **Classic non-module global JS cross-check:** Because this project loads `www/js/*.js` as classic non-module scripts sharing a single global scope, whenever checking the impact of changing a global function signature across files, ALWAYS cross-check with `node scripts/gen-contracts.js --callers <simbol>`.
 - If graphify-out/wiki/index.md exists, navigate it instead of reading raw files
 - Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context
-- Post-commit graph updates are handled automatically by the configured git hook; run `graphify update .` manually only if you need an updated graph before committing (AST-only, no API cost)
+- After modifying code files in this session, always run `graphify update .` as part of the mandatory post-edit verification (`node --check www/js/*.js && node scripts/gen-contracts.js && graphify update .`, AST-only, no API cost) so `graphify-out/graph.json` stays immediately in sync even before committing; the configured git hooks also auto-refresh the graph on commit/checkout/merge/rebase.
