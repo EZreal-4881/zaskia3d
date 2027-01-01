@@ -19,6 +19,11 @@ Dokumen ini adalah panduan permanen untuk setiap sesi ngoding AI di proyek **Zas
    node --check www/js/*.js && node scripts/test-engine.js && node scripts/gen-contracts.js && graphify update .
    ```
    *(Menjaga sintaks JS, uji engine, `ZASKIA3D_CONTRACTS.md`, dan `graphify-out/graph.json` langsung sinkron sebelum `git commit`; git hook tetap aktif otomatis sebagai jaring pengaman saat commit/checkout/merge/rebase.)*
+5. **Pagar Chrome DevTools / Headless Chromium (Opt-In Eksplisit, Hemat Token & Read-Only Aman):**
+   - **Wajib opt-in eksplisit:** JANGAN memanggil tool MCP `chrome-devtools` atau `live-browser` (termasuk membuka Chromium/browser) kecuali user memintanya secara eksplisit di prompt.
+   - **Hemat token (tanpa full DOM snapshot):** Saat audit browser diminta, utamakan evaluasi JS (`evaluate` / `evaluate_script` / CDP) dan log console/network; DILARANG mengambil full DOM snapshot (`take_snapshot` penuh / dump `innerHTML` pada `www/index.html` yang memiliki 1.385+ ID) atau screenshot berulang kecuali diminta.
+   - **Default read-only & aman hardware:** Audit UI dilakukan lewat server HTTP lokal sementara (`127.0.0.1`) yang langsung dimatikan setelah selesai; dilarang memicu aksi destruktif (Factory Reset, pengiriman Art-Net live ke hardware, atau mutasi permanen proyek).
+   - **Viewport & cek minimum:** Uji viewport standar Layar Poco F1 `462x910` (DPR 2.34, Smallest Width 462dp), laporkan `console.error`/`pageerror`, request gagal, horizontal overflow (`scrollWidth > innerWidth`), overlap elemen header/kanvas 3D/Master Bar, serta status inisialisasi 3D/engine.
 
 ## 2. Arsitektur Global & Konvensi Kode
 - **Classic Non-Module Scripts:** Seluruh `www/js/01..23.js` (termasuk pecahan state `01a..01d`, UI `12a..12g`, events/boot `15a..15e`, modul Pro v14.0.0 `17..21`, USB MIDI & One-Click Mapping `22-midi-mapping.js` v15.0.0 Fase 2, serta Super Scene Multi-Track Timeline `23-super-scene.js` v15.0.0 Fase 3) + `ency/01..14.js` dimuat berurutan via `<script>` biasa di `www/index.html` dan berbagi **global scope**.
