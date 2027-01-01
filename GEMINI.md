@@ -1,18 +1,24 @@
 # GEMINI.md — Aturan Arsitektur & Alur Kerja AI (Zaskia3D)
 
-Dokumen ini adalah panduan permanen untuk setiap sesi ngoding AI di proyek **Zaskia3D**. Peta fungsi, skema `state`, ID DOM, dan method native selalu diperbarui otomatis di **`ZASKIA3D_CONTRACTS.md`** (bukan manual).
+Dokumen ini adalah panduan permanen untuk setiap sesi ngoding AI di proyek **Zaskia3D**. Kontrak inti (daftar `// GUARD:`, skema `state`, DOM/Native/ESP32/Storage, dan indeks modul ringkas) selalu diperbarui otomatis di **`ZASKIA3D_CONTRACTS.md`** (bukan manual).
 
 ## 1. Alur Kerja AI Wajib (Hemat Token & Anti-Halusinasi)
-1. **Baca kontrak dulu:** Selalu baca `ZASKIA3D_CONTRACTS.md` (terutama Bagian 0 `// GUARD:` dan Bagian 1 `state`) sebelum membuka file kode mana pun.
-2. **Jangan baca file raksasa secara utuh:** Untuk file > 1.000 baris (`02`, `03`, `04`, `05`, `06`, `07`, `08`, `09`, `10`, `11`, `12b`, `12g`, `13`, `14`, `17`, `18`, `19`, `www/index.html`), ambil potongan spesifik saja lewat CLI:
-   - Tarik 1 fungsi: `node scripts/gen-contracts.js --fn <namaFungsi>`
-   - Cek ID DOM per panel: `node scripts/gen-contracts.js --dom <panelId atau keyword>`
-   - Intip 1 modul: `node scripts/gen-contracts.js --list <namaFile>`
+1. **Baca kontrak inti dulu:** Selalu baca `ZASKIA3D_CONTRACTS.md` (Bagian 0 `// GUARD:`, Bagian 1 `state` & Sub-Skema Factory, Bagian 2 DOM/Native/ESP32/Storage, dan Bagian 3 Indeks Modul ringkas) sebelum membuka file kode mana pun.
+2. **Jangan baca file raksasa secara utuh — tarik detail on-demand:** Untuk file > 1.000 baris (`02`, `03`, `04`, `05`, `06`, `07`, `08`, `09`, `10`, `11`, `12b`, `12g`, `13`, `14`, `17`, `18`, `19`, `www/index.html`), ambil potongan fungsi/simbol/pemanggil spesifik saja lewat:
+   - **CLI `scripts/gen-contracts.js`:**
+     - Intip 1 modul lengkap: `node scripts/gen-contracts.js --list <namaFile>`
+     - Cari simbol/doc lintas modul: `node scripts/gen-contracts.js --find <keyword>`
+     - Tarik 1 fungsi: `node scripts/gen-contracts.js --fn <namaFungsi>`
+     - Cek ID DOM per panel: `node scripts/gen-contracts.js --dom <panelId atau keyword>`
+     - Cek pemanggil fungsi global lintas file: `node scripts/gen-contracts.js --callers <simbol>`
+     - Arsip katalog penuh (opsional): `node scripts/gen-contracts.js --full --out <path>`
+   - **Knowledge graph `graphify`:** `graphify query`, `graphify explain`, `graphify path`, `graphify outline`, `graphify callers` (lihat aturan lengkap di `.agents/rules/graphify.md`).
 3. **File terlarang dibuka tanpa izin:** Jangan buka atau edit `www/js/ency/01..13.js` (111 kartu data statis) kecuali user secara eksplisit meminta mengedit isi kartu ensiklopedia.
 4. **Verifikasi wajib setelah edit:** Setiap selesai mengubah file JS, wajib jalankan:
    ```bash
    node --check www/js/*.js && node scripts/gen-contracts.js
    ```
+   *(Pembaruan `graphify-out/` berjalan otomatis via git hook saat commit; jalankan `graphify update .` secara manual hanya bila perlu menyegarkan graf sebelum commit.)*
 
 ## 2. Arsitektur Global & Konvensi Kode
 - **Classic Non-Module Scripts:** Seluruh `www/js/01..23.js` (termasuk pecahan state `01a..01d`, UI `12a..12g`, events/boot `15a..15e`, modul Pro v14.0.0 `17..21`, USB MIDI & One-Click Mapping `22-midi-mapping.js` v15.0.0 Fase 2, serta Super Scene Multi-Track Timeline `23-super-scene.js` v15.0.0 Fase 3) + `ency/01..14.js` dimuat berurutan via `<script>` biasa di `www/index.html` dan berbagi **global scope**.

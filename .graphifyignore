@@ -1,0 +1,11 @@
+build_output/
+changelogs/
+node_modules/
+android/
+dist/
+AUDIT_PAN_TILT_BUGS.txt
+ZASKIA3D_CONTRACTS.md
+*.zip
+*.pdf
+*.png
+*.jpg

@@ -2,3 +2,5 @@ node_modules/
 android/
 www/vendor/
 esp32_build/
+graphify-out/
+

@@ -962,7 +962,9 @@ function collectTargetFiles() {
   return coreFiles;
 }
 
-function buildContractsMarkdown(results, domInfo, javaInfo, espInfo) {
+function buildContractsMarkdown(results, domInfo, javaInfo, espInfo, opts = {}) {
+  const full = Boolean(opts.full);
+  const listOnly = Boolean(opts.listOnly);
   const totalSrcLines = results.reduce((s, r) => s + r.totalLines, 0);
   const totalFns = results.reduce((s, r) => s + r.functions.length, 0);
   const stateMod = results.find((r) => r.stateSchema);
@@ -974,130 +976,240 @@ function buildContractsMarkdown(results, domInfo, javaInfo, espInfo) {
   const allStorageKeys = results.flatMap((r) => r.storageKeys);
 
   const out = [];
-  out.push("# ZASKIA3D — AUTO-GENERATED CODE CONTRACTS (AI LIGHTWEIGHT INDEX)");
-  out.push("");
-  out.push(
-    `> **Generated:** ${new Date().toISOString()} | **Scanned:** ${results.length} file JS (${totalSrcLines.toLocaleString("en-US")} baris, ${totalFns} fungsi)` +
-      (domInfo ? ` + \`index.html\` (${domInfo.totalLines} baris, ${domInfo.totalIds} ID)` : "")
-  );
-  out.push(
-    "> **Aturan AI:** Gunakan file ini + `GEMINI.md` tanpa membaca file JS/HTML ribuan baris utuh. Tarik potongan kode lewat `node scripts/gen-contracts.js --fn <namaFungsi>` atau `node scripts/gen-contracts.js --dom <panelId>`."
-  );
-  out.push("");
-
-  // Bagian 0: Guard Hardware/Logika (jika ada // GUARD: di kode)
-  if (allGuards.length) {
-    out.push("## 0. Hardware & Safety Guards (`// GUARD:`)");
+  if (!listOnly) {
+    out.push(
+      full
+        ? "# ZASKIA3D — AUTO-GENERATED CODE CONTRACTS (FULL ARCHIVE)"
+        : "# ZASKIA3D — AUTO-GENERATED CODE CONTRACTS (CORE LIGHTWEIGHT INDEX)"
+    );
     out.push("");
-    for (const g of allGuards) {
-      out.push(`- \`${g.file}:L${g.line}\` — ${g.text}`);
-    }
+    out.push(
+      `> **Generated:** ${new Date().toISOString()} | **Scanned:** ${results.length} file JS (${totalSrcLines.toLocaleString("en-US")} baris, ${totalFns} fungsi)` +
+        (domInfo ? ` + \`index.html\` (${domInfo.totalLines} baris, ${domInfo.totalIds} ID)` : "")
+    );
+    out.push(
+      "> **Aturan AI:** File ini memuat kontrak inti (Bagian 0–2 + Indeks Modul). Tarik detail fungsi/DOM/pemanggil on-demand lewat `node scripts/gen-contracts.js` (`--list`, `--find`, `--fn`, `--dom`, `--callers`) atau `graphify` (`query`, `explain`, `path`, `outline`, `callers`)."
+    );
     out.push("");
-  }
 
-  // Bagian 1: Skema State Utama (tanpa pemotongan properti)
-  out.push("## 1. Skema Objek `state` Utama");
-  out.push("");
-  if (stateSchema) {
-    out.push(`Sumber terdeteksi: \`${stateSchema.source}\``);
-    out.push("");
-    out.push("```text");
-    for (const e of stateSchema.entries) {
-      out.push(`state.${e.key}: ${e.type}`);
-    }
-    out.push("```");
-
-    const priorityFactories = [
-      "makeDefaultFixture",
-      "makeDefaultStage",
-      "makeDefaultChase",
-      "makeDefaultPalettes",
-      "makeDefaultAiTuning",
-      "makeDefaultMibCfg",
-    ];
-    const extraReferenced = [];
-    const stateText = stateSchema.entries.map((e) => e.type).join(" ");
-    for (const fname of Object.keys(factorySchemas)) {
-      if (!priorityFactories.includes(fname) && stateText.includes(fname)) {
-        extraReferenced.push(fname);
-      }
-    }
-    const orderedFactories = [...priorityFactories, ...extraReferenced].filter((n) => factorySchemas[n]);
-
-    if (orderedFactories.length) {
+    // Bagian 0: Guard Hardware/Logika (jika ada // GUARD: di kode)
+    if (allGuards.length) {
+      out.push("## 0. Hardware & Safety Guards (`// GUARD:`)");
       out.push("");
-      out.push(`### Sub-Skema Factory (\`${stateMod ? stateMod.fileName : "01-state.js"}\`)`);
+      for (const g of allGuards) {
+        out.push(`- \`${g.file}:L${g.line}\` — ${g.text}`);
+      }
+      out.push("");
+    }
+
+    // Bagian 1: Skema State Utama (tanpa pemotongan properti)
+    out.push("## 1. Skema Objek `state` Utama");
+    out.push("");
+    if (stateSchema) {
+      out.push(`Sumber terdeteksi: \`${stateSchema.source}\``);
       out.push("");
       out.push("```text");
-      for (const fname of orderedFactories) {
-        const fsObj = factorySchemas[fname];
-        const fields = fsObj.entries.map((e) => `${e.key}: ${e.type}`).join(", ");
-        out.push(`${fname}() -> { ${fields} }`);
+      for (const e of stateSchema.entries) {
+        out.push(`state.${e.key}: ${e.type}`);
       }
       out.push("```");
+
+      const priorityFactories = [
+        "makeDefaultFixture",
+        "makeDefaultStage",
+        "makeDefaultChase",
+        "makeDefaultPalettes",
+        "makeDefaultAiTuning",
+        "makeDefaultMibCfg",
+      ];
+      const extraReferenced = [];
+      const stateText = stateSchema.entries.map((e) => e.type).join(" ");
+      for (const fname of Object.keys(factorySchemas)) {
+        if (!priorityFactories.includes(fname) && stateText.includes(fname)) {
+          extraReferenced.push(fname);
+        }
+      }
+      const orderedFactories = [...priorityFactories, ...extraReferenced].filter((n) => factorySchemas[n]);
+
+      if (orderedFactories.length) {
+        out.push("");
+        out.push(`### Sub-Skema Factory (\`${stateMod ? stateMod.fileName : "01-state.js"}\`)`);
+        out.push("");
+        out.push("```text");
+        for (const fname of orderedFactories) {
+          const fsObj = factorySchemas[fname];
+          const fields = fsObj.entries.map((e) => `${e.key}: ${e.type}`).join(", ");
+          out.push(`${fname}() -> { ${fields} }`);
+        }
+        out.push("```");
+      }
+    } else {
+      out.push("_Skema objek `state` literal tidak terdeteksi otomatis di modul `01*`._");
     }
-  } else {
-    out.push("_Skema objek `state` literal tidak terdeteksi otomatis di modul `01*`._");
-  }
-  out.push("");
+    out.push("");
 
-  // Bagian 2: Ringkasan Infrastruktur (DOM Panels, Android Native, ESP32, localStorage)
-  out.push("## 2. Kontrak DOM, Native Android, ESP32 & Storage");
-  out.push("");
-  if (allStorageKeys.length) {
-    const keyList = allStorageKeys.map((k) => `\`${k.constName}="${k.keyVal}"\``).join(", ");
-    out.push(`- **localStorage Keys (${allStorageKeys.length}):** ${keyList}`);
-  }
-  if (javaInfo) {
-    const mList = javaInfo.methods.map((m) => `\`${m.name}\``).join(", ");
-    out.push(`- **Android Native \`window.Capacitor.Plugins.ArtNet\` (\`${javaInfo.relPath}\`, ${javaInfo.methods.length} methods):** ${mList}`);
-  }
-  if (espInfo) {
-    const hList = espInfo.headers.map((h) => `\`${h}\``).join(", ");
-    out.push(`- **ESP32 UDP 6454 (\`${espInfo.relPath}\`, ${espInfo.totalLines} baris):** Headers ${hList || "(lihat .ino)"}`);
-  }
-  if (domInfo) {
-    out.push(`- **Peta Seksi \`www/index.html\` (${domInfo.totalLines} baris, ${domInfo.totalIds} ID — gunakan \`--dom <nama>\` untuk cek ID detail):**`);
-    for (const sec of domInfo.sections) {
-      out.push(`  - \`#${sec.id}\` \`[L${sec.startLine}-L${sec.endLine}]\` (${sec.ids.length} ID)`);
+    // Bagian 2: Ringkasan Infrastruktur (DOM Panels, Android Native, ESP32, localStorage)
+    out.push("## 2. Kontrak DOM, Native Android, ESP32 & Storage");
+    out.push("");
+    if (allStorageKeys.length) {
+      const keyList = allStorageKeys.map((k) => `\`${k.constName}="${k.keyVal}"\``).join(", ");
+      out.push(`- **localStorage Keys (${allStorageKeys.length}):** ${keyList}`);
     }
-  }
-  out.push("");
-
-  // Bagian 3: Daftar Kontrak per Modul JS
-  out.push("## 3. Kontrak Global & Fungsi Publik per Modul JS");
-  out.push("");
-
-  for (const r of results) {
-    out.push(`### \`${r.relPath}\` (${r.totalLines} baris)`);
-
-    if (r.regions.length) {
-      const regStr = r.regions.map((rg) => `\`${rg.name}\` (L${rg.line})`).join(" · ");
-      out.push(`- **Regions:** ${regStr}`);
+    if (javaInfo) {
+      const mList = javaInfo.methods.map((m) => `\`${m.name}\``).join(", ");
+      out.push(`- **Android Native \`window.Capacitor.Plugins.ArtNet\` (\`${javaInfo.relPath}\`, ${javaInfo.methods.length} methods):** ${mList}`);
     }
-
-    if (r.globals.length) {
-      const globStr = r.globals.map((g) => `\`${g.name}\` (${g.type})`).join(", ");
-      out.push(`- **Globals (${r.globals.length}):** ${globStr}`);
+    if (espInfo) {
+      const hList = espInfo.headers.map((h) => `\`${h}\``).join(", ");
+      out.push(`- **ESP32 UDP 6454 (\`${espInfo.relPath}\`, ${espInfo.totalLines} baris):** Headers ${hList || "(lihat .ino)"}`);
     }
-
-    if (r.functions.length) {
-      out.push(`- **Functions (${r.functions.length}):**`);
-      for (const fn of r.functions) {
-        const asyncPrefix = fn.isAsync ? "async " : "";
-        const docPart = fn.doc ? ` — ${fn.doc}` : "";
-        out.push(`  - \`${asyncPrefix}${fn.name}(${fn.params})\` \`[L${fn.startLine}-L${fn.endLine}]\`${docPart}`);
+    if (domInfo) {
+      out.push(`- **Peta Seksi \`www/index.html\` (${domInfo.totalLines} baris, ${domInfo.totalIds} ID — gunakan \`--dom <nama>\` untuk cek ID detail):**`);
+      for (const sec of domInfo.sections) {
+        out.push(`  - \`#${sec.id}\` \`[L${sec.startLine}-L${sec.endLine}]\` (${sec.ids.length} ID)`);
       }
     }
     out.push("");
+  }
+
+  // Bagian 3: Indeks Modul JS Ringkas (default) atau Katalog Lengkap (--full / --list)
+  if (!full) {
+    out.push("## 3. Indeks Modul JS (Ringkas — Detail Fungsi On-Demand)");
+    out.push("");
+    out.push("| File | Baris | Fungsi | Regions (`@region`) |");
+    out.push("|---|---:|---:|---|");
+    for (const r of results) {
+      const regStr = r.regions.length
+        ? r.regions.map((rg) => `\`${rg.name}\``).join(", ")
+        : "—";
+      out.push(`| \`${r.relPath}\` | ${r.totalLines} | ${r.functions.length} | ${regStr} |`);
+    }
+    out.push("");
+  } else {
+    out.push("## 3. Kontrak Global & Fungsi Publik per Modul JS");
+    out.push("");
+
+    for (const r of results) {
+      out.push(`### \`${r.relPath}\` (${r.totalLines} baris)`);
+
+      if (r.regions.length) {
+        const regStr = r.regions.map((rg) => `\`${rg.name}\` (L${rg.line})`).join(" · ");
+        out.push(`- **Regions:** ${regStr}`);
+      }
+
+      if (r.globals.length) {
+        const globStr = r.globals.map((g) => `\`${g.name}\` (${g.type})`).join(", ");
+        out.push(`- **Globals (${r.globals.length}):** ${globStr}`);
+      }
+
+      if (r.functions.length) {
+        out.push(`- **Functions (${r.functions.length}):**`);
+        for (const fn of r.functions) {
+          const asyncPrefix = fn.isAsync ? "async " : "";
+          const docPart = fn.doc ? ` — ${fn.doc}` : "";
+          out.push(`  - \`${asyncPrefix}${fn.name}(${fn.params})\` \`[L${fn.startLine}-L${fn.endLine}]\`${docPart}`);
+        }
+      }
+      out.push("");
+    }
   }
 
   return out.join("\n");
 }
 
 // ---------------------------------------------------------------------------
-// 6. CLI Commands: --fn, --dom, --list, default build
+// 6. CLI Commands: --fn, --dom, --list, --find, --callers, --full, default build
 // ---------------------------------------------------------------------------
+function printFindMatches(results, query) {
+  const qLower = query.toLowerCase();
+  const exact = [];
+  const partial = [];
+
+  for (const r of results) {
+    for (const fn of r.functions) {
+      const nameLower = fn.name.toLowerCase();
+      const docLower = (fn.doc || "").toLowerCase();
+      if (nameLower === qLower) {
+        const asyncPrefix = fn.isAsync ? "async " : "";
+        const docPart = fn.doc ? ` — ${fn.doc}` : "";
+        exact.push(`${r.relPath}:L${fn.startLine}-L${fn.endLine} — ${asyncPrefix}${fn.name}(${fn.params})${docPart}`);
+      } else if (nameLower.includes(qLower) || docLower.includes(qLower)) {
+        const asyncPrefix = fn.isAsync ? "async " : "";
+        const docPart = fn.doc ? ` — ${fn.doc}` : "";
+        partial.push(`${r.relPath}:L${fn.startLine}-L${fn.endLine} — ${asyncPrefix}${fn.name}(${fn.params})${docPart}`);
+      }
+    }
+    for (const g of r.globals) {
+      const nameLower = g.name.toLowerCase();
+      const typeLower = (g.type || "").toLowerCase();
+      if (nameLower === qLower) {
+        exact.push(`${r.relPath}:L${g.line} — [global] ${g.kind} ${g.name} (${g.type})`);
+      } else if (nameLower.includes(qLower) || typeLower.includes(qLower)) {
+        partial.push(`${r.relPath}:L${g.line} — [global] ${g.kind} ${g.name} (${g.type})`);
+      }
+    }
+  }
+
+  const all = [...exact, ...partial];
+  if (!all.length) {
+    console.error(`Simbol/dokumen cocok untuk "${query}" tidak ditemukan.`);
+    process.exit(1);
+  }
+
+  const MAX_RESULTS = 60;
+  for (const line of all.slice(0, MAX_RESULTS)) {
+    console.log(line);
+  }
+  if (all.length > MAX_RESULTS) {
+    console.log(`... (+${all.length - MAX_RESULTS} hasil lainnya tidak ditampilkan; persempit kata kunci)`);
+  }
+}
+
+function printCallers(files, symbol) {
+  const hits = [];
+  const fileSet = new Set();
+
+  for (const filePath of files) {
+    const src = fs.readFileSync(filePath, "utf8");
+    if (!src.includes(symbol)) continue;
+    const relPath = path.relative(ROOT_DIR, filePath).replace(/\\/g, "/");
+    const rawLines = src.split(/\r?\n/);
+    const { tokens } = tokenize(src);
+    const { sig } = buildSigStream(tokens);
+    const seenLines = new Set();
+
+    for (let i = 0; i < sig.length - 1; i++) {
+      const t = sig[i];
+      if (t.type !== "ident" || t.value !== symbol) continue;
+      if (sig[i + 1].type !== "punct" || sig[i + 1].value !== "(") continue;
+
+      // Abaikan definisi `function simbol(` / `function* simbol(`
+      const prev = sig[i - 1];
+      const prev2 = sig[i - 2];
+      if (prev?.type === "ident" && prev.value === "function") continue;
+      if (prev?.value === "*" && prev2?.type === "ident" && prev2.value === "function") continue;
+
+      if (seenLines.has(t.line)) continue;
+      const lineText = (rawLines[t.line - 1] || "").trim();
+      if (!lineText || /^(?:\/\/|\/\*|\*)/.test(lineText)) continue;
+
+      seenLines.add(t.line);
+      fileSet.add(relPath);
+      hits.push(`${relPath}:${t.line}: ${lineText}`);
+    }
+  }
+
+  if (!hits.length) {
+    console.log(`Tidak ditemukan pemanggilan "${symbol}(" di ${files.length} file JS.`);
+    return;
+  }
+
+  for (const h of hits) {
+    console.log(h);
+  }
+  console.log(`\nTotal: ${hits.length} pemanggilan di ${fileSet.size} file untuk "${symbol}(".`);
+}
+
 function printFunctionSnippet(results, query) {
   const qLower = query.toLowerCase();
   const exact = [];
@@ -1174,7 +1286,20 @@ function main() {
   }
 
   const files = collectTargetFiles();
+
+  const callersIdx = args.indexOf("--callers");
+  if (callersIdx !== -1 && args[callersIdx + 1]) {
+    printCallers(files, args[callersIdx + 1]);
+    return;
+  }
+
   const results = files.map(analyzeFile);
+
+  const findIdx = args.indexOf("--find");
+  if (findIdx !== -1 && args[findIdx + 1]) {
+    printFindMatches(results, args[findIdx + 1]);
+    return;
+  }
 
   const fnIdx = args.indexOf("--fn");
   if (fnIdx !== -1 && args[fnIdx + 1]) {
@@ -1186,12 +1311,13 @@ function main() {
   if (listIdx !== -1 && args[listIdx + 1]) {
     const filter = args[listIdx + 1].toLowerCase();
     const filtered = results.filter((r) => r.relPath.toLowerCase().includes(filter));
-    console.log(buildContractsMarkdown(filtered, null, null, null));
+    console.log(buildContractsMarkdown(filtered, null, null, null, { full: true, listOnly: true }));
     return;
   }
 
   const javaInfo = scanJavaPlugin();
   const espInfo = scanEsp32Firmware();
+  const isFull = args.includes("--full");
 
   const outIdx = args.indexOf("--out");
   const outPath =
@@ -1199,7 +1325,7 @@ function main() {
       ? path.resolve(process.cwd(), args[outIdx + 1])
       : DEFAULT_OUT;
 
-  const md = buildContractsMarkdown(results, domInfo, javaInfo, espInfo);
+  const md = buildContractsMarkdown(results, domInfo, javaInfo, espInfo, { full: isFull });
   fs.writeFileSync(outPath, md, "utf8");
 
   const outLines = md.split("\n").length;
@@ -1207,7 +1333,7 @@ function main() {
   const totalFns = results.reduce((s, r) => s + r.functions.length, 0);
   const ratio = ((1 - outLines / Math.max(1, totalSrcLines)) * 100).toFixed(1);
 
-  console.log(`[OK] Kontrak dibuat: ${path.relative(ROOT_DIR, outPath)}`);
+  console.log(`[OK] Kontrak${isFull ? " lengkap (--full)" : " inti"} dibuat: ${path.relative(ROOT_DIR, outPath)}`);
   console.log(`     Sumber : ${results.length} file JS (${totalSrcLines} baris, ${totalFns} fungsi)` + (domInfo ? ` + index.html (${domInfo.totalIds} ID)` : ""));
   console.log(`     Output : ${outLines} baris (hemat ~${ratio}% volume teks dibanding baca semua JS)`);
 }
