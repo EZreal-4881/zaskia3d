@@ -41,7 +41,7 @@ tailwind.config = {
       </button>
       <div class="min-w-0">
         <h1 class="brand-title text-sm sm:text-base font-bold tracking-tight truncate leading-tight">
-          Zaskia3D <span class="brand-sub hidden sm:inline ml-0.5">v15.5.0 · by Ipnu</span>
+          Zaskia3D <span class="brand-sub hidden sm:inline ml-0.5">v16.0.0 · by Ipnu</span>
         </h1>
         <p class="text-[10.5px] t-mute truncate leading-tight" id="headerMeta">4 Beam · Redsun 271 · 256 Ch</p>
       </div>
@@ -912,8 +912,8 @@ tailwind.config = {
                 <span id="liveRecipeDotA" class="recipe-dot" style="background:#ff7a14"></span><span id="liveRecipeDotB" class="recipe-dot" style="background:#00e5ff"></span><span>Recipe</span>
               </button>
               <button id="btnLiveSceneMasterToggle" type="button" class="btn btn-xs shrink-0 font-semibold" data-pin-key="scene:toggle" data-pin-label="🎭 Scene Master" aria-expanded="false" aria-pressed="false" title="Scene Master Avolites (Arm → rakit tampilan baru di 3D → Crossfade / Commit ke DMX nyata)">🎭 Scene</button>
-              <span id="liveBuskSummary" class="text-[10.5px] t-mute truncate flex-1">Siap Live</span>
-              <button id="btnLiveReleaseAll" type="button" class="btn btn-xs btn-danger font-bold shrink-0" data-pin-key="id:btnLiveReleaseAll" data-pin-label="✕ Lepas Live" title="Lepas Look Instan, Warna Override &amp; Optik Override sekaligus">✕ Lepas</button>
+              <span id="liveBuskSummary" class="hidden text-[10.5px] t-mute truncate flex-1 min-w-[72px]"></span>
+              <button id="btnLiveReleaseAll" type="button" class="btn btn-xs btn-danger font-bold shrink-0 ml-auto" data-pin-key="id:btnLiveReleaseAll" data-pin-label="✕ Lepas Live" title="Lepas Look Instan, Warna Override &amp; Optik Override sekaligus">✕ Lepas</button>
             </div>
             <!-- Panel Lipat MAtricks Delay Sweep / Overlap % (0px saat dilipat · Pinnable ke Tab Custom!) -->
             <div id="liveMatricksPane" class="hidden pt-1.5 border-t t-line space-y-1.5 text-[10.5px]">
@@ -2285,42 +2285,42 @@ tailwind.config = {
               <div class="space-y-1.5 text-[11px]">
                 <div class="ph-slider-row">
                   <span id="pmSpdLabel" class="t-mute font-medium">Durasi</span>
-                  <div id="pmSpdTrack" class="hfader-track ph-slider" role="slider" aria-label="Kecepatan Layer Pixel"><div class="hfader-rail"><div class="hfader-fill"></div></div><div class="hfader-cap"></div></div>
+                  <div id="pmSpdTrack" class="hfader-track ph-slider" role="slider" aria-label="Kecepatan Layer Pixel"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
                   <output id="pmSpdOut" class="font-mono text-right">3.0s</output>
                 </div>
                 <div class="ph-slider-row">
                   <span class="t-mute font-medium">Intens</span>
-                  <div id="pmIntTrack" class="hfader-track hcol-cyan ph-slider" role="slider" aria-label="Intensitas Layer Pixel"><div class="hfader-rail"><div class="hfader-fill"></div></div><div class="hfader-cap"></div></div>
+                  <div id="pmIntTrack" class="hfader-track hcol-cyan ph-slider" role="slider" aria-label="Intensitas Layer Pixel"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
                   <output id="pmIntOut" class="font-mono text-right">100%</output>
                 </div>
                 <div class="ph-slider-row">
                   <span class="t-mute font-medium">Skala</span>
-                  <div id="pmScaleTrack" class="hfader-track ph-slider" role="slider" aria-label="Skala Lebar Pixel"><div class="hfader-rail"><div class="hfader-fill"></div></div><div class="hfader-cap"></div></div>
+                  <div id="pmScaleTrack" class="hfader-track ph-slider" role="slider" aria-label="Skala Lebar Pixel"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
                   <output id="pmScaleOut" class="font-mono text-right">35%</output>
                 </div>
                 <div class="ph-slider-row">
                   <span class="t-mute font-medium">Halus</span>
-                  <div id="pmSoftTrack" class="hfader-track hcol-cyan ph-slider" role="slider" aria-label="Kehalusan Tepi Pixel"><div class="hfader-rail"><div class="hfader-fill"></div></div><div class="hfader-cap"></div></div>
+                  <div id="pmSoftTrack" class="hfader-track hcol-cyan ph-slider" role="slider" aria-label="Kehalusan Tepi Pixel"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
                   <output id="pmSoftOut" class="font-mono text-right">45%</output>
                 </div>
                 <div id="pmRowAngle" class="ph-slider-row">
                   <span class="t-mute font-medium">Sudut</span>
-                  <div id="pmAngTrack" class="hfader-track ph-slider" role="slider" aria-label="Sudut Efek Pixel"><div class="hfader-rail"><div class="hfader-fill"></div></div><div class="hfader-cap"></div></div>
+                  <div id="pmAngTrack" class="hfader-track ph-slider" role="slider" aria-label="Sudut Efek Pixel"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
                   <output id="pmAngOut" class="font-mono text-right">0°</output>
                 </div>
                 <div id="pmRowCx" class="ph-slider-row hidden">
                   <span class="t-mute font-medium">Pusat X</span>
-                  <div id="pmCxTrack" class="hfader-track hcol-cyan ph-slider" role="slider" aria-label="Pusat X Pixel"><div class="hfader-rail"><div class="hfader-fill"></div></div><div class="hfader-cap"></div></div>
+                  <div id="pmCxTrack" class="hfader-track hcol-cyan ph-slider" role="slider" aria-label="Pusat X Pixel"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
                   <output id="pmCxOut" class="font-mono text-right">50%</output>
                 </div>
                 <div id="pmRowCy" class="ph-slider-row hidden">
                   <span class="t-mute font-medium">Pusat Y</span>
-                  <div id="pmCyTrack" class="hfader-track hcol-cyan ph-slider" role="slider" aria-label="Pusat Y Pixel"><div class="hfader-rail"><div class="hfader-fill"></div></div><div class="hfader-cap"></div></div>
+                  <div id="pmCyTrack" class="hfader-track hcol-cyan ph-slider" role="slider" aria-label="Pusat Y Pixel"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
                   <output id="pmCyOut" class="font-mono text-right">50%</output>
                 </div>
                 <div id="pmRowArms" class="ph-slider-row hidden">
                   <span class="t-mute font-medium">Lengan</span>
-                  <div id="pmArmsTrack" class="hfader-track ph-slider" role="slider" aria-label="Jumlah Lengan atau Ledakan"><div class="hfader-rail"><div class="hfader-fill"></div></div><div class="hfader-cap"></div></div>
+                  <div id="pmArmsTrack" class="hfader-track ph-slider" role="slider" aria-label="Jumlah Lengan atau Ledakan"><div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div></div>
                   <output id="pmArmsOut" class="font-mono text-right">3×</output>
                 </div>
               </div>

@@ -1295,7 +1295,10 @@ async function runAiCueGenerator() {
     const targetBank = state.cueBanks.find((b) => b.id === targetBankId) || getActiveCueBank();
     const newButtons = materializeAiCueSpecsToButtons(specs);
 
-    pushUndo();
+    const isB = typeof faderBlind !== "undefined" && faderBlind;
+    const safeFx = (isB && typeof blindBaseFx !== "undefined" && Array.isArray(blindBaseFx) && blindBaseFx.length === state.fx.length) ? blindBaseFx : null;
+    const safeEx = (isB && typeof getBlindSafeUndoOverrides === "function") ? getBlindSafeUndoOverrides() : null;
+    pushUndo(isB, safeFx, safeEx);
     newButtons.forEach((b) => targetBank.buttons.push(b));
     state.activeCueBankId = targetBank.id;
     persist(true);

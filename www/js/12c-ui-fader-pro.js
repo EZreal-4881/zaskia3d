@@ -14,6 +14,7 @@ function isFaderLowlightActive() {
 function toggleFaderHighlight(forceState = null) {
   const next = forceState !== null ? !!forceState : !faderHighlight;
   if (next === faderHighlight) return;
+  if (next && typeof guardLiveLocked === "function" && guardLiveLocked("Highlight (HL)")) return;
   faderHighlight = next;
   if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
   if (typeof markDmxDirty === "function") markDmxDirty();
@@ -25,6 +26,7 @@ function toggleFaderHighlight(forceState = null) {
 }
 
 function toggleFaderLowlight(forceState = null) {
+  if (typeof guardLiveLocked === "function" && guardLiveLocked("Lowlight (LL)")) return;
   if (!state.lowlightCfg || typeof state.lowlightCfg !== "object") state.lowlightCfg = makeDefaultLowlightCfg();
   const next = forceState !== null ? !!forceState : !state.lowlightCfg.enabled;
   state.lowlightCfg.enabled = next;
@@ -37,6 +39,7 @@ function toggleFaderLowlight(forceState = null) {
 }
 
 function setFaderLowlightPreset(colorKey, levelPct = null) {
+  if (typeof guardLiveLocked === "function" && guardLiveLocked("Lowlight (LL)")) return;
   if (!state.lowlightCfg || typeof state.lowlightCfg !== "object") state.lowlightCfg = makeDefaultLowlightCfg();
   if (typeof colorKey === "string" && LOWLIGHT_PRESETS[colorKey]) {
     state.lowlightCfg.colorKey = colorKey;
@@ -85,6 +88,8 @@ function _extractFixtureRgbwForAlign(f) {
 
 // Fase 2 v14.0 (Avolites Align): Salin Nilai Awal/Akhir atau Gradien Mulus (First -> Last) · Blind-Safe!
 function applyAlignSelectedFixtures(alignMode = "gradient", attrOverride = null) {
+  const isBlind = typeof faderBlind !== "undefined" && faderBlind;
+  if (!isBlind && typeof guardLiveLocked === "function" && guardLiveLocked("Align Lampu")) return false;
   const mode = ["first", "last", "gradient"].includes(alignMode) ? alignMode : "gradient";
   const attr = ["pos", "dim", "zoom", "col"].includes(attrOverride) ? attrOverride : (faderAlignAttr || "pos");
 
@@ -103,7 +108,6 @@ function applyAlignSelectedFixtures(alignMode = "gradient", attrOverride = null)
     return false;
   }
 
-  const isBlind = typeof faderBlind !== "undefined" && faderBlind;
   if (isBlind && typeof pushBlindUndo === "function") pushBlindUndo();
   else pushUndo();
 
@@ -229,16 +233,23 @@ function syncBlindBarUI() {
 
   const dirtyMask = typeof getBlindDirtyFixtureMask === "function" ? getBlindDirtyFixtureMask() : [];
   const dirty = dirtyMask.reduce((acc, v) => acc + (v ? 1 : 0), 0);
+  const nonFxParts = (!cueTgt && typeof getBlindNonFxChangeLabels === "function") ? getBlindNonFxChangeLabels() : [];
+  const hasAnyDirty = dirty > 0 || nonFxParts.length > 0;
   const dirtyEl = $("#blindDirtyBadge");
   if (dirtyEl) {
     if (cueTgt) {
       dirtyEl.textContent = dirty > 0
         ? `🕶 ${cueTgt.btnName} S${cueTgt.stepIdx + 1} (${dirty})`
         : `🕶 ${cueTgt.btnName} S${cueTgt.stepIdx + 1}`;
+    } else if (hasAnyDirty) {
+      const lblParts = [];
+      if (dirty > 0) lblParts.push(`${dirty} ubah`);
+      if (nonFxParts.length) lblParts.push(nonFxParts.join("·"));
+      dirtyEl.textContent = `🕶 ${lblParts.join(" · ")}`;
     } else {
-      dirtyEl.textContent = dirty > 0 ? `🕶 ${dirty} ubah` : "🕶 Blind";
+      dirtyEl.textContent = "🕶 Blind";
     }
-    dirtyEl.style.color = dirty > 0 ? "#fde68a" : "#ede9fe";
+    dirtyEl.style.color = hasAnyDirty ? "#fde68a" : "#ede9fe";
   }
 
   const modeBtn = $("#btnBlindModeToggle");
@@ -284,6 +295,7 @@ function syncBlindBarUI() {
 
 // Fase 1 v14.0 (Clear Mask Programmer): Reset selektif DIM · POS · COL · BEAM · ALL pada lampu terpilih (Blind-safe!)
 function clearSelectedFixtureAttrs(attrKey = "all") {
+  if (typeof guardLiveLocked === "function" && guardLiveLocked("Clear Atribut")) return false;
   const mode = ["dim", "pos", "col", "beam", "all"].includes(attrKey) ? attrKey : "all";
   const targets = Array.from(sel || []).filter((idx) => state.fx[idx]);
   if (!targets.length) {
@@ -560,6 +572,7 @@ function setupFaderXyPadEvents() {
 
   const applyDrag = (clientX, clientY) => {
     if (!orderedBeams.length) return;
+    if (typeof liveLocked !== "undefined" && liveLocked && !(typeof faderBlind !== "undefined" && faderBlind)) return;
     const rect = cv.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
 
@@ -615,6 +628,7 @@ function setupFaderXyPadEvents() {
   };
 
   cv.addEventListener("pointerdown", (e) => {
+    if (!(typeof faderBlind !== "undefined" && faderBlind) && typeof guardLiveLocked === "function" && guardLiveLocked("X-Y Pad")) return;
     orderedBeams = typeof getChannelTargetsSorted === "function"
       ? getChannelTargetsSorted("pan")
       : Array.from(sel)
@@ -625,7 +639,7 @@ function setupFaderXyPadEvents() {
     dragPid = e.pointerId;
     try { cv.setPointerCapture(e.pointerId); } catch (err) {}
     pushUndo();
-    if (!(typeof faderBlind !== "undefined" && faderBlind)) stopPlayback(false);
+    if (!(typeof faderBlind !== "undefined" && faderBlind)) stopPlayback(false, false);
     startX = e.clientX;
     startY = e.clientY;
     basePt = {};
@@ -722,8 +736,9 @@ function applyKelvinPreset(kelvin) {
   };
   const hit = map[k];
   if (!hit) return;
+  if (typeof guardLiveLocked === "function" && guardLiveLocked("Suhu Warna Kelvin")) return;
   pushUndo();
-  stopPlayback(false);
+  if (!(typeof faderBlind !== "undefined" && faderBlind)) stopPlayback(false, false);
   applyRgbwToSelectedFixtures(hit.rgbw[0], hit.rgbw[1], hit.rgbw[2], hit.rgbw[3], hit.beam);
   showToast(`🎨 Suhu Putih: ${hit.label}`);
 }
@@ -749,11 +764,12 @@ function setupFaderHsiEvents() {
   };
 
   cv.addEventListener("pointerdown", (e) => {
+    if (typeof guardLiveLocked === "function" && guardLiveLocked("Warna HSI")) return;
     e.preventDefault();
     dragPid = e.pointerId;
     try { cv.setPointerCapture(e.pointerId); } catch (err) {}
     pushUndo();
-    stopPlayback(false);
+    if (!(typeof faderBlind !== "undefined" && faderBlind)) stopPlayback(false, false);
     pickAt(e.clientX, e.clientY);
   });
   cv.addEventListener("pointermove", (e) => {
@@ -770,6 +786,7 @@ function setupFaderHsiEvents() {
 // --- PRECISION NUMERIC POPOVER ---
 function openFaderPrecisionPopover(target) {
   if (!target) return;
+  if (typeof guardLiveLocked === "function" && guardLiveLocked("Presisi DMX")) return;
   faderPrecTarget = target;
   const modal = $("#faderPrecModal");
   if (!modal) return;
@@ -811,6 +828,10 @@ function closeFaderPrecisionPopover() {
 
 function commitFaderPrecisionValue(rawVal, closeAfter = false) {
   if (!faderPrecTarget) return;
+  if (typeof guardLiveLocked === "function" && guardLiveLocked("Presisi DMX")) {
+    if (closeAfter) closeFaderPrecisionPopover();
+    return;
+  }
   const v = clamp(Number(rawVal) || 0, 0, 255);
   const inp = $("#faderPrecValInp");
   if (inp) {
@@ -908,9 +929,10 @@ function executeCopyAttributes() {
     return;
   }
 
+  if (typeof guardLiveLocked === "function" && guardLiveLocked("Salin Atribut")) return;
   let copied = 0;
   pushUndo();
-  stopPlayback(false);
+  if (!(typeof faderBlind !== "undefined" && faderBlind)) stopPlayback(false, false);
 
   dstIndices.forEach((dstIdx) => {
     const dst = state.fx[dstIdx];

@@ -19,8 +19,9 @@ function renderColorSwatches() {
     b.title = `${slot.name} (DMX ${slot.dmx} · Auto-cocok lintas merek)`;
     b.setAttribute("aria-label", `Warna ${slot.name}`);
     b.onclick = () => {
+      if (typeof guardLiveLocked === "function" && guardLiveLocked("Warna Swatch")) return;
       pushUndo();
-      stopPlayback(false);
+      if (!(typeof faderBlind !== "undefined" && faderBlind)) stopPlayback(false, false);
       sel.forEach((i) => {
         const f = state.fx[i];
         if (!f) return;
@@ -126,6 +127,7 @@ function captureFaderDragBaseline(key, startSliderVal) {
 }
 
 function applyFaderChannelValue(key, rawVal, forceAbsolute = false) {
+  if (typeof liveLocked !== "undefined" && liveLocked) return;
   const val = clamp(Number(rawVal) || 0, 0, 255);
   const refFx = getPrimaryFixtureForChannel(key);
   const refProf = refFx ? getFixtureProfile(refFx) : null;
@@ -478,7 +480,11 @@ function buildContextFaders(fxType) {
         outBtn.style.justifyContent = "center";
         outBtn.textContent = String(Math.round(curV));
         outBtn.onclick = () => openFaderPrecisionPopover({ mode: "raw", chIdx: cIdx, label: `Raw Ch ${c}` });
-        bindVerticalFaderTrack(track, false, () => pushUndo(), (v) => {
+        bindVerticalFaderTrack(track, false, () => {
+          if (typeof guardLiveLocked === "function" && guardLiveLocked(`Fader Raw Ch ${c}`)) return;
+          pushUndo();
+        }, (v) => {
+          if (typeof liveLocked !== "undefined" && liveLocked) return;
           sel.forEach((si) => {
             const fx = state.fx[si];
             if (!fx) return;
@@ -512,7 +518,11 @@ function buildContextFaders(fxType) {
         outBtn.className = "fader-val-btn no-pin";
         outBtn.textContent = String(Math.round(curV));
         outBtn.onclick = () => openFaderPrecisionPopover({ mode: "raw", chIdx: cIdx, label: `Raw Ch ${c}` });
-        bindHorizontalFaderTrack(track, 255, false, () => pushUndo(), (v) => {
+        bindHorizontalFaderTrack(track, 255, false, () => {
+          if (typeof guardLiveLocked === "function" && guardLiveLocked(`Fader Raw Ch ${c}`)) return;
+          pushUndo();
+        }, (v) => {
+          if (typeof liveLocked !== "undefined" && liveLocked) return;
           sel.forEach((si) => {
             const fx = state.fx[si];
             if (!fx) return;
@@ -574,8 +584,12 @@ function buildContextFaders(fxType) {
       bindVerticalFaderTrack(
         track,
         false,
-        () => { pushUndo(); },
+        () => {
+          if (typeof guardLiveLocked === "function" && guardLiveLocked(`Dimmer L${fi + 1}`)) return;
+          pushUndo();
+        },
         (v) => {
+          if (typeof liveLocked !== "undefined" && liveLocked) return;
           state.fx[fi].dim = v;
           triggerBeamFxRefresh([fi], 175);
           syncFadersAndRig();
@@ -593,6 +607,7 @@ function buildContextFaders(fxType) {
     const defs = FADER_MASTER_ORDER.filter(([k, , , bank]) => activeKeys.has(k) && (faderAttrBank === "all" || bank === faderAttrBank));
     const visCustomEntries = (faderAttrBank === "all" || faderAttrBank === "other") ? customChEntries : [];
     const applyCustomChValue = (ch, v) => {
+      if (typeof liveLocked !== "undefined" && liveLocked) return;
       const chKey = String(ch);
       const cIdx = ch - 1;
       const rv = clamp(Math.round(v), 0, 255);
@@ -661,6 +676,7 @@ function buildContextFaders(fxType) {
           track,
           key === "pan" || key === "tilt",
           (vStart) => {
+            if (typeof guardLiveLocked === "function" && guardLiveLocked(`Fader ${label}`)) return;
             pushUndo();
             const fCur = getPrimaryFixtureForChannel(key);
             const useFanKey = faderFanMode !== "off" && isFanSupportedKey(key);
@@ -704,7 +720,10 @@ function buildContextFaders(fxType) {
         bindVerticalFaderTrack(
           track,
           false,
-          () => pushUndo(),
+          () => {
+            if (typeof guardLiveLocked === "function" && guardLiveLocked(`Fader ${entry.name}`)) return;
+            pushUndo();
+          },
           (v) => applyCustomChValue(ch, v),
           null
         );
@@ -749,6 +768,7 @@ function buildContextFaders(fxType) {
           255,
           key === "pan" || key === "tilt",
           (vStart) => {
+            if (typeof guardLiveLocked === "function" && guardLiveLocked(`Fader ${label}`)) return;
             pushUndo();
             const fCur = getPrimaryFixtureForChannel(key);
             const useFanKey = faderFanMode !== "off" && isFanSupportedKey(key);
@@ -791,7 +811,10 @@ function buildContextFaders(fxType) {
           track,
           255,
           false,
-          () => pushUndo(),
+          () => {
+            if (typeof guardLiveLocked === "function" && guardLiveLocked(`Fader ${entry.name}`)) return;
+            pushUndo();
+          },
           (v) => applyCustomChValue(ch, v),
           null
         );
@@ -825,6 +848,7 @@ function buildContextFaders(fxType) {
         b.dataset.pinKey = `qfx:${key}:${val}`;
         b.dataset.pinLabel = `${title}: ${txt}`;
         b.onclick = () => {
+          if (typeof guardLiveLocked === "function" && guardLiveLocked(`Kontrol Cepat ${title}`)) return;
           pushUndo();
           sel.forEach((i) => {
             if ((key === "prism" || key === "gobo") && state.fx[i].type !== "beam") return;
@@ -844,7 +868,7 @@ function buildContextFaders(fxType) {
       rfRow.className = "flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t t-line";
       const rfHint = document.createElement("span");
       rfHint.className = "text-[10.5px] t-mute";
-      rfHint.textContent = "v15.5.0 · UI/UX Ergonomics & Aerial 3D Aiming";
+      rfHint.textContent = "v16.0.0 · Stabilitas & Fix Bug Lintas Modul v13–v15";
       const rfBtn = document.createElement("button");
       rfBtn.type = "button";
       rfBtn.id = "btnBeamFxRefresh";
@@ -1097,9 +1121,14 @@ function syncFadersAndRig() {
       const roEl = $("#rigCalReadout");
       if (roEl) {
         if (calActive && typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
-        const effOut = (!testRaw.active && typeof computeEffectiveFixtureOutput === "function")
-          ? computeEffectiveFixtureOutput(idx, f, getFxTimeSec(activeNowSec))
-          : applyPanTiltLimiter(f, f.pan, f.tilt);
+        const fxT = getFxTimeSec(activeNowSec);
+        const effOut = testRaw.active
+          ? applyPanTiltLimiter(f, f.pan, f.tilt, idx)
+          : ((typeof faderBlind !== "undefined" && faderBlind && typeof resolveStagePreviewFixtureOutput === "function")
+              ? resolveStagePreviewFixtureOutput(idx, f, fxT)
+              : (typeof computeEffectiveFixtureOutput === "function"
+                  ? computeEffectiveFixtureOutput(idx, f, fxT)
+                  : applyPanTiltLimiter(f, f.pan, f.tilt, idx)));
         const pRaw = (f.invertPan ? (255 - effOut.pan) : effOut.pan) + (f.panTrim || 0);
         const tRaw = (f.invertTilt ? (255 - effOut.tilt) : effOut.tilt) + (f.tiltTrim || 0);
         const pt = computePhysicalDmxPanTilt(f, effOut.pan, effOut.tilt);

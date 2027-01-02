@@ -5066,6 +5066,7 @@ body.is-map-mode [data-midi-badge]::after {
 [data-theme="light"] .hold-status-chip.is-busk,
 [data-theme="light"] .hold-status-chip.is-ai { color: #3b0764; }
 [data-theme="light"] .hold-status-chip.is-impact { color: #881337; }
+[data-theme="light"] .hold-status-chip.is-flash { color: #854d0e; background: rgba(250, 204, 21, 0.28); }
 [data-theme="light"] #btnFreeze.mb-cbtn[aria-pressed="true"],
 [data-theme="light"] #btnMasterMib.mb-cbtn[aria-pressed="true"] { color: var(--ink) !important; }
 

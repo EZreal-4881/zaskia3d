@@ -2970,7 +2970,7 @@ function handleStageTap(e) {
       const isBlind = !!(typeof faderBlind !== "undefined" && faderBlind);
 
       pushUndo();
-      if (!isBlind) stopPlayback(false);
+      if (!isBlind) stopPlayback(false, false);
 
       let clippedCount = 0;
       for (let i = 0; i < aimTargets.length; i++) {

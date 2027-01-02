@@ -679,7 +679,7 @@ function bindEventsLive() {
       const affected = (liveOverride.color && liveOverride.color.cols)
         ? Object.keys(liveOverride.color.cols).map(Number).filter((i) => state.fx[i]).sort((a, b) => (state.fx[a].x - state.fx[b].x) || (a - b))
         : null;
-      captureBuskFadeFrom(affected && affected.length ? affected : null);
+      captureBuskFadeFrom(affected && affected.length ? affected : null, { colorOnly: true });
       liveOverride.color = null;
       syncLiveOverrideUI();
     };
@@ -688,7 +688,7 @@ function bindEventsLive() {
   $$(".beam-split").forEach((b) => { b.onclick = () => applyBeamColorSplit(b.dataset.split); });
 
   // Optik Non-Destruktif
-  if ($("#btnLiveClearOpt")) $("#btnLiveClearOpt").onclick = clearLiveOpticsOverride;
+  if ($("#btnLiveClearOpt")) $("#btnLiveClearOpt").onclick = () => clearLiveOpticsOverride(false);
   $$(".live-opt-btn").forEach((b) => {
     b.onclick = () => applyLiveOpticOverride(b.dataset.optkind, Number(b.dataset.optval));
   });

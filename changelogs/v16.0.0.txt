@@ -1,0 +1,65 @@
+ZASKIA3D — CHANGELOG v16.0.0 (Audit Stabilitas & Fix Bug Lintas Modul v13–v15)
+============================================================
+Versi UI       : v16.0.0
+Android Build  : 16.0.0 (160000)
+Tanggal        : 2027-01-02
+
+1. FIX BUG v13.x — BLIND PRO & MATRICKS PRO
+- Audit & perbaikan menyeluruh Dual-Path Blind Engine (v13.1):
+  • Safe Export & Undo Overlay: mencegah state pratinjau Blind bocor ke
+    berkas ekspor proyek maupun stack Undo utama, serta memulihkan Rig
+    secara bersih saat batal/revert dari Mode Blind.
+  • Isolasi Freeze rawCh dan penggunaan zero-allocation pool di Blind
+    Freeze agar perubahan pratinjau tidak merembes ke output DMX Live.
+  • Menambahkan pengaman Show Lock pada Cue Include & input Presisi DMX
+    (guardLiveLocked), serta penyelarasan aksi stop_blind di Asisten AI.
+- Audit & perbaikan MAtricks Pro (v13.2):
+  • Penyelarasan pembatalan Scene Master, pemutusan Strobe aman di tengah
+    sapuan (kill strobe mid-sweep), konsistensi Palette Snap, serta
+    sinkronisasi urutan lampu saat Rig diurutkan (Rig Sort).
+
+2. FIX BUG v14.x — GROUP MASTER, PIXEL MAPPER, SCENE MASTER & SHOW CONTROL
+- Group Master & Programmer:
+  • Penjaga anti-NaN pada Group Master dan Cue Include (termasuk proteksi
+    step kosong), serta auto-clear Highlight otomatis saat Show Lock aktif.
+- 2D Pixel Mapper (19-pixel-mapper.js):
+  • Isolasi penuh proyeksi Blind (0-byte leak ke Art-Net Live), penjaga
+    sentuh Show Lock pada kanvas 2D, pembersihan referensi orphan
+    (Custom Group, Macro, Super Scene), dan pemulihan saat Scene Master
+    dibatalkan.
+- Scene Master, Autoload, Live Macros & Sound-to-Light (Fase 4):
+  • Hardening Scene Master (background/persist/Phaser/AI guard), proteksi
+    ownership Autoload-OFF agar tidak memutus Cue milik Super Scene,
+    penjaga Show Lock untuk Live Macros, dan kebersihan cache S2L 3-Band.
+
+3. FIX BUG v15.x — LIVE MIXER, MIDI OTG, PHASER XY & SUPER SCENE
+- Fase 1 (Live Mixer Rack, Limits, Per-Scene Live & Locking):
+  • Fix Pan/Tilt Limiter pada Blind Freeze, penjaga NaN pada Per-Scene
+    Cue Size, validasi pecahan beat di sanitizer, refresh LUT otomatis saat
+    Template Rig dimuat, sinkronisasi Quick Dock saat Show Lock, serta
+    akurasi ringkasan Indikator Mixer (Mute, Hue, Sat, & Strobe walau 100%).
+- Fase 2 (USB MIDI OTG, Multi-Cell, Auto-Arrange & Phaser XY):
+  • Perbaikan pelepasan MIDI momentary anti-nyangkut, sinkronisasi
+    timestamp Momentary Impact, sinkronisasi Live Mixer Custom Group,
+    stabilitas kunci koordinat numerik Phaser XY, serta guard Auto-Arrange.
+- Fase 3 (Super Scene Multi-Track Timeline):
+  • Proteksi overlay Undo & Ekspor Super Scene, perbaikan kunci Custom
+    Group (grp:), sinkronisasi pembatalan Scene Master & penguncian ganti
+    audio saat Scene Master aktif, keamanan referensi orphan di loop 60fps,
+    serta penjaga NaN timeline.
+
+4. VERIFIKASI OTOMATIS & KEAMANAN HARDWARE
+- Perluasan suite uji engine otomatis (scripts/test-engine.js) menjadi 18
+  skenario regresi lintas modul (v13, v14, & v15) yang lulus 100%.
+- Seluruh 37 file JS (50 tag <script>) lulus node --check 0 error,
+  ZASKIA3D_CONTRACTS.md & knowledge graph diperbarui, 0 duplikat ID HTML,
+  seluruh 12/12 // GUARD: hardware tetap utuh, dan 0 perubahan firmware
+  ESP32 maupun kode Java Android.
+
+5. KOMPATIBILITAS UPDATE LANGSUNG (TIMPA VERSI LAMA)
+- Menggunakan appId (com.previslampu.pro), keystore stabil
+  (zaskia3d-stable.jks), dan skema penyimpanan localStorage yang sama
+  (100% kompatibel migrasi proyek versi lama hingga v15.5.0).
+- Android versionCode naik ke 160000 sehingga APK v16.0.0 bisa langsung
+  diinstal menimpa versi lama tanpa uninstall dan tanpa menghapus proyek,
+  Cue, profil lampu, atau setelan.

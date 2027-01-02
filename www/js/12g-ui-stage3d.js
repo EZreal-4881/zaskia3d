@@ -94,6 +94,9 @@ function setStageWrapFullscreen(on, isEdit = false) {
 }
 
 function openMonitor3D() {
+  if (typeof setOneClickMappingMode === "function" && typeof isOneClickMappingModeActive === "function" && isOneClickMappingModeActive()) {
+    setOneClickMappingMode(false, true);
+  }
   if (typeof layout2dActive !== "undefined" && layout2dActive && typeof toggleLayout2dMode === "function") toggleLayout2dMode(false);
   if (stageMode === "edit") closeStage3DMode(false);
   stageMode = "monitor";
@@ -362,7 +365,18 @@ function doEdit3DLocalUndo() {
 
 function openEdit3D() {
   if (guardLiveLocked("Studio Edit 3D")) return;
+  if (typeof faderBlind !== "undefined" && faderBlind) {
+    showToast("🕶 Mode Blind sedang aktif — Terapkan atau Batalkan Blind dulu sebelum membuka Studio Edit 3D.", "warn");
+    return;
+  }
+  if (typeof sceneMaster !== "undefined" && sceneMaster && sceneMaster.armed) {
+    showToast("🎭 Scene Master sedang ARMED — Commit atau Batalkan dulu sebelum membuka Studio Edit 3D.", "warn");
+    return;
+  }
   if (typeof layout2dActive !== "undefined" && layout2dActive && typeof toggleLayout2dMode === "function") toggleLayout2dMode(false);
+  if (typeof setOneClickMappingMode === "function" && typeof isOneClickMappingModeActive === "function" && isOneClickMappingModeActive()) {
+    setOneClickMappingMode(false, true);
+  }
   if (stageMode === "edit") return;
   edit3dBackupSnapshot = JSON.stringify({ stage: state.stage, fx: state.fx, cues: state.cues, cueBanks: state.cueBanks, customGroups: state.customGroups, customLooks: state.customLooks, layout2d: state.layout2d, cueDraftSteps });
   edit3dUndoStack = [];
@@ -434,8 +448,9 @@ function closeStage3DMode(saveEdit = true) {
           liveBuskBlend = null;
           if (typeof syncLiveOverrideUI === "function") syncLiveOverrideUI();
           _reconcileAllAfterEdit3DRigCountChange();
-        } else if (typeof reconcileGroupMasters === "function") {
-          reconcileGroupMasters();
+        } else {
+          if (typeof reconcileGroupMasters === "function") reconcileGroupMasters();
+          if (typeof reconcileFixtureLimitsAfterRigChange === "function") reconcileFixtureLimitsAfterRigChange("sync");
         }
         if (typeof markDmxDirty === "function") markDmxDirty();
         rebuild3D();

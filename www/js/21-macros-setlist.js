@@ -106,13 +106,16 @@ function _executeMacroStepActionInner(step, ctx = null) {
     if (typeof stopAllFxAndChase === "function") stopAllFxAndChase(false);
     return true;
   }
+  const isBlindNow = typeof faderBlind !== "undefined" && faderBlind;
   if (t === "fx_start") {
+    if (isBlindNow && (arg === "phaser" || arg === "pixelMap")) return false;
     if (["beam", "par", "strobe", "chase", "phaser", "pixelMap"].includes(arg) && typeof requestFxStart === "function") {
       return !!requestFxStart(arg, false);
     }
     return false;
   }
   if (t === "fx_stop") {
+    if (isBlindNow && (arg === "phaser" || arg === "pixelMap")) return false;
     if (["beam", "par", "strobe", "chase", "phaser", "pixelMap"].includes(arg) && typeof requestFxStop === "function") {
       requestFxStop(arg, false);
       return true;
@@ -120,6 +123,7 @@ function _executeMacroStepActionInner(step, ctx = null) {
     return false;
   }
   if (t === "pos_pal") {
+    if (isBlindNow) return false;
     if (typeof applyPosPalette !== "function") return false;
     const pal = (state.palettes && Array.isArray(state.palettes.pos))
       ? state.palettes.pos.find((p) => p && (p.id === arg || p.preset === arg))
@@ -129,6 +133,7 @@ function _executeMacroStepActionInner(step, ctx = null) {
     return false;
   }
   if (t === "col_pal") {
+    if (isBlindNow) return false;
     if (typeof applyColPalette !== "function") return false;
     const pal = (state.palettes && Array.isArray(state.palettes.col))
       ? state.palettes.col.find((p) => p && (p.id === arg || p.name === arg))
@@ -137,6 +142,7 @@ function _executeMacroStepActionInner(step, ctx = null) {
     return false;
   }
   if (t === "recipe_apply") {
+    if (isBlindNow) return false;
     if (arg === "swap" && typeof swapLiveRecipeColors === "function") { swapLiveRecipeColors(); return true; }
     if ((arg === "A" || arg === "B" || arg === "AB") && typeof applyLiveRecipeOverride === "function") {
       applyLiveRecipeOverride(arg); return true;
@@ -161,18 +167,20 @@ function _executeMacroStepActionInner(step, ctx = null) {
     return false;
   }
   if (t === "pixel_preset") {
+    if (isBlindNow) return false;
     if (arg && typeof loadPixelMapPresetById === "function") {
-      loadPixelMapPresetById(arg, false);
-      if (typeof requestFxStart === "function") requestFxStart("pixelMap", false);
-      return true;
+      const ok = loadPixelMapPresetById(arg, false);
+      if (ok && typeof requestFxStart === "function") requestFxStart("pixelMap", false);
+      return !!ok;
     }
     return false;
   }
   if (t === "phaser_preset") {
+    if (isBlindNow) return false;
     if (arg && typeof loadPhaserPresetById === "function") {
-      loadPhaserPresetById(arg, false);
-      if (typeof requestFxStart === "function") requestFxStart("phaser", false);
-      return true;
+      const ok = loadPhaserPresetById(arg, false);
+      if (ok && typeof requestFxStart === "function") requestFxStart("phaser", false);
+      return !!ok;
     }
     return false;
   }
@@ -272,6 +280,7 @@ function runLiveMacro(macroId, _internalCtx = null) {
 }
 
 function pinMacroToCustomBoard(macroId) {
+  if (typeof guardLiveLocked === "function" && guardLiveLocked("Sematkan Macro")) return false;
   const mac = findLiveMacroById(macroId);
   if (!mac) return false;
   if (typeof pinInfoToActiveCustomPage === "function") {
@@ -336,7 +345,7 @@ function _buildMacroArgControl(step, onChangeArg) {
     (state.macros || []).forEach((m) => { if (m.id !== _macroEditId) addOpt(m.id, m.name); });
   }
   selEl.value = step.arg || "";
-  if (selEl.value !== (step.arg || "") && selEl.options.length > 0) {
+  if (!(typeof liveLocked !== "undefined" && liveLocked) && selEl.value !== (step.arg || "") && selEl.options.length > 0) {
     step.arg = selEl.options[0].value;
     if (typeof persist === "function") persist();
   }
@@ -409,6 +418,7 @@ function renderMacroMgrModal() {
   nameInp.className = "inp inp-sm flex-1 min-w-[130px] font-semibold";
   nameInp.value = cur.name;
   nameInp.onchange = (e) => {
+    if (typeof guardLiveLocked === "function" && guardLiveLocked("Edit Macro")) { renderMacroMgrModal(); return; }
     pushUndo();
     cur.name = e.target.value.trim().slice(0, 32) || "Macro";
     persist(); renderMacroMgrModal(); renderCustomBoard();
@@ -418,6 +428,7 @@ function renderMacroMgrModal() {
   delBtn.className = "btn btn-xs btn-danger no-pin";
   delBtn.textContent = "Hapus";
   delBtn.onclick = () => {
+    if (typeof guardLiveLocked === "function" && guardLiveLocked("Hapus Macro")) return;
     pushUndo();
     state.macros = state.macros.filter((x) => x.id !== cur.id);
     _macroEditId = state.macros[0] ? state.macros[0].id : null;
@@ -439,7 +450,10 @@ function renderMacroMgrModal() {
       dot.type = "button";
       dot.className = "cue-halo-dot no-pin" + ((cur.haloColor || "") === cKey ? " is-picked" : "");
       dot.style.backgroundColor = cKey ? cObj.hex : "transparent";
-      dot.onclick = () => { cur.haloColor = cKey; persist(); renderMacroMgrModal(); renderCustomBoard(); };
+      dot.onclick = () => {
+        if (typeof guardLiveLocked === "function" && guardLiveLocked("Edit Macro")) return;
+        cur.haloColor = cKey; persist(); renderMacroMgrModal(); renderCustomBoard();
+      };
       visRow.appendChild(dot);
     });
   }
@@ -450,7 +464,10 @@ function renderMacroMgrModal() {
     STAGE_TILE_ICONS.forEach((ic) => icoSel.add(new Option(ic.glyph ? `${ic.glyph} ${ic.label}` : "Ikon: ⚡", ic.key)));
   }
   icoSel.value = cur.iconKey || "";
-  icoSel.onchange = (e) => { cur.iconKey = e.target.value; persist(); renderMacroMgrModal(); renderCustomBoard(); };
+  icoSel.onchange = (e) => {
+    if (typeof guardLiveLocked === "function" && guardLiveLocked("Edit Macro")) { renderMacroMgrModal(); return; }
+    cur.iconKey = e.target.value; persist(); renderMacroMgrModal(); renderCustomBoard();
+  };
   visRow.appendChild(icoSel);
 
   // Daftar Langkah
@@ -466,12 +483,16 @@ function renderMacroMgrModal() {
     MACRO_STEP_TYPE_OPTIONS.forEach((o) => typeSel.add(new Option(o.label, o.type)));
     typeSel.value = st.type;
     typeSel.onchange = (e) => {
+      if (typeof guardLiveLocked === "function" && guardLiveLocked("Edit Langkah Macro")) { renderMacroMgrModal(); return; }
       st.type = e.target.value;
       st.arg = "";
       persist(); renderMacroMgrModal();
     };
 
-    const argCtrl = _buildMacroArgControl(st, (val) => { st.arg = val; persist(); });
+    const argCtrl = _buildMacroArgControl(st, (val) => {
+      if (typeof guardLiveLocked === "function" && guardLiveLocked("Edit Langkah Macro")) { renderMacroMgrModal(); return; }
+      st.arg = val; persist();
+    });
 
     const delWrap = document.createElement("label");
     delWrap.className = "inline-flex items-center gap-0.5 text-[10px] t-mute shrink-0";
@@ -480,7 +501,10 @@ function renderMacroMgrModal() {
     dInp.className = "inp inp-sm w-14 font-mono text-center text-[10.5px]";
     dInp.style.minHeight = "24px";
     dInp.value = String(st.delayMs || 0);
-    dInp.onchange = (e) => { st.delayMs = Math.round(clamp(Number(e.target.value) || 0, 0, 30000)); persist(); };
+    dInp.onchange = (e) => {
+      if (typeof guardLiveLocked === "function" && guardLiveLocked("Edit Langkah Macro")) { renderMacroMgrModal(); return; }
+      st.delayMs = Math.round(clamp(Number(e.target.value) || 0, 0, 30000)); persist();
+    };
     delWrap.append(document.createTextNode("+"), dInp, document.createTextNode("ms"));
 
     const rmBtn = document.createElement("button");
@@ -488,6 +512,7 @@ function renderMacroMgrModal() {
     rmBtn.className = "btn btn-xs btn-danger no-pin";
     rmBtn.textContent = "×";
     rmBtn.onclick = () => {
+      if (typeof guardLiveLocked === "function" && guardLiveLocked("Hapus Langkah Macro")) return;
       pushUndo();
       cur.steps.splice(idx, 1);
       persist(); renderMacroMgrModal(); renderCustomBoard();
@@ -502,6 +527,7 @@ function renderMacroMgrModal() {
   addStBtn.className = "btn btn-xs btn-cyan w-full font-semibold no-pin";
   addStBtn.textContent = "+ Tambah Langkah Aksi";
   addStBtn.onclick = () => {
+    if (typeof guardLiveLocked === "function" && guardLiveLocked("Tambah Langkah Macro")) return;
     if ((cur.steps || []).length >= 16) { showToast("Maksimal 16 langkah per Macro.", "warn"); return; }
     pushUndo();
     if (!Array.isArray(cur.steps)) cur.steps = [];
@@ -727,6 +753,7 @@ function renderSetListModal() {
     bUp.type = "button"; bUp.className = "btn btn-xs no-pin"; bUp.textContent = "▲";
     bUp.disabled = i === 0;
     bUp.onclick = () => {
+      if (typeof guardLiveLocked === "function" && guardLiveLocked("Urutkan Set List")) return;
       pushUndo();
       const tmp = sl.songs[i - 1]; sl.songs[i - 1] = sl.songs[i]; sl.songs[i] = tmp;
       if (sl.activeIdx === i) sl.activeIdx = i - 1;
@@ -740,6 +767,7 @@ function renderSetListModal() {
     bDn.type = "button"; bDn.className = "btn btn-xs no-pin"; bDn.textContent = "▼";
     bDn.disabled = i === sl.songs.length - 1;
     bDn.onclick = () => {
+      if (typeof guardLiveLocked === "function" && guardLiveLocked("Urutkan Set List")) return;
       pushUndo();
       const tmp = sl.songs[i + 1]; sl.songs[i + 1] = sl.songs[i]; sl.songs[i] = tmp;
       if (sl.activeIdx === i) sl.activeIdx = i + 1;
@@ -751,11 +779,15 @@ function renderSetListModal() {
 
     const bEd = document.createElement("button");
     bEd.type = "button"; bEd.className = "btn btn-xs no-pin"; bEd.textContent = "✎";
-    bEd.onclick = () => { _setListEditIdx = i; renderSetListModal(); };
+    bEd.onclick = () => {
+      if (typeof guardLiveLocked === "function" && guardLiveLocked("Edit Set List")) return;
+      _setListEditIdx = i; renderSetListModal();
+    };
 
     const bDel = document.createElement("button");
     bDel.type = "button"; bDel.className = "btn btn-xs btn-danger no-pin"; bDel.textContent = "×";
     bDel.onclick = () => {
+      if (typeof guardLiveLocked === "function" && guardLiveLocked("Hapus Lagu Set List")) return;
       pushUndo();
       sl.songs.splice(i, 1);
       if (sl.activeIdx === i) sl.activeIdx = sl.songs.length ? Math.min(i, sl.songs.length - 1) : -1;
@@ -779,6 +811,7 @@ function renderSetListModal() {
 }
 
 function saveSetListFormSong() {
+  if (typeof guardLiveLocked === "function" && guardLiveLocked("Simpan Set List")) return;
   const sl = ensureSetListState();
   const title = ($("#slFormTitle") ? $("#slFormTitle").value : "").trim().slice(0, 48);
   if (!title) { showToast("Isi judul lagu terlebih dahulu.", "warn"); return; }
@@ -816,6 +849,7 @@ function bindFase4MacroSetListEvents() {
   if ($("#btnCloseMacroMgr")) $("#btnCloseMacroMgr").onclick = closeMacroMgrModal;
   if ($("#btnMacroMgrNew")) {
     $("#btnMacroMgrNew").onclick = () => {
+      if (typeof guardLiveLocked === "function" && guardLiveLocked("Buat Macro Baru")) return;
       if (!Array.isArray(state.macros)) state.macros = [];
       if (state.macros.length >= 32) { showToast("Maksimal 32 Live Macro.", "warn"); return; }
       pushUndo();

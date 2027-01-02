@@ -28,6 +28,9 @@ let customItemEditModalId = null;
 function setCustomPickMode(on) {
   customPickMode = !!on && !liveLocked;
   if (customPickMode) {
+    if (typeof setOneClickMappingMode === "function" && typeof isOneClickMappingModeActive === "function" && isOneClickMappingModeActive()) {
+      setOneClickMappingMode(false, true);
+    }
     resetCustomEditSelection();
   }
   const banner = $("#pickModeBanner");
@@ -593,6 +596,7 @@ function executeCustomPin(pinKey) {
     return;
   }
   if (kind === "qfx") {
+    if (typeof guardLiveLocked === "function" && guardLiveLocked("Kontrol Cepat")) return;
     const [k, vStr] = arg.split(":");
     const val = Number(vStr);
     pushUndo();
@@ -612,12 +616,6 @@ function executeCustomPin(pinKey) {
       applySavedFxPreset(p, true);
     }
     return;
-  }
-  if (kind === "macro") {
-    return typeof isLiveMacroActive === "function" && isLiveMacroActive(arg);
-  }
-  if (kind === "scene") {
-    return typeof isSceneMasterArmed === "function" && isSceneMasterArmed();
   }
   if (kind === "phaser") {
     if (typeof loadPhaserPresetById === "function") loadPhaserPresetById(arg, true);
@@ -980,9 +978,9 @@ function readCustomWidgetFaderState(targetStr) {
 
 function applyCustomWidgetFaderValue(targetStr, norm01, opts = null) {
   // Full Lock memblokir seluruh kontrol; Partial Lock tetap membolehkan busking live!
-  if (typeof lockMode !== "undefined" && lockMode === "full") return false;
-  const n = clamp(Number(norm01) || 0, 0, 1);
   const o = (opts && typeof opts === "object") ? opts : {};
+  if (!o.forceRelease && typeof lockMode !== "undefined" && lockMode === "full") return false;
+  const n = clamp(Number(norm01) || 0, 0, 1);
   const skipPersist = !o.isEnd;
   const t = String(targetStr || "master_dim");
 
@@ -1169,10 +1167,15 @@ function applyCustomWidgetColorValue(targetStr, hueDeg, satPct, lightPct = 50, o
     liveOverride.color = { kind: "widget", key: hex, targetMode: "all", cols };
     if (typeof syncLiveOverrideUI === "function") syncLiveOverrideUI();
   } else if (t === "recipe_a") {
-    if (typeof setLiveRecipeColors === "function") setLiveRecipeColors(hex, null, { skipPersist: !o.isEnd });
+    if (typeof setLiveRecipeColors === "function") {
+      setLiveRecipeColors(hex, null, { skipUndo: !o.recordUndo, skipPersist: !o.isEnd, triggerFade: !!o.triggerFade });
+    }
   } else if (t === "recipe_b") {
-    if (typeof setLiveRecipeColors === "function") setLiveRecipeColors(null, hex, { skipPersist: !o.isEnd });
+    if (typeof setLiveRecipeColors === "function") {
+      setLiveRecipeColors(null, hex, { skipUndo: !o.recordUndo, skipPersist: !o.isEnd, triggerFade: !!o.triggerFade });
+    }
   } else if (t === "sel_rgbw") {
+    if (o.recordUndo && typeof pushUndo === "function") pushUndo();
     if (typeof applyRgbwToSelectedFixtures === "function") applyRgbwToSelectedFixtures(r, g, b, wVal);
   } else if (t.startsWith("gm_color:")) {
     const key = t.slice(9);
@@ -2001,6 +2004,8 @@ function renderCustomBoard() {
         homeBtn.title = "Kembalikan ke Tengah (128, 108)";
         homeBtn.onclick = (e) => {
           e.stopPropagation();
+          if (typeof lockMode !== "undefined" && lockMode === "full") return;
+          if (typeof isOneClickMappingModeActive === "function" && isOneClickMappingModeActive()) return;
           applyCustomWidgetXyValue(wTarget, 127.5, 108, { recordUndo: true, isEnd: true });
           drawCustomWidgetXyCanvas(cv, wTarget);
         };
@@ -2053,7 +2058,9 @@ function renderCustomBoard() {
         clrBtn.title = "Putih / Reset Warna";
         clrBtn.onclick = (e) => {
           e.stopPropagation();
-          applyCustomWidgetColorValue(wTarget, 0, 0, 100, { isEnd: true });
+          if (typeof lockMode !== "undefined" && lockMode === "full") return;
+          if (typeof isOneClickMappingModeActive === "function" && isOneClickMappingModeActive()) return;
+          applyCustomWidgetColorValue(wTarget, 0, 0, 100, { recordUndo: true, isEnd: true, triggerFade: true });
           drawCustomWidgetColorCanvas(cv, cv.width * 0.5, cv.height * 0.5);
         };
         hdr.appendChild(clrBtn);
@@ -2065,7 +2072,8 @@ function renderCustomBoard() {
         cv.className = "cw-color-canvas no-pin";
         drawCustomWidgetColorCanvas(cv, -1, -1);
         let dragging = false;
-        const handleColorPtr = (e, isEnd) => {
+        let dragPid = null;
+        const handleColorPtr = (e, recordUndo, isEnd) => {
           const rect = cv.getBoundingClientRect();
           const sx = rect.width > 0 ? (cv.width / rect.width) : 1;
           const sy = rect.height > 0 ? (cv.height / rect.height) : 1;
@@ -2081,7 +2089,7 @@ function renderCustomBoard() {
           const ang = Math.atan2(dy, dx);
           const hueDeg = ((ang * 180 / Math.PI) + 360) % 360;
           const satPct = clamp((clampDist / rad) * 100, 0, 100);
-          applyCustomWidgetColorValue(wTarget, hueDeg, satPct, 50, { isEnd });
+          applyCustomWidgetColorValue(wTarget, hueDeg, satPct, 50, { recordUndo, isEnd, triggerFade: false });
           drawCustomWidgetColorCanvas(cv, midX + Math.cos(ang) * clampDist, midY + Math.sin(ang) * clampDist);
         };
         cv.addEventListener("touchstart", (e) => { if (e.cancelable) e.preventDefault(); e.stopPropagation(); }, { passive: false });
@@ -2090,13 +2098,14 @@ function renderCustomBoard() {
           if (typeof lockMode !== "undefined" && lockMode === "full") return;
           if (typeof isOneClickMappingModeActive === "function" && isOneClickMappingModeActive()) return;
           dragging = true;
+          dragPid = e.pointerId;
           try { cv.setPointerCapture(e.pointerId); } catch (_) {}
-          handleColorPtr(e, false);
+          handleColorPtr(e, true, false);
         });
-        cv.addEventListener("pointermove", (e) => { if (dragging) handleColorPtr(e, false); });
-        const stopCol = (e) => { if (!dragging) return; dragging = false; handleColorPtr(e, true); };
+        cv.addEventListener("pointermove", (e) => { if (dragging && (dragPid === null || e.pointerId === dragPid)) handleColorPtr(e, false, false); });
+        const stopCol = (e) => { if (!dragging || (dragPid !== null && e.pointerId !== dragPid)) return; dragging = false; dragPid = null; handleColorPtr(e, false, true); };
         cv.addEventListener("pointerup", stopCol);
-        cv.addEventListener("pointercancel", () => { dragging = false; });
+        cv.addEventListener("pointercancel", () => { dragging = false; dragPid = null; });
         tile.appendChild(cv);
       }
 
@@ -2861,7 +2870,7 @@ function executeCustomPinKeyDown(code) {
       return true;
     }
     if (execM === "flash") {
-      startCueButton(cueFound.btn.id, "button", 0, 0, null, true);
+      startCueButton(cueFound.btn.id, "button", 0, 0, null, { isFlash: true, isTimedFlash: false });
       kbdRuntime.activeHeldCodes.set(code, { kind: "cueflash", cueId: cueFound.btn.id, itemId: item.id });
       setCustomTileHeldVisual(item.id, true);
       syncCustomBoardActiveStates();

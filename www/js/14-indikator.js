@@ -260,7 +260,8 @@ function runLampConnectionDiagnostic() {
   const gmDiag = typeof getActiveSubDimSummary === "function" ? getActiveSubDimSummary() : null;
   if (gmDiag && Array.isArray(gmDiag.items)) {
     gmDiag.items.forEach((it) => {
-      if (it.pct <= 0) blockers.push(`Group Master ${it.name} 0% (${it.mode === "limit" ? "LIMIT" : "SCALE"})`);
+      if (it.mute) blockers.push(`Group Master ${it.name} MUTE (dimmer dipaksa 0)`);
+      else if (it.pct <= 0) blockers.push(`Group Master ${it.name} 0% (${it.mode === "limit" ? "LIMIT" : "SCALE"})`);
     });
   }
   if (typeof faderHighlight !== "undefined" && faderHighlight) {
@@ -304,7 +305,10 @@ function runLampConnectionDiagnostic() {
     const rB = readOff("r"), gB = readOff("g"), bB = readOff("b"), wB = readOff("w");
     const panB = readOff("pan"), tiltB = readOff("tilt");
     if (f.type === "beam" && prof.lockDim255 && (dimB === null || dimB < 15)) {
-      const effNow = typeof computeEffectiveFixtureOutput === "function" ? computeEffectiveFixtureOutput(idx, f, getFxTimeSec(activeNowSec)) : null;
+      const fxT = getFxTimeSec(activeNowSec);
+      const effNow = typeof resolveStageLiveFixtureOutput === "function"
+        ? resolveStageLiveFixtureOutput(idx, f, fxT)
+        : (typeof computeEffectiveFixtureOutput === "function" ? computeEffectiveFixtureOutput(idx, f, fxT) : null);
       if (!effNow || (effNow.dim || 0) < 15) {
         lockDimNotes.push(`L${idx + 1} (Dim < 15 · mode 255-Lock akan membuka dimmer penuh begitu naik ≥15)`);
       }
@@ -591,7 +595,9 @@ function renderIndikatorTab(force = false) {
       const f = state.fx[fxIdx];
       const prof = getFixtureProfile(f);
       const shCfg = prof.shutter || {};
-      const eff = computeEffectiveFixtureOutput(fxIdx, f, fxTime);
+      const eff = typeof resolveStageLiveFixtureOutput === "function"
+        ? resolveStageLiveFixtureOutput(fxIdx, f, fxTime)
+        : computeEffectiveFixtureOutput(fxIdx, f, fxTime);
       const slot = resolveBeamWheelSlot(eff.col, prof);
       const goboObj = GOBO_SLOTS[resolveBeamGoboIndex(eff.gobo)] || GOBO_SLOTS[0];
       const actDim = mapBeamDimmerDmx(eff.dim, prof);
@@ -648,7 +654,8 @@ function getPriorityLayerSnapshot() {
   return [
     { id: "test",     name: "Test Raw 16CH",    on: !!testRaw.active,     detail: testRaw.active ? "Bypass semua mesin Live" : "Mati", clear: () => { testRaw.active = false; renderTestRawUI(); } },
     { id: "blackout", name: "BLACKOUT",         on: !!blackout,           detail: blackout ? "Semua Dimmer 0" : "Mati", clear: () => { blackout = false; syncMasterBarUI(); } },
-    { id: "blind",    name: "Blind Edit",       on: !!faderBlind,         detail: faderBlind ? ((typeof blindCueTarget !== "undefined" && blindCueTarget) ? `Edit Cue: ${blindCueTarget.btnName} S${blindCueTarget.stepIdx + 1}` : `${(typeof faderBlindMode !== "undefined" && faderBlindMode === "freeze") ? "Panggung FREEZE" : "Panggung LIVE Jalan"} · ${typeof countBlindDirtyFixtures === "function" ? countBlindDirtyFixtures() : 0} diubah`) : "Mati", clear: () => { if (typeof blindCueTarget !== "undefined" && blindCueTarget && typeof revertFaderBlind === "function") revertFaderBlind(); else if (typeof commitFaderBlind === "function") commitFaderBlind(); else if (typeof toggleFaderBlind === "function") toggleFaderBlind(false); } },
+    { id: "blind",    name: "Blind Edit",       on: !!faderBlind,         detail: faderBlind ? ((typeof blindCueTarget !== "undefined" && blindCueTarget) ? `Edit Cue: ${blindCueTarget.btnName} S${blindCueTarget.stepIdx + 1}` : `${(typeof faderBlindMode !== "undefined" && faderBlindMode === "freeze") ? "Panggung FREEZE" : "Panggung LIVE Jalan"} · ${typeof countBlindDirtyFixtures === "function" ? countBlindDirtyFixtures() : 0} diubah`) : "Mati", clear: () => { if (typeof revertFaderBlind === "function") revertFaderBlind(); else if (typeof toggleFaderBlind === "function") toggleFaderBlind(false); } },
+    { id: "scenemaster", name: "🎭 Scene Master", on: !!(typeof sceneMaster !== "undefined" && sceneMaster && sceneMaster.armed), detail: (typeof sceneMaster !== "undefined" && sceneMaster && sceneMaster.armed) ? `ARMED · XFade ${Math.round((sceneMaster.xfade || 0) * 100)}%` : "Mati", clear: () => { if (typeof cancelSceneMaster === "function") cancelSceneMaster(); } },
     { id: "park",     name: "🅿 DMX Channel Park", on: Object.keys(dmxPark || {}).length > 0, detail: Object.keys(dmxPark || {}).length > 0 ? `${Object.keys(dmxPark).length} Ch dikunci (kebal Blackout)` : "Mati", clear: () => { if (typeof clearAllDmxParks === "function") clearAllDmxParks(true); } },
     { id: "hl",       name: "Highlight / Lowlight", on: !!faderHighlight, detail: faderHighlight ? `${(typeof isFaderLowlightActive === "function" && isFaderLowlightActive()) ? "HL+LL" : "HL"} (${sel.size} lampu terpilih)` : "Mati", clear: () => { if (typeof toggleFaderHighlight === "function") toggleFaderHighlight(false); } },
     { id: "flash",    name: "Flash / Bump",     on: isFlashOn,            detail: isFlashOn ? "Ditahan aktif" : "Mati", clear: null },
@@ -657,10 +664,11 @@ function getPriorityLayerSnapshot() {
     { id: "pfilt",    name: "🎚 Filter Atribut", on: gFilt !== ATTR_BIT_ALL, detail: gFilt !== ATTR_BIT_ALL ? `Hanya: ${formatAttrBitsShort(gFilt)}` : "Semua (ALL)", clear: () => { if (typeof resetPlaybackAttrFilter === "function") resetPlaybackAttrFilter(false); } },
     { id: "color",    name: "Warna Override",   on: !!liveOverride.color, detail: liveOverride.color ? `${liveOverride.color.kind}: ${liveOverride.color.key}` : "Mati", clear: () => { liveOverride.color = null; syncLiveOverrideUI(); } },
     { id: "optics",   name: "Optik Override",   on: typeof hasActiveLiveOptics === "function" && hasActiveLiveOptics(), detail: (typeof hasActiveLiveOptics === "function" && hasActiveLiveOptics()) ? ($("#liveOptStatus") ? $("#liveOptStatus").textContent.replace(/^AKTIF:\s*/, "") : "Aktif") : "Mati", clear: () => { if (typeof clearLiveOpticsOverride === "function") clearLiveOpticsOverride(); } },
-    { id: "subdim",   name: "Group Master",     on: (typeof getActiveSubDimSummary === "function") && getActiveSubDimSummary().anyReduced, detail: (typeof getActiveSubDimSummary === "function") ? (() => { const s = getActiveSubDimSummary(); return s.items.length ? s.items.map((it) => `${it.name} ${it.pct}%${it.mode === "limit" ? " LIM" : ""}`).join(" · ") : "Semua 100%"; })() : "Semua 100%", clear: () => { if (typeof resetGroupSubDims === "function") resetGroupSubDims(false); } },
+    { id: "subdim",   name: "Group Master",     on: (typeof getActiveSubDimSummary === "function") && getActiveSubDimSummary().anyReduced, detail: (typeof getActiveSubDimSummary === "function") ? (() => { const s = getActiveSubDimSummary(); return s.items.length ? s.items.map((it) => { const p = []; if (it.mute) p.push("MUTE"); else if (it.pct < 100) p.push(`${it.pct}%${it.mode === "limit" ? " LIM" : ""}`); if (it.hue) p.push(`H${it.hue > 0 ? "+" : ""}${it.hue}°`); if (it.sat < 100) p.push(`SAT ${it.sat}%`); if (it.strobe > 0) p.push(`STR ${it.strobe}`); return `${it.name} ${p.length ? p.join(" ") : (it.pct + "%")}`; }).join(" · ") : "Semua 100%"; })() : "Semua 100%", clear: () => { if (typeof resetGroupSubDims === "function") resetGroupSubDims(false); } },
     { id: "spdxf",    name: "Master Speed/Cross", on: (typeof getMasterSpeedCrossSummary === "function") && getMasterSpeedCrossSummary().anyActive, detail: (typeof getMasterSpeedCrossSummary === "function") ? (() => { const m = getMasterSpeedCrossSummary(); return `${m.spdLabel} · Cross ${m.crossLabel} (${m.tgtShort})`; })() : "1.0× · AUTO", clear: () => { if (typeof resetMasterSpeedCross === "function") resetMasterSpeedCross(false); } },
     { id: "look",     name: "Look Instan",      on: !!liveOverride.look,  detail: liveOverride.look ? (LOOK_LABELS[liveOverride.look] || liveOverride.look) : "Mati", clear: () => { if (typeof clearLiveLookOverride === "function") clearLiveLookOverride(false); else { liveOverride.look = null; syncLiveOverrideUI(); } } },
     { id: "cue",      name: cueNames.length > 1 ? `Tombol Cue (${cueNames.length})` : "Tombol Cue", on: cueNames.length > 0, detail: cueNames.length ? cueNames.join(" + ") : "Mati", clear: () => stopPlayback(true) },
+    { id: "superscene", name: "🎬 Super Scene", on: !!(typeof isSuperScenePlaying === "function" && isSuperScenePlaying()), detail: (typeof isSuperScenePlaying === "function" && isSuperScenePlaying()) ? `Berjalan @ ${Math.floor((typeof getSuperScenePlayheadSec === "function" ? getSuperScenePlayheadSec() : 0))}s` : "Mati", clear: () => { if (typeof stopSuperScene === "function") stopSuperScene(true, false); } },
     { id: "ai",       name: "AI Auto-Director", on: !!aiDir.active,       detail: aiDir.active ? `Fase ${aiDir.phase.toUpperCase()}` : "Mati", clear: () => stopAiDirector() },
     { id: "fx",       name: "FX Pola / Phaser / Pixel / Chase",  on: fxActive,             detail: fxActive ? [patTargets && patTargets.length ? ("B:" + state.pp.type) : "", parPatActive ? ("P:" + state.ppPar.type) : "", strobePatActive ? ("S:" + state.ppStrobe.type) : "", chaseRunning ? "Chase" : "", (typeof phaserRunning !== "undefined" && phaserRunning) ? ("✨" + (state.phaser ? state.phaser.name : "Phaser")) : "", (typeof pixelMapRunning !== "undefined" && pixelMapRunning) ? ("🎨" + (state.pixelMap ? state.pixelMap.name : "Pixel")) : "", autoBusk.active ? "Auto-Busk" : ""].filter(Boolean).join(" + ") : "Mati", clear: () => { if (typeof stopAllFxAndChase === "function") stopAllFxAndChase(true); else { patTargets = null; parPatActive = false; strobePatActive = false; chaseRunning = false; if (typeof phaserRunning !== "undefined") { phaserRunning = false; phaserTargets = null; } if (typeof pixelMapRunning !== "undefined") pixelMapRunning = false; } autoBusk.active = false; syncPatternUI(); syncChaseUI(); if (typeof syncPhaserUI === "function") syncPhaserUI(); if (typeof syncPixelMapUI === "function") syncPixelMapUI(); syncAutoBuskUI(); } },
     { id: "base",     name: "Fader Dasar",      on: true,                 detail: `Master ${masterDim}%`, clear: null }
@@ -935,9 +943,13 @@ async function performUniversalFactoryReset() {
   try { stopAiDirector(true); } catch (e) {}
   try { stopMicBeat(true); } catch (e) {}
   try { stopMicMonitor(true); } catch (e) {}
-  try { stopPlayback(false); } catch (e) {}
+  try { stopPlayback(false, false); } catch (e) {}
+  try { if (typeof stopSuperScene === "function") stopSuperScene(false, true); } catch (e) {}
   try { if (typeof cancelAllLiveMacros === "function") cancelAllLiveMacros(true); } catch (e) {}
   try { if (typeof resetSceneMasterRuntimeState === "function") resetSceneMasterRuntimeState(); } catch (e) {}
+  try { if (typeof resetBlindRuntimeState === "function") resetBlindRuntimeState(); } catch (e) {}
+  try { if (typeof setOneClickMappingMode === "function") setOneClickMappingMode(false, true); } catch (e) {}
+  try { if (typeof releaseAllHeldMidiActions === "function") releaseAllHeldMidiActions(); } catch (e) {}
   try { if (typeof rigCalTest !== "undefined") rigCalTest.active = false; } catch (e) {}
   try {
     const plugin = getNativeArtNetPlugin();

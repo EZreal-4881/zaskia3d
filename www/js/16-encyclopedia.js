@@ -309,6 +309,9 @@ function setEncyViewMode(nextMode, jumpCardId = null) {
 }
 
 function openEncyclopedia(jumpCardId = null, presetCat = null) {
+  if (typeof setOneClickMappingMode === "function" && typeof isOneClickMappingModeActive === "function" && isOneClickMappingModeActive()) {
+    setOneClickMappingMode(false, true);
+  }
   loadEncyPrefs();
   const ov = $("#encyOverlay");
   if (!ov) return;

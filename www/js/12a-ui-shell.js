@@ -325,7 +325,10 @@ function syncSelectionUI() {
         }));
         if (typeof reconcilePhaserTargetsAfterRigChange === "function") reconcilePhaserTargetsAfterRigChange();
         if (typeof reconcilePixelMapTargetsAfterRigChange === "function") reconcilePixelMapTargetsAfterRigChange();
+        if (typeof reconcileFixtureLimitsAfterRigChange === "function") reconcileFixtureLimitsAfterRigChange("sync");
         if (typeof reconcileGroupMasters === "function") reconcileGroupMasters();
+        if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+        if (typeof syncRigProUI === "function") syncRigProUI();
         syncSelectionUI(); syncPatternUI(); syncChaseUI(); renderSplitColorSelects(); renderCueList(); persist();
       };
       wrap.append(b, del);
@@ -398,9 +401,14 @@ function syncTelemetryUI() {
   if (ptEl) {
     let ptTxt;
     if (f.type === "beam") {
-      const eff = (!testRaw.active && typeof computeEffectiveFixtureOutput === "function")
-        ? computeEffectiveFixtureOutput(idx, f, getFxTimeSec(activeNowSec))
-        : applyPanTiltLimiter(f, f.pan, f.tilt);
+      const fxT = getFxTimeSec(activeNowSec);
+      const eff = testRaw.active
+        ? applyPanTiltLimiter(f, f.pan, f.tilt, idx)
+        : ((typeof faderBlind !== "undefined" && faderBlind && typeof resolveStagePreviewFixtureOutput === "function")
+            ? resolveStagePreviewFixtureOutput(idx, f, fxT)
+            : (typeof computeEffectiveFixtureOutput === "function"
+                ? computeEffectiveFixtureOutput(idx, f, fxT)
+                : applyPanTiltLimiter(f, f.pan, f.tilt, idx)));
       const pt = computePhysicalDmxPanTilt(f, eff.pan, eff.tilt);
       ptTxt = `Pan ${pt.panCoarse}.${String(pt.panFine).padStart(3, "0")} · Tilt ${pt.tiltCoarse}.${String(pt.tiltFine).padStart(3, "0")}`;
     } else {
@@ -549,16 +557,25 @@ function syncAimPtBarUI() {
   const tiltFx = hasBeam && typeof getPrimaryFixtureForChannel === "function" ? getPrimaryFixtureForChannel("tilt") : null;
   const pVal = panFx ? clamp(Number(panFx.pan ?? 127.5), 0, 255) : 127.5;
   const tVal = tiltFx ? clamp(Number(tiltFx.tilt ?? 108), 0, 255) : 108.0;
+  const isDragAimOverride = (k) => !!(
+    typeof faderDragSnap === "object" && faderDragSnap &&
+    faderDragSnap.key === k &&
+    faderDragSnap.lastSliderVal !== undefined &&
+    ((typeof faderRelMode !== "undefined" && faderRelMode) ||
+      (typeof faderFanMode === "string" && faderFanMode !== "off" && typeof isFanSupportedKey === "function" && isFanSupportedKey(k)))
+  );
+  const pTrackVal = isDragAimOverride("pan") ? faderDragSnap.lastSliderVal : pVal;
+  const tTrackVal = isDragAimOverride("tilt") ? faderDragSnap.lastSliderVal : tVal;
 
   const panTr = $("#fadAimPan");
   const tiltTr = $("#fadAimTilt");
   if (panTr) {
     panTr.style.opacity = hasBeam ? "" : "0.45";
-    if (typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(panTr, pVal, 255);
+    if (typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(panTr, pTrackVal, 255);
   }
   if (tiltTr) {
     tiltTr.style.opacity = hasBeam ? "" : "0.45";
-    if (typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(tiltTr, tVal, 255);
+    if (typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(tiltTr, tTrackVal, 255);
   }
   if ($("#outAimPan")) $("#outAimPan").textContent = pVal.toFixed(1);
   if ($("#outAimTilt")) $("#outAimTilt").textContent = tVal.toFixed(1);
@@ -917,8 +934,8 @@ function syncActiveHoldStatusStrip() {
         if (typeof requestFxStop === "function") requestFxStop("pixelMap", false);
         showToast("🎨 2D Pixel Mapper dimatikan.");
       } else if (c.id === "superscene") {
-        if (typeof stopSuperScene === "function") stopSuperScene(true, false);
-        showToast("🎬 Super Scene dihentikan.");
+        const stopped = (typeof stopSuperScene === "function") ? stopSuperScene(true, false) : false;
+        if (stopped) showToast("🎬 Super Scene dihentikan.");
       }
       if (typeof flushArtNetNow === "function") flushArtNetNow();
     };
@@ -1647,7 +1664,9 @@ function _executeQuickDockAction(act, val) {
     const targets = Array.from(sel || []).filter((i) => fxArr[i]);
     if (!targets.length) return;
     if (typeof pushUndo === "function") pushUndo();
+    if (!(typeof faderBlind !== "undefined" && faderBlind) && typeof stopPlayback === "function") stopPlayback(false, false);
     targets.forEach((i) => { if (typeof applyLocateToFixture === "function") applyLocateToFixture(fxArr[i]); });
+    if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
     if (typeof syncFadersAndRig === "function") syncFadersAndRig();
     if (typeof markDmxDirty === "function") markDmxDirty();
     if (typeof persist === "function") persist();
@@ -1664,7 +1683,9 @@ function _executeQuickDockAction(act, val) {
     const beams = Array.from(sel || []).filter((i) => fxArr[i] && fxArr[i].type === "beam");
     if (!beams.length) { showToast("Pilih minimal 1 Beam untuk Flip 180°.", "warn"); return; }
     if (typeof pushUndo === "function") pushUndo();
+    if (!(typeof faderBlind !== "undefined" && faderBlind) && typeof stopPlayback === "function") stopPlayback(false, false);
     beams.forEach((i) => { if (typeof flipBeamHead180 === "function") flipBeamHead180(fxArr[i]); });
+    if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
     if (typeof syncFadersAndRig === "function") syncFadersAndRig();
     if (typeof markDmxDirty === "function") markDmxDirty();
     if (typeof persist === "function") persist();

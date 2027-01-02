@@ -1,6 +1,6 @@
 # ZASKIA3D — AUTO-GENERATED CODE CONTRACTS (CORE LIGHTWEIGHT INDEX)
 
-> **Generated:** 2027-01-01T13:56:43.314Z | **Scanned:** 37 file JS (57,314 baris, 1284 fungsi) + `index.html` (4638 baris, 1385 ID)
+> **Generated:** 2027-01-02T12:23:56.782Z | **Scanned:** 37 file JS (58,500 baris, 1294 fungsi) + `index.html` (4638 baris, 1385 ID)
 > **Aturan AI:** File ini memuat kontrak inti (Bagian 0–2 + Indeks Modul). Tarik detail fungsi/DOM/pemanggil on-demand lewat `node scripts/gen-contracts.js` (`--list`, `--find`, `--fn`, `--dom`, `--callers`) atau `graphify` (`query`, `explain`, `path`, `outline`, `callers`).
 
 ## 0. Hardware & Safety Guards (`// GUARD:`)
@@ -8,15 +8,15 @@
 - `01a-state-profiles.js:L468` — Soft-strobe memotong shutter via software (1.5-11.5Hz, 45/55) agar stepper shutter fisik Beam tidak aus/macet.
 - `02-patterns.js:L1018` — Wajib kunci macro:0 agar LED Bar tidak masuk auto-program pabrik, dan w:0 pada pola warna pekat.
 - `04-dmx-layers.js:L9` — Dimmer 255-Lock ballast discharge (Redsun 271): jika lockDim255 aktif, <15 wajib 0 dan >=15 wajib 255.
-- `04-dmx-layers.js:L1613` — 6-Layer non-destructive (jangan mutasi state.fx); Layer 6 Flash & AI Drop Flash wajib tembus Blackout/BO Hold.
-- `04-dmx-layers.js:L2158` — Beam discharge (lockDim255 === true) TIDAK bisa diredupkan 20% fisik (>=15 = 255),
-- `05-cue-engine.js:L258` — saat faderBlind === true, tulis ke blindBaseFx (bukan state.fx) agar staging Blind tidak korup!
-- `06-live-deck.js:L1737` — Safe Beam Command wajib pulsa 5 dtk lalu auto-zero ke 0 agar Beam discharge tidak reset berulang.
-- `07-audio-mic.js:L471` — Matikan AEC/NS/AGC dan pertahankan silentGain->destination agar audio musik tidak dibungkam/dibekukan Android WebView.
+- `04-dmx-layers.js:L1643` — 6-Layer non-destructive (jangan mutasi state.fx); Layer 6 Flash & AI Drop Flash wajib tembus Blackout/BO Hold.
+- `04-dmx-layers.js:L2233` — Beam discharge (lockDim255 === true) TIDAK bisa diredupkan 20% fisik (>=15 = 255),
+- `05-cue-engine.js:L264` — saat faderBlind === true, tulis ke blindBaseFx (bukan state.fx) agar staging Blind tidak korup!
+- `06-live-deck.js:L1758` — Safe Beam Command wajib pulsa 5 dtk lalu auto-zero ke 0 agar Beam discharge tidak reset berulang.
+- `07-audio-mic.js:L517` — Matikan AEC/NS/AGC dan pertahankan silentGain->destination agar audio musik tidak dibungkam/dibekukan Android WebView.
 - `11-artnet-dmx.js:L10` — Anti-Reset Auto-Nudge geser col(+-3)/gobo/prism(+-4) 115ms hanya di DMX fisik agar MCU Beam tidak reset.
-- `11-artnet-dmx.js:L1322` — Byte[13]=0xFF adalah Stop Resmi (kirim burst 3x jeda 18ms) agar ESP32 tidak salah menyalakan Failsafe.
-- `11-artnet-dmx.js:L1443` — DMX Park ditulis paling akhir langsung ke dmxUniverse[] agar Hazer/Worklight tidak mati saat Blackout/Blind.
-- `11-artnet-dmx.js:L1502` — Single-Gate: Gate A testRaw blokir Live/Park (gugur jika liveLocked); Gate A2 Blind tetap ditembus Blackout & Park.
+- `11-artnet-dmx.js:L1383` — Byte[13]=0xFF adalah Stop Resmi (kirim burst 3x jeda 18ms) agar ESP32 tidak salah menyalakan Failsafe.
+- `11-artnet-dmx.js:L1504` — DMX Park ditulis paling akhir langsung ke dmxUniverse[] agar Hazer/Worklight tidak mati saat Blackout/Blind.
+- `11-artnet-dmx.js:L1563` — Single-Gate: Gate A testRaw blokir Live/Park (gugur jika liveLocked); Gate A2 Blind tetap ditembus Blackout & Park.
 
 ## 1. Skema Objek `state` Utama
 
@@ -144,38 +144,38 @@ makeDefaultSuperScene() -> { id: var, name: var, audioName: string, bpm: number,
 |---|---:|---:|---|
 | `www/js/01a-state-profiles.js` | 1010 | 50 | — |
 | `www/js/01b-state-defaults.js` | 507 | 24 | — |
-| `www/js/01c-state-runtime.js` | 1193 | 46 | — |
-| `www/js/01d-state-sanitizer.js` | 1511 | 6 | — |
-| `www/js/02-patterns.js` | 2550 | 56 | — |
+| `www/js/01c-state-runtime.js` | 1205 | 46 | — |
+| `www/js/01d-state-sanitizer.js` | 1523 | 6 | — |
+| `www/js/02-patterns.js` | 2554 | 56 | — |
 | `www/js/03-stage3d.js` | 3126 | 55 | — |
-| `www/js/04-dmx-layers.js` | 2385 | 38 | — |
-| `www/js/05-cue-engine.js` | 3212 | 76 | — |
-| `www/js/06-live-deck.js` | 1774 | 62 | — |
-| `www/js/07-audio-mic.js` | 1523 | 40 | — |
+| `www/js/04-dmx-layers.js` | 2460 | 38 | — |
+| `www/js/05-cue-engine.js` | 3286 | 76 | — |
+| `www/js/06-live-deck.js` | 1795 | 62 | — |
+| `www/js/07-audio-mic.js` | 1588 | 41 | — |
 | `www/js/08-ai-director.js` | 1791 | 42 | — |
 | `www/js/09-ai-cuegen.js` | 1319 | 32 | — |
-| `www/js/10-rig-preset-io.js` | 2464 | 53 | — |
-| `www/js/11-artnet-dmx.js` | 2811 | 78 | — |
-| `www/js/12a-ui-shell.js` | 1827 | 48 | — |
-| `www/js/12b-ui-fader.js` | 1137 | 14 | — |
-| `www/js/12c-ui-fader-pro.js` | 1002 | 26 | — |
+| `www/js/10-rig-preset-io.js` | 2581 | 53 | — |
+| `www/js/11-artnet-dmx.js` | 2873 | 79 | — |
+| `www/js/12a-ui-shell.js` | 1843 | 48 | — |
+| `www/js/12b-ui-fader.js` | 1160 | 14 | — |
+| `www/js/12c-ui-fader-pro.js` | 1013 | 26 | — |
 | `www/js/12d-ui-rig-profile.js` | 902 | 17 | — |
-| `www/js/12e-ui-fx-chase.js` | 575 | 4 | — |
-| `www/js/12f-ui-cue.js` | 1291 | 14 | — |
-| `www/js/12g-ui-stage3d.js` | 1362 | 32 | — |
-| `www/js/13-custom-board.js` | 3105 | 83 | — |
-| `www/js/14-indikator.js` | 1611 | 30 | — |
+| `www/js/12e-ui-fx-chase.js` | 576 | 4 | — |
+| `www/js/12f-ui-cue.js` | 1369 | 14 | — |
+| `www/js/12g-ui-stage3d.js` | 1377 | 32 | — |
+| `www/js/13-custom-board.js` | 3114 | 83 | — |
+| `www/js/14-indikator.js` | 1616 | 30 | — |
 | `www/js/15a-events-shell-live.js` | 1043 | 4 | — |
-| `www/js/15b-events-custom-fader-fx.js` | 1030 | 3 | — |
-| `www/js/15c-events-cue-test-rig.js` | 994 | 3 | — |
-| `www/js/15d-events-dmx-net-io.js` | 503 | 2 | — |
-| `www/js/15e-events-system-boot.js` | 531 | 4 | — |
-| `www/js/16-encyclopedia.js` | 882 | 34 | — |
-| `www/js/17-recipes-layout2d.js` | 1484 | 45 | — |
-| `www/js/18-phasers.js` | 2599 | 55 | — |
-| `www/js/19-pixel-mapper.js` | 1851 | 46 | — |
-| `www/js/20-scene-master.js` | 772 | 19 | — |
-| `www/js/21-macros-setlist.js` | 862 | 26 | — |
-| `www/js/22-midi-mapping.js` | 1292 | 38 | — |
-| `www/js/23-super-scene.js` | 2399 | 58 | — |
-| `www/js/ency/14-ai-helper.js` | 1084 | 21 | — |
+| `www/js/15b-events-custom-fader-fx.js` | 1032 | 3 | — |
+| `www/js/15c-events-cue-test-rig.js` | 1046 | 3 | — |
+| `www/js/15d-events-dmx-net-io.js` | 506 | 2 | — |
+| `www/js/15e-events-system-boot.js` | 544 | 4 | — |
+| `www/js/16-encyclopedia.js` | 885 | 34 | — |
+| `www/js/17-recipes-layout2d.js` | 1500 | 45 | — |
+| `www/js/18-phasers.js` | 2699 | 56 | — |
+| `www/js/19-pixel-mapper.js` | 1949 | 46 | — |
+| `www/js/20-scene-master.js` | 873 | 19 | — |
+| `www/js/21-macros-setlist.js` | 888 | 26 | — |
+| `www/js/22-midi-mapping.js` | 1352 | 39 | — |
+| `www/js/23-super-scene.js` | 2500 | 64 | — |
+| `www/js/ency/14-ai-helper.js` | 1095 | 21 | — |

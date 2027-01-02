@@ -171,16 +171,16 @@ function isMidiActionActive(entry) {
   return false;
 }
 
-function applyMidiContinuousNorm(entry, norm01) {
+function applyMidiContinuousNorm(entry, norm01, forceRelease = false) {
   if (!entry) return false;
-  if (typeof lockMode !== "undefined" && lockMode === "full") return false;
+  if (!forceRelease && typeof lockMode !== "undefined" && lockMode === "full") return false;
   const n = clamp(Number(norm01) || 0, 0, 1);
   if (entry.actionType === "super_scrub") {
     return typeof scrubSuperSceneNorm === "function" ? scrubSuperSceneNorm(n) : false;
   }
   const wKey = _buildWidgetTargetKeyForMidi(entry.actionType, entry.actionId);
   if (typeof applyCustomWidgetFaderValue === "function") {
-    const ok = applyCustomWidgetFaderValue(wKey, n, { isEnd: false });
+    const ok = applyCustomWidgetFaderValue(wKey, n, { isEnd: false, forceRelease: !!forceRelease });
     if (ok && typeof syncCustomBoardActiveStates === "function" && typeof activeTab !== "undefined" && activeTab === "custom") {
       syncCustomBoardActiveStates();
     }
@@ -247,10 +247,26 @@ function executeMidiActionDown(entry) {
     return false;
   }
   if (at === "cue") {
-    if (isMom) {
-      if (typeof startCueButton === "function") startCueButton(aid, "button", 0, 0, null, { isFlash: true });
+    const fnd = typeof findCueButtonAnywhere === "function" ? findCueButtonAnywhere(aid) : null;
+    const nativeMode = (fnd && fnd.btn && typeof normalizeCuePressMode === "function") ? normalizeCuePressMode(fnd.btn.pressMode) : "toggle";
+    const pMode = (entry.execMode && ["toggle", "flash", "timed_flash", "swop", "preload"].includes(entry.execMode)) ? entry.execMode : nativeMode;
+    if (pMode === "preload") {
+      if (isMom) {
+        if (typeof startCueButton === "function") {
+          const baseFilt = (typeof playbackAttrFilterBits === "number") ? (playbackAttrFilterBits & ATTR_BIT_ALL) : ATTR_BIT_ALL;
+          startCueButton(aid, "button", 0, 0, null, { isFlash: true, isTimedFlash: false, playAttrBits: baseFilt & ~ATTR_BIT_DIM });
+        }
+      } else if (typeof toggleCueButton === "function") {
+        toggleCueButton(aid, "preload");
+      }
+    } else if (isMom) {
+      if (typeof startCueButton === "function") {
+        if (pMode === "swop") startCueButton(aid, "button", 0, 0, null, { isSwop: true });
+        else if (pMode === "timed_flash") startCueButton(aid, "button", 0, 0, null, { isFlash: true, isTimedFlash: true });
+        else startCueButton(aid, "button", 0, 0, null, { isFlash: true, isTimedFlash: false });
+      }
     } else {
-      if (typeof toggleCueButton === "function") toggleCueButton(aid);
+      if (typeof toggleCueButton === "function") toggleCueButton(aid, entry.execMode || null);
     }
     if (typeof syncCustomBoardActiveStates === "function") syncCustomBoardActiveStates();
     if (typeof flushArtNetNow === "function") flushArtNetNow();
@@ -327,6 +343,9 @@ function executeMidiActionDown(entry) {
       const ik = aid.slice(7);
       if (typeof liveImpact !== "undefined" && liveImpact && Object.prototype.hasOwnProperty.call(liveImpact, ik)) {
         liveImpact[ik] = isMom ? true : !liveImpact[ik];
+        if (liveImpact[ik] && typeof liveImpactStartMs !== "undefined" && liveImpactStartMs) {
+          liveImpactStartMs[ik] = (typeof activeNowMs !== "undefined" && activeNowMs) || performance.now();
+        }
         if (typeof syncMomentaryImpactBadge === "function") syncMomentaryImpactBadge();
         if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
         if (typeof markDmxDirty === "function") markDmxDirty();
@@ -351,7 +370,7 @@ function executeMidiActionUp(entry, forceRelease = false) {
   const aid = entry.actionId || "";
 
   if (_isContinuousMidiAction(at)) {
-    return applyMidiContinuousNorm(entry, 0);
+    return applyMidiContinuousNorm(entry, 0, !!forceRelease);
   }
   if (at === "blackout") {
     blackout = false;
@@ -384,7 +403,10 @@ function executeMidiActionUp(entry, forceRelease = false) {
     return false;
   }
   if (at === "cue") {
-    if (typeof stopCueSlotByBtnId === "function") stopCueSlotByBtnId(aid, true, false);
+    const sl = typeof getCueSlotByBtnId === "function" ? getCueSlotByBtnId(aid) : null;
+    if (sl && (sl.isFlash || sl.isSwop || sl.isTimedFlash) && typeof stopCueSlotByBtnId === "function") {
+      stopCueSlotByBtnId(aid, !!sl.isTimedFlash, false);
+    }
     if (typeof syncCustomBoardActiveStates === "function") syncCustomBoardActiveStates();
     if (typeof flushArtNetNow === "function") flushArtNetNow();
     return true;
@@ -440,7 +462,9 @@ function releaseAllHeldMidiActions() {
   midiRuntime.activeHeldEntries.clear();
   if (!mm) return;
   for (let i = 0; i < held.length; i++) {
-    const en = mm.entries[held[i]];
+    const idx = held[i];
+    if (idx >= 0 && idx < _midiLastPhysNorm.length) _midiLastPhysNorm[idx] = -1;
+    const en = mm.entries[idx];
     if (en) executeMidiActionUp(en, true);
   }
 }
@@ -549,8 +573,16 @@ function flushPendingMidiCc() {
     if (!en) continue;
 
     if (!_isContinuousMidiAction(en.actionType)) {
-      if (rawVal >= 64) executeMidiActionDown(en);
-      else executeMidiActionUp(en);
+      const nextHigh = rawVal >= 64;
+      const prevHigh = _midiLastPhysNorm[idx] >= 0.5;
+      _midiLastPhysNorm[idx] = nextHigh ? 1 : 0;
+      if (nextHigh && !prevHigh) {
+        if (en.mode === "momentary") midiRuntime.activeHeldEntries.add(idx);
+        executeMidiActionDown(en);
+      } else if (!nextHigh && prevHigh) {
+        midiRuntime.activeHeldEntries.delete(idx);
+        executeMidiActionUp(en);
+      }
       processed++;
       continue;
     }
@@ -861,7 +893,22 @@ function resolveMidiTargetFromElement(rawEl) {
       return { actionType: "cue_temp", actionId: el.dataset.tempBtn, label: lbl, kind: "fader", mode: "toggle", el };
     }
     if (pk.startsWith("cuebtn:")) {
-      return { actionType: "cue", actionId: pk.slice(7), label: lbl, kind: "btn", mode: "toggle", el };
+      const cid = pk.slice(7);
+      const fnd = typeof findCueButtonAnywhere === "function" ? findCueButtonAnywhere(cid) : null;
+      let tileExecMode = "";
+      if (el.dataset.itemId && typeof state !== "undefined" && state && Array.isArray(state.customPages)) {
+        for (let pi = 0; pi < state.customPages.length && !tileExecMode; pi++) {
+          const items = (state.customPages[pi] && Array.isArray(state.customPages[pi].items)) ? state.customPages[pi].items : [];
+          const hit = items.find((it) => it && it.id === el.dataset.itemId);
+          if (hit && hit.execMode && ["toggle", "flash", "timed_flash", "swop", "preload"].includes(hit.execMode)) {
+            tileExecMode = hit.execMode;
+          }
+        }
+      }
+      const effMode = tileExecMode || ((fnd && fnd.btn && typeof normalizeCuePressMode === "function") ? normalizeCuePressMode(fnd.btn.pressMode) : "toggle");
+      const isMomCue = el.classList.contains("is-swop-pad") || el.classList.contains("is-flash-pad") || el.classList.contains("is-timed-flash-pad") ||
+        ["swop", "flash", "timed_flash"].includes(effMode);
+      return { actionType: "cue", actionId: cid, label: lbl, kind: "btn", mode: isMomCue ? "momentary" : "toggle", execMode: tileExecMode, el };
     }
     if (pk.startsWith("macro:")) {
       return { actionType: "macro", actionId: pk.slice(6), label: lbl, kind: "btn", mode: "toggle", el };
@@ -881,7 +928,9 @@ function resolveMidiTargetFromElement(rawEl) {
   if (el.classList.contains("cue-pad-card") && el.dataset.cuebtnId) {
     const fnd = typeof findCueButtonAnywhere === "function" ? findCueButtonAnywhere(el.dataset.cuebtnId) : null;
     const lbl = (fnd && fnd.btn && fnd.btn.name) || (el.textContent || "").trim().slice(0, 28) || "Cue";
-    return { actionType: "cue", actionId: el.dataset.cuebtnId, label: lbl, kind: "btn", mode: "toggle", el };
+    const pMode = (fnd && fnd.btn && typeof normalizeCuePressMode === "function") ? normalizeCuePressMode(fnd.btn.pressMode) : "toggle";
+    const isMomCue = (pMode === "swop" || pMode === "flash" || pMode === "timed_flash");
+    return { actionType: "cue", actionId: el.dataset.cuebtnId, label: lbl, kind: "btn", mode: isMomCue ? "momentary" : "toggle", el };
   }
   if (el.classList.contains("cue-temp-card") && el.dataset.cuebtnId) {
     const fnd = typeof findCueButtonAnywhere === "function" ? findCueButtonAnywhere(el.dataset.cuebtnId) : null;
@@ -969,6 +1018,7 @@ function commitMidiMapping(signal, target, takeoverConflict = null) {
     actionType: target.actionType,
     actionId: String(target.actionId || "").slice(0, 80),
     mode: target.mode === "momentary" ? "momentary" : "toggle",
+    execMode: (target.execMode && ["toggle", "flash", "timed_flash", "swop", "preload"].includes(target.execMode)) ? target.execMode : "",
     label: String(target.label || target.actionType).slice(0, 36)
   };
   if (existingIdx >= 0) {
@@ -1194,25 +1244,35 @@ function handleMidiMapModeKeyDown(e) {
   return true;
 }
 
+function hasMidiKbdBinding(code) {
+  if (!code || (typeof lockMode !== "undefined" && lockMode === "full")) return false;
+  const mm = ensureMidiMapState();
+  if (!mm || !mm.enabled) return false;
+  const idx = _midiKbdMap.get(code);
+  return idx !== undefined && idx >= 0 && !!mm.entries[idx];
+}
+
 function executeMidiKbdKeyDown(code) {
-  if (!code || typeof lockMode !== "undefined" && lockMode === "full") return false;
+  if (!code || (typeof lockMode !== "undefined" && lockMode === "full")) return false;
   const mm = ensureMidiMapState();
   if (!mm || !mm.enabled) return false;
   const idx = _midiKbdMap.get(code);
   if (idx === undefined || idx < 0) return false;
   const en = mm.entries[idx];
   if (!en) return false;
+  if (en.mode === "momentary") midiRuntime.activeHeldEntries.add(idx);
   return executeMidiActionDown(en);
 }
 
 function executeMidiKbdKeyUp(code) {
-  if (!code || typeof lockMode !== "undefined" && lockMode === "full") return false;
+  if (!code || (typeof lockMode !== "undefined" && lockMode === "full")) return false;
   const mm = ensureMidiMapState();
   if (!mm || !mm.enabled) return false;
   const idx = _midiKbdMap.get(code);
   if (idx === undefined || idx < 0) return false;
   const en = mm.entries[idx];
   if (!en) return false;
+  midiRuntime.activeHeldEntries.delete(idx);
   return executeMidiActionUp(en);
 }
 

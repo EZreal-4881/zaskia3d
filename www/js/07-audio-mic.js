@@ -11,6 +11,11 @@ function fmtAudioSec(sec) {
 
 function loadAudioFile(file) {
   if (!file) return;
+  if (typeof hasSuperSceneOwnedState === "function" && hasSuperSceneOwnedState() &&
+      ((typeof faderBlind !== "undefined" && faderBlind) || (typeof sceneMaster !== "undefined" && sceneMaster && sceneMaster.armed))) {
+    showToast("Commit/Batalkan Blind atau Scene Master dulu sebelum ganti lagu saat Super Scene aktif.", "warn");
+    return;
+  }
   autoShowPlaying = false;
   autoShowActiveSegIdx = -1;
   if (typeof stopSuperScene === "function") stopSuperScene(false, true);
@@ -81,7 +86,22 @@ function initAudioPlayer() {
     autoShowActiveSegIdx = -1;
     if (typeof isSuperScenePlaying === "function" && isSuperScenePlaying()) {
       const sc = typeof getActiveSuperScene === "function" ? getActiveSuperScene() : null;
+      const stagingActive = (typeof faderBlind !== "undefined" && faderBlind) || (typeof sceneMaster !== "undefined" && sceneMaster && sceneMaster.armed);
+      if (stagingActive) {
+        if (typeof superSceneRt !== "undefined" && superSceneRt) {
+          const endSec = Math.max(1, (sc && sc.durationSec) || audioEl.duration || 60);
+          superSceneRt.playheadSec = endSec;
+          superSceneRt.prevPlayheadSec = endSec;
+        }
+        return;
+      }
       if (sc && sc.loop) {
+        if (typeof _ssFiredMacroIds !== "undefined" && _ssFiredMacroIds && typeof _ssFiredMacroIds.clear === "function") _ssFiredMacroIds.clear();
+        if (typeof superSceneRt !== "undefined" && superSceneRt) {
+          superSceneRt.playheadSec = 0;
+          superSceneRt.prevPlayheadSec = 0;
+          superSceneRt.firstForwardTick = true;
+        }
         try { audioEl.currentTime = 0; audioEl.play().catch(() => {}); } catch (e) {}
         return;
       }
@@ -155,6 +175,30 @@ function ensureStlMultiBandState() {
   return state.stlMultiBand;
 }
 
+function syncStlBandRuntimeFlags() {
+  const stl = ensureStlMultiBandState();
+  const bs = stl && stl.bands;
+  if (!bs) return;
+  const bB = bs.bass;
+  const bM = bs.mid;
+  const bH = bs.high;
+  micBeat.hasChaseBand = !!(
+    (bB && bB.enabled && bB.action === "chase") ||
+    (bM && bM.enabled && bM.action === "chase") ||
+    (bH && bH.enabled && bH.action === "chase")
+  );
+  micBeat.hasPumpBand = !!(
+    (bB && bB.enabled && bB.action === "pump") ||
+    (bM && bM.enabled && bM.action === "pump") ||
+    (bH && bH.enabled && bH.action === "pump")
+  );
+  micBeat.hasBeatDrive = !!(
+    (bB && bB.enabled) ||
+    (bM && bM.enabled && (bM.action === "beat_sync" || bM.action === "cue")) ||
+    (bH && bH.enabled && (bH.action === "beat_sync" || bH.action === "cue"))
+  );
+}
+
 function loadMicConfigIntoRuntime() {
   const stl = ensureStlMultiBandState();
   const mc = state.micConfig || {};
@@ -167,6 +211,7 @@ function loadMicConfigIntoRuntime() {
   micBeat.autoGain = stl.autoGain !== undefined ? !!stl.autoGain : (mc.autoGain !== undefined ? !!mc.autoGain : true);
   micBeat.autoBpm = !!(stl.autoBpm !== undefined ? stl.autoBpm : mc.autoBpm);
   micBeat.silentHold = stl.silentHold !== undefined ? !!stl.silentHold : (mc.silentHold !== undefined ? !!mc.silentHold : true);
+  syncStlBandRuntimeFlags();
 }
 
 function saveMicConfigFromRuntime() {
@@ -193,6 +238,7 @@ function saveMicConfigFromRuntime() {
   micBeat.sens = bBass.sens;
   micBeat.cooldownMs = bBass.cooldownMs;
   micBeat.divider = bBass.divider;
+  syncStlBandRuntimeFlags();
   persist();
 }
 
@@ -718,6 +764,7 @@ function resetStlBandTrackers() {
   }
   _stlBpmLen = 0;
   _stlBpmHead = 0;
+  if (typeof micBeat !== "undefined" && micBeat) micBeat.pumpEverHit = false;
 }
 
 function getStlActiveBandsShortSummary() {
@@ -731,8 +778,12 @@ function getStlActiveBandsShortSummary() {
 
 function executeStlBandAction(bandIdx, action, cueId, nowMs) {
   if (!action) return false;
-  if (bandIdx === 0) {
-    micBeat.pumpLevel = 1.0;
+
+  const isBlindNow = typeof faderBlind !== "undefined" && faderBlind;
+  const isSmArmed = typeof sceneMaster !== "undefined" && sceneMaster && sceneMaster.armed;
+  // Saat Scene Master ARMED, isolasi aksi yang memutasi panggung staging (tetap izinkan flash/hit/beat/pump tembus Live!)
+  if (isSmArmed && ["cue", "cue_pin", "chase", "snap", "col_cycle", "color", "recipe_swap", "par_fx", "pixel_ripple"].includes(action)) {
+    return false;
   }
 
   if (action === "beat_sync") {
@@ -846,10 +897,15 @@ function executeStlBandAction(bandIdx, action, cueId, nowMs) {
     }
     liveOverride.color = { kind: "mic", key: labelKey, cols };
     if (typeof syncLiveOverrideUI === "function") syncLiveOverrideUI();
+    if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+    if (typeof markDmxDirty === "function") markDmxDirty();
     return true;
   }
   if (action === "recipe_swap") {
-    if (typeof swapLiveRecipeColors === "function") swapLiveRecipeColors();
+    if (isBlindNow) return false;
+    if (typeof swapLiveRecipeColors === "function") {
+      swapLiveRecipeColors({ skipUndo: true, skipPersist: true, silent: true });
+    }
     return true;
   }
   if (action === "par_fx") {
@@ -862,6 +918,7 @@ function executeStlBandAction(bandIdx, action, cueId, nowMs) {
     return true;
   }
   if (action === "pixel_ripple") {
+    if (isBlindNow) return false;
     if (!pixelMapRunning || fxStopping.pixelMap) {
       if (typeof requestFxStart === "function") requestFxStart("pixelMap", true);
     } else if (typeof nudgeFxPhaseSec === "function") {
@@ -872,6 +929,7 @@ function executeStlBandAction(bandIdx, action, cueId, nowMs) {
   }
   if (action === "pump") {
     micBeat.pumpLevel = 1.0;
+    micBeat.pumpEverHit = true;
     return true;
   }
   return false;
@@ -884,6 +942,7 @@ function executeStlBandAction(bandIdx, action, cueId, nowMs) {
 function evaluateStlBandsFromEq(eqBands, nowMs, isPhoneSpk = false) {
   if (!eqBands || eqBands.length < 16) return 0;
   const stl = ensureStlMultiBandState();
+  syncStlBandRuntimeFlags();
 
   // Ekstraksi energi 3 band dari 16-band EQ preallocated (0 alokasi!)
   // Bass: 45-155Hz (0..4) atau 90-225Hz (2..5) di speaker HP
@@ -1159,6 +1218,7 @@ function stopMicBeat(silent = false) {
 
 function syncMicBeatUI() {
   const stl = ensureStlMultiBandState();
+  syncStlBandRuntimeFlags();
   const activeKey = ["bass", "mid", "high"].includes(stlActiveBandTab) ? stlActiveBandTab : "bass";
   const bCfg = stl.bands[activeKey] || stl.bands.bass;
 
@@ -1271,6 +1331,11 @@ async function analyzeLoadedAudioFile() {
     showToast("Pilih file MP3/WAV dulu.", "warn");
     return;
   }
+  if (typeof hasSuperSceneOwnedState === "function" && hasSuperSceneOwnedState() &&
+      ((typeof faderBlind !== "undefined" && faderBlind) || (typeof sceneMaster !== "undefined" && sceneMaster && sceneMaster.armed))) {
+    showToast("Commit/Batalkan Blind atau Scene Master dulu sebelum Auto-Isi Super Scene.", "warn");
+    return;
+  }
   $("#autoShowStatus").textContent = "Menganalisa beat & energi lagu (2–5 detik)...";
   let ctx = null;
   try {
@@ -1357,7 +1422,7 @@ async function analyzeLoadedAudioFile() {
     state.bpm = estBpm;
     syncMasterBarUI();
     if (typeof populateSuperSceneFromAudioAnalysis === "function") {
-      populateSuperSceneFromAudioAnalysis(estBpm, segments, audioDecodedFile.name, dur);
+      if (!populateSuperSceneFromAudioAnalysis(estBpm, segments, audioDecodedFile.name, dur)) return;
     } else {
       renderAutoShowTimeline();
       persist(true);

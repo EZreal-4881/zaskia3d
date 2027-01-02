@@ -95,10 +95,17 @@ function bindEventsCue() {
   $("#btnCueDelBank").onclick = () => {
     if (guardLiveLocked("Hapus Bank")) return;
     if (state.cueBanks.length <= 1) { showToast("Minimal harus ada 1 Bank Cue.", "warn"); return; }
-    pushUndo();
+    const isB = typeof faderBlind !== "undefined" && faderBlind;
+    const safeFx = (isB && typeof blindBaseFx !== "undefined" && Array.isArray(blindBaseFx) && blindBaseFx.length === state.fx.length) ? blindBaseFx : null;
+    const safeEx = (isB && typeof getBlindSafeUndoOverrides === "function") ? getBlindSafeUndoOverrides() : null;
+    pushUndo(isB, safeFx, safeEx);
+    const idx = state.cueBanks.findIndex((b) => b.id === state.activeCueBankId);
+    const delBank = idx >= 0 ? state.cueBanks[idx] : null;
+    if (isB && delBank && typeof blindCueTarget !== "undefined" && blindCueTarget && Array.isArray(delBank.buttons) && delBank.buttons.some((b) => b && b.id === blindCueTarget.btnId)) {
+      if (typeof revertFaderBlind === "function") revertFaderBlind(true);
+    }
     if (typeof clearEditStepPreview === "function") clearEditStepPreview();
     if (typeof mixerGuide !== "undefined" && mixerGuide.open && typeof closeMixerGuideModal === "function") closeMixerGuideModal();
-    const idx = state.cueBanks.findIndex((b) => b.id === state.activeCueBankId);
     cueSlots.filter((s) => s.bankId === state.activeCueBankId).forEach((s) => stopCueSlotByBtnId(s.btnId, false, false));
     if (idx >= 0) state.cueBanks.splice(idx, 1);
     state.activeCueBankId = state.cueBanks[0].id;
@@ -301,7 +308,10 @@ function bindEventsCue() {
     const rawTc = $("#cbTimecode").value.trim();
     const tcVal = rawTc !== "" && Number.isFinite(Number(rawTc)) ? Math.max(0, Number(rawTc)) : null;
 
-    pushUndo();
+    const isB = typeof faderBlind !== "undefined" && faderBlind;
+    const safeFx = (isB && typeof blindBaseFx !== "undefined" && Array.isArray(blindBaseFx) && blindBaseFx.length === state.fx.length) ? blindBaseFx : null;
+    const safeEx = (isB && typeof getBlindSafeUndoOverrides === "function") ? getBlindSafeUndoOverrides() : null;
+    pushUndo(isB, safeFx, safeEx);
     const newBtn = {
       id: "cb_" + Date.now() + "_" + Math.floor(Math.random() * 999),
       name,
@@ -378,8 +388,9 @@ function bindEventsCue() {
   }
   const startMusicSuperScene = () => {
     if (typeof playSuperScene === "function") {
-      playSuperScene(true);
-      showToast("🎬 Memutar Super Scene Timeline sinkron audio!", "ok");
+      if (playSuperScene(true)) {
+        showToast("🎬 Memutar Super Scene Timeline sinkron audio!", "ok");
+      }
       return;
     }
     if (!audioEl || !audioEl.src) { showToast("Pilih file MP3/WAV dulu.", "warn"); return; }
@@ -397,6 +408,16 @@ function bindEventsTestRaw() {
   // TAB 5: TEST MANUAL RAW 16CH EVENTS
   $("#btnTestRawToggle").onclick = () => {
     if (guardLiveLocked("Test Raw")) return;
+    if (!testRaw.active) {
+      if (typeof faderBlind !== "undefined" && faderBlind) {
+        showToast("🕶 Mode Blind sedang aktif — Terapkan atau Batalkan Blind dulu sebelum menyalakan Test Raw.", "warn");
+        return;
+      }
+      if (typeof sceneMaster !== "undefined" && sceneMaster && sceneMaster.armed) {
+        showToast("🎭 Scene Master sedang ARMED — Commit atau Batalkan dulu sebelum menyalakan Test Raw.", "warn");
+        return;
+      }
+    }
     testRaw.active = !testRaw.active;
     syncTestRawValuesUI();
     showToast(testRaw.active ? "🧪 Output Test Raw AKTIF — Mesin Live di-bypass." : "Output Test Raw dimatikan — Kembali ke Mesin Live.", testRaw.active ? "warn" : "ok");
@@ -756,6 +777,7 @@ function bindEventsRig() {
     if (parPatTargets) { parPatTargets = parPatTargets.filter((i) => state.fx[i] && state.fx[i].type === "par"); if (!parPatTargets.length) { parPatTargets = null; parPatActive = false; } }
     if (strobePatTargets) { strobePatTargets = strobePatTargets.filter((i) => state.fx[i] && state.fx[i].type === "strobe"); if (!strobePatTargets.length) { strobePatTargets = null; strobePatActive = false; } }
     if (typeof markGroupMasterLutDirty === "function") markGroupMasterLutDirty();
+    if (typeof markFixtureLimitsLutDirty === "function") markFixtureLimitsLutDirty();
     syncPatternUI();
     renderedFaderMode = ""; rebuild3D(); renderColorSwatches(); syncSelectionUI(); syncFadersAndRig(); renderTestRawUI(); markDmxDirty(); sendFailsafeConfigToEsp32(); persist();
   };
@@ -765,18 +787,47 @@ function bindEventsRig() {
       assignProfileToSelectedFixtures(e.target.value, autoConv, [getActiveIdx()]);
     };
   }
+  const _pushRigMainUndo = () => {
+    const isB = typeof faderBlind !== "undefined" && faderBlind;
+    const safeFx = (isB && typeof blindBaseFx !== "undefined" && Array.isArray(blindBaseFx) && blindBaseFx.length === state.fx.length) ? blindBaseFx : null;
+    const safeEx = (isB && typeof getBlindSafeUndoOverrides === "function") ? getBlindSafeUndoOverrides() : null;
+    pushUndo(isB, safeFx, safeEx);
+  };
+  const _syncRigPhysicalToBlindBase = (idxs, keys) => {
+    if (typeof faderBlind === "undefined" || !faderBlind || typeof blindBaseFx === "undefined" || !Array.isArray(blindBaseFx) || blindBaseFx.length !== state.fx.length) return;
+    for (let t = 0; t < idxs.length; t++) {
+      const idx = idxs[t];
+      const f = state.fx[idx];
+      const fb = blindBaseFx[idx];
+      if (!f || !fb) continue;
+      for (let k = 0; k < keys.length; k++) {
+        const key = keys[k];
+        fb[key] = f[key];
+      }
+      if (keys.includes("addr") && typeof blindCueBaseline !== "undefined" && Array.isArray(blindCueBaseline) && blindCueBaseline[idx]) {
+        blindCueBaseline[idx].addr = f.addr;
+      }
+    }
+  };
   $("#fxBeamAngle").onchange = (e) => {
     if (guardLiveLocked("Ubah Sudut Lensa")) { syncFadersAndRig(); return; }
-    const actFx = state.fx[getActiveIdx()];
+    const actIdx = getActiveIdx();
+    const actFx = state.fx[actIdx];
     if (!actFx) return;
+    _pushRigMainUndo();
     const val = safeNum(e.target.value, 1, 120, TYPE_META[actFx.type].defaultAngle);
     actFx.beamAngle = val;
+    _syncRigPhysicalToBlindBase([actIdx], ["beamAngle"]);
     e.target.value = String(val); syncFadersAndRig(); persist();
   };
   $("#posAddr").onchange = (e) => {
     if (guardLiveLocked("Ubah Alamat DMX")) { syncFadersAndRig(); return; }
-    const f = state.fx[getActiveIdx()];
+    const actIdx = getActiveIdx();
+    const f = state.fx[actIdx];
+    if (!f) return;
+    _pushRigMainUndo();
     f.addr = Math.round(safeNum(e.target.value, 1, state.maxCh, f.addr));
+    _syncRigPhysicalToBlindBase([actIdx], ["addr"]);
     e.target.value = String(f.addr);
     syncFadersAndRig();
     if (typeof refreshFixture3DLabels === "function") refreshFixture3DLabels();
@@ -791,13 +842,15 @@ function bindEventsRig() {
       tr,
       1000,
       false,
-      () => { if (guardLiveLocked("Ubah Posisi Rig")) return; pushUndo(); },
+      () => { if (guardLiveLocked("Ubah Posisi Rig")) return; _pushRigMainUndo(); },
       (vNorm) => {
         if (liveLocked) return;
         const mn = Number(tr.dataset.min ?? defMn);
         const mx = Number(tr.dataset.max ?? defMx);
         const realVal = Number((mn + (vNorm / 1000) * (mx - mn)).toFixed(1));
-        state.fx[getActiveIdx()][key] = clamp(realVal, mn, mx);
+        const actIdx = getActiveIdx();
+        state.fx[actIdx][key] = clamp(realVal, mn, mx);
+        _syncRigPhysicalToBlindBase([actIdx], [key]);
         syncFadersAndRig();
         persist();
       },
@@ -836,79 +889,91 @@ function bindEventsRig() {
 
   $("#fxMount").onchange = (e) => {
     if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
-    pushUndo();
+    const targets = getCalTargets(false);
+    if (!targets.length) return;
+    _pushRigMainUndo();
     const nextMount = e.target.value === "standing" ? "standing" : "hanging";
     const deckY = Number((clamp(Number((state.stage && state.stage.deckH) || 0), 0, 1.5) + 0.3).toFixed(1));
     const trussY = Math.max(0.5, Number(((state.stage && state.stage.trussH ? state.stage.trussH : 5.5) - 0.15).toFixed(1)));
-    getCalTargets(false).forEach((i) => {
+    targets.forEach((i) => {
       const f = state.fx[i];
       f.mount = nextMount;
       if (f.mount === "standing" && f.y > 2.5) f.y = deckY;
       if (f.mount === "hanging" && f.y < 1.5) f.y = trussY;
     });
+    _syncRigPhysicalToBlindBase(targets, ["mount", "y"]);
     finishCalEdit();
   };
   $("#fxBaseYaw").onchange = (e) => {
     if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
-    pushUndo();
+    const targets = getCalTargets(false);
+    if (!targets.length) return;
+    _pushRigMainUndo();
     const yv = [0, 90, 180, 270].includes(Number(e.target.value)) ? Number(e.target.value) : 0;
-    getCalTargets(false).forEach((i) => { state.fx[i].baseYaw = yv; });
+    targets.forEach((i) => { state.fx[i].baseYaw = yv; });
+    _syncRigPhysicalToBlindBase(targets, ["baseYaw"]);
     finishCalEdit();
   };
   $("#btnInvPan").onclick = () => {
     if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
     const targets = getCalTargets(true);
     if (!targets.length) return;
-    pushUndo();
+    _pushRigMainUndo();
     const refIdx = (state.fx[getActiveIdx()] && state.fx[getActiveIdx()].type === "beam") ? getActiveIdx() : targets[0];
     const nextVal = !state.fx[refIdx].invertPan;
     targets.forEach((i) => { state.fx[i].invertPan = nextVal; });
+    _syncRigPhysicalToBlindBase(targets, ["invertPan"]);
     finishCalEdit();
   };
   $("#btnInvTilt").onclick = () => {
     if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
     const targets = getCalTargets(true);
     if (!targets.length) return;
-    pushUndo();
+    _pushRigMainUndo();
     const refIdx = (state.fx[getActiveIdx()] && state.fx[getActiveIdx()].type === "beam") ? getActiveIdx() : targets[0];
     const nextVal = !state.fx[refIdx].invertTilt;
     targets.forEach((i) => { state.fx[i].invertTilt = nextVal; });
+    _syncRigPhysicalToBlindBase(targets, ["invertTilt"]);
     finishCalEdit();
   };
   $("#fxPanRange").onchange = (e) => {
     if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
     const targets = getCalTargets(true);
     if (!targets.length) return;
-    pushUndo();
+    _pushRigMainUndo();
     const rv = safeNum(e.target.value, 180, 630, 540);
     targets.forEach((i) => { state.fx[i].panRange = rv; });
+    _syncRigPhysicalToBlindBase(targets, ["panRange"]);
     finishCalEdit();
   };
   $("#fxTiltRange").onchange = (e) => {
     if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
     const targets = getCalTargets(true);
     if (!targets.length) return;
-    pushUndo();
+    _pushRigMainUndo();
     const rv = safeNum(e.target.value, 90, 270, 270);
     targets.forEach((i) => { state.fx[i].tiltRange = rv; });
+    _syncRigPhysicalToBlindBase(targets, ["tiltRange"]);
     finishCalEdit();
   };
   $("#fxPanTrim").onchange = (e) => {
     if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
     const targets = getCalTargets(true);
     if (!targets.length) return;
-    pushUndo();
+    _pushRigMainUndo();
     const tv = safeNum(e.target.value, -45, 45, 0);
     targets.forEach((i) => { state.fx[i].panTrim = tv; });
+    _syncRigPhysicalToBlindBase(targets, ["panTrim"]);
     finishCalEdit();
   };
   $("#fxTiltTrim").onchange = (e) => {
     if (guardLiveLocked("Kalibrasi Rig")) { syncFadersAndRig(); return; }
     const targets = getCalTargets(true);
     if (!targets.length) return;
-    pushUndo();
+    _pushRigMainUndo();
     const tv = safeNum(e.target.value, -45, 45, 0);
     targets.forEach((i) => { state.fx[i].tiltTrim = tv; });
+    _syncRigPhysicalToBlindBase(targets, ["tiltTrim"]);
     finishCalEdit();
   };
   $$(".cal-test-btn").forEach((b) => {

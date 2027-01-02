@@ -1,6 +1,6 @@
 "use strict";
 /* ============================================================================
-   Zaskia3D — ency/14-ai-helper.js: Asisten AI Ensiklopedia (v15.5.0)
+   Zaskia3D — ency/14-ai-helper.js: Asisten AI Ensiklopedia (v16.0.0)
    - Terintegrasi 1 Pintu ke Universal AI Hub (Gemini Native / OpenRouter.ai / Termux / Offline)
    - Animasi Proses Berpikir Ringan (Pure CSS Dots + Shimmer + Live Stepper & Timer)
    - Kotak Lipat "🧠 Proses Berpikir AI" (Reasoning asli / Konteks Rig & Kartu yang dibaca)
@@ -164,12 +164,18 @@ function buildEncyLiveSnapshot() {
   if (blackout) activeLayers.push("BLACKOUT AKTIF");
   if (typeof faderBlind !== "undefined" && faderBlind) activeLayers.push("Blind Edit AKTIF (Art-Net ditahan di frame lama!)");
   if (typeof dmxPark !== "undefined" && Object.keys(dmxPark).length) activeLayers.push(`DMX Park AKTIF (${Object.keys(dmxPark).length} Ch dikunci!)`);
-  if (typeof faderHighlight !== "undefined" && faderHighlight) activeLayers.push("Highlight (HL) AKTIF (terpilih putih terang, lainnya padam!)");
+  if (typeof faderHighlight !== "undefined" && faderHighlight) {
+    const llOn = typeof isFaderLowlightActive === "function" && isFaderLowlightActive();
+    activeLayers.push(llOn ? "Highlight + Lowlight (HL+LL) AKTIF (terpilih putih terang, non-terpilih redup/padam!)" : "Highlight (HL) AKTIF (terpilih putih terang, lainnya padam!)");
+  }
   if (liveOverride && liveOverride.color) activeLayers.push(`Warna Override (${liveOverride.color.key})`);
   if (typeof hasActiveLiveOptics === "function" && hasActiveLiveOptics()) activeLayers.push("Optik Override Live AKTIF");
   if (typeof getActiveSubDimSummary === "function" && getActiveSubDimSummary().anyReduced) {
     const sb = getActiveSubDimSummary();
-    activeLayers.push(`Submaster Grup diturunkan (Beam ${sb.b}%, Par ${sb.p}%, Str ${sb.s}%)`);
+    const gmDesc = (sb.items && sb.items.length)
+      ? sb.items.map((it) => { const p = []; if (it.mute) p.push("MUTE"); else if (it.pct < 100) p.push(`${it.pct}%${it.mode === "limit" ? " LIM" : ""}`); if (it.hue) p.push(`H${it.hue > 0 ? "+" : ""}${it.hue}°`); if (it.sat < 100) p.push(`SAT ${it.sat}%`); if (it.strobe > 0) p.push(`STR ${it.strobe}`); return `${it.name} ${p.length ? p.join(" ") : (it.pct + "%")}`; }).join(", ")
+      : `Beam ${sb.b}%, Par ${sb.p}%, Str ${sb.s}%`;
+    activeLayers.push(`Group Master aktif (${gmDesc})`);
   }
   if (liveOverride && liveOverride.look) activeLayers.push(`Look Instan (${LOOK_LABELS[liveOverride.look] || liveOverride.look})`);
   if (typeof cueSlots !== "undefined" && cueSlots.length) activeLayers.push(`Cue Aktif (${cueSlots.map((s) => s.curBtn ? s.curBtn.name : "").filter(Boolean).join(" + ")})`);
@@ -222,7 +228,8 @@ function runLocalSetupAudit() {
     actions.push({ label: "Matikan Blind Edit", kind: "safe_act", act: "stop_blind" });
   }
   if (typeof faderHighlight !== "undefined" && faderHighlight) {
-    issues.push("🟡 Highlight (HL) sedang AKTIF (hanya lampu terpilih yang menyala putih terang).");
+    const llOn = typeof isFaderLowlightActive === "function" && isFaderLowlightActive();
+    issues.push(llOn ? "🟡 Highlight + Lowlight (HL+LL) sedang AKTIF (lampu terpilih putih terang, lainnya redup/padam)." : "🟡 Highlight (HL) sedang AKTIF (hanya lampu terpilih yang menyala putih terang).");
     actions.push({ label: "Matikan Highlight", kind: "safe_act", act: "stop_hl" });
   }
   if (blackout) {
@@ -232,8 +239,11 @@ function runLocalSetupAudit() {
   if (masterDim < 10) issues.push(`🟠 Master Dimmer sangat rendah (${masterDim}%).`);
   if (typeof getActiveSubDimSummary === "function" && getActiveSubDimSummary().anyReduced) {
     const sb = getActiveSubDimSummary();
-    issues.push(`🟡 Submaster Grup sedang diturunkan (Beam ${sb.b}% · Par ${sb.p}% · Strobe ${sb.s}%).`);
-    actions.push({ label: "Reset Submaster 100%", kind: "safe_act", act: "reset_subdim" });
+    const gmDesc = (sb.items && sb.items.length)
+      ? sb.items.map((it) => { const p = []; if (it.mute) p.push("MUTE"); else if (it.pct < 100) p.push(`${it.pct}%${it.mode === "limit" ? " LIM" : ""}`); if (it.hue) p.push(`H${it.hue > 0 ? "+" : ""}${it.hue}°`); if (it.sat < 100) p.push(`SAT ${it.sat}%`); if (it.strobe > 0) p.push(`STR ${it.strobe}`); return `${it.name} ${p.length ? p.join(" ") : (it.pct + "%")}`; }).join(" · ")
+      : `Beam ${sb.b}% · Par ${sb.p}% · Strobe ${sb.s}%`;
+    issues.push(`🟡 Group Master / Live Mixer aktif (${gmDesc}).`);
+    actions.push({ label: "Reset Group Master 100%", kind: "safe_act", act: "reset_subdim" });
   }
   if (typeof hasActiveLiveOptics === "function" && hasActiveLiveOptics()) {
     issues.push("🟡 Optik Override Live sedang aktif (menimpa Gobo/Prisma/Frost/Strobe).");
@@ -408,7 +418,7 @@ function buildEncyAiSystemInstruction(topCards, liveSnap) {
   ).join("\n");
 
   return (
-    "Kamu adalah Asisten Ensiklopedia di dalam aplikasi Zaskia3D v15.5.0 (kontroler lighting panggung Android + ESP32 Art-Net DMX512). " +
+    "Kamu adalah Asisten Ensiklopedia di dalam aplikasi Zaskia3D v16.0.0 (kontroler lighting panggung Android + ESP32 Art-Net DMX512). " +
     "Jawab dalam Bahasa Indonesia yang santai, jelas, dan akurat. HANYA rujuk nama tab/tombol yang benar-benar ada di Zaskia3D. " +
     styleRule + "\n\n" +
     "KONDISI APLIKASI SAAT INI:\n" + liveSnap.summaryText + "\n\n" +
@@ -763,7 +773,8 @@ function executeEncyAiAction(act) {
     } else if (act.act === "clear_dmx_park") {
       if (typeof clearAllDmxParks === "function") clearAllDmxParks(true);
     } else if (act.act === "stop_blind") {
-      if (typeof toggleFaderBlind === "function") toggleFaderBlind(false);
+      if (typeof revertFaderBlind === "function") revertFaderBlind();
+      else if (typeof toggleFaderBlind === "function") toggleFaderBlind(false);
     } else if (act.act === "stop_hl") {
       if (typeof toggleFaderHighlight === "function") toggleFaderHighlight(false);
     } else if (act.act === "reset_subdim") {

@@ -136,17 +136,23 @@ function captureBuskFadeFrom(targetIndices = null, opts = null) {
   const hasTiming = typeof hasActiveMatricksTiming === "function"
     ? hasActiveMatricksTiming()
     : (typeof getActiveDelaySweepSec === "function" && getActiveDelaySweepSec() > 0.02);
-  if ((fadeSec <= 0.02 && !hasTiming) || typeof computeEffectiveFixtureOutput !== "function" || (typeof faderBlind !== "undefined" && faderBlind)) {
-    liveBuskBlend = null;
+  const isBlindNow = typeof faderBlind !== "undefined" && faderBlind;
+  const isBlindFreeze = isBlindNow && typeof faderBlindMode !== "undefined" && faderBlindMode === "freeze";
+  if ((fadeSec <= 0.02 && !hasTiming) || typeof computeEffectiveFixtureOutput !== "function" || isBlindFreeze) {
+    if (!isBlindFreeze) liveBuskBlend = null;
     return;
   }
   const nowMs = activeNowMs || performance.now();
   const prevTotalMs = liveBuskBlend ? (liveBuskBlend.totalMs || ((liveBuskBlend.durMs || 0) + (liveBuskBlend.maxDelayMs || 0))) : 0;
-  const prevActiveFull = !!(liveBuskBlend && !liveBuskBlend.colorOnly && nowMs < (liveBuskBlend.t0Ms + prevTotalMs));
-  const colorOnly = !!(opts && opts.colorOnly && !prevActiveFull);
+  const prevActive = !!(liveBuskBlend && nowMs < (liveBuskBlend.t0Ms + prevTotalMs));
+  const colorOnly = !!(opts && opts.colorOnly && !(prevActive && !liveBuskBlend.colorOnly));
+  const opticsOnly = !!(opts && opts.opticsOnly && !(prevActive && !liveBuskBlend.opticsOnly));
 
   const fxTime = getFxTimeSec(activeNowSec);
-  const fromArr = state.fx.map((f, i) => Object.assign({}, computeEffectiveFixtureOutput(i, f, fxTime, true, false)));
+  const srcFx = (isBlindNow && typeof blindBaseFx !== "undefined" && Array.isArray(blindBaseFx) && blindBaseFx.length === state.fx.length)
+    ? blindBaseFx
+    : state.fx;
+  const fromArr = srcFx.map((f, i) => Object.assign({}, computeEffectiveFixtureOutput(i, f, fxTime, true, false, false, isBlindNow ? "live_base" : null)));
   let durMs = Math.round(fadeSec * 1000);
   let delaysByFx = null;
   let fadeDurByFx = null;
@@ -154,12 +160,12 @@ function captureBuskFadeFrom(targetIndices = null, opts = null) {
   let totalMs = durMs;
   if (hasTiming && typeof fillMatricksDelaysByFixture === "function") {
     const cfg = typeof getActiveSweepMatricksCfg === "function" ? getActiveSweepMatricksCfg(true) : null;
-    const hasCustomOrd = typeof hasActiveLayoutOrder === "function" && hasActiveLayoutOrder(false);
+    const hasCustomOrd = typeof hasActiveLayoutOrder === "function" && hasActiveLayoutOrder(isBlindNow);
     let orderedTargets = targetIndices;
     if (hasCustomOrd && typeof orderFixtureIndicesByLayout === "function") {
       orderedTargets = Array.isArray(targetIndices) && targetIndices.length
-        ? orderFixtureIndicesByLayout(targetIndices, false)
-        : (typeof getOrderedAllFixtureIndices === "function" ? getOrderedAllFixtureIndices(false) : targetIndices);
+        ? orderFixtureIndicesByLayout(targetIndices, isBlindNow)
+        : (typeof getOrderedAllFixtureIndices === "function" ? getOrderedAllFixtureIndices(isBlindNow) : targetIndices);
     }
     const sw = fillMatricksDelaysByFixture(orderedTargets, cfg, null, { preserveOrder: hasCustomOrd, fadeSec });
     if (sw.maxDelayMs > 0) {
@@ -186,7 +192,8 @@ function captureBuskFadeFrom(targetIndices = null, opts = null) {
     delaysByFx,
     fadeDurByFx,
     fromArr,
-    colorOnly
+    colorOnly,
+    opticsOnly
   };
   if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
 }
@@ -586,7 +593,8 @@ function syncLiveDeckProUI() {
     if (colOn) acts.push("Warna");
     if (optOn) acts.push("Optik");
     if (sub.anyReduced) acts.push("SubDim");
-    sumEl.textContent = acts.length ? ("Aktif: " + acts.join(" + ")) : "Siap Live";
+    sumEl.textContent = acts.length ? ("Aktif: " + acts.join(" + ")) : "";
+    sumEl.classList.toggle("hidden", !acts.length);
   }
 
   syncMomentaryImpactBadge();
@@ -639,14 +647,16 @@ function syncLiveOverrideUI() {
   syncCustomBoardActiveStates();
 }
 
-function clearLiveLookOverride(showMsg = false, skipBuskCapture = false, skipParkRearm = false) {
+function clearLiveLookOverride(showMsg = false, skipBuskCapture = false, skipParkRearm = false, preserveBlend = false) {
   if (!liveOverride.look) return;
   const prevKey = liveOverride.look;
   const parkSnap = (prevKey === "park" && !skipParkRearm && typeof captureCurrentLiveForCueFrom === "function")
     ? captureCurrentLiveForCueFrom(null)
     : null;
-  if (skipBuskCapture || prevKey === "park") {
+  if (prevKey === "park") {
     liveBuskBlend = null;
+  } else if (skipBuskCapture) {
+    if (!preserveBlend) liveBuskBlend = null;
   } else {
     captureBuskFadeFrom();
   }
@@ -681,12 +691,17 @@ function applyQuickLook(lookKey) {
   // Jika Mode Rekam Look aktif: simpan kondisi panggung sekarang ke slot ini!
   if (lookRecMode) {
     if (guardLiveLocked("Rekam Look Instan")) { lookRecMode = false; syncLiveOverrideUI(); return; }
-    pushUndo();
+    const isBlindNow = typeof faderBlind !== "undefined" && faderBlind;
+    const safeFxUndo = (isBlindNow && typeof blindBaseFx !== "undefined" && Array.isArray(blindBaseFx) && blindBaseFx.length === state.fx.length)
+      ? blindBaseFx
+      : null;
+    const safeExtraUndo = (isBlindNow && typeof getBlindSafeUndoOverrides === "function") ? getBlindSafeUndoOverrides() : null;
+    pushUndo(isBlindNow, safeFxUndo, safeExtraUndo);
     if (!state.customLooks || typeof state.customLooks !== "object") state.customLooks = {};
     const fxT = getFxTimeSec(activeNowSec);
     const recArr = state.fx.map((f, i) => {
       const eff = typeof computeEffectiveFixtureOutput === "function"
-        ? computeEffectiveFixtureOutput(i, f, fxT, true, true)
+        ? computeEffectiveFixtureOutput(i, f, fxT, true, true, true, isBlindNow ? "blind_preview" : null)
         : makeFixtureState(f);
       return Object.assign({}, makeFixtureState(f), eff, {
         reset: 0,
@@ -717,11 +732,15 @@ function applyQuickLook(lookKey) {
   if (lookKey === "park") {
     const fxT = getFxTimeSec(activeNowSec);
     const mibOn = !!(state.mibCfg && state.mibCfg.enabled && state.mibCfg.mode !== "in_only");
+    const isBlindNow = typeof faderBlind !== "undefined" && faderBlind;
+    const srcFx = (isBlindNow && typeof blindBaseFx !== "undefined" && Array.isArray(blindBaseFx) && blindBaseFx.length === state.fx.length)
+      ? blindBaseFx
+      : state.fx;
     const holdPtByFx = {};
     if (mibOn && typeof computeEffectiveFixtureOutput === "function") {
-      state.fx.forEach((f, i) => {
+      srcFx.forEach((f, i) => {
         if (!f || f.type !== "beam") return;
-        const eff = computeEffectiveFixtureOutput(i, f, fxT, true, false, true);
+        const eff = computeEffectiveFixtureOutput(i, f, fxT, true, false, true, isBlindNow ? "live_base" : null);
         const customPark = (state.customLooks && state.customLooks.park && Array.isArray(state.customLooks.park.state))
           ? state.customLooks.park.state[i]
           : null;
@@ -812,12 +831,12 @@ function applyLiveSingleColor(colorName) {
   const targets = getSplitTargetIndices();
   if (!targets.length) { showToast("Tidak ada lampu di target Warna Live.", "warn"); return; }
   if (liveOverride.color && liveOverride.color.kind === "grid" && liveOverride.color.key === colorName && liveOverride.color.targetMode === targetMode) {
-    captureBuskFadeFrom(targets);
+    captureBuskFadeFrom(targets, { colorOnly: true });
     liveOverride.color = null;
     syncLiveOverrideUI();
     return;
   }
-  captureBuskFadeFrom(targets);
+  captureBuskFadeFrom(targets, { colorOnly: true });
   const rgbw = mapColorNameToRgbw(colorName);
   const cols = {};
   targets.forEach((idx) => {
@@ -832,12 +851,12 @@ function applyContrastPair(pairKey) {
   const beams = getBeamIndicesSorted();
   if (!beams.length) return;
   if (liveOverride.color && liveOverride.color.kind === "pair" && liveOverride.color.key === pairKey) {
-    captureBuskFadeFrom(beams);
+    captureBuskFadeFrom(beams, { colorOnly: true });
     liveOverride.color = null;
     syncLiveOverrideUI();
     return;
   }
-  captureBuskFadeFrom(beams);
+  captureBuskFadeFrom(beams, { colorOnly: true });
   let nameA = "putih", nameB = "kuning";
   if (pairKey === "par_blue") { nameA = "putih"; nameB = "kuning"; }
   else if (pairKey === "par_red") { nameA = "cyan"; nameB = "putih"; }
@@ -887,12 +906,12 @@ function applyBeamColorSplit(splitMode) {
   if (!targets.length) { showToast("Tidak ada lampu di target Split Warna.", "warn"); return; }
   const splitSig = `${targetMode}|${nameA}|${nameB}`;
   if (liveOverride.color && liveOverride.color.kind === "split" && liveOverride.color.key === splitMode && liveOverride.color.splitSig === splitSig) {
-    captureBuskFadeFrom(targets);
+    captureBuskFadeFrom(targets, { colorOnly: true });
     liveOverride.color = null;
     syncLiveOverrideUI();
     return;
   }
-  captureBuskFadeFrom(targets);
+  captureBuskFadeFrom(targets, { colorOnly: true });
   const rgbwA = mapColorNameToRgbw(nameA);
   const rgbwB = mapColorNameToRgbw(nameB);
   const cols = {};
@@ -919,7 +938,7 @@ function applyLiveOpticOverride(kind, val = null) {
     ? hasActiveMatricksTiming()
     : (typeof getActiveDelaySweepSec === "function" && getActiveDelaySweepSec() > 0.02);
   if (sweepActive && (kind === "gobo" || kind === "prism" || kind === "spin" || kind === "frost")) {
-    captureBuskFadeFrom(getBeamIndicesSorted());
+    captureBuskFadeFrom(getBeamIndicesSorted(), { opticsOnly: true });
   }
   if (kind === "spin") {
     opt.spin = !opt.spin;
@@ -941,11 +960,12 @@ function applyLiveOpticOverride(kind, val = null) {
 }
 
 function clearLiveOpticsOverride(skipSweep = false) {
+  const isSkip = skipSweep === true;
   const sweepActive = typeof hasActiveMatricksTiming === "function"
     ? hasActiveMatricksTiming()
     : (typeof getActiveDelaySweepSec === "function" && getActiveDelaySweepSec() > 0.02);
-  if (!skipSweep && sweepActive) {
-    captureBuskFadeFrom(getBeamIndicesSorted());
+  if (!isSkip && sweepActive) {
+    captureBuskFadeFrom(getBeamIndicesSorted(), { opticsOnly: true });
   }
   liveOverride.optics = { gobo: null, prism: null, spin: false, frost: null, strobe: null };
   triggerBeamFxRefresh(null, 140);
@@ -1005,6 +1025,7 @@ function setGroupMaster(key, pct = null, mode = null, skipPersist = false) {
   if (isBuiltin && groupSubDim) groupSubDim[key] = nextPct;
   if (typeof markGroupMasterLutDirty === "function") markGroupMasterLutDirty();
   syncLiveDeckProUI();
+  if (typeof syncCustomBoardActiveStates === "function") syncCustomBoardActiveStates();
   if (!skipPersist && typeof persist === "function") persist();
   return true;
 }
@@ -1031,6 +1052,7 @@ function setGroupMasterFx(key, patch, skipPersist = false) {
   if (isBuiltin && groupSubDim) groupSubDim[key] = gms[key].pct;
   if (typeof markGroupMasterLutDirty === "function") markGroupMasterLutDirty();
   syncLiveDeckProUI();
+  if (typeof syncCustomBoardActiveStates === "function") syncCustomBoardActiveStates();
   if (!skipPersist && typeof persist === "function") persist();
   return true;
 }
@@ -1163,6 +1185,8 @@ function renderCustomGroupMasterRows() {
         tr.dataset.gmScope = scope;
         tr.dataset.gmKey = key;
         tr.dataset.val = String(entry.pct);
+        tr.dataset.midiTarget = "gm_dim:" + key;
+        tr.dataset.midiLabel = `${g.name} Dimmer`;
         tr.innerHTML = '<div class="hfader-groove"></div><div class="hfader-fill"></div><div class="hfader-cap"></div>';
         if (typeof setHorizontalTrackVisual === "function") setHorizontalTrackVisual(tr, entry.pct, 100);
         if (typeof bindHorizontalFaderTrack === "function") {
@@ -1190,6 +1214,8 @@ function renderCustomGroupMasterRows() {
         muteBtn.type = "button";
         muteBtn.className = "btn btn-xs px-0 no-pin gm-mute-btn gm-custom-mute" + (entry.mute ? " is-muted" : "");
         muteBtn.dataset.gmKey = key;
+        muteBtn.dataset.midiTarget = "gm_mute:" + key;
+        muteBtn.dataset.midiLabel = `${g.name} Mute`;
         muteBtn.title = `Group Mute / Blackout (${g.name})`;
         muteBtn.textContent = "M";
         muteBtn.onclick = () => toggleGroupMute(key);
@@ -1198,6 +1224,8 @@ function renderCustomGroupMasterRows() {
         blBtn.type = "button";
         blBtn.className = "btn btn-xs px-0 no-pin gm-blind-btn gm-custom-blind";
         blBtn.dataset.gmKey = key;
+        blBtn.dataset.midiTarget = "gm_blinder:" + key;
+        blBtn.dataset.midiLabel = `${g.name} Blinder`;
         blBtn.title = `Group Blinder Momentary Flash (${g.name})`;
         blBtn.textContent = "⚡";
         _bindGroupBlinderButton(blBtn, key);
@@ -1243,6 +1271,9 @@ function renderCustomGroupMasterRows() {
         el.appendChild(wrap);
       });
     });
+    if (typeof isOneClickMappingModeActive === "function" && isOneClickMappingModeActive() && typeof refreshMidiMapBadges === "function") {
+      refreshMidiMapBadges();
+    }
   } else if (grps.length) {
     hosts.forEach(({ el }) => {
       if (!el) return;
@@ -1474,7 +1505,9 @@ function setMasterFxSizeMul(pct, skipPersist = false) {
   }
   syncMasterSpeedCrossUI();
   if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
+  if (typeof syncCustomBoardActiveStates === "function") syncCustomBoardActiveStates();
   if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+  if (typeof markDmxDirty === "function") markDmxDirty();
   if (!skipPersist && typeof persist === "function") persist();
 }
 
@@ -1539,7 +1572,7 @@ function toggleMasterSpeedCrossTarget(tgtKey) {
   }
 }
 
-function resetMasterSpeedCross(showMsg = true) {
+function resetMasterSpeedCross(showMsg = true, preserveSize = false) {
   masterSpeedCross.speedMul = 1;
   fxSpeedMul = 1;
   masterSpeedCross.crossPct = null;
@@ -1547,7 +1580,7 @@ function resetMasterSpeedCross(showMsg = true) {
   masterSpeedCross.targets.par = true;
   masterSpeedCross.targets.strobe = true;
   if (!state.fxMaster || typeof state.fxMaster !== "object") state.fxMaster = { sizeMul: 100, softSec: 0 };
-  state.fxMaster.sizeMul = 100;
+  if (!preserveSize) state.fxMaster.sizeMul = 100;
   if (typeof fxFrozen !== "undefined" && fxFrozen) {
     fxFrozen = false;
     const nowS = activeNowSec || (performance.now() * 0.001);
@@ -1560,6 +1593,8 @@ function resetMasterSpeedCross(showMsg = true) {
   if (typeof syncPatternUI === "function") syncPatternUI();
   syncMasterSpeedCrossUI();
   if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
+  if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+  if (typeof markDmxDirty === "function") markDmxDirty();
   if (typeof persist === "function") persist();
   if (showMsg) showToast("↺ Speed (1.0×), Cross (AUTO), Size (100%) & Freeze di-reset.", "ok");
 }
@@ -1603,13 +1638,17 @@ function syncAutoBuskUI() {
 }
 
 function triggerAutoBuskNextNow() {
+  if (typeof faderBlind !== "undefined" && faderBlind) {
+    showToast("🕶 Mode Blind sedang aktif — keluar Blind dulu sebelum mengganti variasi Auto-Busk.", "warn");
+    return;
+  }
   autoBusk.lastStepMs = 0;
   tickAutoBusk(activeNowMs || performance.now(), true);
   showToast("⏭ Auto-Busk berpindah ke variasi berikutnya.");
 }
 
 function tickAutoBusk(nowMs, forceNow = false) {
-  if ((!autoBusk.active && !forceNow) || testRaw.active) {
+  if ((!autoBusk.active && !forceNow) || testRaw.active || (typeof faderBlind !== "undefined" && faderBlind)) {
     autoBusk.lastTickMs = nowMs;
     return;
   }

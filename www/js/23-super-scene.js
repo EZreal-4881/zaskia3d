@@ -143,6 +143,52 @@ function isSuperScenePlaying() {
   return !!superSceneRt.playing;
 }
 
+function isCueOwnedBySuperScene(btnId) {
+  return !!(btnId && _ssOwnedCueIds.has(btnId));
+}
+
+function hasSuperSceneOwnedState() {
+  return _ssHasAnyOwned();
+}
+
+function _ssIsStagingActive() {
+  return !!((typeof faderBlind !== "undefined" && faderBlind) ||
+    (typeof sceneMaster !== "undefined" && sceneMaster && sceneMaster.armed));
+}
+
+function _ssResolveValidMixerGroupKey(rawKey) {
+  if (!rawKey || typeof rawKey !== "string") return "";
+  if (rawKey === "beam" || rawKey === "par" || rawKey === "strobe") return rawKey;
+  const groups = (state && Array.isArray(state.customGroups)) ? state.customGroups : null;
+  if (!groups || !groups.length) return "";
+  if (rawKey.startsWith("grp:")) {
+    const gid = rawKey.slice(4);
+    for (let i = 0; i < groups.length; i++) {
+      if (groups[i] && groups[i].id === gid) return rawKey;
+    }
+    return "";
+  }
+  for (let i = 0; i < groups.length; i++) {
+    if (groups[i] && groups[i].id === rawKey) return "grp:" + rawKey;
+  }
+  return "";
+}
+
+// Pre-allocated zero-allocation callbacks untuk _evaluateSuperSceneAt() 60fps
+function _ssCollectDropCue(cid) {
+  for (let q = 0; q < _ssWantCueLen; q++) {
+    if (_ssWantCueIds[q] === cid) return;
+  }
+  if (_ssDropCueLen < SS_MAX_ACTIVE_BUF) _ssDropCueBuf[_ssDropCueLen++] = cid;
+}
+
+function _ssCollectDropMixer(gk) {
+  for (let m = 0; m < _ssWantMixerLen; m++) {
+    if (_ssWantMixerKeys[m] === gk) return;
+  }
+  if (_ssDropMixerLen < SS_MAX_MIXER_BUF) _ssDropMixerBuf[_ssDropMixerLen++] = gk;
+}
+
 function getSuperScenePlayheadSec() {
   return superSceneRt.playheadSec || 0;
 }
@@ -213,6 +259,10 @@ function isSuperSceneBlockOrphan(block) {
   if (kind === "look") {
     return !ref || !(typeof LOOK_LABELS === "object" && LOOK_LABELS && Object.prototype.hasOwnProperty.call(LOOK_LABELS, ref));
   }
+  if (kind === "mixer") {
+    const rawGk = (block.params && block.params.groupKey) || ref || "";
+    return !_ssResolveValidMixerGroupKey(rawGk);
+  }
   if (kind === "fx") {
     const fk = (block.params && block.params.fxKind) || "beam";
     if (fk === "chase") return false;
@@ -265,7 +315,13 @@ function _ssResolveBlockDisplayLabel(block) {
     return "Recipe Warna";
   }
   if (k === "mixer") {
-    const gk = (block.params && block.params.groupKey) || ref || "beam";
+    const rawGk = (block.params && block.params.groupKey) || ref || "beam";
+    const gk = _ssResolveValidMixerGroupKey(rawGk) || rawGk;
+    if (gk.startsWith("grp:")) {
+      const gid = gk.slice(4);
+      const grp = (state && Array.isArray(state.customGroups)) ? state.customGroups.find((g) => g && g.id === gid) : null;
+      return "Mix " + (grp && grp.name ? grp.name : gid);
+    }
     return "Mix " + gk.toUpperCase();
   }
   return (SS_BLOCK_KIND_META[k] && SS_BLOCK_KIND_META[k].label) || k;
@@ -566,6 +622,43 @@ function _ssSyncMacroFiredSetForScrub(sc, targetSec) {
 function _ssApplyFxBlock(kind, blk) {
   if (!blk) return;
   const isBlind = typeof faderBlind !== "undefined" && faderBlind;
+  let phFound = null;
+  let pmPreset = null;
+  let validPatKey = "";
+  if (kind === "beam") {
+    const pk = blk.refId || (blk.params && blk.params.patternKey) || "";
+    if (!pk || !(typeof PATTERNS_DEF === "object" && PATTERNS_DEF && PATTERNS_DEF[pk])) {
+      _ssActiveFxBlockId.beam = blk.id;
+      return;
+    }
+    validPatKey = pk;
+  } else if (kind === "par") {
+    const pk = blk.refId || (blk.params && blk.params.patternKey) || "";
+    if (!pk || !(typeof PAR_PATTERNS_DEF === "object" && PAR_PATTERNS_DEF && PAR_PATTERNS_DEF[pk])) {
+      _ssActiveFxBlockId.par = blk.id;
+      return;
+    }
+    validPatKey = pk;
+  } else if (kind === "strobe") {
+    const pk = blk.refId || (blk.params && blk.params.patternKey) || "";
+    if (!pk || !(typeof STROBE_PATTERNS_DEF === "object" && STROBE_PATTERNS_DEF && STROBE_PATTERNS_DEF[pk])) {
+      _ssActiveFxBlockId.strobe = blk.id;
+      return;
+    }
+    validPatKey = pk;
+  } else if (kind === "phaser") {
+    phFound = (typeof findPhaserPresetById === "function") ? findPhaserPresetById(blk.refId) : null;
+    if (!phFound || !phFound.preset) {
+      _ssActiveFxBlockId.phaser = blk.id;
+      return;
+    }
+  } else if (kind === "pixelMap") {
+    pmPreset = (typeof findPixelMapPresetById === "function") ? findPixelMapPresetById(blk.refId) : null;
+    if (!pmPreset) {
+      _ssActiveFxBlockId.pixelMap = blk.id;
+      return;
+    }
+  }
   if (!_ssOwnedFx[kind]) {
     const wasRun = typeof isFxKindActiveNow === "function" ? isFxKindActiveNow(kind) : false;
     if (kind === "beam") {
@@ -591,40 +684,32 @@ function _ssApplyFxBlock(kind, blk) {
   }
 
   if (kind === "beam") {
-    const pk = blk.refId || (blk.params && blk.params.patternKey) || "";
-    if (!pk || !(typeof PATTERNS_DEF === "object" && PATTERNS_DEF[pk])) return;
-    if (state && state.pp) state.pp.type = pk;
+    if (state && state.pp) state.pp.type = validPatKey;
     if (typeof requestFxStart === "function") requestFxStart("beam", false);
   } else if (kind === "par") {
-    const pk = blk.refId || (blk.params && blk.params.patternKey) || "";
-    if (!pk || !(typeof PAR_PATTERNS_DEF === "object" && PAR_PATTERNS_DEF[pk])) return;
-    if (state && state.ppPar) state.ppPar.type = pk;
+    if (state && state.ppPar) state.ppPar.type = validPatKey;
     if (typeof requestFxStart === "function") requestFxStart("par", false);
   } else if (kind === "strobe") {
-    const pk = blk.refId || (blk.params && blk.params.patternKey) || "";
-    if (!pk || !(typeof STROBE_PATTERNS_DEF === "object" && STROBE_PATTERNS_DEF[pk])) return;
-    if (state && state.ppStrobe) state.ppStrobe.type = pk;
+    if (state && state.ppStrobe) state.ppStrobe.type = validPatKey;
     if (typeof requestFxStart === "function") requestFxStart("strobe", false);
   } else if (kind === "chase") {
     if (typeof requestFxStart === "function") requestFxStart("chase", false);
   } else if (kind === "phaser") {
-    if (typeof findPhaserPresetById !== "function") return;
-    const found = findPhaserPresetById(blk.refId);
-    if (!found || !found.preset) return;
-    if (!isBlind && state && typeof clonePhaserObj === "function" && typeof sanitizePhaserObj === "function") {
-      state.phaser = sanitizePhaserObj(clonePhaserObj(found.preset));
-      if (typeof invalidatePhaserTargetCaches === "function") invalidatePhaserTargetCaches();
+    if (!isBlind) {
+      if (state && typeof clonePhaserObj === "function" && typeof sanitizePhaserObj === "function") {
+        state.phaser = sanitizePhaserObj(clonePhaserObj(phFound.preset));
+        if (typeof invalidatePhaserTargetCaches === "function") invalidatePhaserTargetCaches();
+      }
+      if (typeof requestFxStart === "function") requestFxStart("phaser", false);
     }
-    if (typeof requestFxStart === "function") requestFxStart("phaser", false);
   } else if (kind === "pixelMap") {
-    if (typeof findPixelMapPresetById !== "function") return;
-    const preset = findPixelMapPresetById(blk.refId);
-    if (!preset) return;
-    if (!isBlind && state && typeof clonePixelMapObj === "function" && typeof sanitizePixelMapObj === "function") {
-      state.pixelMap = sanitizePixelMapObj(clonePixelMapObj(preset));
-      if (typeof markPixelMapUvDirty === "function") markPixelMapUvDirty();
+    if (!isBlind) {
+      if (state && typeof clonePixelMapObj === "function" && typeof sanitizePixelMapObj === "function") {
+        state.pixelMap = sanitizePixelMapObj(clonePixelMapObj(pmPreset));
+        if (typeof markPixelMapUvDirty === "function") markPixelMapUvDirty();
+      }
+      if (typeof requestFxStart === "function") requestFxStart("pixelMap", false);
     }
-    if (typeof requestFxStart === "function") requestFxStart("pixelMap", false);
   }
   _ssActiveFxBlockId[kind] = blk.id;
 }
@@ -661,8 +746,11 @@ function _ssApplyRecipeBlock(blk, instant) {
 }
 
 function _ssApplyLookBlock(blk) {
-  if (!blk || !blk.refId) return;
-  if (typeof LOOK_LABELS !== "object" || !LOOK_LABELS || !Object.prototype.hasOwnProperty.call(LOOK_LABELS, blk.refId)) return;
+  if (!blk) return;
+  if (!blk.refId || typeof LOOK_LABELS !== "object" || !LOOK_LABELS || !Object.prototype.hasOwnProperty.call(LOOK_LABELS, blk.refId)) {
+    _ssActiveLookBlockId = blk.id;
+    return;
+  }
   if (!_ssOwnedLook) {
     _ssLookBase = (typeof liveOverride !== "undefined" && liveOverride) ? liveOverride.look : null;
     _ssOwnedLook = true;
@@ -676,7 +764,8 @@ function _ssApplyLookBlock(blk) {
   _ssActiveLookBlockId = blk.id;
 }
 
-function _ssApplyMixerBlock(gk, blk) {
+function _ssApplyMixerBlock(rawGk, blk) {
+  const gk = _ssResolveValidMixerGroupKey(rawGk);
   if (!gk || !blk) return;
   if (!_ssOwnedMixerKeys.has(gk)) {
     const cur = typeof getGroupMasterEntry === "function" ? getGroupMasterEntry(gk) : null;
@@ -699,8 +788,8 @@ function _ssApplyMixerBlock(gk, blk) {
 
 // Inti Evaluasi Deterministik — 0 alokasi di kondisi steady-state 60fps!
 function _evaluateSuperSceneAt(sc, prevSec, curSec, nowMs, allowEdgeMacros, isScrubbing) {
-  // Blind Mode Isolation: jangan pernah memutasi workspace staging Blind (state.colorRecipes/pp/groupMasters/cueSlots)!
-  if (typeof faderBlind !== "undefined" && faderBlind) return;
+  // Blind / Scene Master Staging Isolation: jangan pernah memutasi workspace staging (state.colorRecipes/pp/groupMasters/cueSlots)!
+  if ((typeof faderBlind !== "undefined" && faderBlind) || (typeof sceneMaster !== "undefined" && sceneMaster && sceneMaster.armed)) return;
   if (!sc || !Array.isArray(sc.tracks)) return;
   const tracks = sc.tracks;
   const trCount = tracks.length;
@@ -753,8 +842,8 @@ function _evaluateSuperSceneAt(sc, prevSec, curSec, nowMs, allowEdgeMacros, isSc
         continue;
       }
 
-      // Continuous block window: [startSec, startSec + durSec)
-      if (curSec < b.startSec || curSec >= (b.startSec + b.durSec)) continue;
+      // Continuous block window: [startSec, startSec + durSec) — NaN-safe!
+      if (!(curSec >= b.startSec && curSec < (b.startSec + b.durSec))) continue;
 
       if (k === "cue") {
         if (b.refId && _ssWantCueLen < SS_MAX_ACTIVE_BUF) {
@@ -778,7 +867,8 @@ function _evaluateSuperSceneAt(sc, prevSec, curSec, nowMs, allowEdgeMacros, isSc
       } else if (k === "look") {
         _ssWantLookBlock = b;
       } else if (k === "mixer") {
-        const gk = (b.params && b.params.groupKey) || b.refId || "beam";
+        const gk = _ssResolveValidMixerGroupKey((b.params && b.params.groupKey) || b.refId || "beam");
+        if (!gk) continue;
         let foundIdx = -1;
         for (let m = 0; m < _ssWantMixerLen; m++) {
           if (_ssWantMixerKeys[m] === gk) { foundIdx = m; break; }
@@ -794,18 +884,10 @@ function _evaluateSuperSceneAt(sc, prevSec, curSec, nowMs, allowEdgeMacros, isSc
     }
   }
 
-  // --- A. Reconcile Cue Ownership (Terisolasi!) ---
+  // --- A. Reconcile Cue Ownership (Terisolasi & 0-Alloc!) ---
   if (_ssOwnedCueIds.size > 0) {
     _ssDropCueLen = 0;
-    _ssOwnedCueIds.forEach((cid) => {
-      let stillWanted = false;
-      for (let q = 0; q < _ssWantCueLen; q++) {
-        if (_ssWantCueIds[q] === cid) { stillWanted = true; break; }
-      }
-      if (!stillWanted && _ssDropCueLen < SS_MAX_ACTIVE_BUF) {
-        _ssDropCueBuf[_ssDropCueLen++] = cid;
-      }
-    });
+    _ssOwnedCueIds.forEach(_ssCollectDropCue);
     for (let d = 0; d < _ssDropCueLen; d++) {
       const cid = _ssDropCueBuf[d];
       _ssDropCueBuf[d] = null;
@@ -873,18 +955,10 @@ function _evaluateSuperSceneAt(sc, prevSec, curSec, nowMs, allowEdgeMacros, isSc
     anyMutation = true;
   }
 
-  // --- E. Reconcile Group Mixer Overrides ---
+  // --- E. Reconcile Group Mixer Overrides (0-Alloc!) ---
   if (_ssOwnedMixerKeys.size > 0) {
     _ssDropMixerLen = 0;
-    _ssOwnedMixerKeys.forEach((gk) => {
-      let still = false;
-      for (let m = 0; m < _ssWantMixerLen; m++) {
-        if (_ssWantMixerKeys[m] === gk) { still = true; break; }
-      }
-      if (!still && _ssDropMixerLen < SS_MAX_MIXER_BUF) {
-        _ssDropMixerBuf[_ssDropMixerLen++] = gk;
-      }
-    });
+    _ssOwnedMixerKeys.forEach(_ssCollectDropMixer);
     for (let d = 0; d < _ssDropMixerLen; d++) {
       const gk = _ssDropMixerBuf[d];
       _ssDropMixerBuf[d] = null;
@@ -978,6 +1052,14 @@ function toggleSuperScenePlay() {
 }
 
 function stopSuperScene(syncUi = true, instant = false) {
+  if (syncUi && !instant && _ssHasAnyOwned() &&
+      ((typeof faderBlind !== "undefined" && faderBlind) || (typeof sceneMaster !== "undefined" && sceneMaster && sceneMaster.armed))) {
+    pauseSuperScene();
+    if (typeof showToast === "function") {
+      showToast("⏸ Super Scene dijeda — Commit/Batalkan Blind atau Scene Master dulu sebelum Stop penuh agar staging tidak tertimpa.", "warn");
+    }
+    return false;
+  }
   superSceneRt.playing = false;
   superSceneRt.playheadSec = 0;
   superSceneRt.prevPlayheadSec = 0;
@@ -1059,6 +1141,13 @@ function tickSuperScene(nowMs) {
   superSceneRt.lastClockMs = nowMs;
 
   if (curSec >= dur) {
+    // Jika Blind atau Scene Master ARMED aktif, tahan playhead di ujung durasi tanpa memanggil stopSuperScene()
+    // agar _ssReleaseAllOwned() tidak memutasi workspace staging (state.colorRecipes/phaser/pixelMap/groupMasters)!
+    if ((typeof faderBlind !== "undefined" && faderBlind) || (typeof sceneMaster !== "undefined" && sceneMaster && sceneMaster.armed)) {
+      superSceneRt.playheadSec = dur;
+      superSceneRt.prevPlayheadSec = dur;
+      return;
+    }
     // Cek macro tepat di ujung durasi sebelum wrap/stop
     _evaluateSuperSceneAt(sc, prevSec, dur, nowMs, true, false);
     if (sc.loop) {
@@ -1091,18 +1180,6 @@ function tickSuperScene(nowMs) {
     }
   }
 
-  // Auto-scroll viewport mengikuti playhead dengan halus
-  if (superSceneRt.followPlayhead && !_ssGesture.active) {
-    const cv = $("#ssTimelineCanvas");
-    if (cv) {
-      const viewW = Math.max(120, (cv.clientWidth || 320) - SS_GUTTER_PX);
-      const visSec = viewW / Math.max(4, superSceneRt.zoomPxPerSec);
-      if (superSceneRt.playheadSec < superSceneRt.scrollLeftSec || superSceneRt.playheadSec > superSceneRt.scrollLeftSec + visSec * 0.88) {
-        superSceneRt.scrollLeftSec = Math.max(0, superSceneRt.playheadSec - visSec * 0.15);
-      }
-    }
-  }
-
   // Throttled UI updates (0 DOM churn tiap frame!)
   const tenth = Math.floor(superSceneRt.playheadSec * 10);
   if (tenth !== superSceneRt.lastReadoutTenth) {
@@ -1116,6 +1193,16 @@ function tickSuperScene(nowMs) {
   }
   if ((typeof activeTab === "undefined" || activeTab === "cue") && (nowMs - superSceneRt.lastCanvasDrawMs >= 50)) {
     superSceneRt.lastCanvasDrawMs = nowMs;
+    if (superSceneRt.followPlayhead && !_ssGesture.active) {
+      const cv = $("#ssTimelineCanvas");
+      if (cv) {
+        const viewW = Math.max(120, (cv.clientWidth || 320) - SS_GUTTER_PX);
+        const visSec = viewW / Math.max(4, superSceneRt.zoomPxPerSec);
+        if (superSceneRt.playheadSec < superSceneRt.scrollLeftSec || superSceneRt.playheadSec > superSceneRt.scrollLeftSec + visSec * 0.88) {
+          superSceneRt.scrollLeftSec = Math.max(0, superSceneRt.playheadSec - visSec * 0.15);
+        }
+      }
+    }
     drawSuperSceneTimeline(false);
   }
 }
@@ -1127,6 +1214,10 @@ function tickSuperScene(nowMs) {
 function populateSuperSceneFromAudioAnalysis(estBpm, segments, trackName = "", durationSec = 0) {
   const sc = getActiveSuperScene();
   if (!sc || !Array.isArray(segments) || !segments.length) return false;
+  if (_ssHasAnyOwned() && _ssIsStagingActive()) {
+    if (typeof showToast === "function") showToast("Commit/Batalkan Blind atau Scene Master dulu sebelum Auto-Isi Super Scene.", "warn");
+    return false;
+  }
   if (typeof pushUndo === "function") pushUndo();
   if (superSceneRt.playing || _ssHasAnyOwned()) stopSuperScene(false, true);
 
@@ -1272,6 +1363,10 @@ function populateSuperSceneFromAudioAnalysis(estBpm, segments, trackName = "", d
 
 function createSuperScene(name = "") {
   if (typeof guardLiveLocked === "function" && guardLiveLocked("Buat Super Scene")) return null;
+  if (_ssHasAnyOwned() && _ssIsStagingActive()) {
+    if (typeof showToast === "function") showToast("Commit/Batalkan Blind atau Scene Master dulu sebelum membuat Super Scene baru.", "warn");
+    return null;
+  }
   if (!Array.isArray(state.superScenes)) state.superScenes = [];
   if (state.superScenes.length >= SS_MAX_SCENES) {
     if (typeof showToast === "function") showToast(`Maksimal ${SS_MAX_SCENES} Super Scene.`, "warn");
@@ -1311,6 +1406,10 @@ function renameActiveSuperScene() {
 
 function deleteActiveSuperScene() {
   if (typeof guardLiveLocked === "function" && guardLiveLocked("Hapus Super Scene")) return false;
+  if (_ssHasAnyOwned() && _ssIsStagingActive()) {
+    if (typeof showToast === "function") showToast("Commit/Batalkan Blind atau Scene Master dulu sebelum menghapus Super Scene.", "warn");
+    return false;
+  }
   if (!Array.isArray(state.superScenes) || state.superScenes.length <= 1) {
     if (typeof showToast === "function") showToast("Minimal 1 Super Scene harus ada.", "warn");
     return false;
@@ -2039,16 +2138,17 @@ function _ssPopulateTargetOptions(selEl, block) {
     addOpt("beam", "Group: BEAM");
     addOpt("par", "Group: PAR LED");
     addOpt("strobe", "Group: STROBE");
-    ((state && state.customGroups) || []).forEach((g) => addOpt(g.id, "Group: " + g.name));
+    ((state && state.customGroups) || []).forEach((g) => addOpt("grp:" + g.id, "Group: " + g.name));
   } else if (k === "look") {
     if (typeof LOOK_LABELS === "object" && LOOK_LABELS) {
       Object.entries(LOOK_LABELS).forEach(([lk, lbl]) => addOpt(lk, lbl));
     }
   }
 
-  const curVal = k === "mixer"
+  const rawCurVal = k === "mixer"
     ? ((block.params && block.params.groupKey) || block.refId || "beam")
     : (k === "recipe" ? ((block.params && block.params.presetKey) || block.refId || "custom") : (block.refId || ""));
+  const curVal = k === "mixer" ? (_ssResolveValidMixerGroupKey(rawCurVal) || rawCurVal) : rawCurVal;
   if (curVal && !Array.from(selEl.options).some((o) => o.value === curVal)) {
     addOpt(curVal, "⚠ (Target Terhapus) " + curVal.slice(0, 14));
   }
@@ -2211,6 +2311,11 @@ function initSuperSceneUI() {
   const selSc = $("#ssSceneSelect");
   if (selSc) selSc.onchange = (e) => {
     if (typeof lockMode !== "undefined" && lockMode === "full") { syncSuperSceneUI(false); return; }
+    if (_ssHasAnyOwned() && _ssIsStagingActive()) {
+      if (typeof showToast === "function") showToast("Commit/Batalkan Blind atau Scene Master dulu sebelum ganti Super Scene.", "warn");
+      syncSuperSceneUI(false);
+      return;
+    }
     if (superSceneRt.playing || _ssHasAnyOwned()) stopSuperScene(false, true);
     state.activeSuperSceneId = e.target.value;
     superSceneRt.selectedBlockId = "";
@@ -2338,6 +2443,7 @@ function initSuperSceneUI() {
     const sc = getActiveSuperScene();
     const found = _ssFindBlockAndTrack(sc, superSceneRt.selectedBlockId);
     if (!found) return;
+    if (typeof pushUndo === "function") pushUndo();
     found.block.label = e.target.value.trim().slice(0, 32);
     if (typeof persist === "function") persist();
     drawSuperSceneTimeline(true);
@@ -2349,6 +2455,7 @@ function initSuperSceneUI() {
     const sc = getActiveSuperScene();
     const found = _ssFindBlockAndTrack(sc, superSceneRt.selectedBlockId);
     if (!found || found.block.kind !== "mixer") return;
+    if (typeof pushUndo === "function") pushUndo();
     _ssInvalidateActiveBlockId(found.block.id);
     found.block.params = Object.assign({}, found.block.params || {}, { pct: Math.round(clamp(Number(e.target.value) || 0, 0, 100)) });
     _ssReevalIfActiveNow(sc);
@@ -2360,6 +2467,7 @@ function initSuperSceneUI() {
     const sc = getActiveSuperScene();
     const found = _ssFindBlockAndTrack(sc, superSceneRt.selectedBlockId);
     if (!found || found.block.kind !== "mixer") return;
+    if (typeof pushUndo === "function") pushUndo();
     _ssInvalidateActiveBlockId(found.block.id);
     found.block.params = Object.assign({}, found.block.params || {}, { strobe: Math.round(clamp(Number(e.target.value) || 0, 0, 255)) });
     _ssReevalIfActiveNow(sc);

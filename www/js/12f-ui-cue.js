@@ -67,13 +67,20 @@ function bindCueFlashButtonEvents(el, btnId, isTimed = false) {
   let activePid = null;
   let holdT0 = 0;
   let relTimer = null;
+  const stopOnlyIfFlash = () => {
+    const sl = typeof getCueSlotByBtnId === "function" ? getCueSlotByBtnId(btnId) : null;
+    if (sl && (sl.isFlash || sl.isTimedFlash) && !sl.isSwop) {
+      stopCueSlotByBtnId(btnId, !!isTimed, true);
+      if (typeof flushArtNetNow === "function") flushArtNetNow();
+    }
+  };
   const forceReleaseNow = () => {
+    const hadPending = activePid !== null || relTimer !== null;
     if (relTimer) { clearTimeout(relTimer); relTimer = null; }
-    if (activePid === null) return;
     activePid = null;
     if (typeof _momentaryTouchReleaseSet !== "undefined") _momentaryTouchReleaseSet.delete(forceReleaseNow);
-    stopCueSlotByBtnId(btnId, !!isTimed, true);
-    if (typeof flushArtNetNow === "function") flushArtNetNow();
+    if (!hadPending) return;
+    stopOnlyIfFlash();
   };
   const startHold = (e) => {
     if (customPickMode) return;
@@ -85,26 +92,25 @@ function bindCueFlashButtonEvents(el, btnId, isTimed = false) {
     if (typeof _momentaryTouchReleaseSet !== "undefined") _momentaryTouchReleaseSet.add(forceReleaseNow);
     try { el.setPointerCapture(e.pointerId); } catch (err) {}
     notifyAiOperatorOverride("cuebtn:" + btnId);
-    startCueButton(btnId, "button", 0, 0, null, isTimed ? { isFlash: true, isTimedFlash: true } : true);
+    startCueButton(btnId, "button", 0, 0, null, { isFlash: true, isTimedFlash: !!isTimed });
     if (typeof flushArtNetNow === "function") flushArtNetNow();
   };
   const endHold = (e) => {
     if (activePid === null) return;
     if (e && e.pointerId !== undefined && e.pointerId !== activePid) return;
     activePid = null;
-    if (typeof _momentaryTouchReleaseSet !== "undefined") _momentaryTouchReleaseSet.delete(forceReleaseNow);
     const remMs = (e && (e.type === "pointercancel" || e.type === "lostpointercapture")) ? 0 : Math.max(0, 120 - (performance.now() - holdT0));
     if (remMs > 12) {
       relTimer = setTimeout(() => {
         relTimer = null;
         if (activePid === null) {
-          stopCueSlotByBtnId(btnId, !!isTimed, true);
-          if (typeof flushArtNetNow === "function") flushArtNetNow();
+          if (typeof _momentaryTouchReleaseSet !== "undefined") _momentaryTouchReleaseSet.delete(forceReleaseNow);
+          stopOnlyIfFlash();
         }
       }, remMs);
     } else {
-      stopCueSlotByBtnId(btnId, !!isTimed, true);
-      if (typeof flushArtNetNow === "function") flushArtNetNow();
+      if (typeof _momentaryTouchReleaseSet !== "undefined") _momentaryTouchReleaseSet.delete(forceReleaseNow);
+      stopOnlyIfFlash();
     }
   };
   el.addEventListener("pointerdown", startHold);
@@ -122,13 +128,20 @@ function bindCueSwopButtonEvents(el, btnId) {
   let activePid = null;
   let holdT0 = 0;
   let relTimer = null;
+  const stopOnlyIfSwop = () => {
+    const sl = typeof getCueSlotByBtnId === "function" ? getCueSlotByBtnId(btnId) : null;
+    if (sl && sl.isSwop) {
+      stopCueSlotByBtnId(btnId, false, true);
+      if (typeof flushArtNetNow === "function") flushArtNetNow();
+    }
+  };
   const forceReleaseNow = () => {
+    const hadPending = activePid !== null || relTimer !== null;
     if (relTimer) { clearTimeout(relTimer); relTimer = null; }
-    if (activePid === null) return;
     activePid = null;
     if (typeof _momentaryTouchReleaseSet !== "undefined") _momentaryTouchReleaseSet.delete(forceReleaseNow);
-    stopCueSlotByBtnId(btnId, false, true);
-    if (typeof flushArtNetNow === "function") flushArtNetNow();
+    if (!hadPending) return;
+    stopOnlyIfSwop();
   };
   const startHold = (e) => {
     if (customPickMode) return;
@@ -147,19 +160,18 @@ function bindCueSwopButtonEvents(el, btnId) {
     if (activePid === null) return;
     if (e && e.pointerId !== undefined && e.pointerId !== activePid) return;
     activePid = null;
-    if (typeof _momentaryTouchReleaseSet !== "undefined") _momentaryTouchReleaseSet.delete(forceReleaseNow);
     const remMs = (e && (e.type === "pointercancel" || e.type === "lostpointercapture")) ? 0 : Math.max(0, 120 - (performance.now() - holdT0));
     if (remMs > 12) {
       relTimer = setTimeout(() => {
         relTimer = null;
         if (activePid === null) {
-          stopCueSlotByBtnId(btnId, false, true);
-          if (typeof flushArtNetNow === "function") flushArtNetNow();
+          if (typeof _momentaryTouchReleaseSet !== "undefined") _momentaryTouchReleaseSet.delete(forceReleaseNow);
+          stopOnlyIfSwop();
         }
       }, remMs);
     } else {
-      stopCueSlotByBtnId(btnId, false, true);
-      if (typeof flushArtNetNow === "function") flushArtNetNow();
+      if (typeof _momentaryTouchReleaseSet !== "undefined") _momentaryTouchReleaseSet.delete(forceReleaseNow);
+      stopOnlyIfSwop();
     }
   };
   el.addEventListener("pointerdown", startHold);
@@ -257,9 +269,18 @@ function syncCueListRunningStates() {
         const spOut = tray.querySelector(".cslt-spd-out");
         const szOut = tray.querySelector(".cslt-sz-out");
         const phOut = tray.querySelector(".cslt-ph-out");
-        if (spOut) spOut.textContent = (expSlot.speedMul ?? 1).toFixed(2).replace(/\.00$/, ".0") + "×";
-        if (szOut) szOut.textContent = Math.round((expSlot.sizeMul ?? 1) * 100) + "%";
-        if (phOut) phOut.textContent = Math.round(expSlot.phaseOffsetDeg || 0) + "°";
+        const curSpd = clamp(expSlot.speedMul ?? 1, 0.25, 4.0);
+        const curSz = Math.round(clamp((expSlot.sizeMul ?? 1) * 100, 0, 100));
+        const curPh = Math.round(clamp(expSlot.phaseOffsetDeg || 0, 0, 360));
+        if (spOut) spOut.textContent = curSpd.toFixed(2).replace(/\.00$/, ".0") + "×";
+        if (szOut) szOut.textContent = curSz + "%";
+        if (phOut) phOut.textContent = curPh + "°";
+        const spInp = tray.querySelector(".cslt-spd-inp");
+        const szInp = tray.querySelector(".cslt-sz-inp");
+        const phInp = tray.querySelector(".cslt-ph-inp");
+        if (spInp && document.activeElement !== spInp) { spInp.value = String(curSpd); if (typeof updateFaderTrackFill === "function") updateFaderTrackFill(spInp); }
+        if (szInp && document.activeElement !== szInp) { szInp.value = String(curSz); if (typeof updateFaderTrackFill === "function") updateFaderTrackFill(szInp); }
+        if (phInp && document.activeElement !== phInp) { phInp.value = String(curPh); if (typeof updateFaderTrackFill === "function") updateFaderTrackFill(phInp); }
         tray.querySelectorAll(".cslt-dir-btn").forEach((b) => {
           b.setAttribute("aria-pressed", String(b.dataset.dir === (expSlot.playDir || "fwd")));
         });
@@ -379,7 +400,7 @@ function renderCueList() {
       const prio = normalizeCuePriority(btn.priority);
       const mkBits = attrMaskObjToBits(btn.mask);
       const relBits = typeof normalizeReleaseMaskBits === "function" ? normalizeReleaseMaskBits(btn.releaseMaskBits) : ATTR_BIT_ALL;
-      const latchBits = mkBits & (~relBits) & ATTR_BIT_ALL;
+      const latchBits = mkBits & (~relBits) & (ATTR_BIT_DIM | ATTR_BIT_POS | ATTR_BIT_COL | ATTR_BIT_BEAM);
       const haloHex = typeof resolveHaloColorHex === "function" ? resolveHaloColorHex(btn.haloColor) : "";
       const iconGlyph = typeof getStageIconGlyph === "function" ? getStageIconGlyph(btn.iconKey) : "";
       const stompBits = stompModeToBits(btn.stomp);
@@ -601,7 +622,7 @@ function renderCueList() {
         const slGrid = document.createElement("div");
         slGrid.className = "grid grid-cols-3 gap-1.5 text-[10px] t-mute";
 
-        const mkDial = (lblTxt, minV, maxV, stepV, curV, fmtVal, outCls, onInp) => {
+        const mkDial = (lblTxt, minV, maxV, stepV, curV, fmtVal, outCls, inpCls, onInp) => {
           const wrap = document.createElement("label");
           wrap.className = "flex flex-col gap-0.5";
           const top = document.createElement("span");
@@ -611,7 +632,7 @@ function renderCueList() {
           top.append(s1, s2);
           const inp = document.createElement("input");
           inp.type = "range"; inp.min = String(minV); inp.max = String(maxV); inp.step = String(stepV); inp.value = String(curV);
-          inp.className = "fader fader-cyan";
+          inp.className = `fader fader-cyan ${inpCls}`;
           inp.oninput = (ev) => {
             onInp(Number(ev.target.value));
             if (typeof updateFaderTrackFill === "function") updateFaderTrackFill(inp);
@@ -624,9 +645,9 @@ function renderCueList() {
         const curSz = Math.round(clamp((slot.sizeMul ?? 1) * 100, 0, 100));
         const curPh = Math.round(clamp(slot.phaseOffsetDeg || 0, 0, 360));
         slGrid.append(
-          mkDial("⚡ Speed", 0.25, 4, 0.05, curSpd, curSpd.toFixed(2).replace(/\.00$/, ".0") + "×", "cslt-spd-out", (v) => setCueSlotLiveSpeed(btn.id, v)),
-          mkDial("📐 Size", 0, 100, 5, curSz, curSz + "%", "cslt-sz-out", (v) => setCueSlotLiveSize(btn.id, v)),
-          mkDial("⟳ Phase", 0, 360, 15, curPh, curPh + "°", "cslt-ph-out", (v) => setCueSlotLivePhase(btn.id, v))
+          mkDial("⚡ Speed", 0.25, 4, 0.05, curSpd, curSpd.toFixed(2).replace(/\.00$/, ".0") + "×", "cslt-spd-out", "cslt-spd-inp", (v) => setCueSlotLiveSpeed(btn.id, v)),
+          mkDial("📐 Size", 0, 100, 5, curSz, curSz + "%", "cslt-sz-out", "cslt-sz-inp", (v) => setCueSlotLiveSize(btn.id, v)),
+          mkDial("⟳ Phase", 0, 360, 15, curPh, curPh + "°", "cslt-ph-out", "cslt-ph-inp", (v) => setCueSlotLivePhase(btn.id, v))
         );
 
         const dirRow = document.createElement("div");
@@ -821,7 +842,10 @@ function renderCueList() {
       bAddSt.className = "btn btn-xs btn-cyan cue-step-chip no-pin";
       bAddSt.textContent = "+ Step";
       bAddSt.onclick = () => {
-        pushUndo();
+        const isB = typeof faderBlind !== "undefined" && faderBlind;
+        const safeFx = (isB && typeof blindBaseFx !== "undefined" && Array.isArray(blindBaseFx) && blindBaseFx.length === state.fx.length) ? blindBaseFx : null;
+        const safeEx = (isB && typeof getBlindSafeUndoOverrides === "function") ? getBlindSafeUndoOverrides() : null;
+        pushUndo(isB, safeFx, safeEx);
         const ref = btn.steps[btn.steps.length - 1] || { time: 1.0, hold: 0.3 };
         btn.steps.push({ time: ref.time, hold: ref.hold, state: snapAll(false) });
         cueEditSelectedStepMap[btn.id] = btn.steps.length - 1;
@@ -912,7 +936,10 @@ function renderCueList() {
       bUpdSt.textContent = `Timpa S${selStepIdx + 1}`;
       bUpdSt.title = `Simpan posisi lampu sekarang menimpa Step S${selStepIdx + 1}`;
       bUpdSt.onclick = () => {
-        pushUndo();
+        const isB = typeof faderBlind !== "undefined" && faderBlind;
+        const safeFx = (isB && typeof blindBaseFx !== "undefined" && Array.isArray(blindBaseFx) && blindBaseFx.length === state.fx.length) ? blindBaseFx : null;
+        const safeEx = (isB && typeof getBlindSafeUndoOverrides === "function") ? getBlindSafeUndoOverrides() : null;
+        pushUndo(isB, safeFx, safeEx);
         btn.steps[selStepIdx].state = snapAll(false);
         if (selStepIdx === 0 && btn.mask && btn.mask.fx) {
           const capFx = captureCurrentDynamicFxRecipe(btn.target || "all");
@@ -930,8 +957,19 @@ function renderCueList() {
         bDelSt.className = "btn btn-xs btn-danger no-pin";
         bDelSt.textContent = `× S${selStepIdx + 1}`;
         bDelSt.onclick = () => {
-          pushUndo();
+          const isB = typeof faderBlind !== "undefined" && faderBlind;
+          const safeFx = (isB && typeof blindBaseFx !== "undefined" && Array.isArray(blindBaseFx) && blindBaseFx.length === state.fx.length) ? blindBaseFx : null;
+          const safeEx = (isB && typeof getBlindSafeUndoOverrides === "function") ? getBlindSafeUndoOverrides() : null;
+          pushUndo(isB, safeFx, safeEx);
           clearEditStepPreview();
+          if (isB && typeof blindCueTarget !== "undefined" && blindCueTarget && blindCueTarget.btnId === btn.id) {
+            if (blindCueTarget.stepIdx === selStepIdx) {
+              if (typeof revertFaderBlind === "function") revertFaderBlind(true);
+            } else if (selStepIdx < blindCueTarget.stepIdx) {
+              blindCueTarget.stepIdx = Math.max(0, blindCueTarget.stepIdx - 1);
+              if (typeof syncBlindBarUI === "function") syncBlindBarUI();
+            }
+          }
           btn.steps.splice(selStepIdx, 1);
           const runSl = getCueSlotByBtnId(btn.id);
           if (runSl) runSl.stepIdx = clamp(runSl.stepIdx, 0, Math.max(0, btn.steps.length - 1));
@@ -951,7 +989,7 @@ function renderCueList() {
       const curPrio = normalizeCuePriority(btn.priority);
       const curMkBits = attrMaskObjToBits(btn.mask);
       const curRelBits = typeof normalizeReleaseMaskBits === "function" ? normalizeReleaseMaskBits(btn.releaseMaskBits) : ATTR_BIT_ALL;
-      const curLatchBits = curMkBits & (~curRelBits) & ATTR_BIT_ALL;
+      const curLatchBits = curMkBits & (~curRelBits) & (ATTR_BIT_DIM | ATTR_BIT_POS | ATTR_BIT_COL | ATTR_BIT_BEAM);
       const curStomp = normalizeCueStompMode(btn.stomp);
       const advTags = [
         curPrio.toUpperCase(),
@@ -975,7 +1013,36 @@ function renderCueList() {
       prioSel.className = "inp inp-sm font-semibold"; prioSel.style.minHeight = "24px";
       [["ltp","Prio: LTP"],["htp","Prio: HTP"],["high","Prio: High"],["super","Prio: Super"]].forEach(([v,t]) => prioSel.add(new Option(t, v)));
       prioSel.value = curPrio;
-      prioSel.onchange = (e) => { btn.priority = normalizeCuePriority(e.target.value); persist(); renderCueList(); };
+      prioSel.onchange = (e) => {
+        btn.priority = normalizeCuePriority(e.target.value);
+        const sl = getCueSlotByBtnId(btn.id);
+        if (sl) {
+          const isSuperNow = getCuePriorityRank(btn.priority) >= 4 || !!sl.isSwop;
+          if (isSuperNow && sl.pausedByLook) {
+            if (!sl.paused) {
+              const dt = Math.max(0, (activeNowMs || performance.now()) - (sl.lookPauseMs || 0));
+              sl.stepT0Ms += dt;
+              sl.lastBeatTickMs += dt;
+              sl.lastTickMs = activeNowMs || performance.now();
+            }
+            sl.pausedByLook = false;
+          } else if (!isSuperNow && typeof liveOverride !== "undefined" && liveOverride && liveOverride.look && !sl.pausedByLook) {
+            const touchesBeam = Array.isArray(sl.targetIndices) && sl.targetIndices.some((idx) => state.fx[idx] && state.fx[idx].type === "beam");
+            if (liveOverride.look !== "park" || touchesBeam) {
+              sl.pausedByLook = true;
+              sl.lookPauseMs = activeNowMs || performance.now();
+            }
+          }
+          if (typeof _compareSlotPriorityOrder === "function" && cueSlots.length > 1) {
+            cueSlots.sort(_compareSlotPriorityOrder);
+          }
+          if (typeof syncPrimaryCueRunnerRef === "function") syncPrimaryCueRunnerRef();
+          if (typeof syncCueRunnerBadges === "function") syncCueRunnerBadges();
+          if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
+        }
+        if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
+        persist(); renderCueList();
+      };
 
       const stompSel = document.createElement("select");
       stompSel.className = "inp inp-sm"; stompSel.style.minHeight = "24px";
@@ -1045,7 +1112,7 @@ function renderCueList() {
       relTitle.textContent = "Lepas:";
       relRow.appendChild(relTitle);
       const curRelMask = typeof normalizeReleaseMaskBits === "function" ? normalizeReleaseMaskBits(btn.releaseMaskBits) : ATTR_BIT_ALL;
-      [[ATTR_BIT_DIM, "DIM"], [ATTR_BIT_POS, "PT"], [ATTR_BIT_COL, "COL"], [ATTR_BIT_BEAM, "OPT"], [ATTR_BIT_FX, "FX"]].forEach(([rBit, rLbl]) => {
+      [[ATTR_BIT_DIM, "DIM"], [ATTR_BIT_POS, "PT"], [ATTR_BIT_COL, "COL"], [ATTR_BIT_BEAM, "OPT"]].forEach(([rBit, rLbl]) => {
         const rl = document.createElement("label");
         rl.className = "inline-flex items-center gap-0.5 cursor-pointer select-none font-mono text-[10.5px]";
         const rc = document.createElement("input");
@@ -1211,6 +1278,9 @@ function renderCueList() {
   }
   markDmxDirty();
   syncCustomBoardActiveStates();
+  if (typeof isOneClickMappingModeActive === "function" && isOneClickMappingModeActive() && typeof refreshMidiMapBadges === "function") {
+    refreshMidiMapBadges();
+  }
 }
 
 function captureCurrentDynamicFxRecipe(targetStr = "all") {
@@ -1245,7 +1315,12 @@ function captureCurrentDynamicFxRecipe(targetStr = "all") {
     chaseActive: hasCh,
     chase: hasCh ? Object.assign({}, state.chase) : null,
     phaserActive: hasPh,
-    phaser: hasPh && typeof clonePhaserObj === "function" ? clonePhaserObj(state.phaser) : null,
+    phaser: (() => {
+      if (!hasPh || typeof clonePhaserObj !== "function") return null;
+      const c = clonePhaserObj(state.phaser);
+      if (c.target === "selected") c.target = "all";
+      return c;
+    })(),
     pixelMapActive: hasPm,
     pixelMap: (() => {
       if (!hasPm || typeof clonePixelMapObj !== "function") return null;
@@ -1275,10 +1350,19 @@ function deleteCue(idx) {
   const bk = getActiveCueBank();
   const btn = bk.buttons[idx];
   if (!btn) return;
-  pushUndo();
+  const isB = typeof faderBlind !== "undefined" && faderBlind;
+  const safeFx = (isB && typeof blindBaseFx !== "undefined" && Array.isArray(blindBaseFx) && blindBaseFx.length === state.fx.length) ? blindBaseFx : null;
+  const safeEx = (isB && typeof getBlindSafeUndoOverrides === "function") ? getBlindSafeUndoOverrides() : null;
+  pushUndo(isB, safeFx, safeEx);
+  if (isB && typeof blindCueTarget !== "undefined" && blindCueTarget && blindCueTarget.btnId === btn.id && typeof revertFaderBlind === "function") {
+    revertFaderBlind(true);
+  }
   if (typeof clearEditStepPreview === "function") clearEditStepPreview();
   if (typeof mixerGuide !== "undefined" && mixerGuide.open && typeof closeMixerGuideModal === "function") closeMixerGuideModal();
   if (isCueBtnRunning(btn.id)) stopCueSlotByBtnId(btn.id, false, false);
+  if (typeof cueTempValues === "object" && cueTempValues && Object.prototype.hasOwnProperty.call(cueTempValues, btn.id)) {
+    delete cueTempValues[btn.id];
+  }
   bk.buttons.splice(idx, 1);
   persist(); renderCueList(); renderCustomBoard();
 }

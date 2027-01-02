@@ -43,8 +43,18 @@ function bindEventsDmx() {
       const f = state.fx[dmxPatchSelectedFx];
       const inp = $("#dmxPiAddrInp");
       if (!f || !inp) return;
-      pushUndo();
+      const isB = typeof faderBlind !== "undefined" && faderBlind;
+      const safeFx = (isB && typeof blindBaseFx !== "undefined" && Array.isArray(blindBaseFx) && blindBaseFx.length === state.fx.length) ? blindBaseFx : null;
+      const safeEx = (isB && typeof getBlindSafeUndoOverrides === "function") ? getBlindSafeUndoOverrides() : null;
+      pushUndo(isB, safeFx, safeEx);
       f.addr = Math.round(safeNum(inp.value, 1, state.maxCh, f.addr));
+      if (isB && typeof blindBaseFx !== "undefined" && Array.isArray(blindBaseFx) && blindBaseFx[dmxPatchSelectedFx]) {
+        blindBaseFx[dmxPatchSelectedFx].addr = f.addr;
+      }
+      if (isB && typeof blindCueBaseline !== "undefined" && Array.isArray(blindCueBaseline) && blindCueBaseline[dmxPatchSelectedFx]) {
+        blindCueBaseline[dmxPatchSelectedFx].addr = f.addr;
+      }
+      if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
       syncFadersAndRig();
       if (typeof refreshFixture3DLabels === "function") refreshFixture3DLabels();
       renderTestRawUI(); renderDMX(true); if (dmxPatchTab === "tbl") renderDipSwitchCalculator(); persist(true);
@@ -225,7 +235,10 @@ function bindEventsAuxAndNet() {
     if (guardLiveLocked("Simpan Palette")) return;
     const name = prompt("Nama Palette Posisi:", "Posisi " + (state.palettes.pos.length + 1));
     if (!name || !name.trim()) return;
-    pushUndo();
+    const isB = typeof faderBlind !== "undefined" && faderBlind;
+    const safeFx = (isB && typeof blindBaseFx !== "undefined" && Array.isArray(blindBaseFx) && blindBaseFx.length === state.fx.length) ? blindBaseFx : null;
+    const safeEx = (isB && typeof getBlindSafeUndoOverrides === "function") ? getBlindSafeUndoOverrides() : null;
+    pushUndo(isB, safeFx, safeEx);
     state.palettes.pos.push({ id: "pos_" + Date.now() + "_" + Math.floor(Math.random() * 999), name: name.trim().slice(0, 18), values: state.fx.map((f) => ({ pan: Number(f.pan.toFixed(2)), tilt: Number(f.tilt.toFixed(2)) })) });
     renderPalettes(); persist(); showToast(`Palette "${name.trim()}" disimpan.`, "ok");
   };
@@ -233,7 +246,10 @@ function bindEventsAuxAndNet() {
     if (guardLiveLocked("Simpan Palette")) return;
     const name = prompt("Nama Palette Warna:", "Warna " + (state.palettes.col.length + 1));
     if (!name || !name.trim()) return;
-    pushUndo();
+    const isB = typeof faderBlind !== "undefined" && faderBlind;
+    const safeFx = (isB && typeof blindBaseFx !== "undefined" && Array.isArray(blindBaseFx) && blindBaseFx.length === state.fx.length) ? blindBaseFx : null;
+    const safeEx = (isB && typeof getBlindSafeUndoOverrides === "function") ? getBlindSafeUndoOverrides() : null;
+    pushUndo(isB, safeFx, safeEx);
     const fxToRgbw = (fx) => {
       if (!fx) return [255, 255, 255, 0];
       if (fx.type === "beam") {
@@ -294,6 +310,9 @@ function bindEventsAuxAndNet() {
   };
   $("#btnAudioSyncCue").onclick = () => {
     if (!audioEl || !audioEl.src) return;
+    if (typeof isSuperScenePlaying === "function" && isSuperScenePlaying() && typeof stopSuperScene === "function") {
+      if (!stopSuperScene(true, false)) return;
+    }
     autoShowPlaying = false;
     autoShowActiveSegIdx = -1;
     lastTimecodeSec = -0.001;

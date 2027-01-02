@@ -12,7 +12,7 @@ function bindEventsSystem() {
     if (typeof lockMode !== "undefined" && lockMode === "full") return true;
     if ($("#encyOverlay") && $("#encyOverlay").classList.contains("is-open")) return true;
     if (stageMode === "edit") return true;
-    const modalIds = ["#plotModal", "#mixerGuideModal", "#faderPrecModal", "#copyAttrModal", "#rigAddModal", "#rigSwapModal", "#rigBatchModal", "#dmxParkModal", "#customItemEditModal", "#customWidgetAddModal", "#customKbdMapModal"];
+    const modalIds = ["#plotModal", "#mixerGuideModal", "#faderPrecModal", "#copyAttrModal", "#rigAddModal", "#rigSwapModal", "#rigBatchModal", "#dmxParkModal", "#customItemEditModal", "#customWidgetAddModal", "#customKbdMapModal", "#macroMgrModal", "#setListModal"];
     return modalIds.some((id) => $(id) && !$(id).classList.contains("hidden"));
   };
   const isTypingTarget = (el) => {
@@ -101,6 +101,16 @@ function bindEventsSystem() {
         closeCopyAttrModal();
         return;
       }
+      if ($("#macroMgrModal") && !$("#macroMgrModal").classList.contains("hidden")) {
+        e.preventDefault();
+        if (typeof closeMacroMgrModal === "function") closeMacroMgrModal();
+        return;
+      }
+      if ($("#setListModal") && !$("#setListModal").classList.contains("hidden")) {
+        e.preventDefault();
+        if (typeof closeSetListModal === "function") closeSetListModal();
+        return;
+      }
       if (typeof mixerGuide !== "undefined" && mixerGuide.open && typeof closeMixerGuideModal === "function") {
         e.preventDefault();
         closeMixerGuideModal();
@@ -167,7 +177,10 @@ function bindEventsSystem() {
         executeCustomPinKeyDown(code);
         return;
       }
-      if (code && typeof executeMidiKbdKeyDown === "function") {
+      if (code && typeof hasMidiKbdBinding === "function" && hasMidiKbdBinding(code)) {
+        e.preventDefault();
+        if (!e.repeat && typeof executeMidiKbdKeyDown === "function") executeMidiKbdKeyDown(code);
+      } else if (code && typeof executeMidiKbdKeyDown === "function") {
         if (!e.repeat && executeMidiKbdKeyDown(code)) {
           e.preventDefault();
         }
@@ -514,7 +527,7 @@ window.onload = function () {
   if (typeof initCustomKeyboardBridge === "function") initCustomKeyboardBridge();
   if (typeof syncCustomKbdStatusUI === "function") syncCustomKbdStatusUI();
   if (typeof syncIndLogErrBadge === "function") syncIndLogErrBadge();
-  pushSystemLog("Zaskia3D v15.5.0 (UI/UX Ergonomics & Aerial 3D Aiming) siap digunakan.");
+  pushSystemLog("Zaskia3D v16.0.0 (Stabilitas & Fix Bug Lintas Modul v13–v15) siap digunakan.");
   if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {
     setTimeout(() => {
       if (state.artnet && state.artnet.autoStart && !state.artnet.enabled) {

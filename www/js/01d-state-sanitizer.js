@@ -623,6 +623,7 @@ function sanitizeProjectData(d) {
             pp: cleanDynPp,
             parPatActive: !!o.dynamicFx.parPatActive,
             ppPar: (o.dynamicFx.ppPar && typeof o.dynamicFx.ppPar === "object") ? Object.assign({}, defPar, o.dynamicFx.ppPar, {
+              beats: normalizeBeatFraction(o.dynamicFx.ppPar.beats, 4),
               mirror: dParW >= 2,
               wings: dParW,
               useRecipeA: !!o.dynamicFx.ppPar.useRecipeA,
@@ -633,6 +634,7 @@ function sanitizeProjectData(d) {
             }) : null,
             strobePatActive: !!o.dynamicFx.strobePatActive,
             ppStrobe: (o.dynamicFx.ppStrobe && typeof o.dynamicFx.ppStrobe === "object") ? Object.assign({}, defStr, o.dynamicFx.ppStrobe, {
+              beats: normalizeBeatFraction(o.dynamicFx.ppStrobe.beats, 2),
               mirror: dStrW >= 2,
               wings: dStrW,
               useRecipeA: !!o.dynamicFx.ppStrobe.useRecipeA,
@@ -644,9 +646,12 @@ function sanitizeProjectData(d) {
             chaseActive: !!o.dynamicFx.chaseActive,
             chase: (o.dynamicFx.chase && typeof o.dynamicFx.chase === "object") ? sanitizeChaseObj(o.dynamicFx.chase) : null,
             phaserActive: !!(o.dynamicFx.phaserActive && o.dynamicFx.phaser && typeof o.dynamicFx.phaser === "object"),
-            phaser: (o.dynamicFx.phaser && typeof o.dynamicFx.phaser === "object")
-              ? (typeof sanitizePhaserObj === "function" ? sanitizePhaserObj(o.dynamicFx.phaser, customGroups) : Object.assign({}, o.dynamicFx.phaser))
-              : null,
+            phaser: (() => {
+              if (!o.dynamicFx.phaser || typeof o.dynamicFx.phaser !== "object") return null;
+              const sp = typeof sanitizePhaserObj === "function" ? sanitizePhaserObj(o.dynamicFx.phaser, customGroups) : Object.assign({}, o.dynamicFx.phaser);
+              if (sp && sp.target === "selected") sp.target = "all";
+              return sp;
+            })(),
             pixelMapActive: !!(o.dynamicFx.pixelMapActive && o.dynamicFx.pixelMap && typeof o.dynamicFx.pixelMap === "object"),
             pixelMap: (o.dynamicFx.pixelMap && typeof o.dynamicFx.pixelMap === "object")
               ? (typeof sanitizePixelMapObj === "function" ? sanitizePixelMapObj(o.dynamicFx.pixelMap, customGroups) : Object.assign({}, o.dynamicFx.pixelMap))
@@ -1107,6 +1112,7 @@ function sanitizeProjectData(d) {
         actionType: en.actionType,
         actionId: typeof en.actionId === "string" ? en.actionId.trim().slice(0, 80) : "",
         mode: en.mode === "momentary" ? "momentary" : "toggle",
+        execMode: ["toggle", "flash", "timed_flash", "swop", "preload"].includes(en.execMode) ? en.execMode : "",
         label: typeof en.label === "string" ? en.label.trim().slice(0, 36) : ""
       };
     })
@@ -1139,9 +1145,11 @@ function sanitizeProjectData(d) {
       return out;
     }
     if (kind === "mixer") {
-      const out = {
-        groupKey: (typeof p.groupKey === "string" && p.groupKey.trim()) ? p.groupKey.trim().slice(0, 40) : "beam"
-      };
+      let gk = (typeof p.groupKey === "string" && p.groupKey.trim()) ? p.groupKey.trim().slice(0, 40) : "beam";
+      if (gk !== "beam" && gk !== "par" && gk !== "strobe" && !gk.startsWith("grp:") && customGroups.some((g) => g && g.id === gk)) {
+        gk = "grp:" + gk;
+      }
+      const out = { groupKey: gk };
       if (p.pct !== undefined && p.pct !== null) out.pct = Math.round(safeNum(p.pct, 0, 100, 100));
       if (p.hue !== undefined && p.hue !== null) out.hue = Math.round(safeNum(p.hue, -180, 180, 0));
       if (p.sat !== undefined && p.sat !== null) out.sat = Math.round(safeNum(p.sat, 0, 100, 100));
@@ -1457,6 +1465,9 @@ function flushPersistNow() {
       if (typeof blindBaseCustomPixelMaps !== "undefined" && Array.isArray(blindBaseCustomPixelMaps)) payload.customPixelMaps = blindBaseCustomPixelMaps;
       if (typeof blindBaseLayoutOrder !== "undefined" && Array.isArray(blindBaseLayoutOrder)) {
         payload.layout2d = Object.assign({}, state.layout2d || makeDefaultLayout2d(), {
+          proj: (typeof blindBaseLayoutProj !== "undefined" && (blindBaseLayoutProj === "top" || blindBaseLayoutProj === "front"))
+            ? blindBaseLayoutProj
+            : ((state.layout2d && state.layout2d.proj) || "front"),
           order: blindBaseLayoutOrder,
           manualPos: (typeof blindBaseLayoutManualPos !== "undefined" && blindBaseLayoutManualPos) ? blindBaseLayoutManualPos : {}
         });
@@ -1466,19 +1477,33 @@ function flushPersistNow() {
       if (smSafe) {
         if (Array.isArray(smSafe.fx) && smSafe.fx.length === state.fx.length) payload.fx = smSafe.fx;
         if (smSafe.colorRecipes) payload.colorRecipes = smSafe.colorRecipes;
-        if (smSafe.phaser) payload.phaser = smSafe.phaser;
-        if (smSafe.pixelMap) payload.pixelMap = smSafe.pixelMap;
+        if (smSafe.phaser !== undefined) payload.phaser = smSafe.phaser;
+        if (Array.isArray(smSafe.customPhasers)) payload.customPhasers = smSafe.customPhasers;
+        if (smSafe.pixelMap !== undefined) payload.pixelMap = smSafe.pixelMap;
+        if (Array.isArray(smSafe.customPixelMaps)) payload.customPixelMaps = smSafe.customPixelMaps;
+        if (smSafe.layout2d) payload.layout2d = smSafe.layout2d;
+        if (smSafe.groupMasters) payload.groupMasters = smSafe.groupMasters;
+        if (smSafe.pp) payload.pp = smSafe.pp;
+        if (smSafe.ppPar) payload.ppPar = smSafe.ppPar;
+        if (smSafe.ppStrobe) payload.ppStrobe = smSafe.ppStrobe;
+        if (smSafe.chase) payload.chase = smSafe.chase;
+        if (smSafe.fxMaster) payload.fxMaster = smSafe.fxMaster;
       }
-    } else if (typeof getSuperSceneSafePersistOverlay === "function") {
+    }
+    if (typeof getSuperSceneSafePersistOverlay === "function") {
       const ssSafe = getSuperSceneSafePersistOverlay();
       if (ssSafe) {
-        if (ssSafe.colorRecipes) payload.colorRecipes = ssSafe.colorRecipes;
-        if (ssSafe.groupMasters) payload.groupMasters = ssSafe.groupMasters;
-        if (ssSafe.phaser !== undefined) payload.phaser = ssSafe.phaser;
-        if (ssSafe.pixelMap !== undefined) payload.pixelMap = ssSafe.pixelMap;
-        if (ssSafe.pp) payload.pp = ssSafe.pp;
-        if (ssSafe.ppPar) payload.ppPar = ssSafe.ppPar;
-        if (ssSafe.ppStrobe) payload.ppStrobe = ssSafe.ppStrobe;
+        if (!useSafeSceneMaster) {
+          if (ssSafe.groupMasters) payload.groupMasters = ssSafe.groupMasters;
+          if (ssSafe.pp) payload.pp = ssSafe.pp;
+          if (ssSafe.ppPar) payload.ppPar = ssSafe.ppPar;
+          if (ssSafe.ppStrobe) payload.ppStrobe = ssSafe.ppStrobe;
+        }
+        if (!useSafeBaseFx && !useSafeSceneMaster) {
+          if (ssSafe.colorRecipes) payload.colorRecipes = ssSafe.colorRecipes;
+          if (ssSafe.phaser !== undefined) payload.phaser = ssSafe.phaser;
+          if (ssSafe.pixelMap !== undefined) payload.pixelMap = ssSafe.pixelMap;
+        }
       }
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));

@@ -356,9 +356,10 @@ function bindEventsFader() {
     };
   });
   if ($("#btnLocateSel")) $("#btnLocateSel").onclick = () => {
+    if (typeof guardLiveLocked === "function" && guardLiveLocked("Locate Lampu")) return;
     if (!sel.size) return;
     pushUndo();
-    stopPlayback(false);
+    if (!(typeof faderBlind !== "undefined" && faderBlind)) stopPlayback(false);
     sel.forEach((idx) => { if (state.fx[idx]) applyLocateToFixture(state.fx[idx]); });
     syncFadersAndRig(); markDmxDirty(); persist();
     showToast(`🎯 Locate diterapkan ke ${sel.size} lampu terpilih!`, "ok");
@@ -376,6 +377,8 @@ function bindEventsFader() {
       indices: Array.from(sel).sort((a, b) => a - b)
     });
     if (typeof reconcileGroupMasters === "function") reconcileGroupMasters();
+    if (typeof markFixtureLimitsLutDirty === "function") markFixtureLimitsLutDirty();
+    if (typeof syncPtLimitControlsUI === "function") syncPtLimitControlsUI();
     syncSelectionUI(); syncChaseUI(); if (typeof syncPhaserUI === "function") syncPhaserUI(); if (typeof syncPixelMapUI === "function") syncPixelMapUI(); if (typeof syncLiveDeckProUI === "function") syncLiveDeckProUI(); renderSplitColorSelects(); persist(true);
     showToast(`★ Grup "${nm.trim()}" disimpan (otomatis tersedia di Group Master, Chase, Split & Tab Custom)!`, "ok");
   };
@@ -402,10 +405,11 @@ function bindEventsFader() {
   if ($("#btnMirrorPan")) $("#btnMirrorPan").onclick = () => { state.mirrorPan = !state.mirrorPan; syncMasterBarUI(); persist(); };
   if ($("#btnFlipHead")) {
     $("#btnFlipHead").onclick = () => {
+      if (typeof guardLiveLocked === "function" && guardLiveLocked("Flip Head 180°")) return;
       const beams = Array.from(sel).filter((i) => state.fx[i] && state.fx[i].type === "beam");
       if (!beams.length) { showToast("Pilih minimal 1 lampu Beam untuk Flip Head 180°.", "warn"); return; }
       pushUndo();
-      stopPlayback(false);
+      if (!(typeof faderBlind !== "undefined" && faderBlind)) stopPlayback(false);
       let flipped = 0;
       beams.forEach((bi) => { if (flipBeamHead180(state.fx[bi])) flipped++; });
       syncFadersAndRig(); markDmxDirty(); persist();

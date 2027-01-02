@@ -1701,7 +1701,7 @@ function evalCustomChaseForFixture(fxIdx, tmSec, chCfg, allowMicStep = false, is
   const beatSec = 60 / clamp(state.bpm, 40, 240);
   const period = state.bpmSync ? Math.max(0.125, (chCfg.beats || 2) * beatSec) : Math.max(0.2, chCfg.period || 2);
   let u;
-  if (allowMicStep && micBeat.active && micBeat.action === "chase") {
+  if (allowMicStep && micBeat.active && (micBeat.hasChaseBand !== undefined ? micBeat.hasChaseBand : micBeat.action === "chase")) {
     const dmPre = chCfg.dimMode || "none";
     const micSteps = dmPre === "odd_even" ? 2 : ((dmPre === "wings_in" || dmPre === "wings_out") ? Math.max(1, Math.ceil(n / 2)) : Math.max(1, n));
     u = ((micBeat.manualChaseStep % micSteps) + 0.01) / micSteps;
@@ -2175,7 +2175,11 @@ function requestFxStart(kind, isOneShot = false, originSecOverride = null) {
   } else if (kind === "phaser") {
     if (!state.phaser && typeof makeDefaultPhaser === "function") state.phaser = makeDefaultPhaser();
     const tg = typeof resolvePhaserTargetIndices === "function" ? resolvePhaserTargetIndices(state.phaser, false) : [];
-    if (!tg.length) { showToast("Tidak ada lampu yang cocok dengan target Phaser.", "warn"); return false; }
+    if (!tg.length) {
+      if (phaserRunning) requestFxStop("phaser", true);
+      showToast("Tidak ada lampu yang cocok dengan target Phaser.", "warn");
+      return false;
+    }
     phaserTargets = tg;
     phaserRunning = true;
     fxStopping.phaser = false;

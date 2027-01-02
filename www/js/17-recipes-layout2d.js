@@ -253,7 +253,8 @@ function resolveCueRecipeSlotForFixture(btn, step, fxIdx, f, rankInSlot, hasMixe
 function _refreshLiveRecipeOverrideIfActive() {
   if (typeof liveOverride === "undefined" || !liveOverride || !liveOverride.color || liveOverride.color.kind !== "recipe") return;
   const ov = liveOverride.color;
-  const rc = getRecipeRgbwCached(false);
+  const useLiveBase = !!(typeof faderBlind !== "undefined" && faderBlind);
+  const rc = getRecipeRgbwCached(useLiveBase);
   const targets = Array.isArray(ov.targets) ? ov.targets : [];
   const cols = {};
   for (let k = 0; k < targets.length; k++) {
@@ -320,10 +321,16 @@ function setLiveRecipeColors(nextA, nextB, opts = null) {
   return true;
 }
 
-function swapLiveRecipeColors() {
+function swapLiveRecipeColors(opts = null) {
+  const o = (opts && typeof opts === "object") ? opts : null;
   const cur = (state && state.colorRecipes) ? state.colorRecipes : makeDefaultColorRecipes();
-  setLiveRecipeColors(cur.colB, cur.colA, { presetKey: "custom", triggerFade: true });
-  showToast("⇄ Recipe Warna A ↔ B ditukar!", "info");
+  setLiveRecipeColors(cur.colB, cur.colA, {
+    presetKey: "custom",
+    triggerFade: true,
+    skipUndo: !!(o && o.skipUndo),
+    skipPersist: !!(o && o.skipPersist)
+  });
+  if (!(o && o.silent)) showToast("⇄ Recipe Warna A ↔ B ditukar!", "info");
 }
 
 function applyRecipePresetPair(presetKey) {
@@ -794,12 +801,18 @@ function reconcileLayout2dAfterRigChange(op, payload = null) {
 }
 
 function toggleLayout2dProjection() {
+  if (typeof guardLiveLocked === "function" && guardLiveLocked("Ubah Proyeksi 2D")) return false;
   if (!state.layout2d || typeof state.layout2d !== "object") state.layout2d = makeDefaultLayout2d();
+  const isB = typeof faderBlind !== "undefined" && faderBlind;
+  if (isB && typeof pushBlindUndo === "function") pushBlindUndo();
+  else if (!isB && typeof pushUndo === "function") pushUndo();
   state.layout2d.proj = state.layout2d.proj === "top" ? "front" : "top";
   invalidateLayout2dCache();
   syncLayout2dUI();
-  if (typeof persist === "function") persist();
+  if (isB && typeof syncFaderProUI === "function") syncFaderProUI();
+  if (!isB && typeof persist === "function") persist();
   if (layout2dActive) drawLayout2D(activeNowSec, activeNowMs || performance.now(), true);
+  return true;
 }
 
 function resetLayout2dManualPositions() {
@@ -1297,8 +1310,12 @@ function setupLayout2dInteractions() {
 
     if (typeof layout2dSubMode !== "undefined" && layout2dSubMode === "pixel") {
       layout2dGesture.mode = "pixel";
-      if (typeof handleLayout2dPixelTouch === "function") {
-        handleLayout2dPixelTouch(pt.x, pt.y, _l2dCssW, _l2dCssH, true);
+      const ok = (typeof handleLayout2dPixelTouch === "function")
+        ? handleLayout2dPixelTouch(pt.x, pt.y, _l2dCssW, _l2dCssH, true)
+        : false;
+      if (ok === false) {
+        cancelLayout2dGesture();
+        return;
       }
       drawLayout2D(activeNowSec, performance.now(), true);
       return;

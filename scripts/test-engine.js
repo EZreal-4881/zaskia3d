@@ -31,12 +31,16 @@ const REQUIRED_ENGINE_SCRIPTS = [
   "js/04-dmx-layers.js",
   "js/05-cue-engine.js",
   "js/06-live-deck.js",
+  "js/07-audio-mic.js",
   "js/10-rig-preset-io.js",
   "js/11-artnet-dmx.js",
   "js/17-recipes-layout2d.js",
   "js/18-phasers.js",
   "js/19-pixel-mapper.js",
-  "js/20-scene-master.js"
+  "js/20-scene-master.js",
+  "js/21-macros-setlist.js",
+  "js/22-midi-mapping.js",
+  "js/23-super-scene.js"
 ];
 
 /**
@@ -324,6 +328,9 @@ function createEngineSandbox() {
     syncPlaybackBtns() {},
     syncArtNetUI() {},
     syncDmxTable() {},
+    syncPatternUI() {},
+    syncChaseUI() {},
+    syncLiveRecipeUI() {},
     update3DNow() {},
     rebuild3D() {},
     saveState() {}
@@ -904,6 +911,1174 @@ async function main() {
     assert.equal(r.parkUnderBo, 188, "DMX Park wajib tetap bertahan saat Blackout");
     assert.equal(r.gateAUnlockedCh1, 77, "Gate A testRaw aktif saat tidak terkunci dan memblokir Park/Live");
     assert.equal(r.gateALockedCh1, 188, "Gate A testRaw wajib gugur otomatis saat liveLocked === true");
+  });
+
+  // --------------------------------------------------------------------------
+  // TEST 10 (Fase 2 Audit Regresi): Group Master NaN Guard, Scene Master Cancel & Blind Freeze Pool
+  // --------------------------------------------------------------------------
+  await runTest("10. Group Master NaN Guard, Scene Master Cancel Sync & Blind Freeze Zero-Alloc Pool", () => {
+    resetDeterministicRig(evalInEngine);
+
+    const r = evalInEngine(`(() => {
+      // 1) NaN poisoning guard di _applyGmEntryToIdx
+      state.groupMasters.beam = { pct: NaN, mode: "scale", mute: false, hue: NaN, sat: NaN, strobe: NaN };
+      markGroupMasterLutDirty();
+      const scaleAfterNaN = getFixtureGroupMasterScale(0);
+      const capAfterNaN = getFixtureGroupMasterCap(0);
+      const hueAfterNaN = getFixtureGroupMasterHue(0);
+      const satAfterNaN = getFixtureGroupMasterSat(0);
+      const strAfterNaN = getFixtureGroupMasterStrobe(0);
+
+      // Reset bersih lalu Arm Scene Master -> ubah Group Master + Blinder -> Cancel
+      resetGroupSubDims(false);
+      const armed = armSceneMaster();
+      setGroupMaster("beam", 40, "limit", true);
+      setGroupBlinder("beam", true);
+      const capWhileArmed = getFixtureGroupMasterCap(0);
+      cancelSceneMaster(true);
+      const pctAfterCancel = state.groupMasters.beam.pct;
+      const subDimAfterCancel = groupSubDim.beam;
+      const blinderAfterCancel = !!(groupBlinderActive && groupBlinderActive.beam);
+      const capAfterCancel = getFixtureGroupMasterCap(0);
+
+      // 3) Blind Freeze zero-allocation pool + Group Master scale
+      setGroupMaster("beam", 50, "scale", true);
+      const held = {
+        dim: 200, pan: 127.5, tilt: 108, col: 0, r: 255, g: 255, b: 255, w: 0,
+        strobe: 0, gobo: 0, prism: 0, prot: 0, prism2: 0, fx: 0, zoom: 0, focus: 128,
+        ptSpeed: 0, reset: 0, lamp: 0, ringDim: 0, ringCol: 0, ringFx: 0, macro: 0, speed: 0, aux1: 0,
+        shutterOverride: null, _ptLimited: true
+      };
+      const eff1 = computeBlindFrozenFixtureEff(0, state.fx[0], held);
+      const eff2 = computeBlindFrozenFixtureEff(0, state.fx[0], held);
+      const samePoolRef = (eff1 === eff2) && (eff1 !== held);
+      const scaledFrozenDim = eff2.dim;
+
+      return {
+        scaleAfterNaN, capAfterNaN, hueAfterNaN, satAfterNaN, strAfterNaN,
+        armed, capWhileArmed, pctAfterCancel, subDimAfterCancel, blinderAfterCancel, capAfterCancel,
+        samePoolRef, scaledFrozenDim
+      };
+    })()`);
+
+    assert.equal(r.scaleAfterNaN, 1, "NaN pct di groupMasters tidak boleh meracuni LUT scale");
+    assert.equal(r.capAfterNaN, 255, "NaN pct tidak boleh meracuni LUT cap");
+    assert.equal(r.hueAfterNaN, 0, "NaN hue tidak boleh meracuni LUT hue");
+    assert.equal(r.satAfterNaN, 1, "NaN sat tidak boleh meracuni LUT sat");
+    assert.equal(r.strAfterNaN, 0, "NaN strobe tidak boleh meracuni LUT strobe");
+    assert.equal(r.armed, true, "Scene Master harus berhasil di-Arm");
+    assert.equal(Math.round(r.capWhileArmed), 102, "Limit 40% saat Armed harus menjepit cap ~102");
+    assert.equal(r.pctAfterCancel, 100, "cancelSceneMaster harus memulihkan state.groupMasters.beam.pct");
+    assert.equal(r.subDimAfterCancel, 100, "cancelSceneMaster harus menyinkronkan legacy groupSubDim.beam");
+    assert.equal(r.blinderAfterCancel, false, "cancelSceneMaster harus membersihkan groupBlinderActive");
+    assert.equal(r.capAfterCancel, 255, "cancelSceneMaster harus me-rebuild LUT cap ke 255");
+    assert.equal(r.samePoolRef, true, "computeBlindFrozenFixtureEff wajib memakai ulang pool zero-alloc");
+    assert.equal(r.scaledFrozenDim, 100, "Blind Freeze wajib menerapkan Group Master scale 50% (200 -> 100)");
+  });
+
+  // --------------------------------------------------------------------------
+  // TEST 11 (Fase 2 Audit Regresi): Cue Include NaN/Empty Guard & Show Lock Auto-Clear HL
+  // --------------------------------------------------------------------------
+  await runTest("11. Cue Include NaN/Empty-Step Guard & Show Lock Auto-Clear Highlight", () => {
+    resetDeterministicRig(evalInEngine);
+
+    const r = evalInEngine(`(() => {
+      state.fx[0].pan = 90;
+      state.fx[0].tilt = 70;
+      state.fx[0].dim = 50;
+      const corruptBtn = {
+        id: "cue_test_nan",
+        name: "Corrupt Cue",
+        target: "beam",
+        mask: { dim: true, pos: true, col: true, beam: true, fx: true },
+        steps: [{ state: [{ dim: 210, pan: "not_a_number", tilt: null, col: 48 }] }]
+      };
+      const emptyBtn = {
+        id: "cue_test_empty",
+        name: "Empty Cue",
+        target: "beam",
+        mask: { dim: true, pos: true, col: true, beam: true, fx: true },
+        steps: [{ state: [] }]
+      };
+      state.cueBanks[0].buttons.push(corruptBtn, emptyBtn);
+
+      const resCorrupt = includeCueToProgrammer("cue_test_nan", 0, { switchToFader: false });
+      const fx0AfterCorrupt = { dim: state.fx[0].dim, pan: state.fx[0].pan, tilt: state.fx[0].tilt, col: state.fx[0].col };
+      const resEmpty = includeCueToProgrammer("cue_test_empty", 0, { switchToFader: false });
+
+      // Show Lock wajib otomatis mematikan Highlight agar tidak terjebak read-only
+      faderHighlight = true;
+      setLockMode("partial");
+      const hlAfterLock = faderHighlight;
+      const includeBlockedWhenLocked = includeCueToProgrammer("cue_test_nan", 0, { switchToFader: false });
+      setLockMode("off");
+
+      return {
+        corruptOk: !!(resCorrupt && resCorrupt.ok),
+        corruptCount: resCorrupt ? resCorrupt.count : -1,
+        fx0AfterCorrupt,
+        emptyRes: resEmpty,
+        hlAfterLock,
+        includeBlockedWhenLocked
+      };
+    })()`);
+
+    assert.equal(r.corruptOk, true, "Include Cue dengan field korup tetap harus menarik field valid");
+    assert.equal(r.corruptCount, 1, "Jumlah lampu ter-Include harus akurat sesuai data step yang cocok");
+    assert.equal(r.fx0AfterCorrupt.dim, 210, "Field dim valid wajib terisi");
+    assert.equal(r.fx0AfterCorrupt.pan, 90, "Field pan korup (NaN) tidak boleh menimpa nilai pan eksisting");
+    assert.equal(r.fx0AfterCorrupt.tilt, 70, "Field tilt null tidak boleh menimpa nilai tilt eksisting");
+    assert.equal(r.fx0AfterCorrupt.col, 48, "Field col valid wajib terisi");
+    assert.equal(r.emptyRes, false, "Step Cue tanpa data lampu & tanpa dynamicFx tidak boleh ghost-include");
+    assert.equal(r.hlAfterLock, false, "setLockMode('partial') wajib otomatis mematikan faderHighlight");
+    assert.equal(r.includeBlockedWhenLocked, false, "Include Cue wajib diblokir saat Show Lock aktif");
+  });
+
+  // --------------------------------------------------------------------------
+  // TEST 12 (Fase 3 Pixel Mapper Cross-Module Audit): Blind Proj, Show Lock, Sanitizer, Macro, SuperScene, SceneMaster
+  // --------------------------------------------------------------------------
+  await runTest("12. Pixel Mapper: Blind proj isolation, Show Lock touch guard, orphan grp/Macro/SuperScene & SceneMaster cancel", () => {
+    resetDeterministicRig(evalInEngine);
+
+    const r = evalInEngine(`(() => {
+      // Pastikan rig punya lampu dengan posisi Y & Z berbeda agar proyeksi front vs top menghasilkan V berbeda
+      if (state.fx.length >= 2) {
+        state.fx[0].x = -3; state.fx[0].y = 4.5; state.fx[0].z = -2.5;
+        state.fx[1].x = 3;  state.fx[1].y = 0.5; state.fx[1].z = 2.5;
+      }
+      state.layout2d = { proj: "front", order: [], manualPos: {} };
+      state.pixelMap = makeDefaultPixelMap();
+      markPixelMapUvDirty();
+      const uvFrontBefore = Object.assign({}, getPixelMapUvForFixture(0, false));
+
+      // 1. Blind Mode: toggleLayout2dProjection() ke "top" TIDAK boleh bocor ke Live UV LUT maupun persist(), dan Blind Undo wajib memulihkannya
+      toggleFaderBlind(true);
+      toggleLayout2dProjection();
+      const uvLiveDuringBlind = Object.assign({}, getPixelMapUvForFixture(0, true));
+      const uvDraftDuringBlind = Object.assign({}, getPixelMapUvForFixture(0, false));
+      const blindDirtyAfterProj = typeof getBlindNonFxChangeLabels === "function" ? getBlindNonFxChangeLabels().join(",") : "";
+      persist(true);
+      const persistedProj = JSON.parse(localStorage.getItem(STORAGE_KEY)).layout2d.proj;
+      doBlindUndo();
+      const projAfterBlindUndo = state.layout2d.proj;
+      toggleLayout2dProjection();
+      revertFaderBlind();
+      const projAfterRevert = state.layout2d.proj;
+
+      // 2. Show Lock Partial: handleLayout2dPixelTouch & toggleLayout2dProjection wajib diblokir, tapi loadPixelMapPresetById tetap bebas
+      state.pixelMap = makeDefaultPixelMap();
+      const angBeforeLock = state.pixelMap.layers[0].angle;
+      const cxBeforeLock = state.pixelMap.layers[0].cx;
+      setLockMode("partial");
+      const touchResLocked = handleLayout2dPixelTouch(10, 10, 200, 160, true);
+      const projResLocked = toggleLayout2dProjection();
+      const projAfterLockedToggle = state.layout2d.proj;
+      const angAfterLock = state.pixelMap.layers[0].angle;
+      const cxAfterLock = state.pixelMap.layers[0].cx;
+      const presetLoadWhenLocked = loadPixelMapPresetById(PIXELMAP_BUILTIN_PRESETS[1].id, false);
+      setLockMode("off");
+
+      // 3. Sanitizer: target grp:orphan wajib fallback ke "all" bahkan saat customGroups = []
+      const sanOrphan = sanitizePixelMapObj({
+        id: "pm_test_grp",
+        name: "Orphan Grp",
+        layers: [{ enabled: true, gen: "sweep", target: "grp:deleted_999" }]
+      }, []);
+      const sanTarget = sanOrphan.layers[0].target;
+
+      // 4. Live Macro pixel_preset orphan tidak boleh menyalakan pixelMapRunning
+      stopAllFxAndChase(true);
+      const macroOrphanOk = executeMacroStepAction({ type: "pixel_preset", arg: "pm_does_not_exist" });
+      const pmRunAfterOrphanMacro = pixelMapRunning;
+
+      // 5. Super Scene _ssApplyFxBlock orphan pixelMap tidak boleh mengambil ownership / spam
+      _ssOwnedFx.pixelMap = false;
+      _ssActiveFxBlockId.pixelMap = "";
+      _ssApplyFxBlock("pixelMap", { id: "blk_pm_orphan", kind: "pixelmap", refId: "pm_does_not_exist" });
+      const ssOwnedOrphan = _ssOwnedFx.pixelMap;
+      const ssActiveIdOrphan = _ssActiveFxBlockId.pixelMap;
+      _ssActiveFxBlockId.pixelMap = "";
+
+      // 6. Scene Master cancel wajib bersihkan fxOverlayCueSlots.pixelMap & fxPendingRestore.pixelMap
+      stopAllFxAndChase(true);
+      const prevPmId = state.pixelMap.id;
+      const smArmed = armSceneMaster();
+      fxOverlayCueSlots.pixelMap = new WeakSet();
+      fxPendingRestore.pixelMap = { dummy: true };
+      requestFxStart("pixelMap", false);
+      cancelSceneMaster(true);
+      const smOverlayAfterCancel = fxOverlayCueSlots.pixelMap;
+      const smPendingAfterCancel = fxPendingRestore.pixelMap;
+      const smPmRunAfterCancel = pixelMapRunning;
+      const smPmIdAfterCancel = state.pixelMap ? state.pixelMap.id : null;
+
+      return {
+        uvFrontBefore, uvLiveDuringBlind, uvDraftDuringBlind,
+        blindDirtyAfterProj, persistedProj, projAfterBlindUndo, projAfterRevert,
+        touchResLocked, projResLocked, projAfterLockedToggle, angBeforeLock, angAfterLock, cxBeforeLock, cxAfterLock, presetLoadWhenLocked,
+        sanTarget,
+        macroOrphanOk, pmRunAfterOrphanMacro,
+        ssOwnedOrphan, ssActiveIdOrphan,
+        smArmed, smOverlayAfterCancel, smPendingAfterCancel, smPmRunAfterCancel, prevPmId, smPmIdAfterCancel
+      };
+    })()`);
+
+    assert.ok(Math.abs(r.uvLiveDuringBlind.v - r.uvFrontBefore.v) < 1e-4, "Live UV LUT saat Blind wajib tetap memakai proyeksi pra-Blind (0% bocor)");
+    assert.ok(Math.abs(r.uvDraftDuringBlind.v - r.uvFrontBefore.v) > 0.05, "Draft UV LUT saat Blind wajib mencerminkan proyeksi baru ('top')");
+    assert.equal(r.persistedProj, "front", "flushPersistNow saat Blind wajib menjaga layout2d.proj pra-Blind");
+    assert.ok(r.blindDirtyAfterProj.includes("2D"), "getBlindNonFxChangeLabels wajib menandai perubahan proyeksi 2D sebagai dirty ('2D')");
+    assert.equal(r.projAfterBlindUndo, "front", "doBlindUndo wajib memulihkan perubahan proyeksi 2D saat Blind");
+    assert.equal(r.projAfterRevert, "front", "revertFaderBlind wajib memulihkan state.layout2d.proj");
+    assert.equal(r.touchResLocked, false, "handleLayout2dPixelTouch wajib diblokir saat Show Lock Partial");
+    assert.equal(r.projResLocked, false, "toggleLayout2dProjection wajib diblokir saat Show Lock Partial");
+    assert.equal(r.projAfterLockedToggle, "front", "state.layout2d.proj tidak boleh berubah saat Show Lock Partial");
+    assert.equal(r.angAfterLock, r.angBeforeLock, "angle Pixel Map tidak boleh berubah saat Show Lock Partial");
+    assert.equal(r.cxAfterLock, r.cxBeforeLock, "cx Pixel Map tidak boleh berubah saat Show Lock Partial");
+    assert.equal(r.presetLoadWhenLocked, true, "loadPixelMapPresetById (busking preset) tetap diizinkan saat Show Lock Partial");
+    assert.equal(r.sanTarget, "all", "sanitizePixelMapObj wajib mem-fallback target grp:orphan ke 'all' walau customGroups kosong");
+    assert.equal(r.macroOrphanOk, false, "Live Macro pixel_preset orphan wajib return false");
+    assert.equal(r.pmRunAfterOrphanMacro, false, "Live Macro pixel_preset orphan tidak boleh menyalakan pixelMapRunning");
+    assert.equal(r.ssOwnedOrphan, false, "Super Scene blok pixelmap orphan tidak boleh mengklaim _ssOwnedFx.pixelMap");
+    assert.equal(r.ssActiveIdOrphan, "blk_pm_orphan", "Super Scene blok pixelmap orphan wajib ditandai agar tidak spam 60fps");
+    assert.equal(r.smArmed, true, "armSceneMaster wajib sukses");
+    assert.equal(r.smOverlayAfterCancel, null, "cancelSceneMaster wajib membersihkan fxOverlayCueSlots.pixelMap");
+    assert.equal(r.smPendingAfterCancel, null, "cancelSceneMaster wajib membersihkan fxPendingRestore.pixelMap");
+    assert.equal(r.smPmRunAfterCancel, false, "cancelSceneMaster wajib memulihkan pixelMapRunning ke kondisi sebelum Arm");
+    assert.equal(r.smPmIdAfterCancel, r.prevPmId, "cancelSceneMaster wajib memulihkan state.pixelMap sebelumnya");
+  });
+
+  // --------------------------------------------------------------------------
+  // TEST 13 (Fase 4 Cross-Module Audit): SceneMaster BG/Persist/Phaser/AI-Guard, Autoload-OFF vs SuperScene, ShowLock Macro, S2L Cache
+  // --------------------------------------------------------------------------
+  await runTest("13. Fase 4 Audit: SceneMaster BG/Persist/Phaser/AI-Guard, Autoload-OFF vs SuperScene, ShowLock Macro & S2L Cache", () => {
+    resetDeterministicRig(evalInEngine);
+
+    const r = evalInEngine(`(() => {
+      // 1. Scene Master: pre-Arm phaser=null, pixelMap=null, fxMaster.sizeMul=100 -> stage -> flushPersistNow -> cancelSceneMaster
+      resetSceneMasterRuntimeState();
+      state.phaser = null;
+      state.pixelMap = null;
+      state.fxMaster = { sizeMul: 100, softSec: 0 };
+      const armed1 = armSceneMaster();
+      state.phaser = { id: "ph_staged", name: "Staged" };
+      state.pixelMap = { id: "pm_staged", name: "Staged" };
+      state.fxMaster.sizeMul = 40;
+      persistPending = true;
+      flushPersistNow();
+      const savedDuringArm = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      cancelSceneMaster(true);
+      const phaserAfterCancel = state.phaser;
+      const pmAfterCancel = state.pixelMap;
+      const fxSizeAfterCancel = state.fxMaster.sizeMul;
+
+      // 2. Scene Master: runBackgroundDmxStep() wajib memajukan tickSceneMaster() saat screen hidden
+      const prevArtEn = state.artnet.enabled;
+      const prevHidden = document.hidden;
+      const stubNames = ["btoa", "tickAiDirector", "tickAutoShowPlayback", "tickCueTimecode"];
+      const prevStubs = {};
+      stubNames.forEach((k) => {
+        prevStubs[k] = Object.prototype.hasOwnProperty.call(globalThis, k) ? globalThis[k] : undefined;
+        if (typeof globalThis[k] !== "function") globalThis[k] = (k === "btoa") ? ((s) => String(s || "")) : (() => {});
+      });
+      state.artnet.enabled = true;
+      Object.defineProperty(document, "hidden", { value: true, configurable: true });
+      armSceneMaster();
+      commitSceneMaster(0.2);
+      const committingBefore = sceneMaster.committing;
+      sceneMaster.commitStartMs = performance.now() - 500;
+      runBackgroundDmxStep();
+      const armedAfterBg = sceneMaster.armed;
+      const committingAfterBg = sceneMaster.committing;
+      state.artnet.enabled = prevArtEn;
+      Object.defineProperty(document, "hidden", { value: prevHidden, configurable: true });
+      stubNames.forEach((k) => {
+        if (prevStubs[k] === undefined) delete globalThis[k];
+        else globalThis[k] = prevStubs[k];
+      });
+
+      // 3. Scene Master: AI Drop Flash tidak boleh bocor ke Beam dengan followLookAi=false
+      const beamIdx = state.fx.findIndex((f) => f && f.type === "beam");
+      let aiDropDimBlocked = -1;
+      if (beamIdx >= 0) {
+        const bf = state.fx[beamIdx];
+        const bProf = getFixtureProfile(bf);
+        const prevFollow = bProf ? bProf.followLookAi : undefined;
+        const prevDim = bf.dim;
+        bf.dim = 0;
+        if (bProf) bProf.followLookAi = false;
+        armSceneMaster();
+        const prevAiAct = aiDir.active;
+        const prevDropUntil = aiDir.dropFlashUntilMs;
+        aiDir.active = true;
+        aiDir.dropFlashUntilMs = (activeNowMs || performance.now()) + 5000;
+        const smEff = computeSceneMasterFixtureEff(beamIdx, bf, 1.0, activeNowMs || performance.now());
+        aiDropDimBlocked = smEff ? smEff.dim : -1;
+        aiDir.active = prevAiAct;
+        aiDir.dropFlashUntilMs = prevDropUntil;
+        cancelSceneMaster(true);
+        bf.dim = prevDim;
+        if (bProf) bProf.followLookAi = prevFollow;
+      }
+
+      // 4. Autoload explicit OFF wajib membersihkan _autoloadOwnersByTarget agar Super Scene bisa stop Cue C nanti
+      stopPlayback(false, false);
+      const bk = getActiveCueBank();
+      const prevBtns = bk.buttons.slice();
+      const mkCue = (id, name, autoloads) => ({
+        id, name, target: "all", trigger: "time", loop: false, offOnOverwrite: false,
+        steps: [{ time: 0.1, hold: 5, autoloads: autoloads || [], state: [{ dim: 200 }] }]
+      });
+      bk.buttons.push(
+        mkCue("al_child_c", "Child C", []),
+        mkCue("al_parent_a", "Parent A", [{ btnId: "al_child_c", action: "on" }]),
+        mkCue("al_parent_b", "Parent B", [{ btnId: "al_child_c", action: "off" }])
+      );
+      startCueButton("al_parent_a", "button", 0, 0, 1000);
+      const childOnFromA = isCueBtnRunning("al_child_c");
+      startCueButton("al_parent_b", "button", 0, 0, 1100);
+      const childAfterExplicitOff = isCueBtnRunning("al_child_c");
+      const ownersAfterExplicitOff = _autoloadOwnersByTarget.has("al_child_c");
+      // Sekarang Super Scene nyalakan lalu hentikan Child C — tidak boleh macet nyala!
+      startCueButton("al_child_c", "button", 0, 0, 1200, { fromSuperScene: true });
+      const childOnFromSs = isCueBtnRunning("al_child_c");
+      stopCueSlotByBtnId("al_child_c", false, false, { fromSuperScene: true });
+      const childAfterSsStop = isCueBtnRunning("al_child_c");
+      stopPlayback(false, false);
+      bk.buttons = prevBtns;
+
+      // 5. Show Lock Partial: _buildMacroArgControl tidak boleh memutasi step.arg
+      const prevOpt = typeof globalThis.Option === "function" ? globalThis.Option : null;
+      const origCreateEl = document.createElement;
+      if (!prevOpt) globalThis.Option = function Option(text, value) { return { text, value: String(value ?? "") }; };
+      document.createElement = function(tag) {
+        const el = origCreateEl.call(document, tag);
+        if (String(tag).toLowerCase() === "select") {
+          el.options = [];
+          let _v = "";
+          el.add = (o) => { el.options.push(o); if (el.options.length === 1) _v = o.value; };
+          Object.defineProperty(el, "value", {
+            get() { return _v; },
+            set(nv) { _v = el.options.some((o) => o.value === String(nv)) ? String(nv) : ""; }
+          });
+        }
+        return el;
+      };
+      setLockMode("partial");
+      const testStep = { type: "cue_start", arg: "orphan_cue_xyz", delayMs: 0 };
+      _buildMacroArgControl(testStep, () => {});
+      const argAfterLockedBuild = testStep.arg;
+      setLockMode("off");
+      document.createElement = origCreateEl;
+      if (!prevOpt) delete globalThis.Option;
+
+      // 6. S2L col_cycle wajib invalidateEffFrameCache agar tidak stale-frame
+      liveOverride.color = null;
+      _effFrameCache[0] = { dummy: true };
+      executeStlBandAction(1, "col_cycle", "", 2000);
+      const cacheLenAfterS2l = _effFrameCache.length;
+      liveOverride.color = null;
+
+      // 7. S2L 3-Band cross-module: HIGH=chase tetap menggerakkan evalChaseForFixture, MID=pump (Bass OFF) tetap memompa Layer 4b, dan Bass OFF tidak membekukan Beat Cue
+      const prevStl = JSON.parse(JSON.stringify(state.stlMultiBand));
+      const prevMicAct = micBeat.active;
+      const prevMicHits = micBeat.hitCount;
+      const prevMicPump = micBeat.pumpLevel;
+      const prevMicStep = micBeat.manualChaseStep;
+      const prevChaseCfg = Object.assign({}, state.chase);
+      state.stlMultiBand.bands.bass.enabled = false;
+      state.stlMultiBand.bands.bass.action = "strobe_hit";
+      state.stlMultiBand.bands.mid.enabled = true;
+      state.stlMultiBand.bands.mid.action = "pump";
+      state.stlMultiBand.bands.high.enabled = true;
+      state.stlMultiBand.bands.high.action = "chase";
+      saveMicConfigFromRuntime();
+      micBeat.active = true;
+      micBeat.isSilent = false;
+      micBeat.hitCount = 0;
+      micBeat.pumpEverHit = false;
+      micBeat.pumpLevel = 0;
+      // Bass strobe_hit tidak boleh membajak pumpLevel milik Mid=pump!
+      executeStlBandAction(0, "strobe_hit", "", 2900);
+      const bassHijackPumpLevel = micBeat.pumpLevel;
+      const bassHijackPumpEver = micBeat.pumpEverHit;
+      if (typeof flashHoldUntilMs === "object" && flashHoldUntilMs) flashHoldUntilMs.strobe = 0;
+      executeStlBandAction(1, "pump", "", 3000);
+      micBeat.pumpLevel = 0.0;
+      const parIdx = state.fx.findIndex((f) => f && f.type === "par");
+      let midPumpDim = 255;
+      if (parIdx >= 0) {
+        const pf = state.fx[parIdx];
+        const prevPdim = pf.dim;
+        pf.dim = 255;
+        invalidateEffFrameCache();
+        midPumpDim = computeEffectiveFixtureOutput(parIdx, pf, 1.0).dim;
+        pf.dim = prevPdim;
+      }
+      state.chase.target = "all";
+      state.chase.dimMode = "odd_even";
+      state.chase.waveform = "snap";
+      micBeat.manualChaseStep = 0;
+      const chStep0 = evalCustomChaseForFixture(0, 0.1, state.chase, true);
+      const chDim0 = chStep0 ? (chStep0.dimMul ?? 1) : -1;
+      micBeat.manualChaseStep = 1;
+      const chStep1 = evalCustomChaseForFixture(0, 0.1, state.chase, true);
+      const chDim1 = chStep1 ? (chStep1.dimMul ?? 1) : -1;
+      const highChaseStepped = chDim0 >= 0 && chDim1 >= 0 && Math.abs(chDim0 - chDim1) > 0.3;
+      const beatDriveWhenBassOff = micBeat.hasBeatDrive;
+
+      state.stlMultiBand = prevStl;
+      state.chase = prevChaseCfg;
+      micBeat.active = prevMicAct;
+      micBeat.hitCount = prevMicHits;
+      micBeat.pumpLevel = prevMicPump;
+      micBeat.manualChaseStep = prevMicStep;
+      loadMicConfigIntoRuntime();
+
+      return {
+        armed1,
+        savedPhaser: savedDuringArm.phaser,
+        savedPm: savedDuringArm.pixelMap,
+        savedFxSize: savedDuringArm.fxMaster ? savedDuringArm.fxMaster.sizeMul : null,
+        phaserAfterCancel, pmAfterCancel, fxSizeAfterCancel,
+        committingBefore, armedAfterBg, committingAfterBg,
+        aiDropDimBlocked,
+        childOnFromA, childAfterExplicitOff, ownersAfterExplicitOff, childOnFromSs, childAfterSsStop,
+        argAfterLockedBuild,
+        cacheLenAfterS2l,
+        bassHijackPumpLevel, bassHijackPumpEver,
+        midPumpDim, highChaseStepped, beatDriveWhenBassOff
+      };
+    })()`);
+
+    assert.equal(r.armed1, true, "armSceneMaster wajib sukses");
+    assert.equal(r.savedPhaser, null, "flushPersistNow saat Scene Master Armed wajib menjaga phaser=null (tidak bocor)");
+    assert.equal(r.savedPm, null, "flushPersistNow saat Scene Master Armed wajib menjaga pixelMap=null (tidak bocor)");
+    assert.equal(r.savedFxSize, 100, "flushPersistNow saat Scene Master Armed wajib menjaga fxMaster.sizeMul pra-Arm");
+    assert.notEqual(r.phaserAfterCancel && r.phaserAfterCancel.id, "ph_staged", "cancelSceneMaster wajib membersihkan staged state.phaser saat pra-Arm null");
+    assert.notEqual(r.pmAfterCancel && r.pmAfterCancel.id, "pm_staged", "cancelSceneMaster wajib membersihkan staged state.pixelMap saat pra-Arm null");
+    assert.equal(r.fxSizeAfterCancel, 100, "cancelSceneMaster wajib memulihkan state.fxMaster.sizeMul");
+    assert.equal(r.committingBefore, true, "commitSceneMaster(0.2) wajib masuk status committing");
+    assert.equal(r.armedAfterBg, false, "runBackgroundDmxStep wajib menyelesaikan fade commit Scene Master saat layar hidden");
+    assert.equal(r.committingAfterBg, false, "committing wajib false setelah selesai di runBackgroundDmxStep");
+    assert.equal(r.aiDropDimBlocked, 0, "AI Drop Flash saat Scene Master Armed tidak boleh membobol Beam dengan followLookAi=false");
+    assert.equal(r.childOnFromA, true, "Parent A wajib menyalakan Child C via Autoload");
+    assert.equal(r.childAfterExplicitOff, false, "Parent B explicit Autoload OFF wajib mematikan Child C");
+    assert.equal(r.ownersAfterExplicitOff, false, "Explicit Autoload OFF wajib menghapus zombie owner di _autoloadOwnersByTarget");
+    assert.equal(r.childOnFromSs, true, "Super Scene wajib bisa menyalakan Child C setelah explicit OFF");
+    assert.equal(r.childAfterSsStop, false, "Super Scene wajib bisa mematikan Child C bersih (tidak macet oleh zombie owner)");
+    assert.equal(r.argAfterLockedBuild, "orphan_cue_xyz", "_buildMacroArgControl tidak boleh memutasi step.arg saat Show Lock Partial");
+    assert.equal(r.cacheLenAfterS2l, 0, "executeStlBandAction col_cycle wajib meng-invalidate _effFrameCache");
+    assert.equal(r.bassHijackPumpLevel, 0, "Bass strobe_hit tidak boleh membajak pumpLevel milik Mid=pump");
+    assert.equal(r.bassHijackPumpEver, false, "Bass strobe_hit tidak boleh menyalakan pumpEverHit");
+    assert.ok(r.midPumpDim < 100, "S2L MID=pump (walau Bass OFF & hitCount=0) wajib memompa dimmer Layer 4b");
+    assert.equal(r.highChaseStepped, true, "S2L HIGH=chase (walau Bass bukan chase) wajib melangkahkan evalChaseForFixture via manualChaseStep");
+    assert.equal(r.beatDriveWhenBassOff, false, "hasBeatDrive wajib false saat Bass OFF dan tidak ada band beat_sync/cue agar Beat Cue tidak membeku");
+  });
+
+  // 14. Regresi v15.0.0 Fase 1 Cross-Module Audit (Blind Freeze PT Limiter, Cue NaN Guard, Sanitizer Beats, Rig Template LUT, Lock QuickDock, Indikator Mixer Detail)
+  await runTest("14. v15.0 Fase 1 Audit: Blind Freeze PT Limiter, Cue Size NaN, Sanitizer Beats, Rig LUT & Lock Sync", () => {
+    resetDeterministicRig(evalInEngine);
+    const r = evalInEngine(`(() => {
+      // A. Blind Freeze + Drop Hit wajib tetap dijepit Pan/Tilt Limiter & isFlashingThis bersih dari gmBlinder
+      const beamIdx = state.fx.findIndex((f) => f && f.type === "beam");
+      const bf = state.fx[beamIdx];
+      const prevPtLim = JSON.parse(JSON.stringify(state.ptLimit));
+      state.ptLimit = {
+        enabled: false, panMin: 0, panMax: 255, tiltMin: 0, tiltMax: 255, dimMin: 0, dimMax: 100,
+        byGroup: {},
+        byFixture: { [String(beamIdx)]: { enabled: true, panMin: 90, panMax: 140, tiltMin: 70, tiltMax: 110, dimMin: 0, dimMax: 100 } }
+      };
+      markFixtureLimitsLutDirty();
+      const held = {
+        dim: 200, pan: 120, tilt: 90, col: 0, r: 255, g: 255, b: 255, w: 0,
+        strobe: 0, gobo: 0, prism: 0, prot: 0, prism2: 0, fx: 0, zoom: 0, focus: 128,
+        ptSpeed: 0, reset: 0, lamp: 0, ringDim: 0, ringCol: 0, ringFx: 0, macro: 0, speed: 0, aux1: 0,
+        shutterOverride: null, _ptLimited: true
+      };
+      liveImpact.drophit = true;
+      const effDrop = computeBlindFrozenFixtureEff(beamIdx, bf, held);
+      const dropPan = effDrop.pan, dropTilt = effDrop.tilt;
+      liveImpact.drophit = false;
+      // Blind Freeze fast-path tanpa modifier lain: held di luar batas PT Limiter baru wajib tetap dijepit!
+      const heldOutsidePt = Object.assign({}, held, { pan: 10, tilt: 240 });
+      const effClipOnly = computeBlindFrozenFixtureEff(beamIdx, bf, heldOutsidePt);
+      const clipOnlyPan = effClipOnly.pan, clipOnlyTilt = effClipOnly.tilt;
+      setGroupBlinder("beam", true);
+      const effBl = computeBlindFrozenFixtureEff(beamIdx, bf, held);
+      const blIsFlash = effBl.isFlashingThis;
+      const blIsBlinder = effBl.isBlinder;
+      setGroupBlinder("beam", false);
+
+      // B. setCueSlotLiveSize(NaN) tidak boleh menyebarkan NaN ke sizeMul
+      const bk = getActiveCueBank();
+      const prevBtns = bk.buttons.slice();
+      bk.buttons = [{
+        id: "audit_nan_cue", name: "Audit NaN", color: "cyan", target: "all",
+        pressMode: "toggle", priority: "ltp", offOnOverwrite: true, loop: true,
+        trigger: "timer", beats: 2, curve: "smooth",
+        mask: { pos: true, col: true, dim: true, gobo: true, fx: true },
+        dynamicFx: null,
+        steps: [{ time: 0.2, hold: 0.2, state: state.fx.map((f) => makeFixtureState(f)) }]
+      }];
+      startCueButton("audit_nan_cue", "button", 0, 0, 1000);
+      setCueSlotLiveSize("audit_nan_cue", NaN);
+      const slNan = getCueSlotByBtnId("audit_nan_cue");
+      const sizeMulAfterNan = slNan ? slNan.sizeMul : -1;
+      stopPlayback(false, false);
+      bk.buttons = prevBtns;
+
+      // C. sanitizeProjectData wajib men-sanitasi dynamicFx.ppPar.beats & ppStrobe.beats
+      const sanProj = sanitizeProjectData({
+        fx: state.fx.slice(0, 2),
+        cueBanks: [{
+          id: "b1", name: "B1",
+          buttons: [{
+            id: "c1", name: "C1",
+            dynamicFx: {
+              parPatActive: true, ppPar: { type: "warm_breath", beats: "bad" },
+              strobePatActive: true, ppStrobe: { type: "drop_mgun", beats: -3 }
+            },
+            steps: [{ time: 1, hold: 0, state: [] }]
+          }]
+        }]
+      });
+      const sanParBeats = sanProj.cueBanks[0].buttons[0].dynamicFx.ppPar.beats;
+      const sanStrBeats = sanProj.cueBanks[0].buttons[0].dynamicFx.ppStrobe.beats;
+
+      // D. applyRigTemplateObject wajib sync & dirty Fixture Limits LUT walau fx.length sama
+      const prevFxLen = state.fx.length;
+      const uiStubNames = ["renderColorSwatches", "renderPalettes", "syncMasterBarUI", "syncSelectionUI", "syncFadersAndRig", "renderProfileEditor", "renderTestRawUI", "renderDMX", "updateHeaderMeta", "syncRigProUI"];
+      const savedStubs = {};
+      uiStubNames.forEach((k) => { savedStubs[k] = globalThis[k]; if (typeof globalThis[k] !== "function") globalThis[k] = () => {}; });
+      const hadRfm = Object.prototype.hasOwnProperty.call(globalThis, "renderedFaderMode");
+      const prevRfm = globalThis.renderedFaderMode;
+      globalThis.renderedFaderMode = "";
+      const tplSameLen = {
+        name: "Audit Tpl Same Len",
+        fx: state.fx.map((f) => Object.assign({}, f)),
+        ptLimit: {
+          enabled: false, panMin: 0, panMax: 255, tiltMin: 0, tiltMax: 255, dimMin: 0, dimMax: 100,
+          byGroup: {},
+          byFixture: {
+            [String(beamIdx)]: { enabled: true, panMin: 100, panMax: 130, tiltMin: 80, tiltMax: 105, dimMin: 0, dimMax: 100 },
+            "999": { enabled: true, panMin: 10, panMax: 20, tiltMin: 10, tiltMax: 20, dimMin: 0, dimMax: 100 }
+          }
+        }
+      };
+      applyRigTemplateObject(tplSameLen);
+      const bAfterTpl = getFixturePanTiltBounds(state.fx[beamIdx], beamIdx);
+      const tplPanMin = bAfterTpl.panMin, tplPanMax = bAfterTpl.panMax;
+      const tplOrphanRemoved = !(state.ptLimit.byFixture && state.ptLimit.byFixture["999"]);
+      uiStubNames.forEach((k) => { if (savedStubs[k] === undefined) delete globalThis[k]; else globalThis[k] = savedStubs[k]; });
+      if (!hadRfm) delete globalThis.renderedFaderMode; else globalThis.renderedFaderMode = prevRfm;
+      state.ptLimit = prevPtLim;
+      markFixtureLimitsLutDirty();
+
+      // E. setLockMode("partial") wajib memanggil toggleQuickDockPinPicker(false)
+      let pinPickerClosedArg = null;
+      const prevQdToggle = globalThis.toggleQuickDockPinPicker;
+      globalThis.toggleQuickDockPinPicker = (v) => { pinPickerClosedArg = v; return false; };
+      setLockMode("partial");
+      setLockMode("off");
+      if (prevQdToggle === undefined) delete globalThis.toggleQuickDockPinPicker; else globalThis.toggleQuickDockPinPicker = prevQdToggle;
+
+      // F. getActiveSubDimSummary() wajib menandai Mute/Hue/Sat/Strobe aktif walau pct === 100
+      resetGroupSubDims(false);
+      setGroupMasterFx("beam", { mute: true }, true);
+      setGroupMasterFx("par", { hue: 120, sat: 0, strobe: 180 }, true);
+      const gmSum = getActiveSubDimSummary();
+      const gmHasAll = !!(gmSum && gmSum.anyReduced && gmSum.muteCount === 1 && gmSum.hueCount === 1 && gmSum.satCount === 1 && gmSum.strobeCount === 1);
+      resetGroupSubDims(false);
+
+      return {
+        dropPan, dropTilt, clipOnlyPan, clipOnlyTilt, blIsFlash, blIsBlinder,
+        sizeMulAfterNan, sanParBeats, sanStrBeats,
+        prevFxLen, curFxLen: state.fx.length, tplPanMin, tplPanMax, tplOrphanRemoved,
+        pinPickerClosedArg, gmHasAll
+      };
+    })()`);
+
+    assert.ok(r.dropPan >= 90 && r.dropPan <= 140, "Blind Freeze Drop Hit Pan wajib dijepit per-fixture limiter [90..140]");
+    assert.ok(r.dropTilt >= 70 && r.dropTilt <= 110, "Blind Freeze Drop Hit Tilt wajib dijepit per-fixture limiter [70..110]");
+    assert.equal(r.clipOnlyPan, 90, "Blind Freeze fast-path wajib tetap menjepit held.pan keluar batas limiter baru ke 90");
+    assert.equal(r.clipOnlyTilt, 110, "Blind Freeze fast-path wajib tetap menjepit held.tilt keluar batas limiter baru ke 110");
+    assert.equal(r.blIsFlash, false, "Blind Freeze Group Blinder tidak boleh mencemari flag Emergency isFlashingThis");
+    assert.equal(r.blIsBlinder, true, "Blind Freeze Group Blinder wajib mengeset isBlinder=true");
+    assert.equal(Number.isFinite(r.sizeMulAfterNan), true, "setCueSlotLiveSize(NaN) tidak boleh menghasilkan NaN");
+    assert.equal(r.sizeMulAfterNan, 1, "setCueSlotLiveSize(NaN) wajib fallback aman ke 1.0");
+    assert.equal(r.sanParBeats, 4, "sanitizeProjectData wajib men-sanitasi dynamicFx.ppPar.beats korup ('bad') ke default 4");
+    assert.equal(r.sanStrBeats, 0.25, "sanitizeProjectData wajib menjepit dynamicFx.ppStrobe.beats negatif (-3) ke pecahan beat aman 0.25");
+    assert.equal(r.curFxLen, r.prevFxLen, "Template audit panjang fixture sama");
+    assert.equal(r.tplPanMin, 100, "applyRigTemplateObject wajib langsung memperbarui Fixture Limits LUT (panMin=100)");
+    assert.equal(r.tplPanMax, 130, "applyRigTemplateObject wajib langsung memperbarui Fixture Limits LUT (panMax=130)");
+    assert.equal(r.tplOrphanRemoved, true, "applyRigTemplateObject wajib membuang byFixture out-of-bounds (999)");
+    assert.equal(r.pinPickerClosedArg, false, "setLockMode('partial') wajib menutup Quick Dock Pin Picker");
+    assert.equal(r.gmHasAll, true, "getActiveSubDimSummary wajib mendeteksi Mute/Hue/Sat/Strobe aktif walau pct=100");
+  });
+
+  // 15. Regresi v15.0.0 Fase 2: Cross-Module MIDI, Multi-Cell, Auto-Arrange, Live Mixer Custom Group & Phaser XY
+  await runTest("15. v15.0 Fase 2 Audit: MIDI Release, Impact Timestamp, Custom Group Sync & Auto-Arrange Guard", () => {
+    resetDeterministicRig(evalInEngine);
+    const r = evalInEngine(`(() => {
+      // A. Momentary MIDI Note -> continuous (master_dim) wajib reset ke 0 saat masuk Full Lock (forceRelease)
+      const prevMm = state.midiMap ? JSON.parse(JSON.stringify(state.midiMap)) : makeDefaultMidiMap();
+      const prevMasterDim = masterDim;
+      state.midiMap = {
+        enabled: true,
+        softTakeover: false,
+        ledFeedback: false,
+        entries: [
+          { id: "t_mm_dim", msgType: "note", channel: 0, num: 60, keyCode: "", keyLabel: "", actionType: "master_dim", actionId: "", mode: "momentary", execMode: "", label: "Mom Master" },
+          { id: "t_mm_imp", msgType: "note", channel: 0, num: 61, keyCode: "", keyLabel: "", actionType: "pin", actionId: "impact:strobe_hit", mode: "momentary", execMode: "", label: "Pin Impact" },
+          { id: "t_mm_kbd", msgType: "kbd", channel: -1, num: 0, keyCode: "Space", keyLabel: "SPACE", actionType: "blackout", actionId: "", mode: "momentary", execMode: "", label: "Kbd BO" }
+        ]
+      };
+      rebuildMidiLookupTables();
+
+      // Tahan momentary master_dim -> 100%, lalu masuk Full Lock -> wajib kembali 0% (tidak nyangkut!)
+      masterDim = 50;
+      handleMidiMessageBytes(0x90, 60, 127);
+      const dimWhileHeld = masterDim;
+      setLockMode("full");
+      const dimAfterFullLock = masterDim;
+      const hasKbdInFullLock = hasMidiKbdBinding("Space");
+      setLockMode("off");
+      const hasKbdWhenUnlocked = hasMidiKbdBinding("Space");
+      const hasKbdUnbound = hasMidiKbdBinding("KeyZ");
+
+      // B. pin:impact:strobe_hit wajib menyetel liveImpactStartMs.strobe_hit > 0
+      liveImpact.strobe_hit = false;
+      liveImpactStartMs.strobe_hit = 0;
+      activeNowMs = 12345;
+      handleMidiMessageBytes(0x90, 61, 127);
+      const impOn = !!liveImpact.strobe_hit;
+      const impStartMs = liveImpactStartMs.strobe_hit;
+      handleMidiMessageBytes(0x80, 61, 0);
+      const impOffAfterUp = !liveImpact.strobe_hit;
+
+      // C. setGroupMaster & setGroupMasterFx wajib memanggil syncCustomBoardActiveStates()
+      let customSyncCalls = 0;
+      const prevSyncCb = globalThis.syncCustomBoardActiveStates;
+      globalThis.syncCustomBoardActiveStates = () => { customSyncCalls++; };
+      setGroupMaster("beam", 75, "scale", true);
+      setGroupMasterFx("beam", { hue: 30 }, true);
+      resetGroupSubDims(false);
+      if (prevSyncCb === undefined) delete globalThis.syncCustomBoardActiveStates; else globalThis.syncCustomBoardActiveStates = prevSyncCb;
+
+      // D. autoArrangeFixtures dengan mode tidak valid wajib return false tanpa pushUndo / mutasi manualPos
+      if (!state.layout2d) state.layout2d = makeDefaultLayout2d();
+      state.layout2d.manualPos = { "0": { u: 0.25, v: 0.5 } };
+      const undoBeforeBadArr = undoStack.length;
+      const badArrRes = autoArrangeFixtures("invalid_mode_xyz");
+      const undoAfterBadArr = undoStack.length;
+      const manualPosPreserved = !!(state.layout2d.manualPos && state.layout2d.manualPos["0"]);
+
+      // E. addMultiCellFixtureArray over-limit tidak mengorupsi state.fx / customGroups
+      const fxLenBefore = state.fx.length;
+      const grpLenBefore = (state.customGroups || []).length;
+      const prevMaxCh = state.maxCh;
+      state.maxCh = 20;
+      const overRes = addMultiCellFixtureArray({ rows: 4, cols: 4, profileId: "builtin_pixel_rgb3" });
+      const fxLenAfterOver = state.fx.length;
+      const grpLenAfterOver = (state.customGroups || []).length;
+      state.maxCh = prevMaxCh;
+
+      // F. Phaser XY _phXyLastCoordKey adalah integer (0-alloc) & clampPhaserStepToSafeBounds patuh bounds
+      const coordKeyIsNum = typeof _phXyLastCoordKey === "number";
+
+      // Restore state
+      state.midiMap = prevMm;
+      rebuildMidiLookupTables();
+      masterDim = prevMasterDim;
+
+      return {
+        dimWhileHeld, dimAfterFullLock, hasKbdInFullLock, hasKbdWhenUnlocked, hasKbdUnbound,
+        impOn, impStartMs, impOffAfterUp,
+        customSyncCalls,
+        badArrRes, undoBeforeBadArr, undoAfterBadArr, manualPosPreserved,
+        overOk: !!(overRes && overRes.ok), fxLenBefore, fxLenAfterOver, grpLenBefore, grpLenAfterOver,
+        coordKeyIsNum
+      };
+    })()`);
+
+    assert.equal(r.dimWhileHeld, 100, "Momentary MIDI Note -> master_dim wajib naik ke 100 saat ditekan");
+    assert.equal(r.dimAfterFullLock, 0, "setLockMode('full') wajib melepas momentary MIDI continuous kembali ke 0 (forceRelease)");
+    assert.equal(r.hasKbdInFullLock, false, "hasMidiKbdBinding wajib false saat Full Lock");
+    assert.equal(r.hasKbdWhenUnlocked, true, "hasMidiKbdBinding wajib true untuk tombol Space yang ter-map");
+    assert.equal(r.hasKbdUnbound, false, "hasMidiKbdBinding wajib false untuk tombol yang tidak ter-map");
+    assert.equal(r.impOn, true, "MIDI pin impact:strobe_hit wajib mengaktifkan liveImpact.strobe_hit");
+    assert.equal(r.impStartMs, 12345, "MIDI pin impact:strobe_hit wajib menyetel liveImpactStartMs.strobe_hit");
+    assert.equal(r.impOffAfterUp, true, "MIDI Note Off momentary impact wajib mematikan liveImpact.strobe_hit");
+    assert.ok(r.customSyncCalls >= 2, "setGroupMaster & setGroupMasterFx wajib memanggil syncCustomBoardActiveStates()");
+    assert.equal(r.badArrRes, false, "autoArrangeFixtures dengan mode tidak valid wajib mengembalikan false");
+    assert.equal(r.undoAfterBadArr, r.undoBeforeBadArr, "autoArrangeFixtures mode invalid tidak boleh pushUndo");
+    assert.equal(r.manualPosPreserved, true, "autoArrangeFixtures mode invalid tidak boleh menghapus layout2d.manualPos");
+    assert.equal(r.overOk, false, "addMultiCellFixtureArray over-limit DMX wajib ditolak bersih");
+    assert.equal(r.fxLenAfterOver, r.fxLenBefore, "addMultiCellFixtureArray over-limit tidak boleh mengubah state.fx");
+    assert.equal(r.grpLenAfterOver, r.grpLenBefore, "addMultiCellFixtureArray over-limit tidak boleh menambah customGroups");
+    assert.equal(r.coordKeyIsNum, true, "Phaser XY _phXyLastCoordKey wajib integer (0 alokasi string per frame)");
+  });
+
+  // 16. Regresi v15.0.0 Fase 3: Super Scene Cross-Module Ownership, Undo/Export Overlay, Custom Group Key, Scene Master Cancel & Orphan 60fps
+  await runTest("16. v15.0 Fase 3 Audit: Super Scene Undo/Export Overlay, Custom Group grp:, Scene Master Cancel, Orphan 60fps & NaN Guard", () => {
+    resetDeterministicRig(evalInEngine);
+    const r = evalInEngine(`(() => {
+      stopSuperScene(false, true);
+      stopPlayback(false, false);
+
+      // Siapkan 1 Cue & 1 Custom Group
+      const bk = state.cueBanks[0];
+      bk.buttons = [
+        {
+          id: "ss_cue_1",
+          name: "SS Cue 1",
+          color: "#38bdf8",
+          target: "all",
+          pressMode: "toggle",
+          priority: "ltp",
+          loop: true,
+          offOnOverwrite: true,
+          steps: [{ time: 0, hold: 0, state: snapAll(false).map((s) => Object.assign({}, s, { dim: 220 })) }]
+        }
+      ];
+      state.customGroups = [{ id: "cg_ss_test", name: "Front Truss", indices: [0, 1] }];
+      reconcileGroupMasters();
+      setGroupMaster("grp:cg_ss_test", 100, "scale", true);
+      setLiveRecipeColors("#112233", "#445566", { presetKey: "custom", skipUndo: true, skipPersist: true, triggerFade: false });
+
+      // Buat Super Scene uji dengan: Cue, Custom Group Mixer (legacy unprefixed + grp:), Recipe, Orphan FX/Look, dan NaN block
+      state.superScenes = [{
+        id: "ss_audit_16",
+        name: "Audit F3",
+        audioName: "",
+        bpm: 120,
+        durationSec: 30,
+        loop: false,
+        snapBeat: true,
+        tracks: [
+          {
+            id: "trk_1", name: "Cue", muted: false, solo: false,
+            blocks: [{ id: "b_cue", kind: "cue", refId: "ss_cue_1", label: "SS Cue", startSec: 0, durSec: 10, color: "#3b82f6", params: {} }]
+          },
+          {
+            id: "trk_2", name: "Mix+Rec", muted: false, solo: false,
+            blocks: [
+              { id: "b_mix_cg", kind: "mixer", refId: "cg_ss_test", label: "CG Mix", startSec: 0, durSec: 10, color: "#f59e0b", params: { groupKey: "cg_ss_test", pct: 45, strobe: 90 } },
+              { id: "b_rec", kind: "recipe", refId: "custom", label: "Rec", startSec: 0, durSec: 10, color: "#10b981", params: { presetKey: "custom", colA: "#ff00aa", colB: "#00ffaa" } }
+            ]
+          },
+          {
+            id: "trk_3", name: "Orphans+NaN", muted: false, solo: false,
+            blocks: [
+              { id: "b_orph_fx", kind: "fx", refId: "tidak_ada_pat_xyz", label: "Orphan FX", startSec: 0, durSec: 10, color: "#06b6d4", params: { fxKind: "beam", patternKey: "tidak_ada_pat_xyz" } },
+              { id: "b_orph_lk", kind: "look", refId: "tidak_ada_look_xyz", label: "Orphan Look", startSec: 0, durSec: 10, color: "#eab308", params: {} },
+              { id: "b_orph_mx", kind: "mixer", refId: "grp:cg_hilang", label: "Orphan Mix", startSec: 0, durSec: 10, color: "#f59e0b", params: { groupKey: "grp:cg_hilang", pct: 20 } },
+              { id: "b_nan_rec", kind: "recipe", refId: "custom", label: "NaN Rec", startSec: NaN, durSec: 5, color: "#10b981", params: { presetKey: "custom", colA: "#010203", colB: "#040506" } }
+            ]
+          }
+        ]
+      }];
+      state.activeSuperSceneId = "ss_audit_16";
+
+      // A. Scrub ke t=2s: Custom Group mixer (termasuk legacy unprefixed id) wajib aktif ke 45%, Recipe ke #ff00aa, NaN block di-skip, Orphan FX/Look TIDAK klaim ownership
+      scrubSuperSceneTo(2, { skipUi: true });
+      const cgEntry = getGroupMasterEntry("grp:cg_ss_test");
+      const cgPctActive = cgEntry ? cgEntry.pct : -1;
+      const cgStrobeActive = cgEntry ? cgEntry.strobe : -1;
+      const recColActive = state.colorRecipes ? state.colorRecipes.colA : "";
+      const orphanBeamOwned = !!_ssOwnedFx.beam;
+      const orphanLookOwned = !!_ssOwnedLook;
+      const orphanFxMarked = isSuperSceneBlockOrphan(state.superScenes[0].tracks[2].blocks[0]);
+      const orphanMixMarked = isSuperSceneBlockOrphan(state.superScenes[0].tracks[2].blocks[2]);
+      const validMixMarked = isSuperSceneBlockOrphan(state.superScenes[0].tracks[1].blocks[0]);
+
+      // B. captureUndoSnapshot() & buildExportText('json') wajib menyimpan baseline bersih (#112233 & 100%), BUKAN override sementara Super Scene!
+      const undoSnapObj = JSON.parse(captureUndoSnapshot());
+      const exportObj = JSON.parse(buildExportText("json"));
+      const undoRecColA = undoSnapObj.colorRecipes ? undoSnapObj.colorRecipes.colA : "";
+      const undoCgPct = (undoSnapObj.groupMasters && undoSnapObj.groupMasters["grp:cg_ss_test"]) ? undoSnapObj.groupMasters["grp:cg_ss_test"].pct : -1;
+      const exportRecColA = exportObj.colorRecipes ? exportObj.colorRecipes.colA : "";
+      const exportCgPct = (exportObj.groupMasters && exportObj.groupMasters["grp:cg_ss_test"]) ? exportObj.groupMasters["grp:cg_ss_test"].pct : -1;
+
+      // C. Scene Master Arm -> Cancel saat Super Scene punya Cue aktif TIDAK boleh mempromosikan Cue Super Scene ke _manualCueIds!
+      playSuperScene(false);
+      const cueOwnedBeforeSm = isCueOwnedBySuperScene("ss_cue_1");
+      armSceneMaster();
+      // Coba createSuperScene() & loadAudioFile() saat Scene Master ARMED & Super Scene punya owned -> wajib ditolak agar staging tidak korup!
+      const createdDuringSm = createSuperScene("Blocked Scene");
+      const prevAudioFile = audioDecodedFile;
+      loadAudioFile({ name: "blocked_during_sm.mp3" });
+      const audioBlockedDuringSm = (audioDecodedFile === prevAudioFile) && hasSuperSceneOwnedState();
+      cancelSceneMaster(true);
+      const cueStillInManualAfterCancel = _manualCueIds.has("ss_cue_1");
+      stopSuperScene(false, true);
+      const cueRunningAfterStop = isCueBtnRunning("ss_cue_1");
+      const recColAfterStop = state.colorRecipes ? state.colorRecipes.colA : "";
+      const cgPctAfterStop = (getGroupMasterEntry("grp:cg_ss_test") || {}).pct;
+
+      // D. sanitizeProjectData wajib menormalisasi mixer groupKey custom unprefixed -> "grp:<id>"
+      const san = sanitizeProjectData({
+        app: "previs3d",
+        fx: state.fx,
+        customGroups: [{ id: "cg_san_1", name: "San Group", indices: [0] }],
+        superScenes: [{
+          id: "ss_s1", name: "San SS", bpm: 120, durationSec: 20,
+          tracks: [{
+            id: "t1", name: "T1", muted: false, solo: false,
+            blocks: [{ id: "b1", kind: "mixer", refId: "cg_san_1", startSec: 0, durSec: 4, params: { groupKey: "cg_san_1", pct: 60 } }]
+          }]
+        }]
+      });
+      const sanGroupKey = san.superScenes[0].tracks[0].blocks[0].params.groupKey;
+
+      // E. applyRigTemplateObject wajib menghentikan Super Scene & melepas owned state bersih
+      playSuperScene(true);
+      const playingBeforeTpl = isSuperScenePlaying();
+      const uiStubNames = ["renderColorSwatches", "renderPalettes", "syncMasterBarUI", "syncSelectionUI", "syncFadersAndRig", "renderProfileEditor", "renderTestRawUI", "renderDMX", "updateHeaderMeta", "syncRigProUI"];
+      const savedStubs = {};
+      uiStubNames.forEach((k) => { savedStubs[k] = globalThis[k]; if (typeof globalThis[k] !== "function") globalThis[k] = () => {}; });
+      const hadRfm = Object.prototype.hasOwnProperty.call(globalThis, "renderedFaderMode");
+      const prevRfm = globalThis.renderedFaderMode;
+      globalThis.renderedFaderMode = "";
+      applyRigTemplateObject({ name: "SS Stop Tpl", fx: state.fx.map((f) => Object.assign({}, f)) });
+      const playingAfterTpl = isSuperScenePlaying();
+      const ownedAfterTpl = hasSuperSceneOwnedState();
+      uiStubNames.forEach((k) => { if (savedStubs[k] === undefined) delete globalThis[k]; else globalThis[k] = savedStubs[k]; });
+      if (!hadRfm) delete globalThis.renderedFaderMode; else globalThis.renderedFaderMode = prevRfm;
+
+      return {
+        cgPctActive, cgStrobeActive, recColActive,
+        orphanBeamOwned, orphanLookOwned, orphanFxMarked, orphanMixMarked, validMixMarked,
+        undoRecColA, undoCgPct, exportRecColA, exportCgPct,
+        cueOwnedBeforeSm, createdDuringSm, audioBlockedDuringSm, cueStillInManualAfterCancel, cueRunningAfterStop,
+        recColAfterStop, cgPctAfterStop, sanGroupKey,
+        playingBeforeTpl, playingAfterTpl, ownedAfterTpl
+      };
+    })()`);
+
+    assert.equal(r.cgPctActive, 45, "Super Scene mixer block untuk Custom Group wajib mengeset Group Master pct=45");
+    assert.equal(r.cgStrobeActive, 90, "Super Scene mixer block untuk Custom Group wajib mengeset Group Master strobe=90");
+    assert.equal(r.recColActive, "#ff00aa", "Super Scene recipe block aktif wajib menerapkan #ff00aa (NaN block wajib di-skip)");
+    assert.equal(r.orphanBeamOwned, false, "Orphan FX block tidak boleh mengklaim _ssOwnedFx.beam");
+    assert.equal(r.orphanLookOwned, false, "Orphan Look block tidak boleh mengklaim _ssOwnedLook");
+    assert.equal(r.orphanFxMarked, true, "Orphan FX block wajib terdeteksi oleh isSuperSceneBlockOrphan()");
+    assert.equal(r.orphanMixMarked, true, "Orphan Mixer custom group wajib terdeteksi oleh isSuperSceneBlockOrphan()");
+    assert.equal(r.validMixMarked, false, "Mixer block custom group valid wajib bukan orphan");
+    assert.equal(r.undoRecColA, "#112233", "captureUndoSnapshot() wajib menyimpan baseline Recipe bersih (#112233), bukan override Super Scene");
+    assert.equal(r.undoCgPct, 100, "captureUndoSnapshot() wajib menyimpan baseline Group Master bersih (100%), bukan override Super Scene");
+    assert.equal(r.exportRecColA, "#112233", "buildExportText('json') wajib mengekspor baseline Recipe bersih (#112233)");
+    assert.equal(r.exportCgPct, 100, "buildExportText('json') wajib mengekspor baseline Group Master bersih (100%)");
+    assert.equal(r.cueOwnedBeforeSm, true, "Cue yang dimulai Super Scene wajib tercatat di isCueOwnedBySuperScene()");
+    assert.equal(r.createdDuringSm, null, "createSuperScene() wajib ditolak saat Scene Master ARMED & Super Scene masih memegang owned state");
+    assert.equal(r.audioBlockedDuringSm, true, "loadAudioFile() wajib ditolak saat Scene Master ARMED & Super Scene masih memegang owned state agar staging tidak korup");
+    assert.equal(r.cueStillInManualAfterCancel, false, "cancelSceneMaster() DILARANG mempromosikan Cue milik Super Scene ke _manualCueIds");
+    assert.equal(r.cueRunningAfterStop, false, "stopSuperScene() setelah cancelSceneMaster() wajib tetap bisa mematikan Cue milik Super Scene");
+    assert.equal(r.recColAfterStop, "#112233", "stopSuperScene() wajib memulihkan Recipe baseline ke #112233");
+    assert.equal(r.cgPctAfterStop, 100, "stopSuperScene() wajib memulihkan Custom Group Master baseline ke 100%");
+    assert.equal(r.sanGroupKey, "grp:cg_san_1", "sanitizeProjectData wajib menormalisasi custom groupKey unprefixed ke 'grp:cg_san_1'");
+    assert.equal(r.playingBeforeTpl, true, "Super Scene aktif sebelum applyRigTemplateObject");
+    assert.equal(r.playingAfterTpl, false, "applyRigTemplateObject wajib menghentikan Super Scene");
+    assert.equal(r.ownedAfterTpl, false, "applyRigTemplateObject wajib melepas seluruh owned state Super Scene");
+  });
+
+  // --------------------------------------------------------------------------
+  // TEST 17: v13.1 Blind Pro Cross-Module Audit (Export/Undo, rawCh, Rig Revert, Include Lock, AI Helper)
+  // --------------------------------------------------------------------------
+  await runTest("17. v13.1 Blind Pro Audit: Safe Export/Undo Overlay, Freeze rawCh Isolation, Rig Revert & Include Lock Guard", () => {
+    resetDeterministicRig(evalInEngine);
+    const r = evalInEngine(`(() => {
+      stopPlayback(false, false);
+      if (typeof stopSuperScene === "function") stopSuperScene(false, true);
+      if (typeof resetBlindRuntimeState === "function") resetBlindRuntimeState();
+      if (typeof resetSceneMasterRuntimeState === "function") resetSceneMasterRuntimeState();
+      setLockMode("off");
+
+      const uiStubNames = ["rebuild3D", "renderColorSwatches", "renderPresetLibraryUI", "renderProfileEditor", "syncSelectionUI", "syncFadersAndRig", "renderTestRawUI", "renderDMX", "sendFailsafeConfigToEsp32", "syncRigProUI", "syncFaderProUI", "syncLiveRecipeUI", "syncLayout2dUI", "syncPatternUI", "syncChaseUI", "syncPhaserUI", "syncPixelMapUI", "renderCueList", "updateHeaderMeta", "syncMasterBarUI", "renderPalettes"];
+      const savedStubs = {};
+      uiStubNames.forEach((k) => { savedStubs[k] = globalThis[k]; if (typeof globalThis[k] !== "function") globalThis[k] = () => {}; });
+      const hadRfm = Object.prototype.hasOwnProperty.call(globalThis, "renderedFaderMode");
+      const prevRfm = globalThis.renderedFaderMode;
+      globalThis.renderedFaderMode = "";
+
+      try {
+        // A. Freeze rawCh isolation: mutating state.fx[0].rawCh in Blind MUST NOT leak into blindHoldEff[0].rawCh
+        state.fx[0].dim = 120;
+        state.fx[0].rawCh = [10, 20, 30];
+        state.colorRecipes.colA = "#123456";
+        toggleFaderBlind(true);
+        state.fx[0].dim = 250;
+        state.fx[0].rawCh[0] = 240;
+        state.colorRecipes.colA = "#fedcba";
+        const holdRaw0AfterBlindEdit = (Array.isArray(blindHoldEff) && blindHoldEff[0] && Array.isArray(blindHoldEff[0].rawCh))
+          ? blindHoldEff[0].rawCh[0]
+          : -1;
+
+        // B. buildExportText("json") during Blind MUST export baseline (dim=120, colA=#123456), NOT draft
+        const expBlind = JSON.parse(buildExportText("json"));
+        const expBlindDim0 = expBlind.fx[0].dim;
+        const expBlindColA = expBlind.colorRecipes.colA;
+
+        // C. autoArrangeFixtures / applyBatchRigEdit / assignProfileToSelectedFixtures during Blind MUST revert Blind first
+        sel = new Set([0]);
+        autoArrangeFixtures("line", { indices: [0, 1] });
+        const blindAfterArrange = !!faderBlind;
+        const dim0AfterArrange = state.fx[0].dim;
+
+        // Re-enter Blind, mutate dim, then applyBatchRigEdit -> must auto-revert Blind
+        toggleFaderBlind(true);
+        state.fx[0].dim = 244;
+        sel = new Set([0, 1]);
+        applyBatchRigEdit("selected", { angle: true });
+        const blindAfterBatch = !!faderBlind;
+        const dim0AfterBatch = state.fx[0].dim;
+
+        // Re-enter Blind, mutate dim, then assignProfileToSelectedFixtures -> must auto-revert Blind
+        toggleFaderBlind(true);
+        state.fx[0].dim = 233;
+        const curProfId = state.fx[0].profileId;
+        assignProfileToSelectedFixtures(curProfId, false, [0]);
+        const blindAfterProf = !!faderBlind;
+        const dim0AfterProf = state.fx[0].dim;
+
+        // D. Scene Master ARMED: buildExportText("json") & captureUndoSnapshot() MUST export/snapshot baseline, NOT draft
+        state.fx[0].dim = 88;
+        state.colorRecipes.colA = "#224466";
+        const smArmed = armSceneMaster();
+        state.fx[0].dim = 255;
+        state.colorRecipes.colA = "#ff00ff";
+        const expSm = JSON.parse(buildExportText("json"));
+        const undoSm = JSON.parse(captureUndoSnapshot());
+        const expSmDim0 = expSm.fx[0].dim;
+        const expSmColA = expSm.colorRecipes.colA;
+        const undoSmDim0 = undoSm.fx[0].dim;
+        const undoSmColA = undoSm.colorRecipes.colA;
+
+        // assignProfileToSelectedFixtures during Scene Master ARMED MUST cancel Scene Master & restore baseline dim=88 before pushUndo
+        assignProfileToSelectedFixtures(curProfId, false, [0]);
+        const smArmedAfterProf = isSceneMasterArmed();
+        const dim0AfterSmProf = state.fx[0].dim;
+
+        // E. includeCueToProgrammer() MUST obey guardLiveLocked even if faderBlind is set
+        const prevLock = lockMode;
+        const prevLiveLocked = liveLocked;
+        lockMode = "partial";
+        liveLocked = true;
+        faderBlind = true;
+        const incBlocked = includeCueToProgrammer("cue_nondestructive", 0, { switchToFader: false });
+        faderBlind = false;
+        lockMode = prevLock;
+        liveLocked = prevLiveLocked;
+
+        return {
+          holdRaw0AfterBlindEdit,
+          expBlindDim0, expBlindColA,
+          blindAfterArrange, dim0AfterArrange,
+          blindAfterBatch, dim0AfterBatch,
+          blindAfterProf, dim0AfterProf,
+          smArmed, expSmDim0, expSmColA, undoSmDim0, undoSmColA,
+          smArmedAfterProf, dim0AfterSmProf,
+          incBlocked
+        };
+      } finally {
+        uiStubNames.forEach((k) => { if (savedStubs[k] === undefined) delete globalThis[k]; else globalThis[k] = savedStubs[k]; });
+        if (!hadRfm) delete globalThis.renderedFaderMode; else globalThis.renderedFaderMode = prevRfm;
+      }
+    })()`);
+
+    assert.equal(r.holdRaw0AfterBlindEdit, 10, "captureBlindStageOutputs() wajib deep-clone rawCh agar mutasi Blind tidak membocori blindHoldEff");
+    assert.equal(r.expBlindDim0, 120, "buildExportText('json') saat Blind wajib mengekspor blindBaseFx.dim (120), bukan draft Blind (250)");
+    assert.equal(r.expBlindColA, "#123456", "buildExportText('json') saat Blind wajib mengekspor blindBaseRecipes.colA (#123456)");
+    assert.equal(r.blindAfterArrange, false, "autoArrangeFixtures() wajib otomatis mematikan/revert Blind sebelum pushUndo");
+    assert.equal(r.dim0AfterArrange, 120, "autoArrangeFixtures() wajib memulihkan baseline Blind (120), bukan draft (250)");
+    assert.equal(r.blindAfterBatch, false, "applyBatchRigEdit() wajib otomatis revert Blind sebelum pushUndo");
+    assert.equal(r.dim0AfterBatch, 120, "applyBatchRigEdit() wajib memulihkan baseline Blind (120), bukan draft (244)");
+    assert.equal(r.blindAfterProf, false, "assignProfileToSelectedFixtures() wajib otomatis revert Blind sebelum pushUndo");
+    assert.equal(r.dim0AfterProf, 120, "assignProfileToSelectedFixtures() wajib memulihkan baseline Blind (120), bukan draft (233)");
+    assert.equal(r.smArmed, true, "armSceneMaster() harus aktif");
+    assert.equal(r.expSmDim0, 88, "buildExportText('json') saat Scene Master ARMED wajib mengekspor baseline dim (88), bukan draft (255)");
+    assert.equal(r.expSmColA, "#224466", "buildExportText('json') saat Scene Master ARMED wajib mengekspor baseline Recipe (#224466)");
+    assert.equal(r.undoSmDim0, 88, "captureUndoSnapshot() saat Scene Master ARMED wajib merekam baseline dim (88), bukan draft (255)");
+    assert.equal(r.undoSmColA, "#224466", "captureUndoSnapshot() saat Scene Master ARMED wajib merekam baseline Recipe (#224466)");
+    assert.equal(r.smArmedAfterProf, false, "assignProfileToSelectedFixtures() wajib otomatis membatalkan Scene Master ARMED");
+    assert.equal(r.dim0AfterSmProf, 88, "assignProfileToSelectedFixtures() wajib memulihkan baseline Scene Master (88) sebelum mutasi profil");
+    assert.equal(r.incBlocked, false, "includeCueToProgrammer() wajib diblokir guardLiveLocked saat liveLocked meskipun faderBlind=true");
+
+    // F. AI Helper safe_act "stop_blind" wajib memanggil revertFaderBlind (bukan langsung commit via toggleFaderBlind(false))
+    const aiHelperSrc = fs.readFileSync(path.join(WWW_DIR, "js/ency/14-ai-helper.js"), "utf8");
+    const stopBlindMatch = aiHelperSrc.match(/act\.act\s*===\s*"stop_blind"\s*\)\s*\{([^}]+)\}/);
+    assert.ok(stopBlindMatch, "Handler safe_act 'stop_blind' harus ditemukan di 14-ai-helper.js");
+    assert.ok(stopBlindMatch[1].includes("revertFaderBlind"), "safe_act 'stop_blind' wajib memanggil revertFaderBlind() agar tidak memaksa commit draft Blind");
+
+    // G. Show Lock guards di Tab Fader (12b/12c) & sinkronisasi kalibrasi fisik Rig -> blindBaseFx (15c)
+    const faderUiSrc = fs.readFileSync(path.join(WWW_DIR, "js/12b-ui-fader.js"), "utf8");
+    const faderProSrc = fs.readFileSync(path.join(WWW_DIR, "js/12c-ui-fader-pro.js"), "utf8");
+    const rigEvtSrc = fs.readFileSync(path.join(WWW_DIR, "js/15c-events-cue-test-rig.js"), "utf8");
+    assert.ok(faderUiSrc.includes('guardLiveLocked(`Fader Raw Ch ${c}`)'), "Fader Raw Direct wajib dijaga guardLiveLocked");
+    assert.ok(faderUiSrc.includes('guardLiveLocked(`Dimmer L${fi + 1}`)'), "Fader Dimmer Bank All wajib dijaga guardLiveLocked");
+    assert.ok(faderUiSrc.includes('guardLiveLocked(`Fader ${entry.name}`)'), "Fader Custom Channel wajib dijaga guardLiveLocked");
+    assert.ok(faderUiSrc.includes('guardLiveLocked(`Kontrol Cepat ${title}`)'), "Tombol Quick Preset qfx wajib dijaga guardLiveLocked");
+    assert.ok(/function commitFaderPrecisionValue[\s\S]{0,220}guardLiveLocked\("Presisi DMX"\)/.test(faderProSrc), "commitFaderPrecisionValue() wajib dijaga guardLiveLocked");
+    assert.ok(rigEvtSrc.includes("_syncRigPhysicalToBlindBase") && rigEvtSrc.includes("_pushRigMainUndo"), "Kalibrasi & posisi fisik Tab Rig wajib sinkron ke blindBaseFx dan pushUndo utama");
+  });
+
+  // --------------------------------------------------------------------------
+  // TEST 18: v13.2 MAtricks Pro Cross-Module Guards (Scene Master Cancel, Kill Strobe Mid-Sweep, Palette Snap & Rig Sort)
+  // --------------------------------------------------------------------------
+  await runTest("18. v13.2 MAtricks Pro Audit: Scene Master Cancel, Kill Strobe Mid-Sweep, Palette Snap & Rig Sort", () => {
+    resetDeterministicRig(evalInEngine);
+    const r = evalInEngine(`(() => {
+      stopPlayback(false, false);
+      if (typeof stopSuperScene === "function") stopSuperScene(false, true);
+      if (typeof resetBlindRuntimeState === "function") resetBlindRuntimeState();
+      if (typeof resetSceneMasterRuntimeState === "function") resetSceneMasterRuntimeState();
+      setLockMode("off");
+      const uiStubs = ["rebuild3D", "syncSelectionUI", "syncFadersAndRig", "renderTestRawUI", "renderDMX", "sendFailsafeConfigToEsp32", "persist", "syncLiveDeckProUI", "syncLiveOverrideUI", "syncLiveMatricksUI", "syncSceneMasterUI", "syncActiveHoldStatusStrip", "syncCustomBoardActiveStates", "flushArtNetNow", "notifyAiOperatorOverride", "triggerBeamFxRefresh", "updateHeaderMeta", "syncMasterBarUI", "syncPatternUI", "syncChaseUI", "syncPhaserUI", "syncPixelMapUI", "syncLayout2dUI", "syncLiveRecipeUI", "syncAutoBuskUI", "syncAiDirectorUI", "syncMasterSpeedCrossUI", "syncSuperSceneUI", "syncCueListRunningStates", "syncPlaybackExecUI"];
+      const saved = {};
+      uiStubs.forEach((k) => { saved[k] = globalThis[k]; if (typeof globalThis[k] !== "function") globalThis[k] = () => {}; });
+      try {
+        // Siapkan rig 4 Beam (L0..L3) + 2 Par (L4..L5) dengan x teracak agar sortFixturesLeftToRight benar-benar meremap
+        state.fx = [
+          makeDefaultFixture(0, { type: "beam", x: -3 }),
+          makeDefaultFixture(1, { type: "beam", x: -1 }),
+          makeDefaultFixture(2, { type: "beam", x: 1 }),
+          makeDefaultFixture(3, { type: "beam", x: 3 }),
+          makeDefaultFixture(4, { type: "par", x: -2 }),
+          makeDefaultFixture(5, { type: "par", x: 2 })
+        ];
+        state.fx.forEach((f) => { f.dim = 200; f.strobe = 0; f.pan = 128; f.tilt = 110; f.r = 10; f.g = 20; f.b = 30; });
+        sel = new Set([0, 1, 2, 3, 4, 5]);
+        liveOverride.look = null;
+        liveOverride.color = null;
+        liveOverride.optics = { gobo: null, prism: null, spin: false, frost: null, strobe: null };
+        liveBuskBlend = null;
+        smoothTrans = null;
+        cueReleaseTransitions = [];
+        state.buskFadeSec = 1.5;
+        state.matricks = Object.assign(makeDefaultMatricks(), { timingMode: "delay", delaySweepSec: 1.5, wings: 2, paletteTiming: true });
+        activeNowMs = 10000;
+        activeNowSec = 10;
+        invalidateEffFrameCache();
+
+        // A. Scene Master Cancel wajib membuang liveBuskBlend & cueReleaseTransitions dari staging batal (0 kebocoran)
+        const smOk = armSceneMaster();
+        applyColPalette({ col: 20, rgbw: [255, 0, 0, 0] });
+        const hadBlendInSm = !!liveBuskBlend;
+        cueReleaseTransitions.push({ t0Ms: activeNowMs, durMs: 1200, maxDelayMs: 500, totalMs: 1700, fromByFx: { 0: { dim: 255, pan: 10, tilt: 10, col: 0 } } });
+        cancelSceneMaster(true);
+        const blendAfterSmCancel = liveBuskBlend;
+        const relAfterSmCancel = cueReleaseTransitions.length;
+        activeNowMs = 10100; activeNowSec = 10.1;
+        invalidateEffFrameCache();
+        const effParAfterCancel = computeEffectiveFixtureOutput(4, state.fx[4], 10.1, true);
+
+        // B. Kill Strobe wajib tembus 0ms meski liveBuskBlend (Delay Sweep) sedang berjalan dengan fromArr.strobe=200
+        state.fx[0].strobe = 200; state.fx[3].strobe = 200;
+        activeNowMs = 20000; activeNowSec = 20;
+        invalidateEffFrameCache();
+        captureBuskFadeFrom([0, 1, 2, 3], { opticsOnly: true });
+        applyLiveOpticOverride("kill_strobe");
+        activeNowMs = 20050; activeNowSec = 20.05;
+        invalidateEffFrameCache();
+        const strobeAfterKillMidSweep0 = computeEffectiveFixtureOutput(0, state.fx[0], 20.05, true).strobe;
+        const strobeAfterKillMidSweep3 = computeEffectiveFixtureOutput(3, state.fx[3], 20.05, true).strobe;
+        clearLiveOpticsOverride(true);
+        state.fx[0].strobe = 0; state.fx[3].strobe = 0;
+
+        // C. Palette Snap (paletteTiming=false) wajib membuang liveBuskBlend stale yang masih berjalan
+        state.matricks.paletteTiming = true;
+        activeNowMs = 30000; activeNowSec = 30;
+        applyPosPalette({ preset: "fan" }, true);
+        const blendDuringPalTimed = !!liveBuskBlend;
+        state.matricks.paletteTiming = false;
+        activeNowMs = 30100; activeNowSec = 30.1;
+        applyPosPalette({ preset: "center" }, true);
+        const blendAfterPosSnap = liveBuskBlend;
+        state.matricks.paletteTiming = true;
+        applyLiveSingleColor("Biru");
+        const blendBeforeColSnap = !!liveBuskBlend;
+        state.matricks.paletteTiming = false;
+        applyColPalette({ col: 32, rgbw: [0, 255, 0, 0] });
+        const blendAfterColSnap = liveBuskBlend;
+
+        // D. sortFixturesLeftToRight() wajib membersihkan liveBuskBlend & smoothTrans agar indeks lama tidak bentrok tipe
+        state.matricks.paletteTiming = true;
+        activeNowMs = 40000; activeNowSec = 40;
+        captureBuskFadeFrom([0, 1, 2, 3, 4, 5]);
+        smoothTrans = { t0: 40000, durMs: 1000, maxDelayMs: 500, totalMs: 1500, fromMap: new Map(), toMap: new Map() };
+        const hadBlendBeforeSort = !!liveBuskBlend;
+        sortFixturesLeftToRight();
+        const blendAfterSort = liveBuskBlend;
+        const smoothAfterSort = smoothTrans;
+        invalidateEffFrameCache();
+        const eff0AfterSort = computeEffectiveFixtureOutput(0, state.fx[0], 40.1, true);
+
+        // E. cueGoBack() pada multi-step Cue wajib memanggil _assignCueSlotSweepDelays(sl) agar sweep tidak stale
+        state.matricks = Object.assign(makeDefaultMatricks(), { timingMode: "delay", delaySweepSec: 0, wings: 0 });
+        const bk0 = getActiveCueBank();
+        const mkStepState = (dVal) => state.fx.map((f) => Object.assign(makeFixtureState(f), { dim: dVal }));
+        const goBackBtn = {
+          id: "cue_goback_sweep_test",
+          name: "GoBackSweep",
+          trigger: "go",
+          curve: "smooth",
+          target: "all",
+          steps: [
+            { name: "S1", time: 0.6, hold: 0, state: mkStepState(100) },
+            { name: "S2", time: 1.2, hold: 0, state: mkStepState(255) }
+          ]
+        };
+        bk0.buttons.push(goBackBtn);
+        activeNowMs = 50000; activeNowSec = 50;
+        startCueButton(goBackBtn.id, "button", bk0.buttons.length - 1, 0, activeNowMs);
+        const slGb = getCueSlotByBtnId(goBackBtn.id);
+        const sweepBeforeGoNext = slGb ? slGb.sweepMaxDelayMs : -1;
+        activeNowMs = 51000; activeNowSec = 51;
+        cueGoNext();
+        state.matricks.delaySweepSec = 1.2;
+        activeNowMs = 52000; activeNowSec = 52;
+        cueGoBack();
+        const sweepAfterGoBackOn = slGb ? slGb.sweepMaxDelayMs : -1;
+        activeNowMs = 53000; activeNowSec = 53;
+        cueGoNext();
+        state.matricks.delaySweepSec = 0;
+        activeNowMs = 54000; activeNowSec = 54;
+        cueGoBack();
+        const sweepAfterGoBackOff = slGb ? slGb.sweepMaxDelayMs : -1;
+        stopPlayback(false, false);
+        bk0.buttons.pop();
+
+        return {
+          smOk, hadBlendInSm, blendAfterSmCancel, relAfterSmCancel,
+          parRAfterCancel: effParAfterCancel.r,
+          strobeAfterKillMidSweep0, strobeAfterKillMidSweep3,
+          blendDuringPalTimed, blendAfterPosSnap, blendBeforeColSnap, blendAfterColSnap,
+          hadBlendBeforeSort, blendAfterSort, smoothAfterSort,
+          panFiniteAfterSort: Number.isFinite(eff0AfterSort.pan),
+          sweepBeforeGoNext, sweepAfterGoBackOn, sweepAfterGoBackOff
+        };
+      } finally {
+        uiStubs.forEach((k) => { if (saved[k] === undefined) delete globalThis[k]; else globalThis[k] = saved[k]; });
+      }
+    })()`);
+
+    assert.equal(r.smOk, true, "armSceneMaster() harus aktif");
+    assert.equal(r.hadBlendInSm, true, "Staging Live Color saat Scene Master harus membuat liveBuskBlend");
+    assert.equal(r.blendAfterSmCancel, null, "cancelSceneMaster() wajib mengosongkan liveBuskBlend agar warna staging batal tidak bocor");
+    assert.equal(r.relAfterSmCancel, 0, "cancelSceneMaster() wajib mengosongkan cueReleaseTransitions");
+    assert.equal(r.parRAfterCancel, 10, "Output Par pasca cancelSceneMaster() wajib kembali ke baseline R=10 (0 kebocoran merah staging)");
+    assert.equal(r.strobeAfterKillMidSweep0, 0, "Kill Strobe wajib tembus 0ms pada L0 meski Delay Sweep sedang berjalan");
+    assert.equal(r.strobeAfterKillMidSweep3, 0, "Kill Strobe wajib tembus 0ms pada L3 meski Delay Sweep sedang berjalan");
+    assert.equal(r.blendDuringPalTimed, true, "applyPosPalette() dengan paletteTiming=true harus membuat liveBuskBlend");
+    assert.equal(r.blendAfterPosSnap, null, "applyPosPalette() saat paletteTiming=false (Snap) wajib membuang liveBuskBlend lama");
+    assert.equal(r.blendBeforeColSnap, true, "Live Color sebelum Color Palette Snap harus membuat liveBuskBlend");
+    assert.equal(r.blendAfterColSnap, null, "applyColPalette() saat paletteTiming=false (Snap) wajib membuang liveBuskBlend lama");
+    assert.equal(r.hadBlendBeforeSort, true, "Harus ada liveBuskBlend sebelum sortFixturesLeftToRight()");
+    assert.equal(r.blendAfterSort, null, "sortFixturesLeftToRight() wajib membersihkan liveBuskBlend agar indeks lama tidak bentrok");
+    assert.equal(r.smoothAfterSort, null, "sortFixturesLeftToRight() wajib membersihkan smoothTrans");
+    assert.equal(r.panFiniteAfterSort, true, "Output setelah sortFixturesLeftToRight() wajib finite (bebas NaN)");
+    assert.equal(r.sweepBeforeGoNext, 0, "Cue dimulai dengan delaySweepSec=0 harus memiliki sweepMaxDelayMs=0");
+    assert.ok(r.sweepAfterGoBackOn > 1000, "cueGoBack() setelah delaySweepSec=1.2s wajib memperbarui sweepMaxDelayMs (>1000ms)");
+    assert.equal(r.sweepAfterGoBackOff, 0, "cueGoBack() setelah delaySweepSec=0 wajib mereset sweepMaxDelayMs ke 0 (tidak stale)");
   });
 
   if (engine && typeof engine.cleanupTimers === "function") {

@@ -464,6 +464,10 @@ let micBeat = {
   hitCount: 0,
   beatFlashUntilMs: 0,
   pumpLevel: 0,
+  pumpEverHit: false,
+  hasChaseBand: true,
+  hasPumpBand: false,
+  hasBeatDrive: true,
   manualChaseStep: 0,
   rollingAvg: 0.08,
   rollingPeak: 0.25,
@@ -751,7 +755,7 @@ function snapAll(includeFx = false, sampleSec = activeNowSec, overrideBeamTarget
         const rank = bTargets.indexOf(i);
         if (rank >= 0) {
           const ev = evalBeamFxForFixture(i, rank, bTargets.length, fxTime);
-          const lim = applyPanTiltLimiter(f, clamp(f.pan + ev.panOff, 0, 255), clamp(f.tilt + ev.tiltOff, 0, 255));
+          const lim = applyPanTiltLimiter(f, clamp(f.pan + ev.panOff, 0, 255), clamp(f.tilt + ev.tiltOff, 0, 255), i);
           s.pan = Number(lim.pan.toFixed(2));
           s.tilt = Number(lim.tilt.toFixed(2));
           s.dim = Math.round(clamp(f.dim * ev.dimMul, 0, 255));
@@ -814,7 +818,7 @@ function snapAll(includeFx = false, sampleSec = activeNowSec, overrideBeamTarget
           const dm = applyPhaserToOutput(i, f, prof, s, 1, fxTime, state.phaser, phRank, phList.length, 1, 1, 1, 1, false, true, false, false);
           s.dim = Math.round(clamp(s.dim * dm, 0, 255));
           if (f.type === "beam") {
-            const lim = applyPanTiltLimiter(f, s.pan, s.tilt);
+            const lim = applyPanTiltLimiter(f, s.pan, s.tilt, i);
             s.pan = Number(lim.pan.toFixed(2));
             s.tilt = Number(lim.tilt.toFixed(2));
           }
@@ -835,10 +839,14 @@ function snapAll(includeFx = false, sampleSec = activeNowSec, overrideBeamTarget
    ============================================================================ */
 function captureUndoSnapshot(fxOverride = null, extraOverrides = null) {
   const ex = (extraOverrides && typeof extraOverrides === "object") ? extraOverrides : null;
+  const smSafe = (!Array.isArray(fxOverride) && typeof getSceneMasterSafePersistOverlay === "function")
+    ? getSceneMasterSafePersistOverlay()
+    : null;
+  const ssSafe = (typeof getSuperSceneSafePersistOverlay === "function") ? getSuperSceneSafePersistOverlay() : null;
   return JSON.stringify({
     stage: state.stage,
     stagePresets: state.stagePresets,
-    fx: Array.isArray(fxOverride) ? fxOverride : state.fx,
+    fx: Array.isArray(fxOverride) ? fxOverride : ((smSafe && Array.isArray(smSafe.fx) && smSafe.fx.length === state.fx.length) ? smSafe.fx : state.fx),
     cues: state.cues,
     profileBank: state.profileBank,
     customGroups: state.customGroups,
@@ -848,18 +856,18 @@ function captureUndoSnapshot(fxOverride = null, extraOverrides = null) {
     activeCustomPageId: state.activeCustomPageId,
     palettes: state.palettes,
     patterns: state.patterns,
-    pp: state.pp,
-    ppPar: state.ppPar,
-    ppStrobe: state.ppStrobe,
-    fxMaster: state.fxMaster,
-    chase: state.chase,
-    phaser: (ex && ex.phaser) ? ex.phaser : state.phaser,
-    customPhasers: (ex && ex.customPhasers) ? ex.customPhasers : state.customPhasers,
-    pixelMap: (ex && ex.pixelMap) ? ex.pixelMap : state.pixelMap,
-    customPixelMaps: (ex && ex.customPixelMaps) ? ex.customPixelMaps : state.customPixelMaps,
+    pp: (smSafe && smSafe.pp) ? smSafe.pp : ((ssSafe && ssSafe.pp) ? ssSafe.pp : state.pp),
+    ppPar: (smSafe && smSafe.ppPar) ? smSafe.ppPar : ((ssSafe && ssSafe.ppPar) ? ssSafe.ppPar : state.ppPar),
+    ppStrobe: (smSafe && smSafe.ppStrobe) ? smSafe.ppStrobe : ((ssSafe && ssSafe.ppStrobe) ? ssSafe.ppStrobe : state.ppStrobe),
+    fxMaster: (smSafe && smSafe.fxMaster) ? smSafe.fxMaster : state.fxMaster,
+    chase: (smSafe && smSafe.chase) ? smSafe.chase : state.chase,
+    phaser: (ex && ex.phaser !== undefined) ? ex.phaser : ((smSafe && smSafe.phaser !== undefined) ? smSafe.phaser : ((ssSafe && ssSafe.phaser !== undefined) ? ssSafe.phaser : state.phaser)),
+    customPhasers: (ex && ex.customPhasers) ? ex.customPhasers : ((smSafe && Array.isArray(smSafe.customPhasers)) ? smSafe.customPhasers : state.customPhasers),
+    pixelMap: (ex && ex.pixelMap !== undefined) ? ex.pixelMap : ((smSafe && smSafe.pixelMap !== undefined) ? smSafe.pixelMap : ((ssSafe && ssSafe.pixelMap !== undefined) ? ssSafe.pixelMap : state.pixelMap)),
+    customPixelMaps: (ex && ex.customPixelMaps) ? ex.customPixelMaps : ((smSafe && Array.isArray(smSafe.customPixelMaps)) ? smSafe.customPixelMaps : state.customPixelMaps),
     matricks: state.matricks,
-    colorRecipes: (ex && ex.colorRecipes) ? ex.colorRecipes : state.colorRecipes,
-    layout2d: (ex && ex.layout2d) ? ex.layout2d : state.layout2d,
+    colorRecipes: (ex && ex.colorRecipes) ? ex.colorRecipes : ((smSafe && smSafe.colorRecipes) ? smSafe.colorRecipes : ((ssSafe && ssSafe.colorRecipes) ? ssSafe.colorRecipes : state.colorRecipes)),
+    layout2d: (ex && ex.layout2d) ? ex.layout2d : ((smSafe && smSafe.layout2d) ? smSafe.layout2d : state.layout2d),
     ptLimit: state.ptLimit,
     maxCh: state.maxCh,
     bpm: state.bpm,
@@ -873,7 +881,7 @@ function captureUndoSnapshot(fxOverride = null, extraOverrides = null) {
     rigTemplates: state.rigTemplates,
     customKbd: JSON.parse(JSON.stringify(state.customKbd || { enabled: true, wakeKeyCode: "", wakeKeyLabel: "", idleWarnSec: 180 })),
     mibCfg: state.mibCfg,
-    groupMasters: state.groupMasters,
+    groupMasters: (smSafe && smSafe.groupMasters) ? smSafe.groupMasters : ((ssSafe && ssSafe.groupMasters) ? ssSafe.groupMasters : state.groupMasters),
     lowlightCfg: state.lowlightCfg,
     sceneMaster: state.sceneMaster,
     stlMultiBand: state.stlMultiBand,
@@ -907,6 +915,7 @@ function restoreUndoSnapshot(jsonStr) {
   if (typeof stopSuperScene === "function") stopSuperScene(false, true);
   if (typeof cancelAllLiveMacros === "function") cancelAllLiveMacros(true);
   if (typeof resetSceneMasterRuntimeState === "function" && sceneMaster && sceneMaster.armed) resetSceneMasterRuntimeState();
+  if (typeof resetBlindRuntimeState === "function" && typeof faderBlind !== "undefined" && faderBlind) resetBlindRuntimeState();
   smoothTrans = null;
   liveBuskBlend = null;
   if (typeof rigCalTest !== "undefined") rigCalTest.active = false;
@@ -956,7 +965,9 @@ function restoreUndoSnapshot(jsonStr) {
   if (!Array.isArray(state.layout2d.order)) state.layout2d.order = [];
   state.layout2d.order = Array.from(new Set(state.layout2d.order.filter((i) => Number.isInteger(i) && i >= 0 && i < state.fx.length)));
   if (!state.layout2d.manualPos || typeof state.layout2d.manualPos !== "object") state.layout2d.manualPos = {};
+  if (typeof cancelLayout2dGesture === "function") cancelLayout2dGesture();
   if (typeof invalidateRecipeCaches === "function") invalidateRecipeCaches();
+  if (typeof _refreshLiveRecipeOverrideIfActive === "function") _refreshLiveRecipeOverrideIfActive();
   if (typeof invalidateLayout2dCache === "function") invalidateLayout2dCache();
   mibSettingsDirty = false;
   ensureProfileBankIntegrity();
@@ -1030,6 +1041,8 @@ function restoreUndoSnapshot(jsonStr) {
   if (typeof loadMicConfigIntoRuntime === "function") loadMicConfigIntoRuntime();
   if (typeof syncMicBeatUI === "function") syncMicBeatUI();
   if (typeof syncSetListNavBarUI === "function") syncSetListNavBarUI();
+  if (typeof syncMidiStatusUI === "function") syncMidiStatusUI();
+  if (typeof refreshMidiMapBadges === "function") refreshMidiMapBadges();
   if (typeof syncSuperSceneUI === "function") syncSuperSceneUI(true);
   if ($("#macroMgrModal") && !$("#macroMgrModal").classList.contains("hidden") && typeof renderMacroMgrModal === "function") renderMacroMgrModal();
   if ($("#setListModal") && !$("#setListModal").classList.contains("hidden") && typeof renderSetListModal === "function") renderSetListModal();

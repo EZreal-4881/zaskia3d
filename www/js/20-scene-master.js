@@ -92,7 +92,16 @@ function getSceneMasterSafePersistOverlay() {
     fx: _smCancelSnapshot.fx,
     colorRecipes: _smCancelSnapshot.colorRecipes,
     phaser: _smCancelSnapshot.phaser,
-    pixelMap: _smCancelSnapshot.pixelMap
+    customPhasers: _smCancelSnapshot.customPhasers,
+    pixelMap: _smCancelSnapshot.pixelMap,
+    customPixelMaps: _smCancelSnapshot.customPixelMaps,
+    layout2d: _smCancelSnapshot.layout2d,
+    groupMasters: _smCancelSnapshot.groupMasters,
+    pp: _smCancelSnapshot.pp,
+    ppPar: _smCancelSnapshot.ppPar,
+    ppStrobe: _smCancelSnapshot.ppStrobe,
+    chase: _smCancelSnapshot.chase,
+    fxMaster: _smCancelSnapshot.fxMaster
   };
 }
 
@@ -115,17 +124,48 @@ function _captureSceneMasterCancelSnapshot() {
   const activeCues = Array.isArray(cueSlots)
     ? cueSlots
         .filter((sl) => sl && !sl.isFlash && !sl.isSwop && !sl.isTemp && !sl.isTimedFlash)
-        .map((sl) => ({ btnId: sl.btnId, mode: sl.mode, btnIdx: sl.btnIdx, stepIdx: sl.stepIdx }))
+        .map((sl) => ({
+          btnId: sl.btnId,
+          mode: sl.mode,
+          btnIdx: sl.btnIdx,
+          stepIdx: sl.stepIdx,
+          playAttrBits: sl.playAttrBits,
+          isPreload: !!sl.isPreload,
+          fromSuperScene: !!(typeof isCueOwnedBySuperScene === "function" && isCueOwnedBySuperScene(sl.btnId) && !(typeof _manualCueIds !== "undefined" && _manualCueIds && _manualCueIds.has(sl.btnId)))
+        }))
+    : [];
+  const activeTempCues = Array.isArray(cueSlots)
+    ? cueSlots
+        .filter((sl) => sl && sl.isTemp && (sl.tempLevel ?? 0) > 0.001)
+        .map((sl) => ({
+          btnId: sl.btnId,
+          pct: clamp(Math.round((sl.tempLevel ?? 0) * 100), 1, 100),
+          stepIdx: sl.stepIdx,
+          playAttrBits: sl.playAttrBits
+        }))
     : [];
   return {
     fx: Array.isArray(state.fx) ? JSON.parse(JSON.stringify(state.fx)) : [],
     colorRecipes: state.colorRecipes ? Object.assign({}, state.colorRecipes) : makeDefaultColorRecipes(),
     phaser: state.phaser ? JSON.parse(JSON.stringify(state.phaser)) : null,
+    customPhasers: Array.isArray(state.customPhasers) ? JSON.parse(JSON.stringify(state.customPhasers)) : [],
     pixelMap: state.pixelMap ? JSON.parse(JSON.stringify(state.pixelMap)) : null,
+    customPixelMaps: Array.isArray(state.customPixelMaps) ? JSON.parse(JSON.stringify(state.customPixelMaps)) : [],
+    layout2d: state.layout2d ? JSON.parse(JSON.stringify(state.layout2d)) : null,
+    groupMasters: state.groupMasters ? JSON.parse(JSON.stringify(state.groupMasters)) : null,
+    superScenePlaying: !!(typeof superSceneRt !== "undefined" && superSceneRt && superSceneRt.playing),
+    superSceneOwned: !!(typeof hasSuperSceneOwnedState === "function" && hasSuperSceneOwnedState()),
+    aiDirActive: !!(typeof aiDir !== "undefined" && aiDir && aiDir.active),
+    autoBusk: (typeof autoBusk !== "undefined" && autoBusk) ? { active: !!autoBusk.active, mood: autoBusk.mood, beats: autoBusk.beats } : null,
+    playbackStompBits: (typeof playbackStompBits === "number") ? (playbackStompBits & STOMP_BIT_ALL) : 0,
+    playbackAttrFilterBits: (typeof playbackAttrFilterBits === "number") ? (playbackAttrFilterBits & ATTR_BIT_ALL) : ATTR_BIT_ALL,
+    activeTempCues,
     pp: state.pp ? Object.assign({}, state.pp) : null,
     ppPar: state.ppPar ? Object.assign({}, state.ppPar) : null,
     ppStrobe: state.ppStrobe ? Object.assign({}, state.ppStrobe) : null,
     chase: state.chase ? Object.assign({}, state.chase) : null,
+    fxMaster: state.fxMaster ? Object.assign({}, state.fxMaster) : { sizeMul: 100, softSec: 0 },
+    fxFrozen: !!(typeof fxFrozen !== "undefined" && fxFrozen),
     patTargets: Array.isArray(patTargets) ? patTargets.slice() : null,
     parPatActive: !!(typeof parPatActive !== "undefined" && parPatActive),
     parPatTargets: Array.isArray(parPatTargets) ? parPatTargets.slice() : null,
@@ -136,6 +176,10 @@ function _captureSceneMasterCancelSnapshot() {
     phaserTargets: Array.isArray(phaserTargets) ? phaserTargets.slice() : null,
     pixelMapRunning: !!(typeof pixelMapRunning !== "undefined" && pixelMapRunning),
     fxSoftEnv: (typeof fxSoftEnv === "object" && fxSoftEnv) ? Object.assign({}, fxSoftEnv) : null,
+    fxKindOriginPixelMap: (typeof fxKindOriginSec === "object" && fxKindOriginSec && Number.isFinite(fxKindOriginSec.pixelMap)) ? fxKindOriginSec.pixelMap : 0,
+    fxKindOriginPixelMapByType: (typeof fxKindOriginSec === "object" && fxKindOriginSec && fxKindOriginSec.pixelMapByType)
+      ? Object.assign({}, fxKindOriginSec.pixelMapByType)
+      : { beam: 0, par: 0, strobe: 0 },
     liveOverride: {
       look: liveOverride ? liveOverride.look : null,
       lookT0Sec: liveOverride ? (liveOverride.lookT0Sec || 0) : 0,
@@ -255,18 +299,55 @@ function cancelSceneMaster(silent = false) {
   if (!sceneMaster.armed) return false;
   const snap = _smCancelSnapshot;
   // Pulihkan state sebelum Arm agar mematikan Scene Master TIDAK membocorkan rancangan batal ke panggung!
+  if (typeof liveBuskBlend !== "undefined") liveBuskBlend = null;
+  if (typeof smoothTrans !== "undefined") smoothTrans = null;
+  if (typeof cueReleaseTransitions !== "undefined" && Array.isArray(cueReleaseTransitions)) cueReleaseTransitions.length = 0;
   if (snap) {
     if (typeof stopPlayback === "function") stopPlayback(false, false);
+    if (!snap.superScenePlaying && typeof superSceneRt !== "undefined" && superSceneRt && superSceneRt.playing) {
+      if (snap.superSceneOwned && typeof pauseSuperScene === "function") pauseSuperScene();
+      else if (typeof stopSuperScene === "function") stopSuperScene(false, true);
+    }
     if (Array.isArray(snap.fx) && snap.fx.length === state.fx.length) {
       state.fx = JSON.parse(JSON.stringify(snap.fx));
     }
     if (snap.colorRecipes) state.colorRecipes = Object.assign({}, snap.colorRecipes);
     if (snap.phaser) state.phaser = JSON.parse(JSON.stringify(snap.phaser));
+    else state.phaser = null;
+    if (Array.isArray(snap.customPhasers)) state.customPhasers = JSON.parse(JSON.stringify(snap.customPhasers));
     if (snap.pixelMap) state.pixelMap = JSON.parse(JSON.stringify(snap.pixelMap));
+    else state.pixelMap = null;
+    if (Array.isArray(snap.customPixelMaps)) state.customPixelMaps = JSON.parse(JSON.stringify(snap.customPixelMaps));
+    if (snap.layout2d && typeof snap.layout2d === "object") state.layout2d = JSON.parse(JSON.stringify(snap.layout2d));
+    if (snap.groupMasters && typeof snap.groupMasters === "object") {
+      state.groupMasters = JSON.parse(JSON.stringify(snap.groupMasters));
+      if (typeof groupBlinderActive === "object" && groupBlinderActive) {
+        Object.keys(groupBlinderActive).forEach((k) => { delete groupBlinderActive[k]; });
+      }
+      if (typeof reconcileGroupMasters === "function") reconcileGroupMasters();
+      else if (typeof markGroupMasterLutDirty === "function") markGroupMasterLutDirty();
+    }
+    if (!snap.aiDirActive && typeof aiDir !== "undefined" && aiDir && aiDir.active && typeof stopAiDirector === "function") {
+      stopAiDirector(true);
+    }
+    if (snap.autoBusk && typeof autoBusk !== "undefined" && autoBusk) {
+      autoBusk.active = !!snap.autoBusk.active;
+      if (snap.autoBusk.mood) autoBusk.mood = snap.autoBusk.mood;
+      if (snap.autoBusk.beats) autoBusk.beats = snap.autoBusk.beats;
+    }
     if (snap.pp) state.pp = Object.assign({}, snap.pp);
     if (snap.ppPar) state.ppPar = Object.assign({}, snap.ppPar);
     if (snap.ppStrobe) state.ppStrobe = Object.assign({}, snap.ppStrobe);
     if (snap.chase) state.chase = Object.assign({}, snap.chase);
+    if (snap.fxMaster && typeof snap.fxMaster === "object") {
+      state.fxMaster = Object.assign({ sizeMul: 100, softSec: 0 }, snap.fxMaster);
+    }
+    if (typeof snap.fxFrozen === "boolean" && typeof fxFrozen !== "undefined") {
+      fxFrozen = snap.fxFrozen;
+      const nowS = activeNowSec || (performance.now() * 0.001);
+      fxClockLastSec = nowS;
+      fxFrozenAtSec = nowS;
+    }
 
     patTargets = Array.isArray(snap.patTargets) ? snap.patTargets.slice() : null;
     parPatActive = !!snap.parPatActive;
@@ -281,6 +362,24 @@ function cancelSceneMaster(silent = false) {
       fxStopping.beam = false; fxStopping.par = false; fxStopping.strobe = false;
       fxStopping.chase = false; fxStopping.phaser = false; fxStopping.pixelMap = false;
     }
+    if (typeof fxOneShot === "object" && fxOneShot) {
+      fxOneShot.beam = null; fxOneShot.par = null; fxOneShot.strobe = null;
+      fxOneShot.phaser = null; fxOneShot.pixelMap = null;
+    }
+    if (typeof fxOverlayCueSlots === "object" && fxOverlayCueSlots) {
+      fxOverlayCueSlots.beam = null; fxOverlayCueSlots.par = null; fxOverlayCueSlots.strobe = null;
+      fxOverlayCueSlots.chase = null; fxOverlayCueSlots.phaser = null; fxOverlayCueSlots.pixelMap = null;
+    }
+    if (typeof fxPendingRestore === "object" && fxPendingRestore) {
+      fxPendingRestore.beam = null; fxPendingRestore.par = null; fxPendingRestore.strobe = null;
+      fxPendingRestore.chase = null; fxPendingRestore.phaser = null; fxPendingRestore.pixelMap = null;
+    }
+    if (typeof fxKindOriginSec === "object" && fxKindOriginSec) {
+      if (Number.isFinite(snap.fxKindOriginPixelMap)) fxKindOriginSec.pixelMap = snap.fxKindOriginPixelMap;
+      if (snap.fxKindOriginPixelMapByType && typeof snap.fxKindOriginPixelMapByType === "object") {
+        fxKindOriginSec.pixelMapByType = Object.assign({}, snap.fxKindOriginPixelMapByType);
+      }
+    }
     if (snap.fxSoftEnv && typeof fxSoftEnv === "object" && fxSoftEnv) {
       Object.assign(fxSoftEnv, snap.fxSoftEnv);
     }
@@ -292,17 +391,48 @@ function cancelSceneMaster(silent = false) {
       liveOverride.optics = Object.assign({ gobo: null, prism: null, spin: false, frost: null, strobe: null }, snap.liveOverride.optics || {});
     }
 
-    // Pulihkan Cue aktif sebelum Arm (skip autoload cascade selama pemulihan cepat)
+    if (typeof snap.playbackStompBits === "number" && typeof playbackStompBits === "number") {
+      playbackStompBits = snap.playbackStompBits & STOMP_BIT_ALL;
+    }
+    if (typeof snap.playbackAttrFilterBits === "number" && typeof playbackAttrFilterBits === "number") {
+      playbackAttrFilterBits = snap.playbackAttrFilterBits & ATTR_BIT_ALL;
+    }
+
+    // Pulihkan Cue aktif sebelum Arm (skip autoload cascade selama pemulihan cepat; hormati playAttrBits & isPreload!)
     if (Array.isArray(snap.activeCues) && typeof startCueButton === "function") {
       const nowMs = activeNowMs || performance.now();
       for (let k = 0; k < snap.activeCues.length; k++) {
         const ac = snap.activeCues[k];
         if (!ac || !ac.btnId) continue;
-        startCueButton(ac.btnId, ac.mode || "button", ac.btnIdx || 0, 0, nowMs, { skipAutoload: true });
+        startCueButton(ac.btnId, ac.mode || "button", ac.btnIdx || 0, 0, nowMs, {
+          skipAutoload: true,
+          fromSuperScene: !!ac.fromSuperScene,
+          isPreload: !!ac.isPreload,
+          playAttrBits: Number.isFinite(Number(ac.playAttrBits)) ? Number(ac.playAttrBits) : undefined
+        });
         const sl = typeof getCueSlotByBtnId === "function" ? getCueSlotByBtnId(ac.btnId) : null;
         if (sl && ac.stepIdx > 0 && sl.curBtn && sl.curBtn.steps && ac.stepIdx < sl.curBtn.steps.length) {
           sl.stepIdx = ac.stepIdx;
         }
+      }
+    }
+    if (Array.isArray(snap.activeTempCues) && typeof startCueButton === "function") {
+      const nowMs = activeNowMs || performance.now();
+      for (let k = 0; k < snap.activeTempCues.length; k++) {
+        const tc = snap.activeTempCues[k];
+        if (!tc || !tc.btnId || !tc.pct) continue;
+        if (typeof cueTempValues === "object" && cueTempValues) cueTempValues[tc.btnId] = tc.pct;
+        startCueButton(tc.btnId, "button", 0, 0, nowMs, {
+          skipAutoload: true,
+          isTemp: true,
+          tempLevel: clamp(tc.pct / 100, 0, 1),
+          playAttrBits: Number.isFinite(Number(tc.playAttrBits)) ? Number(tc.playAttrBits) : undefined
+        });
+        const sl = typeof getCueSlotByBtnId === "function" ? getCueSlotByBtnId(tc.btnId) : null;
+        if (sl && tc.stepIdx > 0 && sl.curBtn && sl.curBtn.steps && tc.stepIdx < sl.curBtn.steps.length) {
+          sl.stepIdx = tc.stepIdx;
+        }
+        if (typeof syncCueTempFaderUI === "function") syncCueTempFaderUI(tc.btnId);
       }
     }
     if (snap.autoloadOwnership && typeof restoreAutoloadOwnershipSnapshot === "function") {
@@ -317,6 +447,8 @@ function cancelSceneMaster(silent = false) {
   _smCancelSnapshot = null;
 
   if (typeof invalidateRecipeCaches === "function") invalidateRecipeCaches();
+  if (typeof _refreshLiveRecipeOverrideIfActive === "function") _refreshLiveRecipeOverrideIfActive();
+  if (typeof invalidateLayout2dCache === "function") invalidateLayout2dCache();
   if (typeof invalidatePhaserTargetCaches === "function") invalidatePhaserTargetCaches();
   if (typeof markPixelMapUvDirty === "function") markPixelMapUvDirty();
   if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
@@ -325,9 +457,17 @@ function cancelSceneMaster(silent = false) {
   if (typeof syncChaseUI === "function") syncChaseUI();
   if (typeof syncPhaserUI === "function") syncPhaserUI();
   if (typeof syncPixelMapUI === "function") syncPixelMapUI();
+  if (typeof syncLayout2dUI === "function") syncLayout2dUI();
+  if (typeof syncAutoBuskUI === "function") syncAutoBuskUI();
+  if (typeof syncAiDirectorUI === "function") syncAiDirectorUI();
+  if (typeof syncMasterBarUI === "function") syncMasterBarUI();
+  if (typeof syncMasterSpeedCrossUI === "function") syncMasterSpeedCrossUI();
+  if (typeof syncLiveDeckProUI === "function") syncLiveDeckProUI();
+  if (typeof syncSuperSceneUI === "function") syncSuperSceneUI(true);
   if (typeof syncLiveOverrideUI === "function") syncLiveOverrideUI();
   if (typeof syncLiveRecipeUI === "function") syncLiveRecipeUI();
   if (typeof syncCueListRunningStates === "function") syncCueListRunningStates();
+  if (typeof syncPlaybackExecUI === "function") syncPlaybackExecUI();
   syncSceneMasterUI();
   if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
   if (typeof syncCustomBoardActiveStates === "function") syncCustomBoardActiveStates();
@@ -374,10 +514,10 @@ function tickSceneMaster(nowMs) {
     return;
   }
 
-  // Throttle UI redraw during fade
+  // Throttle UI redraw during fade (syncSceneMasterUI already syncs #activeHoldStatusStrip)
+  if (typeof markDmxDirty === "function") markDmxDirty();
   if ((nowMs % 60) < 20) {
     syncSceneMasterUI();
-    if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
   }
 }
 
@@ -501,7 +641,8 @@ function computeSceneMasterFixtureEff(i, f, fxTime, nowMs) {
   const isStrobeFlash = typeof isFlashActive === "function" && isFlashActive("strobe");
   const isBeamHit = typeof isFlashActive === "function" && isFlashActive("beamhit") && f.type === "beam";
   const isAiDropFlash = !!(
-    f.type === "beam" && typeof aiDir !== "undefined" && aiDir && aiDir.active &&
+    f.type === "beam" && !(prof && (prof.followLookAi === false || prof.isRawDirect)) &&
+    typeof aiDir !== "undefined" && aiDir && aiDir.active &&
     state.aiDirector && state.aiDirector.auth && state.aiDirector.auth.dim !== false &&
     nowMs < (aiDir.dropFlashUntilMs || 0)
   );
@@ -510,12 +651,22 @@ function computeSceneMasterFixtureEff(i, f, fxTime, nowMs) {
   const isBoLive = !isFlashingThis && (blackout || isBoHold);
   const hasDimCh = !!(prof && prof.offs && prof.offs.dim > 0);
 
-  // 4. Live Mixer Rack (Scale/Limit + Mute + Group Blinder) & Fixture Limits via Zero-Allocation O(1) LUT
+  // 4. Layer 4.75 Fixture Limits (Dimmer Floor/Ceiling) + Live Mixer Rack (Scale/Limit + Mute + Group Blinder) via O(1) LUT
+  let _limDimCeilDmx = 255;
+  if (typeof hasFixtureDimLimit === "function" && hasFixtureDimLimit(i)) {
+    const isDischargeLim = !!(f.type === "beam" && prof && prof.lockDim255);
+    const limFloorDmx = isDischargeLim ? 0 : getFixtureDimLimitMinDmx(i);
+    _limDimCeilDmx = getFixtureDimLimitMaxDmx(i);
+    if (rawDim < limFloorDmx) rawDim = limFloorDmx;
+    if (rawDim > _limDimCeilDmx) rawDim = _limDimCeilDmx;
+  }
+
   const gmBlinder = !isBoLive && !isFlashingThis && typeof getFixtureGroupMasterBlinder === "function" && getFixtureGroupMasterBlinder(i);
   const gmMute = !isFlashingThis && !gmBlinder && typeof getFixtureGroupMasterMute === "function" && getFixtureGroupMasterMute(i);
   const bypassGroupScale = isFlashingThis || gmBlinder || isDropHit;
   const gmScale = bypassGroupScale ? 1 : (typeof getFixtureGroupMasterScale === "function" ? getFixtureGroupMasterScale(i) : 1);
   const gmCap = typeof getFixtureGroupMasterCap === "function" ? getFixtureGroupMasterCap(i) : 255;
+  const effCeilCap = (!isFlashingThis && _limDimCeilDmx < 254.999) ? Math.min(gmCap, _limDimCeilDmx) : gmCap;
 
   if (isAiDropFlash && !blackout && !isBoHold) {
     rawDim = 255;
@@ -525,10 +676,10 @@ function computeSceneMasterFixtureEff(i, f, fxTime, nowMs) {
   let finalDim;
   if (isFlashingThis) finalDim = Math.round(clamp(Math.min(255, gmCap), 0, 255));
   else if (isBoHold || blackout) finalDim = 0;
-  else if (gmBlinder) finalDim = Math.round(clamp(Math.min(255, gmCap), 0, 255));
+  else if (gmBlinder) finalDim = Math.round(clamp(Math.min(255, effCeilCap), 0, 255));
   else if (gmMute) finalDim = 0;
-  else if (isDropHit) finalDim = Math.round(clamp(Math.min(255 * masterFactor, gmCap), 0, 255));
-  else finalDim = Math.round(clamp(Math.min(rawDim * masterFactor * gmScale, gmCap), 0, 255));
+  else if (isDropHit) finalDim = Math.round(clamp(Math.min(255 * masterFactor, effCeilCap), 0, 255));
+  else finalDim = Math.round(clamp(Math.min(rawDim * masterFactor * gmScale, effCeilCap), 0, 255));
 
   let shutterOverride = rawShutter;
   if (isStrobeFlash) shutterOverride = finalDim > 0 ? "fast" : "closed";
@@ -538,8 +689,8 @@ function computeSceneMasterFixtureEff(i, f, fxTime, nowMs) {
   const lim = applyPanTiltLimiter(f, rawPan, rawTilt, i);
   const forceWhite = isBlinder || isStrobeFlash || gmBlinder;
   const isNonBeamDark = f.type !== "beam" && (isBoLive || gmMute);
-  const ringDark = !isFlashingThis && !gmBlinder && (blackout || isBoHold || gmMute || masterFactor <= 0 || gmScale <= 0 || gmCap <= 0);
-  const finalRingDim = ringDark ? 0 : Math.round(clamp(Math.min((rawRingDim || 0) * masterFactor * gmScale, gmCap), 0, 255));
+  const ringDark = !isFlashingThis && !gmBlinder && (blackout || isBoHold || gmMute || masterFactor <= 0 || gmScale <= 0 || effCeilCap <= 0);
+  const finalRingDim = ringDark ? 0 : Math.round(clamp(Math.min((rawRingDim || 0) * masterFactor * gmScale, effCeilCap), 0, 255));
 
   // Non-destructive Group Hue/Sat & Group Strobe during Scene Master (O(1) LUT, zero allocation!)
   if (!forceWhite && !isBoLive && !gmMute) {

@@ -216,11 +216,12 @@ function sanitizePixelMapLayer(raw, fallbackIdx = 0, validGroups = null) {
   const def = makeDefaultPixelMapLayer({ enabled: fallbackIdx === 0 });
   const cHex = (v, fb) => (typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v.trim())) ? v.trim().toLowerCase() : fb;
   const groups = Array.isArray(validGroups) ? validGroups : (typeof state !== "undefined" && state && Array.isArray(state.customGroups) ? state.customGroups : []);
+  const hasGroupList = Array.isArray(validGroups) || (typeof state !== "undefined" && state && Array.isArray(state.customGroups));
   let tgt = typeof r.target === "string" ? r.target.trim().slice(0, 60) : def.target;
   if (!["all", "beam", "par", "strobe", "par_strobe", "selected"].includes(tgt)) {
     if (tgt.startsWith("grp:")) {
       const gid = tgt.slice(4);
-      if (groups.length && !groups.some((g) => g && g.id === gid)) tgt = "all";
+      if (hasGroupList && !groups.some((g) => g && g.id === gid)) tgt = "all";
     } else {
       tgt = "all";
     }
@@ -371,7 +372,13 @@ function ensurePixelMapUvLut(isLiveBase = false) {
   const fxArr = useLiveBlind ? blindBaseFx : ((typeof state !== "undefined" && state && Array.isArray(state.fx)) ? state.fx : null);
   const n = Math.min(fxArr ? fxArr.length : 0, _PM_MAX);
   const l2d = (typeof state !== "undefined" && state && state.layout2d) ? state.layout2d : null;
-  const proj = (l2d && l2d.proj === "top") ? "top" : "front";
+  const proj = useLiveBlind
+    ? ((typeof blindBaseLayoutProj !== "undefined" && blindBaseLayoutProj === "top")
+        ? "top"
+        : ((typeof blindBaseLayoutProj !== "undefined" && blindBaseLayoutProj === "front")
+            ? "front"
+            : ((l2d && l2d.proj === "top") ? "top" : "front")))
+    : ((l2d && l2d.proj === "top") ? "top" : "front");
   const st = (typeof state !== "undefined" && state && state.stage) ? state.stage : null;
   const stW = (st && st.width) || 10;
   const stD = (st && st.depth) || 8;
@@ -763,7 +770,7 @@ function _evalPixelLayerSample(u, v, tCyc, lay, out) {
 }
 
 // Fast O(1) target check without allocating arrays or Sets
-function _pmFixtureMatchesTarget(i, f, targetStr, slotTargetSet = null) {
+function _pmFixtureMatchesTarget(i, f, targetStr, slotTargetSet = null, isLiveBase = false) {
   if (!f) return false;
   if (slotTargetSet && !slotTargetSet.has(i)) return false;
   const tgt = targetStr || "all";
@@ -772,7 +779,12 @@ function _pmFixtureMatchesTarget(i, f, targetStr, slotTargetSet = null) {
   if (tgt === "par") return f.type === "par";
   if (tgt === "strobe") return f.type === "strobe";
   if (tgt === "par_strobe" || tgt === "both") return f.type === "par" || f.type === "strobe";
-  if (tgt === "selected") return typeof sel !== "undefined" && sel && sel.has(i);
+  if (tgt === "selected") {
+    const selSrc = (isLiveBase && typeof faderBlind !== "undefined" && faderBlind && typeof blindBaseSelSet !== "undefined" && blindBaseSelSet)
+      ? blindBaseSelSet
+      : ((typeof sel !== "undefined" && sel) ? sel : null);
+    return !!(selSrc && selSrc.has(i));
+  }
   if (tgt.startsWith("grp:")) {
     const gid = tgt.slice(4);
     const grps = (typeof state !== "undefined" && state && Array.isArray(state.customGroups)) ? state.customGroups : null;
@@ -788,13 +800,13 @@ function _pmFixtureMatchesTarget(i, f, targetStr, slotTargetSet = null) {
   return true;
 }
 
-function isFixtureTargetedByPixelMap(i, f, pmCfg) {
+function isFixtureTargetedByPixelMap(i, f, pmCfg, isLiveBase = false) {
   if (!pmCfg || !f || !Array.isArray(pmCfg.layers)) return false;
   if (f.type === "beam" && pmCfg.beamMode === "skip") return false;
   const l0 = pmCfg.layers[0];
   const l1 = pmCfg.layers[1];
-  if (l0 && l0.enabled && _pmFixtureMatchesTarget(i, f, l0.target, null)) return true;
-  if (l1 && l1.enabled && _pmFixtureMatchesTarget(i, f, l1.target, null)) return true;
+  if (l0 && l0.enabled && _pmFixtureMatchesTarget(i, f, l0.target, null, isLiveBase)) return true;
+  if (l1 && l1.enabled && _pmFixtureMatchesTarget(i, f, l1.target, null, isLiveBase)) return true;
   return false;
 }
 
@@ -814,8 +826,8 @@ function resolvePixelMapTargetIndices(pmCfg = null, isLiveBase = false) {
     if (skipBeam && f.type === "beam") continue;
     const prof = typeof getFixtureProfile === "function" ? getFixtureProfile(f) : null;
     if (prof && prof.isRawDirect) continue;
-    const hit0 = !!(l0 && l0.enabled && _pmFixtureMatchesTarget(i, f, l0.target, null));
-    const hit1 = !!(l1 && l1.enabled && _pmFixtureMatchesTarget(i, f, l1.target, null));
+    const hit0 = !!(l0 && l0.enabled && _pmFixtureMatchesTarget(i, f, l0.target, null, isLiveBase));
+    const hit1 = !!(l1 && l1.enabled && _pmFixtureMatchesTarget(i, f, l1.target, null, isLiveBase));
     if (hit0 || hit1) _pmTargetListScratch.push(i);
   }
   return _pmTargetListScratch;
@@ -833,8 +845,8 @@ function evalPixelMapAtUV(u, v, relTimeSec, pmCfg, fxIdx = -1, f = null, slotTar
 
   const l0 = pmCfg.layers[0];
   const l1 = pmCfg.layers[1];
-  const hit0 = !!(l0 && l0.enabled && (fxIdx < 0 || _pmFixtureMatchesTarget(fxIdx, f, l0.target, slotTargetSet)));
-  const hit1 = !!(l1 && l1.enabled && (fxIdx < 0 || _pmFixtureMatchesTarget(fxIdx, f, l1.target, slotTargetSet)));
+  const hit0 = !!(l0 && l0.enabled && (fxIdx < 0 || _pmFixtureMatchesTarget(fxIdx, f, l0.target, slotTargetSet, isLiveBase)));
+  const hit1 = !!(l1 && l1.enabled && (fxIdx < 0 || _pmFixtureMatchesTarget(fxIdx, f, l1.target, slotTargetSet, isLiveBase)));
   if (!hit0 && !hit1) return out;
 
   let a1 = 0, r1 = 0, g1 = 0, b1 = 0;
@@ -1139,6 +1151,14 @@ function drawPixelMapBackdrop2D(ctx, w, h, fxTime, nowMs = 0, isLiveBase = false
 
 // Handles touch/drag directly on the 2D canvas when in Pixel FX mode (aims cx/cy or angle!)
 function handleLayout2dPixelTouch(localX, localY, cssW, cssH, isStart = false) {
+  if (typeof liveLocked !== "undefined" && liveLocked) {
+    if (isStart && typeof guardLiveLocked === "function") guardLiveLocked("Edit Arah/Pusat Pixel Map");
+    return false;
+  }
+  if (typeof faderBlind !== "undefined" && faderBlind && typeof faderBlindView !== "undefined" && faderBlindView === "live") {
+    if (isStart && typeof showToast === "function") showToast("👁 Sedang melihat Panggung Live — pindah ke 🕶 Lihat Blind untuk mengedit Pixel Map.", "info");
+    return false;
+  }
   if (!state.pixelMap) state.pixelMap = makeDefaultPixelMap();
   const prefLay = state.pixelMap.layers && state.pixelMap.layers[_pmActiveLayerIdx === 1 ? 1 : 0];
   const lay = (prefLay && prefLay.enabled)
@@ -1358,7 +1378,12 @@ function saveCurrentPixelMapAsCue(pressMode = "toggle") {
     },
     steps: [{ time: 0.4, hold: 0, recipeCol: "", state: baseSnap }]
   };
-  if (typeof pushUndo === "function") pushUndo();
+  if (typeof pushUndo === "function") {
+    const isB = typeof faderBlind !== "undefined" && faderBlind;
+    const safeFx = (isB && typeof blindBaseFx !== "undefined" && Array.isArray(blindBaseFx) && blindBaseFx.length === state.fx.length) ? blindBaseFx : null;
+    const safeEx = (isB && typeof getBlindSafeUndoOverrides === "function") ? getBlindSafeUndoOverrides() : null;
+    pushUndo(isB, safeFx, safeEx);
+  }
   bk.buttons.push(newBtn);
   if (typeof renderCueList === "function") renderCueList();
   if (typeof persist === "function") persist();
@@ -1388,6 +1413,7 @@ function reconcilePixelMapTargetsAfterRigChange() {
    ============================================================================ */
 function setLayout2dSubMode(mode, open2dIfClosed = false) {
   const next = mode === "pixel" ? "pixel" : "order";
+  if (typeof cancelLayout2dGesture === "function") cancelLayout2dGesture();
   if (typeof layout2dSubMode !== "undefined") layout2dSubMode = next;
   if (next === "pixel" && typeof layout2dMoveMode !== "undefined") layout2dMoveMode = false;
   if (open2dIfClosed && typeof layout2dActive !== "undefined" && !layout2dActive && typeof toggleLayout2dMode === "function") {
@@ -1404,9 +1430,13 @@ function setLayout2dSubMode(mode, open2dIfClosed = false) {
 function _setPmSliderTrack(key, val, minVal, maxVal, outText) {
   const ref = _pmSliderRefs[key];
   if (!ref) return;
-  const pct = clamp(((val - minVal) / Math.max(0.0001, maxVal - minVal)) * 100, 0, 100);
-  if (ref.fill) ref.fill.style.width = pct.toFixed(1) + "%";
-  if (ref.cap) ref.cap.style.left = pct.toFixed(1) + "%";
+  const ratio = clamp((val - minVal) / Math.max(0.0001, maxVal - minVal), 0, 1);
+  if (typeof setHorizontalTrackVisual === "function" && ref.track) {
+    setHorizontalTrackVisual(ref.track, Math.round(ratio * 1000), 1000);
+  } else {
+    if (ref.fill) ref.fill.style.width = `calc((100% - 20px) * ${ratio.toFixed(4)})`;
+    if (ref.cap) ref.cap.style.left = `calc(10px + (100% - 20px) * ${ratio.toFixed(4)})`;
+  }
   if (ref.out) ref.out.textContent = outText;
 }
 
@@ -1418,13 +1448,52 @@ function _bindPmTouchSlider(key, trackId, outId, getRange, onChangeVal) {
   const cap = track.querySelector(".hfader-cap");
   _pmSliderRefs[key] = { track, fill, cap, out };
 
+  if (typeof bindHorizontalFaderTrack === "function") {
+    let undoPushed = false;
+    let blockedLock = false;
+    bindHorizontalFaderTrack(
+      track,
+      1000,
+      false,
+      () => {
+        undoPushed = false;
+        blockedLock = !!(typeof guardLiveLocked === "function" && guardLiveLocked("Edit Parameter Pixel Map"));
+      },
+      (rawPos) => {
+        if (blockedLock || (typeof liveLocked !== "undefined" && liveLocked)) return;
+        if (!undoPushed) {
+          undoPushed = true;
+          _recordPixelMapUndoPoint();
+        }
+        const r = getRange();
+        const norm = clamp(rawPos / 1000, 0, 1);
+        let v = r.min + norm * (r.max - r.min);
+        if (r.step > 0) v = Math.round(v / r.step) * r.step;
+        v = clamp(Number(v.toFixed(3)), r.min, r.max);
+        onChangeVal(v);
+        if (typeof markDmxDirty === "function") markDmxDirty();
+      },
+      () => {
+        if (!blockedLock && undoPushed && !(typeof faderBlind !== "undefined" && faderBlind) && typeof persist === "function") {
+          persist();
+        }
+        undoPushed = false;
+        blockedLock = false;
+      },
+      { noTapJump: true }
+    );
+    return;
+  }
+
+  // Fallback jika 12b-ui-fader.js belum termuat (headless/parsial)
   let activePtr = -1;
   let startX = 0, startY = 0, locked = false, undoDone = false;
 
   const applyFromClientX = (clientX) => {
     const rect = track.getBoundingClientRect();
+    const usable = Math.max(10, rect.width - 20);
     if (rect.width <= 4) return;
-    const norm = clamp((clientX - rect.left) / rect.width, 0, 1);
+    const norm = clamp((clientX - rect.left - 10) / usable, 0, 1);
     const r = getRange();
     let v = r.min + norm * (r.max - r.min);
     if (r.step > 0) v = Math.round(v / r.step) * r.step;
@@ -1434,7 +1503,9 @@ function _bindPmTouchSlider(key, trackId, outId, getRange, onChangeVal) {
 
   track.addEventListener("pointerdown", (e) => {
     if (activePtr !== -1) return;
+    if (typeof customPickMode !== "undefined" && customPickMode) return;
     if (e.button !== undefined && e.button !== 0 && e.pointerType === "mouse") return;
+    if (typeof guardLiveLocked === "function" && guardLiveLocked("Edit Parameter Pixel Map")) return;
     activePtr = e.pointerId;
     startX = e.clientX;
     startY = e.clientY;
@@ -1442,6 +1513,7 @@ function _bindPmTouchSlider(key, trackId, outId, getRange, onChangeVal) {
     undoDone = false;
     if (locked) {
       e.preventDefault();
+      track.classList.add("is-dragging");
       try { track.setPointerCapture(e.pointerId); } catch (_) {}
       _recordPixelMapUndoPoint();
       undoDone = true;
@@ -1454,8 +1526,9 @@ function _bindPmTouchSlider(key, trackId, outId, getRange, onChangeVal) {
       const dx = Math.abs(e.clientX - startX);
       const dy = Math.abs(e.clientY - startY);
       if (dy > 10 && dy > dx * 1.2) { activePtr = -1; return; }
-      if (dx >= 5) {
+      if (dx >= 6) {
         locked = true;
+        track.classList.add("is-dragging");
         try { track.setPointerCapture(e.pointerId); } catch (_) {}
         if (!undoDone) { _recordPixelMapUndoPoint(); undoDone = true; }
       } else return;
@@ -1468,6 +1541,7 @@ function _bindPmTouchSlider(key, trackId, outId, getRange, onChangeVal) {
     const wasLocked = locked;
     activePtr = -1;
     locked = false;
+    track.classList.remove("is-dragging");
     if (wasLocked) {
       try { track.releasePointerCapture(e.pointerId); } catch (_) {}
       if (!(typeof faderBlind !== "undefined" && faderBlind) && typeof persist === "function") persist();
@@ -1475,6 +1549,7 @@ function _bindPmTouchSlider(key, trackId, outId, getRange, onChangeVal) {
   };
   track.addEventListener("pointerup", endPtr);
   track.addEventListener("pointercancel", endPtr);
+  track.addEventListener("lostpointercapture", endPtr);
 }
 
 function syncPixelMapTargetSelectOptions() {
@@ -1723,6 +1798,7 @@ function bindPixelMapUIEvents() {
   on("#btnPmTabL1", "click", () => { _pmActiveLayerIdx = 0; syncPixelMapLayerControlsUI(); });
   on("#btnPmTabL2", "click", () => { _pmActiveLayerIdx = 1; syncPixelMapLayerControlsUI(); });
   on("#btnPmL2Enable", "click", () => {
+    if (typeof guardLiveLocked === "function" && guardLiveLocked("Ubah Layer 2 Pixel Map")) return;
     if (!state.pixelMap) state.pixelMap = makeDefaultPixelMap();
     _recordPixelMapUndoPoint();
     const l2 = state.pixelMap.layers[1];
@@ -1738,6 +1814,7 @@ function bindPixelMapUIEvents() {
   // Blend Mode & Beam Safety Mode
   $$("#pmBlendRow [data-pm-blend]").forEach((b) => {
     b.addEventListener("click", () => {
+      if (typeof guardLiveLocked === "function" && guardLiveLocked("Ubah Blend Pixel Map")) return;
       if (!state.pixelMap) state.pixelMap = makeDefaultPixelMap();
       _recordPixelMapUndoPoint();
       state.pixelMap.blendMode = b.getAttribute("data-pm-blend") || "add";
@@ -1750,6 +1827,7 @@ function bindPixelMapUIEvents() {
   });
   $$("#pmBeamModeRow [data-pm-beam]").forEach((b) => {
     b.addEventListener("click", () => {
+      if (typeof guardLiveLocked === "function" && guardLiveLocked("Ubah Mode Beam Pixel Map")) return;
       if (!state.pixelMap) state.pixelMap = makeDefaultPixelMap();
       _recordPixelMapUndoPoint();
       state.pixelMap.beamMode = b.getAttribute("data-pm-beam") || "dim_col";
@@ -1762,9 +1840,13 @@ function bindPixelMapUIEvents() {
 
   // Layer Generator, Color Source, Direction, Target, Color Pickers
   const editActiveLayer = (mutFn, doUndo = true, doPersist = true) => {
+    if (typeof guardLiveLocked === "function" && guardLiveLocked("Edit Parameter Pixel Map")) {
+      syncPixelMapLayerControlsUI();
+      return false;
+    }
     if (!state.pixelMap) state.pixelMap = makeDefaultPixelMap();
     const lay = state.pixelMap.layers[_pmActiveLayerIdx === 1 ? 1 : 0];
-    if (!lay) return;
+    if (!lay) return false;
     if (doUndo) _recordPixelMapUndoPoint();
     mutFn(lay);
     _syncActiveCustomPixelMapInPlace();
@@ -1772,6 +1854,7 @@ function bindPixelMapUIEvents() {
     if (typeof invalidateEffFrameCache === "function") invalidateEffFrameCache();
     syncPixelMapLayerControlsUI();
     if (doPersist && !(typeof faderBlind !== "undefined" && faderBlind) && typeof persist === "function") persist();
+    return true;
   };
 
   $$("#pmGenGrid [data-pm-gen]").forEach((b) => {
@@ -1796,10 +1879,30 @@ function bindPixelMapUIEvents() {
     editActiveLayer((l) => { l.target = e.target.value || "all"; });
     syncPixelMapUI();
   });
-  on("#pmColA", "input", (e) => editActiveLayer((l) => { l.colA = e.target.value; }, false, false));
-  on("#pmColA", "change", () => { if (!(typeof faderBlind !== "undefined" && faderBlind) && typeof persist === "function") persist(); });
-  on("#pmColB", "input", (e) => editActiveLayer((l) => { l.colB = e.target.value; }, false, false));
-  on("#pmColB", "change", () => { if (!(typeof faderBlind !== "undefined" && faderBlind) && typeof persist === "function") persist(); });
+  let _pmColUndoArmed = false;
+  const armColUndo = () => { _pmColUndoArmed = true; };
+  on("#pmColA", "pointerdown", armColUndo);
+  on("#pmColB", "pointerdown", armColUndo);
+  on("#pmColA", "input", (e) => {
+    const doUndo = _pmColUndoArmed;
+    _pmColUndoArmed = false;
+    editActiveLayer((l) => { l.colA = e.target.value; }, doUndo, false);
+  });
+  on("#pmColA", "change", () => {
+    _pmColUndoArmed = false;
+    if (typeof liveLocked !== "undefined" && liveLocked) { syncPixelMapLayerControlsUI(); return; }
+    if (!(typeof faderBlind !== "undefined" && faderBlind) && typeof persist === "function") persist();
+  });
+  on("#pmColB", "input", (e) => {
+    const doUndo = _pmColUndoArmed;
+    _pmColUndoArmed = false;
+    editActiveLayer((l) => { l.colB = e.target.value; }, doUndo, false);
+  });
+  on("#pmColB", "change", () => {
+    _pmColUndoArmed = false;
+    if (typeof liveLocked !== "undefined" && liveLocked) { syncPixelMapLayerControlsUI(); return; }
+    if (!(typeof faderBlind !== "undefined" && faderBlind) && typeof persist === "function") persist();
+  });
 
   // Scroll-Safe Ergonomic Sliders
   _bindPmTouchSlider("speed", "#pmSpdTrack", "#pmSpdOut",

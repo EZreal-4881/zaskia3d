@@ -470,6 +470,7 @@ function syncPatternUI() {
 
 function syncChaseUI() {
   const ch = state.chase;
+  const chOn = !!(chaseRunning && !fxStopping.chase);
   if (typeof syncActiveHoldStatusStrip === "function") syncActiveHoldStatusStrip();
   if (typeof syncQuickDockUI === "function") syncQuickDockUI(false);
   syncLiveQuickButtons();
